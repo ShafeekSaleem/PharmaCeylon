@@ -90,6 +90,12 @@ export function fetchIncidentNotesTotal(
   return apiJson<SalesQueuePage<SaleIncidentNoteRow>>(`/sales/incident-notes?${params}`).then((p) => p.total);
 }
 
+export function fetchIncidentNoteByRecordId(recordId: string): Promise<SaleIncidentNoteRow> {
+  return apiJson<SaleIncidentNoteRow>(
+    `/sales/incident-notes/${encodeURIComponent(recordId)}`,
+  );
+}
+
 export function fetchPaymentRecovery(page: number, pageSize = PAGE_SIZE): Promise<SalesQueuePage<PaymentRecoveryRow>> {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   return apiJson(`/sales/payment-recovery?${params}`);
@@ -100,6 +106,12 @@ export function fetchPaymentRecoveryTotal(): Promise<number> {
   return apiJson<SalesQueuePage<PaymentRecoveryRow>>(`/sales/payment-recovery?${params}`).then((p) => p.total);
 }
 
+export function fetchPaymentRecoveryByAttemptId(attemptId: string): Promise<PaymentRecoveryRow> {
+  return apiJson<PaymentRecoveryRow>(
+    `/sales/payment-recovery/${encodeURIComponent(attemptId)}`,
+  );
+}
+
 export function fetchCollectedMoney(page: number, pageSize = PAGE_SIZE): Promise<SalesQueuePage<CollectedMoneyRow>> {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   return apiJson(`/sales/collected-money?${params}`);
@@ -108,6 +120,12 @@ export function fetchCollectedMoney(page: number, pageSize = PAGE_SIZE): Promise
 export function fetchCollectedMoneyTotal(): Promise<number> {
   const params = new URLSearchParams({ page: "1", pageSize: "1" });
   return apiJson<SalesQueuePage<CollectedMoneyRow>>(`/sales/collected-money?${params}`).then((p) => p.total);
+}
+
+export function fetchCollectedMoneyByPaymentId(paymentId: string): Promise<CollectedMoneyRow> {
+  return apiJson<CollectedMoneyRow>(
+    `/sales/collected-money/${encodeURIComponent(paymentId)}`,
+  );
 }
 
 export function fetchSaleDetail(id: string): Promise<SaleDetail> {

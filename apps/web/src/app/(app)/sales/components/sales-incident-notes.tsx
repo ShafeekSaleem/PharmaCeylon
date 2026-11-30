@@ -8,7 +8,11 @@ import { Alert } from "@/components/alert";
 import { ActionButton, DataTable, PageHeader, SegmentedTabs, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
 import { isSalesQueueForbidden, SalesQueueAccessDenied } from "./sales-queue-access";
-import { fetchIncidentNotes, type IncidentNotesQueueStatus } from "../services/sales-api";
+import {
+  fetchIncidentNoteByRecordId,
+  fetchIncidentNotes,
+  type IncidentNotesQueueStatus,
+} from "../services/sales-api";
 import { incidentNoteStatusBadge } from "../sync-badges";
 import { supportHeldReasonLabel } from "../support-labels";
 import type { SaleIncidentNoteRow } from "../types";
@@ -19,6 +23,8 @@ import css from "../sales.module.css";
 
 const PAGE_SIZE = 25;
 
+const INCIDENT_DEEP_LINK_KEYS = ["recordId"] as const;
+
 const STATUS_TABS: { value: IncidentNotesQueueStatus; label: string }[] = [
   { value: "open", label: "Open" },
   { value: "held", label: "Held" },
@@ -27,7 +33,7 @@ const STATUS_TABS: { value: IncidentNotesQueueStatus; label: string }[] = [
 export default function SalesIncidentNotes() {
   const { branchId } = useAuth();
   const { read, clearIds, replaceQuery, searchParams } =
-    useSalesRecoveryDeepLink(["recordId"]);
+    useSalesRecoveryDeepLink(INCIDENT_DEEP_LINK_KEYS);
   const [status, setStatus] = useState<IncidentNotesQueueStatus>(() =>
     searchParams.get("status") === "held" ? "held" : "open",
   );
@@ -71,6 +77,20 @@ export default function SalesIncidentNotes() {
     }
   }, [branchId, page, status]);
 
+  const matchRow = useCallback(
+    (row: SaleIncidentNoteRow, id: string) => row.recordId === id,
+    [],
+  );
+  const fetchById = useCallback(
+    (id: string) => fetchIncidentNoteByRecordId(id),
+    [],
+  );
+  const onFetchForbidden = useCallback(() => setPermissionDenied(true), []);
+  const onFetchError = useCallback(
+    (message: string) => setError(message),
+    [],
+  );
+
   const deepRecordId = read("recordId");
   const { selected, setSelected, notice, closeDrawer, dismissNotice } = useQueueDeepLink({
     deepId: deepRecordId,
@@ -82,8 +102,11 @@ export default function SalesIncidentNotes() {
     itemsPage: data.loadedPage,
     pageSize: PAGE_SIZE,
     loading,
-    matchRow: (row, id) => row.recordId === id,
+    matchRow,
     noticeScopeKey: `${branchId ?? ""}:${status}`,
+    fetchById,
+    onFetchForbidden,
+    onFetchError,
   });
 
   useEffect(() => {

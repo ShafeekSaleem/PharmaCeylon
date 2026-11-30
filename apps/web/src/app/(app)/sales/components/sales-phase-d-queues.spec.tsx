@@ -228,12 +228,18 @@ describe("incident notes queue", () => {
     mockSearchParams = new URLSearchParams(
       "view=incident-notes&recordId=missing-id",
     );
-    jest.mocked(apiJson).mockResolvedValue({
-      items: [incidentRow()],
-      total: 1,
-      page: 1,
-      pageSize: 25,
-      asOf: "2026-11-20T12:00:00.000Z",
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/incident-notes/missing-id") {
+        return Promise.reject(new ApiError("Not found", 404, {}));
+      }
+      return Promise.resolve({
+        items: [incidentRow()],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "2026-11-20T12:00:00.000Z",
+      });
     });
     const view = render(<SalesIncidentNotes />);
     await screen.findByText("Till 1");
@@ -243,6 +249,116 @@ describe("incident notes queue", () => {
     view.rerender(<SalesIncidentNotes />);
     expect(screen.getByText(QUEUE_DEEP_LINK_NOT_FOUND)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(QUEUE_DEEP_LINK_NOT_FOUND)).not.toBeInTheDocument();
+  });
+
+  it("opens the drawer from by-id when recordId is off the loaded page", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=incident-notes&recordId=INC-OFF-PAGE",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/incident-notes/INC-OFF-PAGE") {
+        return Promise.resolve(
+          incidentRow({
+            recordId: "INC-OFF-PAGE",
+            terminalLabel: "By-id terminal",
+          }),
+        );
+      }
+      return Promise.resolve({
+        items: [incidentRow()],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "2026-11-20T12:00:00.000Z",
+      });
+    });
+    render(<SalesIncidentNotes />);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("By-id terminal")).toBeInTheDocument();
+  });
+
+  it("shows no-access when by-id fetch returns 403", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=incident-notes&recordId=INC-FORBIDDEN",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/incident-notes/INC-FORBIDDEN") {
+        return Promise.reject(new ApiError("Forbidden", 403, {}));
+      }
+      return Promise.resolve({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    render(<SalesIncidentNotes />);
+    expect(await screen.findByText(SALES_QUEUE_ACCESS_DENIED)).toBeInTheDocument();
+    await waitFor(() => expect(mockSearchParams.get("recordId")).toBeNull());
+  });
+
+  it("clears a deep-link notice when the status tab changes", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=incident-notes&recordId=missing-id",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/incident-notes/missing-id") {
+        return Promise.reject(new ApiError("Not found", 404, {}));
+      }
+      return Promise.resolve({
+        items: [incidentRow()],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "2026-11-20T12:00:00.000Z",
+      });
+    });
+    const view = render(<SalesIncidentNotes />);
+    await screen.findByText(QUEUE_DEEP_LINK_NOT_FOUND);
+    jest.mocked(apiJson).mockResolvedValue({
+      items: [incidentRow({ status: "held" })],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      asOf: "2026-11-20T12:00:00.000Z",
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Held" }));
+    view.rerender(<SalesIncidentNotes />);
+    await waitFor(() =>
+      expect(screen.queryByText(QUEUE_DEEP_LINK_NOT_FOUND)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("clears a prior not-found notice when a new deep link arrives", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=incident-notes&recordId=missing-id",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/incident-notes/missing-id") {
+        return Promise.reject(new ApiError("Not found", 404, {}));
+      }
+      if (value === "/sales/incident-notes/INC-0042") {
+        return Promise.resolve(incidentRow());
+      }
+      return Promise.resolve({
+        items: [incidentRow()],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "2026-11-20T12:00:00.000Z",
+      });
+    });
+    const view = render(<SalesIncidentNotes />);
+    await screen.findByText(QUEUE_DEEP_LINK_NOT_FOUND);
+    applyHref("/sales?view=incident-notes&recordId=INC-0042");
+    view.rerender(<SalesIncidentNotes />);
+    await screen.findByRole("dialog");
     expect(screen.queryByText(QUEUE_DEEP_LINK_NOT_FOUND)).not.toBeInTheDocument();
   });
 
@@ -344,6 +460,76 @@ describe("payment recovery queue", () => {
     expect(mockReplace).toHaveBeenCalledWith("/sales?view=payment-recovery");
   });
 
+  it("opens from by-id when attemptId is off the loaded page", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=payment-recovery&attemptId=att-off-page",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/payment-recovery/att-off-page") {
+        return Promise.resolve(
+          paymentRow({ attemptId: "att-off-page", terminalLabel: "By-id counter" }),
+        );
+      }
+      return Promise.resolve({
+        items: [paymentRow()],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    render(<SalesPaymentRecovery />);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("By-id counter")).toBeInTheDocument();
+  });
+
+  it("falls back calmly when attemptId is not in the queue", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=payment-recovery&attemptId=missing-attempt",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/payment-recovery/missing-attempt") {
+        return Promise.reject(new ApiError("Not found", 404, {}));
+      }
+      return Promise.resolve({
+        items: [paymentRow()],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    const view = render(<SalesPaymentRecovery />);
+    await screen.findByText("Counter 1");
+    await waitFor(() => expect(mockSearchParams.get("attemptId")).toBeNull());
+    expect(await screen.findByText(QUEUE_DEEP_LINK_NOT_FOUND)).toBeInTheDocument();
+    view.rerender(<SalesPaymentRecovery />);
+    expect(screen.getByText(QUEUE_DEEP_LINK_NOT_FOUND)).toBeInTheDocument();
+  });
+
+  it("shows no-access when payment recovery by-id returns 403", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=payment-recovery&attemptId=att-forbidden",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/payment-recovery/att-forbidden") {
+        return Promise.reject(new ApiError("Forbidden", 403, {}));
+      }
+      return Promise.resolve({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    render(<SalesPaymentRecovery />);
+    expect(await screen.findByText(SALES_QUEUE_ACCESS_DENIED)).toBeInTheDocument();
+  });
+
   it("resets when the branch changes", async () => {
     jest.mocked(apiJson).mockResolvedValue({
       items: [paymentRow()],
@@ -418,12 +604,18 @@ describe("collected money queue", () => {
     mockSearchParams = new URLSearchParams(
       "view=unresolved-money&paymentId=missing-payment",
     );
-    jest.mocked(apiJson).mockResolvedValue({
-      items: [moneyRow()],
-      total: 1,
-      page: 1,
-      pageSize: 25,
-      asOf: "",
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/collected-money/missing-payment") {
+        return Promise.reject(new ApiError("Not found", 404, {}));
+      }
+      return Promise.resolve({
+        items: [moneyRow()],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
     });
     const view = render(<SalesCollectedMoney />);
     await screen.findByText("Ruwan Jayasuriya");
@@ -432,6 +624,82 @@ describe("collected money queue", () => {
     view.rerender(<SalesCollectedMoney />);
     expect(screen.getByText(QUEUE_DEEP_LINK_NOT_FOUND)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(QUEUE_DEEP_LINK_NOT_FOUND)).not.toBeInTheDocument();
+  });
+
+  it("opens from by-id when paymentId is off the loaded page", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=unresolved-money&paymentId=money-off-queue",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/collected-money/money-off-queue") {
+        return Promise.resolve(
+          moneyRow({ id: "money-off-queue", staffName: "By-id staff" }),
+        );
+      }
+      return Promise.resolve({
+        items: [moneyRow()],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    render(<SalesCollectedMoney />);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("By-id staff")).toBeInTheDocument();
+    expect(
+      jest.mocked(apiJson).mock.calls.some(([path]) => path === "/sales/collected-money/money-off-queue"),
+    ).toBe(true);
+  });
+
+  it("shows no-access when collected-money by-id returns 403", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=unresolved-money&paymentId=money-forbidden",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/collected-money/money-forbidden") {
+        return Promise.reject(new ApiError("Forbidden", 403, {}));
+      }
+      return Promise.resolve({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    render(<SalesCollectedMoney />);
+    expect(await screen.findByText(SALES_QUEUE_ACCESS_DENIED)).toBeInTheDocument();
+  });
+
+  it("clears a prior not-found notice when a new payment deep link arrives", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=unresolved-money&paymentId=missing-payment",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/collected-money/missing-payment") {
+        return Promise.reject(new ApiError("Not found", 404, {}));
+      }
+      if (value === "/sales/collected-money/money-1") {
+        return Promise.resolve(moneyRow());
+      }
+      return Promise.resolve({
+        items: [moneyRow()],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    const view = render(<SalesCollectedMoney />);
+    await screen.findByText(QUEUE_DEEP_LINK_NOT_FOUND);
+    applyHref("/sales?view=unresolved-money&paymentId=money-1");
+    view.rerender(<SalesCollectedMoney />);
+    await screen.findByRole("dialog");
     expect(screen.queryByText(QUEUE_DEEP_LINK_NOT_FOUND)).not.toBeInTheDocument();
   });
 

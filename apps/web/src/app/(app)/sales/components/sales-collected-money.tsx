@@ -7,7 +7,10 @@ import { Alert } from "@/components/alert";
 import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
 import { isSalesQueueForbidden, SalesQueueAccessDenied } from "./sales-queue-access";
-import { fetchCollectedMoney } from "../services/sales-api";
+import {
+  fetchCollectedMoney,
+  fetchCollectedMoneyByPaymentId,
+} from "../services/sales-api";
 import { unresolvedMoneyStatusBadge } from "../sync-badges";
 import type { CollectedMoneyRow } from "../types";
 import { paymentMethodLabel } from "../support-labels";
@@ -18,9 +21,11 @@ import css from "../sales.module.css";
 
 const PAGE_SIZE = 25;
 
+const COLLECTED_MONEY_DEEP_LINK_KEYS = ["paymentId"] as const;
+
 export default function SalesCollectedMoney() {
   const { branchId } = useAuth();
-  const { read, clearIds } = useSalesRecoveryDeepLink(["paymentId"]);
+  const { read, clearIds } = useSalesRecoveryDeepLink(COLLECTED_MONEY_DEEP_LINK_KEYS);
   const [page, setPage] = useState(1);
   const [data, setData] = useState({
     items: [] as CollectedMoneyRow[],
@@ -55,6 +60,20 @@ export default function SalesCollectedMoney() {
     }
   }, [branchId, page]);
 
+  const matchRow = useCallback(
+    (row: CollectedMoneyRow, id: string) => row.id === id,
+    [],
+  );
+  const fetchById = useCallback(
+    (id: string) => fetchCollectedMoneyByPaymentId(id),
+    [],
+  );
+  const onFetchForbidden = useCallback(() => setPermissionDenied(true), []);
+  const onFetchError = useCallback(
+    (message: string) => setError(message),
+    [],
+  );
+
   const deepPaymentId = read("paymentId");
   const { selected, setSelected, notice, closeDrawer, dismissNotice } = useQueueDeepLink({
     deepId: deepPaymentId,
@@ -66,8 +85,11 @@ export default function SalesCollectedMoney() {
     itemsPage: data.loadedPage,
     pageSize: PAGE_SIZE,
     loading,
-    matchRow: (row, id) => row.id === id,
+    matchRow,
     noticeScopeKey: branchId ?? "",
+    fetchById,
+    onFetchForbidden,
+    onFetchError,
   });
 
   useEffect(() => {
