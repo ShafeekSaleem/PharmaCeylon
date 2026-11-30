@@ -976,7 +976,7 @@ describe("daily work sales recovery (W11 #145)", () => {
         ],
       },
     });
-    for (let n = 0; n < 24; n++) {
+    for (let n = 0; n < 26; n++) {
       await seedCollectedPaymentRow(isolated, {
         sequence: 88_000 + n,
         providerReference: `RRN-STARVE-${n}`,
