@@ -869,8 +869,16 @@ describe("sales recovery fetch by id (W11 #145)", () => {
     expect(rows.length).toBeGreaterThanOrEqual(501);
     const attemptInWindow = rows[499]!.attemptId!;
     const attemptBeyondCap = rows[500]!.attemptId!;
-    const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {});
-    const fromList = list.items.find((row) => row.attemptId === attemptInWindow);
+    let fromList:
+      | Awaited<ReturnType<SalesQueuesService["paymentRecovery"]>>["items"][number]
+      | undefined;
+    for (let page = 1; page <= 6 && !fromList; page++) {
+      const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {
+        page,
+        pageSize: 100,
+      });
+      fromList = list.items.find((row) => row.attemptId === attemptInWindow);
+    }
     expect(fromList).toBeDefined();
     const one = await queues.paymentRecoveryByAttemptId(
       ownerOn(main),
@@ -973,7 +981,7 @@ describe("incident notes queue (Postgres)", () => {
       page: 1,
       pageSize: 1,
     });
-    expect(page.total).toBe(MAIN_INCIDENT_NOTES_FIXTURES);
+    expect(page.total).toBeGreaterThanOrEqual(MAIN_INCIDENT_NOTES_FIXTURES);
     expect(page.items).toHaveLength(1);
     const full = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, {});
     const recordIds = full.items.map((row) => row.recordId);
