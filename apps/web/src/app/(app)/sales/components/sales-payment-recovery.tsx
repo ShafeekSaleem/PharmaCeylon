@@ -8,7 +8,10 @@ import { Alert } from "@/components/alert";
 import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
 import { isSalesQueueForbidden, SalesQueueAccessDenied } from "./sales-queue-access";
-import { fetchPaymentRecovery } from "../services/sales-api";
+import {
+  fetchPaymentRecovery,
+  fetchPaymentRecoveryByAttemptId,
+} from "../services/sales-api";
 import { clearsOnUploadBadge } from "../sync-badges";
 import type { PaymentRecoveryRow } from "../types";
 import { supportHeldReasonLabel } from "../support-labels";
@@ -19,9 +22,11 @@ import css from "../sales.module.css";
 
 const PAGE_SIZE = 25;
 
+const PAYMENT_RECOVERY_DEEP_LINK_KEYS = ["attemptId"] as const;
+
 export default function SalesPaymentRecovery() {
   const { branchId } = useAuth();
-  const { read, clearIds } = useSalesRecoveryDeepLink(["attemptId"]);
+  const { read, clearIds } = useSalesRecoveryDeepLink(PAYMENT_RECOVERY_DEEP_LINK_KEYS);
   const [page, setPage] = useState(1);
   const [data, setData] = useState({
     items: [] as PaymentRecoveryRow[],
@@ -56,6 +61,20 @@ export default function SalesPaymentRecovery() {
     }
   }, [branchId, page]);
 
+  const matchRow = useCallback(
+    (row: PaymentRecoveryRow, id: string) => row.attemptId === id,
+    [],
+  );
+  const fetchById = useCallback(
+    (id: string) => fetchPaymentRecoveryByAttemptId(id),
+    [],
+  );
+  const onFetchForbidden = useCallback(() => setPermissionDenied(true), []);
+  const onFetchError = useCallback(
+    (message: string) => setError(message),
+    [],
+  );
+
   const deepAttemptId = read("attemptId");
   const { selected, setSelected, notice, closeDrawer, dismissNotice } = useQueueDeepLink({
     deepId: deepAttemptId,
@@ -67,8 +86,11 @@ export default function SalesPaymentRecovery() {
     itemsPage: data.loadedPage,
     pageSize: PAGE_SIZE,
     loading,
-    matchRow: (row, id) => row.attemptId === id,
+    matchRow,
     noticeScopeKey: branchId ?? "",
+    fetchById,
+    onFetchForbidden,
+    onFetchError,
   });
 
   useEffect(() => {

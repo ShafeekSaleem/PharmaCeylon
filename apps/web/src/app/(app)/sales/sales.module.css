@@ -195,6 +195,17 @@
   color: var(--pc-muted-fg);
 }
 
+.deepLinkNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.deepLinkNotice .muted {
+  margin: 0;
+}
+
 .cellStack {
   display: flex;
   flex-direction: column;
