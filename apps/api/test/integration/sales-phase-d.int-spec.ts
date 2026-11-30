@@ -387,52 +387,96 @@ async function seedDirectSupportRecord(
 ): Promise<string> {
   const recordId = input.recordId ?? randomUUID();
   const at = input.receivedAt ?? new Date();
-  await prisma.offlineSupportRecord.create({
-    data: {
-      tenantId: c.fx.tenantId,
-      branchId: c.fx.mainBranchId,
-      terminalId: c.identity.terminalId,
-      enrollmentId: c.identity.enrollmentId,
-      keyId: c.identity.keyId,
-      kind: input.kind,
-      recordId,
-      recordHash: sha256(recordId),
-      envelope: { payload: { kind: input.kind } },
-      staffSignInId: randomUUID(),
-      workSessionId: randomUUID(),
-      recordedAt: input.recordedAt ?? at,
-      receivedAt: at,
-      receivedByUserId: c.owner.userId,
-      incidentCategory: input.kind === "sale_incident" ? "other" : null,
-      description: input.kind === "sale_incident" ? "sales-phase-d direct fixture" : null,
-      attemptId: input.attemptId ?? null,
-      checkoutDraftId: input.kind === "external_card_attempt" ? randomUUID() : null,
-      reviewedSaleDigest: input.kind === "external_card_attempt" ? sha256(recordId) : null,
-      amountMinor: input.kind === "external_card_attempt" ? 100_000n : null,
-      cardState: input.kind === "external_card_attempt" ? "not_used" : null,
-      providerReference: input.kind === "external_card_attempt" ? `RRN-${recordId.slice(0, 8)}` : null,
-      status: input.status,
-      heldReason: input.heldReason ?? null,
-    },
-  });
+  const base = {
+    tenantId: c.fx.tenantId,
+    branchId: c.fx.mainBranchId,
+    terminalId: c.identity.terminalId,
+    enrollmentId: c.identity.enrollmentId,
+    keyId: c.identity.keyId,
+    recordId,
+    recordHash: sha256(recordId),
+    envelope: { payload: { kind: input.kind } },
+    staffSignInId: randomUUID(),
+    workSessionId: randomUUID(),
+    recordedAt: input.recordedAt ?? at,
+    receivedAt: at,
+    receivedByUserId: c.owner.userId,
+    status: input.status,
+    heldReason: input.heldReason ?? null,
+    verifiedAt: input.status === "accepted" || input.status === "rejected" ? at : null,
+  };
+  if (input.kind === "sale_incident") {
+    await prisma.offlineSupportRecord.create({
+      data: {
+        ...base,
+        kind: "sale_incident",
+        saleCommandId: randomUUID(),
+        recordedByUserId: c.cashier.userId,
+        incidentCategory: "other",
+        description: "sales-phase-d direct fixture",
+      },
+    });
+  } else {
+    await prisma.offlineSupportRecord.create({
+      data: {
+        ...base,
+        kind: "external_card_attempt",
+        attemptId: input.attemptId ?? randomUUID(),
+        checkoutDraftId: randomUUID(),
+        reviewedSaleDigest: sha256(recordId),
+        amountMinor: 100_000n,
+        cardState: "not_used",
+        providerReference: `RRN-${recordId.slice(0, 8)}`,
+        verifiedByUserId: c.manager.userId,
+      },
+    });
+  }
   return recordId;
 }
 
 async function seedBulkHeldCardAttempts(c: Counter, count: number): Promise<string[]> {
   const attemptIds: string[] = [];
   const base = Date.now() + 120_000;
-  for (let i = 0; i < count; i++) {
-    const attemptId = randomUUID();
-    const receivedAt = new Date(base - i * 1000);
-    attemptIds.push(attemptId);
-    await seedDirectSupportRecord(c, {
-      kind: "external_card_attempt",
-      status: "held",
-      heldReason: "card_not_used",
-      attemptId,
-      receivedAt,
-      recordedAt: receivedAt,
-    });
+  const batchSize = 25;
+  for (let offset = 0; offset < count; offset += batchSize) {
+    const slice = Math.min(batchSize, count - offset);
+    const batch = await prisma.$transaction(
+      Array.from({ length: slice }, (_, j) => {
+        const i = offset + j;
+        const attemptId = randomUUID();
+        const recordId = randomUUID();
+        const receivedAt = new Date(base - i * 1000);
+        attemptIds.push(attemptId);
+        return prisma.offlineSupportRecord.create({
+          data: {
+            tenantId: c.fx.tenantId,
+            branchId: c.fx.mainBranchId,
+            terminalId: c.identity.terminalId,
+            enrollmentId: c.identity.enrollmentId,
+            keyId: c.identity.keyId,
+            kind: "external_card_attempt",
+            recordId,
+            recordHash: sha256(recordId),
+            envelope: { payload: { state: "not_used" } },
+            staffSignInId: randomUUID(),
+            workSessionId: randomUUID(),
+            recordedAt: receivedAt,
+            receivedAt,
+            receivedByUserId: c.owner.userId,
+            attemptId,
+            checkoutDraftId: randomUUID(),
+            reviewedSaleDigest: sha256(recordId),
+            amountMinor: 100_000n,
+            cardState: "not_used",
+            providerReference: `RRN-${recordId.slice(0, 8)}`,
+            verifiedByUserId: c.manager.userId,
+            status: "held",
+            heldReason: "card_not_used",
+          },
+        });
+      }),
+    );
+    void batch;
   }
   return attemptIds;
 }
@@ -777,19 +821,22 @@ describe("sales recovery fetch by id (W11 #145)", () => {
   });
 
   it("still returns an accepted incident older than the daily-work age cap", async () => {
+    const staleRecordId = await seedAcceptedIncidentOnPostedSale(
+      main,
+      journaledCommand.commandId,
+      randomUUID(),
+      randomUUID(),
+      "Aged accepted incident for by-id fetch",
+    );
     await setAcceptedIncidentReceiveTimesForTest(
       main.fx.tenantId,
-      mainAcceptedIncidentRecordId,
+      staleRecordId,
       new Date(Date.now() - (SALES_RECOVERY_DAILY_WORK_MAX_AGE_DAYS + 3) * 24 * 60 * 60 * 1000),
     );
-    const one = await queues.incidentNoteByRecordId(
-      ownerOn(main),
-      main.fx.mainBranchId,
-      mainAcceptedIncidentRecordId,
-    );
+    const one = await queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, staleRecordId);
     expect(one.status).toBe("accepted");
     const list = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, { status: "open" });
-    expect(list.items.some((row) => row.recordId === mainAcceptedIncidentRecordId)).toBe(true);
+    expect(list.items.some((row) => row.recordId === staleRecordId)).toBe(true);
   });
 
   it("returns 404 when a card-attempt recordId is requested on the incident route", async () => {
@@ -806,7 +853,9 @@ describe("sales recovery fetch by id (W11 #145)", () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it("honours the payment-recovery 500-row cap on by-id (500th 200, 501st 404)", async () => {
+  it(
+    "honours the payment-recovery 500-row cap on by-id (500th 200, 501st 404)",
+    async () => {
     const heldCount = await prisma.offlineSupportRecord.count({
       where: paymentRecoveryWhere(main.fx.tenantId, main.fx.mainBranchId),
     });
@@ -832,7 +881,9 @@ describe("sales recovery fetch by id (W11 #145)", () => {
     await expect(
       queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptBeyondCap),
     ).rejects.toBeInstanceOf(NotFoundException);
-  });
+    },
+    120_000,
+  );
 
   it("returns 404 for payment recovery when heldReason is not manager-owned", async () => {
     const attemptId = randomUUID();
