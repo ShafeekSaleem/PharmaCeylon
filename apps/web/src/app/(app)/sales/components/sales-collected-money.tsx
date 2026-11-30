@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueueDeepLink } from "../lib/use-queue-deep-link";
+import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import { Alert } from "@/components/alert";
 import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
@@ -10,6 +12,7 @@ import { unresolvedMoneyStatusBadge } from "../sync-badges";
 import type { CollectedMoneyRow } from "../types";
 import { paymentMethodLabel } from "../support-labels";
 import { formatDateTime, minorToMoney } from "../utils";
+import { SalesQueueDeepLinkNotice } from "./sales-queue-deep-link-notice";
 import { SalesReadOnlyDrawer } from "./sales-read-only-drawer";
 import css from "../sales.module.css";
 
@@ -17,25 +20,18 @@ const PAGE_SIZE = 25;
 
 export default function SalesCollectedMoney() {
   const { branchId } = useAuth();
+  const { read, clearIds } = useSalesRecoveryDeepLink(["paymentId"]);
   const [page, setPage] = useState(1);
-  const [data, setData] = useState({ items: [] as CollectedMoneyRow[], total: 0 });
+  const [data, setData] = useState({
+    items: [] as CollectedMoneyRow[],
+    total: 0,
+    loadedPage: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [selected, setSelected] = useState<CollectedMoneyRow | null>(null);
   const loadGen = useRef(0);
   const prevBranchId = useRef<string | null>(branchId);
-
-  useEffect(() => {
-    if (prevBranchId.current === branchId) return;
-    prevBranchId.current = branchId;
-    loadGen.current += 1;
-    setPage(1);
-    setSelected(null);
-    setData({ items: [], total: 0 });
-    setError(null);
-    setPermissionDenied(false);
-  }, [branchId]);
 
   const reload = useCallback(async () => {
     if (!branchId) return;
@@ -46,7 +42,7 @@ export default function SalesCollectedMoney() {
     try {
       const next = await fetchCollectedMoney(page, PAGE_SIZE);
       if (generation !== loadGen.current) return;
-      setData({ items: next.items, total: next.total });
+      setData({ items: next.items, total: next.total, loadedPage: next.page });
     } catch (err) {
       if (generation !== loadGen.current) return;
       if (isSalesQueueForbidden(err)) {
@@ -58,6 +54,33 @@ export default function SalesCollectedMoney() {
       if (generation === loadGen.current) setLoading(false);
     }
   }, [branchId, page]);
+
+  const deepPaymentId = read("paymentId");
+  const { selected, setSelected, notice, closeDrawer, dismissNotice } = useQueueDeepLink({
+    deepId: deepPaymentId,
+    clearIds,
+    items: data.items,
+    total: data.total,
+    page,
+    setPage,
+    itemsPage: data.loadedPage,
+    pageSize: PAGE_SIZE,
+    loading,
+    matchRow: (row, id) => row.id === id,
+    noticeScopeKey: branchId ?? "",
+  });
+
+  useEffect(() => {
+    if (prevBranchId.current === branchId) return;
+    prevBranchId.current = branchId;
+    loadGen.current += 1;
+    setPage(1);
+    setData({ items: [], total: 0, loadedPage: 0 });
+    setError(null);
+    setPermissionDenied(false);
+    setSelected(null);
+    clearIds();
+  }, [branchId, clearIds, setSelected]);
 
   useEffect(() => {
     void reload();
@@ -124,6 +147,9 @@ export default function SalesCollectedMoney() {
         description="Card money collected at the counter that is not yet tied to a completed sale. Read-only until counter resolution ships."
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
+      {notice ? (
+        <SalesQueueDeepLinkNotice message={notice} onDismiss={dismissNotice} />
+      ) : null}
       <div className={css.toolbar}>
         <ActionButton variant="secondary" onClick={() => void reload()} disabled={loading}>
           Refresh
@@ -149,7 +175,7 @@ export default function SalesCollectedMoney() {
       <SalesReadOnlyDrawer
         open={!!selected}
         title="Unresolved collected money"
-        onClose={() => setSelected(null)}
+        onClose={closeDrawer}
       >
         {selected ? (
           <dl className={css.facts}>

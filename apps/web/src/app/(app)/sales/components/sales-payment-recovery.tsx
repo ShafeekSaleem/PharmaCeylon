@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueueDeepLink } from "../lib/use-queue-deep-link";
+import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
 import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
@@ -11,6 +13,7 @@ import { clearsOnUploadBadge } from "../sync-badges";
 import type { PaymentRecoveryRow } from "../types";
 import { supportHeldReasonLabel } from "../support-labels";
 import { formatDateTime, minorToMoney } from "../utils";
+import { SalesQueueDeepLinkNotice } from "./sales-queue-deep-link-notice";
 import { SalesReadOnlyDrawer } from "./sales-read-only-drawer";
 import css from "../sales.module.css";
 
@@ -18,25 +21,18 @@ const PAGE_SIZE = 25;
 
 export default function SalesPaymentRecovery() {
   const { branchId } = useAuth();
+  const { read, clearIds } = useSalesRecoveryDeepLink(["attemptId"]);
   const [page, setPage] = useState(1);
-  const [data, setData] = useState({ items: [] as PaymentRecoveryRow[], total: 0 });
+  const [data, setData] = useState({
+    items: [] as PaymentRecoveryRow[],
+    total: 0,
+    loadedPage: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [selected, setSelected] = useState<PaymentRecoveryRow | null>(null);
   const loadGen = useRef(0);
   const prevBranchId = useRef<string | null>(branchId);
-
-  useEffect(() => {
-    if (prevBranchId.current === branchId) return;
-    prevBranchId.current = branchId;
-    loadGen.current += 1;
-    setPage(1);
-    setSelected(null);
-    setData({ items: [], total: 0 });
-    setError(null);
-    setPermissionDenied(false);
-  }, [branchId]);
 
   const reload = useCallback(async () => {
     if (!branchId) return;
@@ -47,7 +43,7 @@ export default function SalesPaymentRecovery() {
     try {
       const next = await fetchPaymentRecovery(page, PAGE_SIZE);
       if (generation !== loadGen.current) return;
-      setData({ items: next.items, total: next.total });
+      setData({ items: next.items, total: next.total, loadedPage: next.page });
     } catch (err) {
       if (generation !== loadGen.current) return;
       if (isSalesQueueForbidden(err)) {
@@ -59,6 +55,33 @@ export default function SalesPaymentRecovery() {
       if (generation === loadGen.current) setLoading(false);
     }
   }, [branchId, page]);
+
+  const deepAttemptId = read("attemptId");
+  const { selected, setSelected, notice, closeDrawer, dismissNotice } = useQueueDeepLink({
+    deepId: deepAttemptId,
+    clearIds,
+    items: data.items,
+    total: data.total,
+    page,
+    setPage,
+    itemsPage: data.loadedPage,
+    pageSize: PAGE_SIZE,
+    loading,
+    matchRow: (row, id) => row.attemptId === id,
+    noticeScopeKey: branchId ?? "",
+  });
+
+  useEffect(() => {
+    if (prevBranchId.current === branchId) return;
+    prevBranchId.current = branchId;
+    loadGen.current += 1;
+    setPage(1);
+    setData({ items: [], total: 0, loadedPage: 0 });
+    setError(null);
+    setPermissionDenied(false);
+    setSelected(null);
+    clearIds();
+  }, [branchId, clearIds, setSelected]);
 
   useEffect(() => {
     void reload();
@@ -126,6 +149,9 @@ export default function SalesPaymentRecovery() {
         description="Card payments held at the counter for recovery. Read-only until manager actions ship."
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
+      {notice ? (
+        <SalesQueueDeepLinkNotice message={notice} onDismiss={dismissNotice} />
+      ) : null}
       <div className={css.toolbar}>
         <ActionButton variant="secondary" onClick={() => void reload()} disabled={loading}>
           Refresh
@@ -151,7 +177,7 @@ export default function SalesPaymentRecovery() {
       <SalesReadOnlyDrawer
         open={!!selected}
         title={selected ? `Payment recovery` : "Payment recovery"}
-        onClose={() => setSelected(null)}
+        onClose={closeDrawer}
       >
         {selected ? (
           <dl className={css.facts}>

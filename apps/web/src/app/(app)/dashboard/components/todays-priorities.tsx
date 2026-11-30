@@ -33,6 +33,8 @@ import {
   type PriorityChipDef,
   type PriorityFilterKey,
 } from "../lib/priority-filters";
+import { usePermissions } from "@/lib/permissions";
+import { visibleDailyWorkResponse } from "../lib/daily-work-visibility";
 import { dashboardHref, usePosHidden } from "../lib/pos-links";
 import { paginate } from "../lib/paginate";
 import {
@@ -66,6 +68,8 @@ export function TodaysPriorities({
   const chipsRef = useRef<HTMLDivElement>(null);
   const [chipsOverflow, setChipsOverflow] = useState(false);
   const posHidden = usePosHidden();
+  const { permissionKeys, hasLoadedOnce } = usePermissions();
+  const mayManage = permissionKeys.includes("tenant.management");
 
   const workFilter = useMemo(() => {
     if (isStockFilter(filter) || filter === "overdue_deliveries") return "all" as const;
@@ -76,6 +80,13 @@ export function TodaysPriorities({
   // The whole queue (up to the API's page limit), grouped, then paged here: a group is never
   // split by the server's ordering across pages.
   const work = useDailyWork(branchId, refreshKey, workFilter, WORK_FETCH_SIZE);
+  const workData = useMemo(
+    () =>
+      work.data
+        ? visibleDailyWorkResponse(work.data, mayManage, hasLoadedOnce)
+        : undefined,
+    [hasLoadedOnce, mayManage, work.data],
+  );
 
   const stockListsEnabled =
     Boolean(branchId) && filter !== "overdue_deliveries";
@@ -95,7 +106,7 @@ export function TodaysPriorities({
     stockListsEnabled && !stockLists.loading && !stockLists.error;
 
   const counts = useMemo((): Partial<Record<PriorityFilterKey, PriorityListCount>> => {
-    const w = work.data?.counts;
+    const w = workData?.counts;
     const stockCount = (key: PriorityFilterKey): PriorityListCount | undefined => {
       if (!stockListsEnabled) return undefined;
       if (stockLists.loading && !stockListsReady) return undefined;
@@ -105,7 +116,7 @@ export function TodaysPriorities({
     return {
       all: w?.all,
       approvals: w?.approvals,
-      counter: counterLive || work.data?.counterLive ? w?.counter : undefined,
+      counter: counterLive || workData?.counterLive ? w?.counter : undefined,
       overdue_deliveries: purchaseOrdersFailed
         ? 0
         : priorityListCount(overduePosAll.length),
@@ -124,12 +135,12 @@ export function TodaysPriorities({
     stockLists,
     stockListsEnabled,
     stockListsReady,
-    work.data,
+    workData,
   ]);
 
   const chips = useMemo(() => {
     const base = [...WORK_PRIORITY_CHIPS];
-    if (!counterLive && !work.data?.counterLive) {
+    if (!counterLive && !workData?.counterLive) {
       const withoutCounter = base.filter((c) => c.key !== "counter");
       base.length = 0;
       base.push(...withoutCounter);
@@ -145,7 +156,7 @@ export function TodaysPriorities({
       if (n === "200+") return true;
       return (n ?? 0) > 0;
     });
-  }, [counts, counterLive, showManagerStockChips, work.data?.counterLive]);
+  }, [counts, counterLive, showManagerStockChips, workData?.counterLive]);
 
   useEffect(() => {
     const el = chipsRef.current;
@@ -195,7 +206,7 @@ export function TodaysPriorities({
     work.reload();
   }, [data, filter, forceUnavailable, work]);
 
-  const workRows = work.data?.items ?? [];
+  const workRows = workData?.items ?? [];
   const stockRows = isStockFilter(filter)
     ? stockItemsForFilter(stockLists, filter)
     : [];
@@ -227,7 +238,7 @@ export function TodaysPriorities({
   const showingWork = !isStockFilter(filter) && filter !== "overdue_deliveries";
   // More open work than one read holds: the footer says so rather than pretend it has it all.
   const workCapped =
-    showingWork && Boolean(work.data && work.data.total > workRows.length);
+    showingWork && Boolean(workData && workData.total > workRows.length);
   const clientListCapped = isStockFilter(filter)
     ? stockItemsForFilter(stockLists, filter).length >= PRIORITY_LIST_TAKE
     : filter === "overdue_deliveries" && overduePosAll.length >= PRIORITY_LIST_TAKE;
@@ -294,8 +305,8 @@ export function TodaysPriorities({
     };
   }, [filter, forceUnavailable, purchaseOrdersFailed, stockLists.error, work.error]);
 
-  const subtitle = work.data
-    ? `${work.data.counts.all} open · ${work.data.counts.overdue} late · as of ${asOfLabel(work.data.asOf, work.data.timezone).replace(/^As of /, "")}`
+  const subtitle = workData
+    ? `${workData.counts.all} open · ${workData.counts.overdue} late · as of ${asOfLabel(workData.asOf, workData.timezone).replace(/^As of /, "")}`
     : (data.branchName ?? "");
 
   function rowView(opts: {
@@ -348,8 +359,8 @@ export function TodaysPriorities({
       title: item.title,
       reference: item.reference,
       detail: item.detail,
-      lateness: work.data
-        ? workLateness(item, work.data.timezone, work.data.asOf)
+      lateness: workData
+        ? workLateness(item, workData.timezone, workData.asOf)
         : undefined,
       href: dashboardHref(item.href, posHidden),
       action: item.action,

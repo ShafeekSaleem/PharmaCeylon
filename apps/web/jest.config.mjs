@@ -22,6 +22,8 @@ export default createJestConfig({
   testMatch: ["**/*.spec.tsx", "**/*.spec.ts"],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
+    "^@pharmaceylon/shared/fixtures/(.*)$":
+      "<rootDir>/../../packages/shared/fixtures/$1",
   },
   clearMocks: true,
   // `.next/standalone` contains a copy of package.json, which Jest's module map reads as a
