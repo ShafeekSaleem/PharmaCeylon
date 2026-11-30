@@ -25,7 +25,9 @@ function filterKeysForItem(item: DailyWorkItem): WorkFilter[] {
 export function visibleDailyWorkResponse(
   data: DailyWorkResponse,
   mayManageTenant: boolean,
+  permissionsReady = true,
 ): DailyWorkResponse {
+  if (!permissionsReady) return data;
   if (mayManageTenant) return data;
   const removed = data.items.filter((item) =>
     isSalesRecoveryDailyWorkKind(item.kind),

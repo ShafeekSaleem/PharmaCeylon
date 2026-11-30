@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueueDeepLink } from "../lib/use-queue-deep-link";
 import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
@@ -21,24 +22,16 @@ export default function SalesPaymentRecovery() {
   const { branchId } = useAuth();
   const { read, clearIds } = useSalesRecoveryDeepLink(["attemptId"]);
   const [page, setPage] = useState(1);
-  const [data, setData] = useState({ items: [] as PaymentRecoveryRow[], total: 0 });
+  const [data, setData] = useState({
+    items: [] as PaymentRecoveryRow[],
+    total: 0,
+    loadedPage: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [selected, setSelected] = useState<PaymentRecoveryRow | null>(null);
   const loadGen = useRef(0);
   const prevBranchId = useRef<string | null>(branchId);
-
-  useEffect(() => {
-    if (prevBranchId.current === branchId) return;
-    prevBranchId.current = branchId;
-    loadGen.current += 1;
-    setPage(1);
-    setSelected(null);
-    setData({ items: [], total: 0 });
-    setError(null);
-    setPermissionDenied(false);
-  }, [branchId]);
 
   const reload = useCallback(async () => {
     if (!branchId) return;
@@ -49,7 +42,7 @@ export default function SalesPaymentRecovery() {
     try {
       const next = await fetchPaymentRecovery(page, PAGE_SIZE);
       if (generation !== loadGen.current) return;
-      setData({ items: next.items, total: next.total });
+      setData({ items: next.items, total: next.total, loadedPage: next.page });
     } catch (err) {
       if (generation !== loadGen.current) return;
       if (isSalesQueueForbidden(err)) {
@@ -62,22 +55,35 @@ export default function SalesPaymentRecovery() {
     }
   }, [branchId, page]);
 
+  const deepAttemptId = read("attemptId");
+  const { selected, setSelected, notice, closeDrawer } = useQueueDeepLink({
+    deepId: deepAttemptId,
+    clearIds,
+    items: data.items,
+    total: data.total,
+    page,
+    setPage,
+    itemsPage: data.loadedPage,
+    pageSize: PAGE_SIZE,
+    loading,
+    matchRow: (row, id) => row.attemptId === id,
+  });
+
+  useEffect(() => {
+    if (prevBranchId.current === branchId) return;
+    prevBranchId.current = branchId;
+    loadGen.current += 1;
+    setPage(1);
+    setData({ items: [], total: 0, loadedPage: 0 });
+    setError(null);
+    setPermissionDenied(false);
+    setSelected(null);
+    clearIds();
+  }, [branchId, clearIds, setSelected]);
+
   useEffect(() => {
     void reload();
   }, [reload]);
-
-  const deepAttemptId = read("attemptId");
-
-  useEffect(() => {
-    if (!deepAttemptId || loading) return;
-    const row = data.items.find((item) => item.attemptId === deepAttemptId);
-    if (row) setSelected(row);
-  }, [data.items, deepAttemptId, loading]);
-
-  const closeDrawer = () => {
-    setSelected(null);
-    if (deepAttemptId) clearIds();
-  };
 
   const columns: Column<PaymentRecoveryRow>[] = [
     { key: "terminal", header: "Counter", width: "8rem", render: (row) => row.terminalLabel },
@@ -141,6 +147,11 @@ export default function SalesPaymentRecovery() {
         description="Card payments held at the counter for recovery. Read-only until manager actions ship."
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
+      {notice ? (
+        <p className={css.muted} role="status">
+          {notice}
+        </p>
+      ) : null}
       <div className={css.toolbar}>
         <ActionButton variant="secondary" onClick={() => void reload()} disabled={loading}>
           Refresh

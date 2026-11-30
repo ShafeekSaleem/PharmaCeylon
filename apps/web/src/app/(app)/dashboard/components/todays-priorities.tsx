@@ -68,7 +68,7 @@ export function TodaysPriorities({
   const chipsRef = useRef<HTMLDivElement>(null);
   const [chipsOverflow, setChipsOverflow] = useState(false);
   const posHidden = usePosHidden();
-  const { permissionKeys } = usePermissions();
+  const { permissionKeys, hasLoadedOnce } = usePermissions();
   const mayManage = permissionKeys.includes("tenant.management");
 
   const workFilter = useMemo(() => {
@@ -82,8 +82,10 @@ export function TodaysPriorities({
   const work = useDailyWork(branchId, refreshKey, workFilter, WORK_FETCH_SIZE);
   const workData = useMemo(
     () =>
-      work.data ? visibleDailyWorkResponse(work.data, mayManage) : undefined,
-    [mayManage, work.data],
+      work.data
+        ? visibleDailyWorkResponse(work.data, mayManage, hasLoadedOnce)
+        : undefined,
+    [hasLoadedOnce, mayManage, work.data],
   );
 
   const stockListsEnabled =

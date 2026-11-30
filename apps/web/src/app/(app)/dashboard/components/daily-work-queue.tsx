@@ -113,7 +113,7 @@ export function DailyWorkQueue({
   refreshKey: string | null;
 }) {
   const work = useDailyWork(branchId, refreshKey);
-  const { permissionKeys } = usePermissions();
+  const { permissionKeys, hasLoadedOnce } = usePermissions();
   const mayManage = permissionKeys.includes("tenant.management");
   const copy = ROLE_COPY[role];
   const posHidden = usePosHidden();
@@ -122,7 +122,7 @@ export function DailyWorkQueue({
   const data =
     work.data === null
       ? null
-      : visibleDailyWorkResponse(work.data, mayManage);
+      : visibleDailyWorkResponse(work.data, mayManage, hasLoadedOnce);
   const filters =
     data?.counterLive || work.filter === "counter"
       ? [...FILTERS, COUNTER_FILTER]

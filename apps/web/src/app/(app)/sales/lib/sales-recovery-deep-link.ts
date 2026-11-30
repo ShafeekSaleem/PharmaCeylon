@@ -14,7 +14,20 @@ export function salesRecoveryHrefWithoutIds(
   return query ? `/sales?${query}` : "/sales";
 }
 
-export function useSalesRecoveryDeepLink(keys: readonly string[]) {
+export function salesRecoveryHrefPatched(
+  searchParams: URLSearchParams,
+  patch: Record<string, string | null>,
+): string {
+  const next = new URLSearchParams(searchParams.toString());
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) next.delete(key);
+    else next.set(key, value);
+  }
+  const query = next.toString();
+  return query ? `/sales?${query}` : "/sales";
+}
+
+export function useSalesRecoveryDeepLink(idKeys: readonly string[] = []) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -24,8 +37,15 @@ export function useSalesRecoveryDeepLink(keys: readonly string[]) {
   );
 
   const clearIds = useCallback(() => {
-    router.replace(salesRecoveryHrefWithoutIds(searchParams, keys));
-  }, [keys, router, searchParams]);
+    router.replace(salesRecoveryHrefWithoutIds(searchParams, idKeys));
+  }, [idKeys, router, searchParams]);
 
-  return { read, clearIds, searchParams };
+  const replaceQuery = useCallback(
+    (patch: Record<string, string | null>) => {
+      router.replace(salesRecoveryHrefPatched(searchParams, patch));
+    },
+    [router, searchParams],
+  );
+
+  return { read, clearIds, replaceQuery, searchParams };
 }

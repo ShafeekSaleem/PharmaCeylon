@@ -1,4 +1,6 @@
+import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QUEUE_DEEP_LINK_NOT_FOUND } from "../lib/use-queue-deep-link";
 import { apiJson } from "@/lib/auth-client";
 import { ApiError } from "@/lib/api-error";
 import { SALES_QUEUE_ACCESS_DENIED } from "./sales-queue-access";
@@ -13,11 +15,30 @@ import type {
 
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 
-const mockReplace = jest.fn();
 let mockSearchParams = new URLSearchParams();
+const searchListeners = new Set<() => void>();
+
+function applyHref(href: string) {
+  const query = href.includes("?") ? href.slice(href.indexOf("?") + 1) : "";
+  mockSearchParams = new URLSearchParams(query);
+  searchListeners.forEach((listener) => listener());
+}
+
+const mockReplace = jest.fn((href: string) => applyHref(href));
+
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mockReplace }),
-  useSearchParams: () => mockSearchParams,
+  useSearchParams: () => {
+    const [, setTick] = React.useState(0);
+    React.useEffect(() => {
+      const bump = () => setTick((value) => value + 1);
+      searchListeners.add(bump);
+      return () => {
+        searchListeners.delete(bump);
+      };
+    }, []);
+    return mockSearchParams;
+  },
 }));
 
 let branchId: string | null = "branch-a";
@@ -216,6 +237,32 @@ describe("incident notes queue", () => {
     render(<SalesIncidentNotes />);
     await screen.findByText("Till 1");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByText(QUEUE_DEEP_LINK_NOT_FOUND)).toBeInTheDocument();
+    expect(mockReplace).toHaveBeenCalledWith("/sales?view=incident-notes");
+  });
+
+  it("syncs the Open tab to the URL on the first click during a held deep link", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=incident-notes&recordId=INC-0042&status=held",
+    );
+    jest.mocked(apiJson).mockResolvedValue({
+      items: [incidentRow({ status: "held", heldReason: "payment_uncertain" })],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      asOf: "2026-11-20T12:00:00.000Z",
+    });
+    const view = render(<SalesIncidentNotes />);
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("tab", { name: "Open" }));
+    await waitFor(() =>
+      expect(mockReplace).toHaveBeenCalledWith("/sales?view=incident-notes"),
+    );
+    view.rerender(<SalesIncidentNotes />);
+    expect(screen.getByRole("tab", { name: "Open" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("clears the drawer and ignores stale responses when the branch changes", async () => {
@@ -250,7 +297,9 @@ describe("incident notes queue", () => {
       });
     });
 
-    expect(await screen.findByText("Till B")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText("Till B")).toBeInTheDocument(),
+    );
     expect(screen.queryByText("Till stale")).not.toBeInTheDocument();
   });
 });
@@ -323,6 +372,58 @@ describe("collected money queue", () => {
     expect(screen.getByText("Card")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Ruwan Jayasuriya"));
     await waitFor(() => expect(screen.getByText("Receipt number")).toBeInTheDocument());
+  });
+
+  it("opens from paymentId on a later page", async () => {
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const params = new URLSearchParams(String(path).split("?")[1]);
+      const page = Number(params.get("page") ?? "1");
+      if (page === 1) {
+        return Promise.resolve({
+          items: Array.from({ length: 25 }, (_, i) =>
+            moneyRow({ id: `fill-${i}`, staffName: `Staff ${i}` }),
+          ),
+          total: 26,
+          page: 1,
+          pageSize: 25,
+          asOf: "",
+        });
+      }
+      return Promise.resolve({
+        items: [moneyRow({ id: "money-26", staffName: "Target staff" })],
+        total: 26,
+        page: 2,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    mockSearchParams = new URLSearchParams(
+      "view=unresolved-money&paymentId=money-26",
+    );
+    render(<SalesCollectedMoney />);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Target staff")).toBeInTheDocument();
+    const pages = jest
+      .mocked(apiJson)
+      .mock.calls.map(([path]) => new URLSearchParams(String(path).split("?")[1]).get("page"));
+    expect(pages).toContain("2");
+  });
+
+  it("shows a notice when paymentId is not in the queue", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=unresolved-money&paymentId=missing-payment",
+    );
+    jest.mocked(apiJson).mockResolvedValue({
+      items: [moneyRow()],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      asOf: "",
+    });
+    render(<SalesCollectedMoney />);
+    await screen.findByText("Ruwan Jayasuriya");
+    expect(await screen.findByText(QUEUE_DEEP_LINK_NOT_FOUND)).toBeInTheDocument();
+    expect(mockReplace).toHaveBeenCalledWith("/sales?view=unresolved-money");
   });
 
   it("opens from paymentId deep link", async () => {

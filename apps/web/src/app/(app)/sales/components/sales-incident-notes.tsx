@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueueDeepLink } from "../lib/use-queue-deep-link";
 import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
@@ -24,7 +25,8 @@ const STATUS_TABS: { value: IncidentNotesQueueStatus; label: string }[] = [
 
 export default function SalesIncidentNotes() {
   const { branchId } = useAuth();
-  const { read, clearIds, searchParams } = useSalesRecoveryDeepLink(["recordId"]);
+  const { read, clearIds, replaceQuery, searchParams } =
+    useSalesRecoveryDeepLink(["recordId"]);
   const [status, setStatus] = useState<IncidentNotesQueueStatus>(() =>
     searchParams.get("status") === "held" ? "held" : "open",
   );
@@ -32,25 +34,14 @@ export default function SalesIncidentNotes() {
   const [data, setData] = useState({
     items: [] as SaleIncidentNoteRow[],
     total: 0,
+    loadedPage: 0,
     asOf: "",
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [selected, setSelected] = useState<SaleIncidentNoteRow | null>(null);
   const loadGen = useRef(0);
   const prevBranchId = useRef<string | null>(branchId);
-
-  useEffect(() => {
-    if (prevBranchId.current === branchId) return;
-    prevBranchId.current = branchId;
-    loadGen.current += 1;
-    setPage(1);
-    setSelected(null);
-    setData({ items: [], total: 0, asOf: "" });
-    setError(null);
-    setPermissionDenied(false);
-  }, [branchId]);
 
   const reload = useCallback(async () => {
     if (!branchId) return;
@@ -61,7 +52,12 @@ export default function SalesIncidentNotes() {
     try {
       const next = await fetchIncidentNotes(page, PAGE_SIZE, status, "recordedAt");
       if (generation !== loadGen.current) return;
-      setData({ items: next.items, total: next.total, asOf: next.asOf });
+      setData({
+        items: next.items,
+        total: next.total,
+        loadedPage: next.page,
+        asOf: next.asOf,
+      });
     } catch (err) {
       if (generation !== loadGen.current) return;
       if (isSalesQueueForbidden(err)) {
@@ -74,32 +70,44 @@ export default function SalesIncidentNotes() {
     }
   }, [branchId, page, status]);
 
+  const deepRecordId = read("recordId");
+  const { selected, setSelected, notice, closeDrawer } = useQueueDeepLink({
+    deepId: deepRecordId,
+    clearIds,
+    items: data.items,
+    total: data.total,
+    page,
+    setPage,
+    itemsPage: data.loadedPage,
+    pageSize: PAGE_SIZE,
+    loading,
+    matchRow: (row, id) => row.recordId === id,
+  });
+
+  useEffect(() => {
+    if (prevBranchId.current === branchId) return;
+    prevBranchId.current = branchId;
+    loadGen.current += 1;
+    setPage(1);
+    setData({ items: [], total: 0, loadedPage: 0, asOf: "" });
+    setError(null);
+    setPermissionDenied(false);
+    setSelected(null);
+    clearIds();
+  }, [branchId, clearIds, setSelected]);
+
   useEffect(() => {
     void reload();
   }, [reload]);
-
-  useEffect(() => {
-    if (searchParams.get("status") === "held") setStatus("held");
-  }, [searchParams]);
-
-  const deepRecordId = read("recordId");
-
-  useEffect(() => {
-    if (!deepRecordId || loading) return;
-    const row = data.items.find((item) => item.recordId === deepRecordId);
-    if (row) setSelected(row);
-  }, [data.items, deepRecordId, loading]);
-
-  const closeDrawer = () => {
-    setSelected(null);
-    if (deepRecordId) clearIds();
-  };
 
   const onStatusChange = (next: IncidentNotesQueueStatus) => {
     setStatus(next);
     setPage(1);
     setSelected(null);
-    if (deepRecordId) clearIds();
+    replaceQuery({
+      recordId: null,
+      status: next === "held" ? "held" : null,
+    });
   };
 
   const columns: Column<SaleIncidentNoteRow>[] = [
@@ -160,6 +168,11 @@ export default function SalesIncidentNotes() {
         description="Incident notes recorded at the counter that still need a back-office look. Read-only until recovery actions ship."
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
+      {notice ? (
+        <p className={css.muted} role="status">
+          {notice}
+        </p>
+      ) : null}
       <div className={css.toolbar}>
         <div className={css.queueStatusToggle}>
           <SegmentedTabs
