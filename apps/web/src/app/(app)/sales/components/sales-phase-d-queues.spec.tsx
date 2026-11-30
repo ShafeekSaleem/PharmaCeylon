@@ -13,6 +13,13 @@ import type {
 
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 
+const mockReplace = jest.fn();
+let mockSearchParams = new URLSearchParams();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: mockReplace }),
+  useSearchParams: () => mockSearchParams,
+}));
+
 let branchId: string | null = "branch-a";
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId }) }));
 
@@ -86,6 +93,8 @@ function incidentCalls(): URLSearchParams[] {
 
 beforeEach(() => {
   branchId = "branch-a";
+  mockSearchParams = new URLSearchParams();
+  mockReplace.mockReset();
   jest.mocked(apiJson).mockReset();
 });
 
@@ -171,6 +180,44 @@ describe("incident notes queue", () => {
     expect(await screen.findByText("No incident notes to review")).toBeInTheDocument();
   });
 
+  it("opens from recordId deep link and selects held when status=held", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=incident-notes&recordId=INC-0042&status=held",
+    );
+    jest.mocked(apiJson).mockResolvedValue({
+      items: [incidentRow({ status: "held", heldReason: "payment_uncertain" })],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      asOf: "2026-11-20T12:00:00.000Z",
+    });
+    render(<SalesIncidentNotes />);
+  const heldCalls = () =>
+    incidentCalls().filter((p) => p.get("status") === "held");
+    await waitFor(() => expect(heldCalls().length).toBeGreaterThan(0));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Incident INC-0042/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(mockReplace).toHaveBeenCalledWith("/sales?view=incident-notes&status=held");
+  });
+
+  it("falls back calmly when recordId is unknown", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=incident-notes&recordId=missing-id",
+    );
+    jest.mocked(apiJson).mockResolvedValue({
+      items: [incidentRow()],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      asOf: "2026-11-20T12:00:00.000Z",
+    });
+    render(<SalesIncidentNotes />);
+    await screen.findByText("Till 1");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("clears the drawer and ignores stale responses when the branch changes", async () => {
     let resolveBranchA: (value: unknown) => void = () => {};
     jest.mocked(apiJson).mockImplementationOnce(
@@ -226,6 +273,23 @@ describe("payment recovery queue", () => {
     expect(within(dialog).getByText("Approved, amount mismatch")).toBeInTheDocument();
   });
 
+  it("opens from attemptId deep link", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=payment-recovery&attemptId=att-1",
+    );
+    jest.mocked(apiJson).mockResolvedValue({
+      items: [paymentRow()],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      asOf: "",
+    });
+    render(<SalesPaymentRecovery />);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(mockReplace).toHaveBeenCalledWith("/sales?view=payment-recovery");
+  });
+
   it("resets when the branch changes", async () => {
     jest.mocked(apiJson).mockResolvedValue({
       items: [paymentRow()],
@@ -259,6 +323,26 @@ describe("collected money queue", () => {
     expect(screen.getByText("Card")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Ruwan Jayasuriya"));
     await waitFor(() => expect(screen.getByText("Receipt number")).toBeInTheDocument());
+  });
+
+  it("opens from paymentId deep link", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=unresolved-money&paymentId=money-1",
+    );
+    jest.mocked(apiJson).mockResolvedValue({
+      items: [moneyRow()],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      asOf: "",
+    });
+    render(<SalesCollectedMoney />);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(within(dialog).getByText("Receipt number")).toBeInTheDocument(),
+    );
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(mockReplace).toHaveBeenCalledWith("/sales?view=unresolved-money");
   });
 
   it("resets when the branch changes", async () => {

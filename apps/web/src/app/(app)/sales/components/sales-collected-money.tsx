@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import { Alert } from "@/components/alert";
 import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
@@ -17,6 +18,7 @@ const PAGE_SIZE = 25;
 
 export default function SalesCollectedMoney() {
   const { branchId } = useAuth();
+  const { read, clearIds } = useSalesRecoveryDeepLink(["paymentId"]);
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ items: [] as CollectedMoneyRow[], total: 0 });
   const [loading, setLoading] = useState(true);
@@ -62,6 +64,19 @@ export default function SalesCollectedMoney() {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const deepPaymentId = read("paymentId");
+
+  useEffect(() => {
+    if (!deepPaymentId || loading) return;
+    const row = data.items.find((item) => item.id === deepPaymentId);
+    if (row) setSelected(row);
+  }, [data.items, deepPaymentId, loading]);
+
+  const closeDrawer = () => {
+    setSelected(null);
+    if (deepPaymentId) clearIds();
+  };
 
   const columns: Column<CollectedMoneyRow>[] = [
     {
@@ -149,7 +164,7 @@ export default function SalesCollectedMoney() {
       <SalesReadOnlyDrawer
         open={!!selected}
         title="Unresolved collected money"
-        onClose={() => setSelected(null)}
+        onClose={closeDrawer}
       >
         {selected ? (
           <dl className={css.facts}>

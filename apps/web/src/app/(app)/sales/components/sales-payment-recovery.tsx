@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
 import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
@@ -18,6 +19,7 @@ const PAGE_SIZE = 25;
 
 export default function SalesPaymentRecovery() {
   const { branchId } = useAuth();
+  const { read, clearIds } = useSalesRecoveryDeepLink(["attemptId"]);
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ items: [] as PaymentRecoveryRow[], total: 0 });
   const [loading, setLoading] = useState(true);
@@ -63,6 +65,19 @@ export default function SalesPaymentRecovery() {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const deepAttemptId = read("attemptId");
+
+  useEffect(() => {
+    if (!deepAttemptId || loading) return;
+    const row = data.items.find((item) => item.attemptId === deepAttemptId);
+    if (row) setSelected(row);
+  }, [data.items, deepAttemptId, loading]);
+
+  const closeDrawer = () => {
+    setSelected(null);
+    if (deepAttemptId) clearIds();
+  };
 
   const columns: Column<PaymentRecoveryRow>[] = [
     { key: "terminal", header: "Counter", width: "8rem", render: (row) => row.terminalLabel },
@@ -151,7 +166,7 @@ export default function SalesPaymentRecovery() {
       <SalesReadOnlyDrawer
         open={!!selected}
         title={selected ? `Payment recovery` : "Payment recovery"}
-        onClose={() => setSelected(null)}
+        onClose={closeDrawer}
       >
         {selected ? (
           <dl className={css.facts}>

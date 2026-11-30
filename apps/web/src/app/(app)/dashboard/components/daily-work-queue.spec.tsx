@@ -3,9 +3,11 @@ import { DailyWorkQueue, workTiming } from "./daily-work-queue";
 import { PosHiddenContext } from "../lib/pos-links";
 import { useDailyWork } from "../hooks/use-daily-work";
 import type { DailyWorkItem } from "@pharmaceylon/shared";
+import recoveryFixtures from "@pharmaceylon/shared/fixtures/daily-work-items-w11-sales-recovery.json";
 
+const mockPermissions = jest.fn(() => ({ permissionKeys: ["sales.pos_use"] }));
 jest.mock("@/lib/permissions", () => ({
-  usePermissions: () => ({ permissionKeys: ["sales.pos_use"] }),
+  usePermissions: () => mockPermissions(),
 }));
 jest.mock("../hooks/use-daily-work", () => ({ useDailyWork: jest.fn() }));
 const mockedWork = jest.mocked(useDailyWork);
@@ -125,6 +127,53 @@ it("marks counter work and offers the counter filter at a live branch, without /
     "/inventory?heldAdjustment=1",
   );
   expect(container.querySelector('a[href^="/pos"]')).toBeNull();
+});
+
+describe("W11 sales recovery tasks", () => {
+  const recovery = recoveryFixtures as DailyWorkItem[];
+
+  beforeEach(() => {
+    mockedWork.mockReturnValue({
+      ...base,
+      data: {
+        items: recovery,
+        total: recovery.length,
+        page: 1,
+        pageSize: 6,
+        counts: { all: 3, mine: 0, overdue: 0, approvals: 0, counter: 0 },
+        categories: { counter: 3 },
+        asOf: "2026-11-20T12:00:00.000Z",
+        timezone: "Asia/Colombo",
+        branchName: "Main",
+        counterLive: false,
+      },
+    });
+  });
+
+  it("renders rows and deep links for managers", () => {
+    mockPermissions.mockReturnValue({ permissionKeys: ["tenant.management"] });
+    render(<DailyWorkQueue role="manager" branchId="branch" refreshKey={null} />);
+    expect(screen.getAllByText("Review incident note").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Review card payment recovery").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Resolve collected card money").length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("link", {
+        name: "Open in Sales: 00000000-0000-4000-8000-0000000000a1",
+      }),
+    ).toHaveAttribute(
+      "href",
+      "/sales?view=incident-notes&recordId=00000000-0000-4000-8000-0000000000a1",
+    );
+    expect(screen.getByRole("button", { name: /All work/ })).toHaveTextContent("3");
+  });
+
+  it("hides recovery work from cashiers", () => {
+    mockPermissions.mockReturnValue({ permissionKeys: ["sales.pos_use"] });
+    render(<DailyWorkQueue role="cashier" branchId="branch" refreshKey={null} />);
+    expect(screen.queryByText("Review incident note")).not.toBeInTheDocument();
+    expect(screen.getByText(/You.re up to date/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /All work/ })).toHaveTextContent("0");
+  });
 });
 
 it("keeps the counter filter away at a not-live branch", () => {

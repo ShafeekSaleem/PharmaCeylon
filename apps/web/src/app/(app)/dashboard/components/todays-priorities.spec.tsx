@@ -5,6 +5,14 @@ import { usePriorityStock } from "../hooks/use-priority-stock";
 import { WORK_FETCH_SIZE, WORK_PAGE_SIZE } from "../lib/fixed-layout";
 import { PRIORITY_LIST_TAKE } from "../lib/priority-list-count";
 import type { DailyWorkItem } from "@pharmaceylon/shared";
+import recoveryFixtures from "@pharmaceylon/shared/fixtures/daily-work-items-w11-sales-recovery.json";
+
+const mockPermissions = jest.fn(() => ({
+  permissionKeys: ["tenant.management"],
+}));
+jest.mock("@/lib/permissions", () => ({
+  usePermissions: () => mockPermissions(),
+}));
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import type { BatchRow, StockRow } from "@/app/(app)/inventory/types";
 import type { PurchaseOrderListItem } from "@/app/(app)/purchasing/types";
@@ -482,6 +490,46 @@ it("groups the whole queue before paging, so a decision on the source's page 2 s
   expect(headings()).toEqual(["Receiving and dispatch"]);
   expect(screen.getByText("PO-107")).toBeInTheDocument();
   expect(screen.getByText("9–10 of 10 tasks")).toBeInTheDocument();
+});
+
+it("shows sales recovery work for managers with correct links", () => {
+  const recovery = recoveryFixtures as DailyWorkItem[];
+  mockPermissions.mockReturnValue({ permissionKeys: ["tenant.management"] });
+  mockedWork.mockReturnValue({
+    ...workBase,
+    data: {
+      ...workBase.data!,
+      items: recovery,
+      total: recovery.length,
+      counts: { all: 3, mine: 0, approvals: 0, overdue: 0, counter: 0 },
+      categories: { counter: 3 },
+    },
+  });
+  render(<TodaysPriorities data={dataBase} refreshKey={null} />);
+  expect(screen.getByText("Review card payment recovery")).toBeInTheDocument();
+  const links = screen.getAllByRole("link", { name: "Open in Sales" });
+  expect(
+    links.some((link) =>
+      link.getAttribute("href")?.includes("payment-recovery&attemptId="),
+    ),
+  ).toBe(true);
+});
+
+it("hides sales recovery rows from non-managers", () => {
+  const recovery = recoveryFixtures as DailyWorkItem[];
+  mockPermissions.mockReturnValue({ permissionKeys: ["sales.pos_use"] });
+  mockedWork.mockReturnValue({
+    ...workBase,
+    data: {
+      ...workBase.data!,
+      items: recovery,
+      total: recovery.length,
+      counts: { all: 3, mine: 0, approvals: 0, overdue: 0, counter: 0 },
+    },
+  });
+  render(<TodaysPriorities data={dataBase} refreshKey={null} />);
+  expect(screen.queryByText("Review incident note")).not.toBeInTheDocument();
+  expect(screen.getByText(/0 open/)).toBeInTheDocument();
 });
 
 it("says when the queue holds more than one read could fetch", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
 import { ActionButton, DataTable, PageHeader, SegmentedTabs, type Column } from "@/components/ui";
@@ -23,7 +24,10 @@ const STATUS_TABS: { value: IncidentNotesQueueStatus; label: string }[] = [
 
 export default function SalesIncidentNotes() {
   const { branchId } = useAuth();
-  const [status, setStatus] = useState<IncidentNotesQueueStatus>("open");
+  const { read, clearIds, searchParams } = useSalesRecoveryDeepLink(["recordId"]);
+  const [status, setStatus] = useState<IncidentNotesQueueStatus>(() =>
+    searchParams.get("status") === "held" ? "held" : "open",
+  );
   const [page, setPage] = useState(1);
   const [data, setData] = useState({
     items: [] as SaleIncidentNoteRow[],
@@ -74,10 +78,28 @@ export default function SalesIncidentNotes() {
     void reload();
   }, [reload]);
 
+  useEffect(() => {
+    if (searchParams.get("status") === "held") setStatus("held");
+  }, [searchParams]);
+
+  const deepRecordId = read("recordId");
+
+  useEffect(() => {
+    if (!deepRecordId || loading) return;
+    const row = data.items.find((item) => item.recordId === deepRecordId);
+    if (row) setSelected(row);
+  }, [data.items, deepRecordId, loading]);
+
+  const closeDrawer = () => {
+    setSelected(null);
+    if (deepRecordId) clearIds();
+  };
+
   const onStatusChange = (next: IncidentNotesQueueStatus) => {
     setStatus(next);
     setPage(1);
     setSelected(null);
+    if (deepRecordId) clearIds();
   };
 
   const columns: Column<SaleIncidentNoteRow>[] = [
@@ -171,7 +193,7 @@ export default function SalesIncidentNotes() {
       <SalesReadOnlyDrawer
         open={!!selected}
         title={selected ? `Incident ${selected.recordId}` : "Incident note"}
-        onClose={() => setSelected(null)}
+        onClose={closeDrawer}
       >
         {selected ? (
           <dl className={css.facts}>

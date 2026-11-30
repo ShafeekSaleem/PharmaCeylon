@@ -9,6 +9,7 @@ import type {
 import { IconChevronRight, IconCheck, IconRefresh } from "@/components/icons";
 import { usePermissions } from "@/lib/permissions";
 import { useDailyWork } from "../hooks/use-daily-work";
+import { visibleDailyWorkResponse } from "../lib/daily-work-visibility";
 import type { DashboardRole } from "../lib/dashboard-role";
 import { dashboardHref, usePosHidden } from "../lib/pos-links";
 import { asOfLabel } from "../widgets/counter-waiting";
@@ -113,10 +114,15 @@ export function DailyWorkQueue({
 }) {
   const work = useDailyWork(branchId, refreshKey);
   const { permissionKeys } = usePermissions();
+  const mayManage = permissionKeys.includes("tenant.management");
   const copy = ROLE_COPY[role];
   const posHidden = usePosHidden();
   const headerHref = dashboardHref(copy.href, posHidden);
-  const { data, error, loading } = work;
+  const { error, loading } = work;
+  const data =
+    work.data === null
+      ? null
+      : visibleDailyWorkResponse(work.data, mayManage);
   const filters =
     data?.counterLive || work.filter === "counter"
       ? [...FILTERS, COUNTER_FILTER]
