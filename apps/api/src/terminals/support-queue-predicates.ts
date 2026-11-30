@@ -35,6 +35,16 @@ export function paymentRecoveryWhere(
   };
 }
 
+type IncidentNoteTabVisibility = Pick<Prisma.OfflineSupportRecordWhereInput, "status"> &
+  Partial<Pick<Prisma.OfflineSupportRecordWhereInput, "heldReason">>;
+
+/** Per-tab visibility predicate (no tenant/branch/kind) — single source for list and by-id. */
+export function incidentNoteTabVisibility(status: "accepted" | "held"): IncidentNoteTabVisibility {
+  return status === "held"
+    ? { status: "held", heldReason: { in: [...SUPPORT_MANAGER_HELD_REASONS] } }
+    : { status: "accepted" };
+}
+
 export function incidentNotesWhere(
   tenantId: string,
   branchId: string,
@@ -44,19 +54,13 @@ export function incidentNotesWhere(
     tenantId,
     branchId,
     kind: "sale_incident",
-    status,
-    ...(status === "held"
-      ? { heldReason: { in: [...SUPPORT_MANAGER_HELD_REASONS] } }
-      : {}),
+    ...incidentNoteTabVisibility(status),
   };
 }
 
 /** Open-tab or held-tab visibility — union of both `incidentNotesWhere` tab predicates. */
 export function incidentNoteQueueVisibilityOr(): Prisma.OfflineSupportRecordWhereInput[] {
-  return [
-    { status: "accepted" },
-    { status: "held", heldReason: { in: [...SUPPORT_MANAGER_HELD_REASONS] } },
-  ];
+  return [incidentNoteTabVisibility("accepted"), incidentNoteTabVisibility("held")];
 }
 
 export function incidentNoteByRecordIdWhere(
