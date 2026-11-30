@@ -879,7 +879,7 @@ describe("daily work sales recovery (W11 #145)", () => {
   });
 
   it("retires tasks when the domain row leaves the queue and deep-links Sales tabs", async () => {
-    const attemptId = mainPaymentAttemptIds[0];
+    const attemptId = await seedHeldCardAttempt(main);
     const before = await dailyWork().get(ownerOn(main), main.fx.mainBranchId, {
       kind: "payment_recovery.review",
       filter: "all",
@@ -915,7 +915,7 @@ describe("daily work sales recovery (W11 #145)", () => {
     const owner = ownerOn(main);
     const branchId = main.fx.mainBranchId;
     const notificationService = notify();
-    const attemptId = mainPaymentAttemptIds[1];
+    const attemptId = await seedHeldCardAttempt(main);
     const key = `operational:${branchId}:work:payment_recovery:${attemptId}:payment_recovery.review`;
     await notificationService.list(owner, branchId, { status: "all", take: 100 });
     const created = await prisma.notification.findMany({
@@ -1262,23 +1262,22 @@ describe("sales recovery fetch by id (W11 #145)", () => {
   });
 
   it("returns payment recovery rows matching the list item shape", async () => {
-    const attemptId = await seedHeldCardAttempt(main);
+    const isolated = await counter({ main: 5 });
+    const attemptId = await seedHeldCardAttempt(isolated);
+    const owner = ownerOn(isolated);
+    const branchId = isolated.fx.mainBranchId;
     let fromList:
       | Awaited<ReturnType<SalesQueuesService["paymentRecovery"]>>["items"][number]
       | undefined;
     for (let page = 1; page <= 6 && !fromList; page++) {
-      const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {
+      const list = await queues.paymentRecovery(owner, branchId, {
         page,
         pageSize: 100,
       });
       fromList = list.items.find((row) => row.attemptId === attemptId);
     }
     expect(fromList).toBeDefined();
-    const one = await queues.paymentRecoveryByAttemptId(
-      ownerOn(main),
-      main.fx.mainBranchId,
-      attemptId,
-    );
+    const one = await queues.paymentRecoveryByAttemptId(owner, branchId, attemptId);
     expect(one).toEqual(fromList);
   });
 
@@ -1341,6 +1340,10 @@ describe("sales recovery fetch by id (W11 #145)", () => {
     await expect(
       queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, recordId),
     ).rejects.toBeInstanceOf(NotFoundException);
+    const openList = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, {
+      status: "held",
+    });
+    expect(openList.items.some((row) => row.recordId === recordId)).toBe(false);
   });
 
   it("returns 404 for a rejected incident note", async () => {
@@ -1390,39 +1393,34 @@ describe("sales recovery fetch by id (W11 #145)", () => {
   it(
     "honours the payment-recovery 500-row cap on by-id (500th 200, 501st 404)",
     async () => {
-    const heldCount = await prisma.offlineSupportRecord.count({
-      where: paymentRecoveryWhere(main.fx.tenantId, main.fx.mainBranchId),
-    });
-    const extra = Math.max(0, 501 - heldCount);
-    if (extra > 0) await seedBulkHeldCardAttempts(main, extra);
-    const rows = await prisma.offlineSupportRecord.findMany({
-      where: paymentRecoveryWhere(main.fx.tenantId, main.fx.mainBranchId),
-      orderBy: { receivedAt: "desc" },
-      select: { attemptId: true },
-    });
-    expect(rows.length).toBeGreaterThanOrEqual(501);
-    const attemptInWindow = rows[499]!.attemptId!;
-    const attemptBeyondCap = rows[500]!.attemptId!;
-    let fromList:
-      | Awaited<ReturnType<SalesQueuesService["paymentRecovery"]>>["items"][number]
-      | undefined;
-    for (let page = 1; page <= 6 && !fromList; page++) {
-      const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {
-        page,
-        pageSize: 100,
+      const capCounter = await counter({ main: 5 });
+      const owner = ownerOn(capCounter);
+      const { tenantId, mainBranchId: branchId } = capCounter.fx;
+      await seedBulkHeldCardAttempts(capCounter, 501);
+      const rows = await prisma.offlineSupportRecord.findMany({
+        where: paymentRecoveryWhere(tenantId, branchId),
+        orderBy: { receivedAt: "desc" },
+        select: { attemptId: true },
       });
-      fromList = list.items.find((row) => row.attemptId === attemptInWindow);
-    }
-    expect(fromList).toBeDefined();
-    const one = await queues.paymentRecoveryByAttemptId(
-      ownerOn(main),
-      main.fx.mainBranchId,
-      attemptInWindow,
-    );
-    expect(one).toEqual(fromList);
-    await expect(
-      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptBeyondCap),
-    ).rejects.toBeInstanceOf(NotFoundException);
+      expect(rows.length).toBeGreaterThanOrEqual(501);
+      const attemptInWindow = rows[499]!.attemptId!;
+      const attemptBeyondCap = rows[500]!.attemptId!;
+      let fromList:
+        | Awaited<ReturnType<SalesQueuesService["paymentRecovery"]>>["items"][number]
+        | undefined;
+      for (let page = 1; page <= 6 && !fromList; page++) {
+        const list = await queues.paymentRecovery(owner, branchId, {
+          page,
+          pageSize: 100,
+        });
+        fromList = list.items.find((row) => row.attemptId === attemptInWindow);
+      }
+      expect(fromList).toBeDefined();
+      const one = await queues.paymentRecoveryByAttemptId(owner, branchId, attemptInWindow);
+      expect(one).toEqual(fromList);
+      await expect(
+        queues.paymentRecoveryByAttemptId(owner, branchId, attemptBeyondCap),
+      ).rejects.toBeInstanceOf(NotFoundException);
     },
     120_000,
   );
@@ -1442,18 +1440,23 @@ describe("sales recovery fetch by id (W11 #145)", () => {
   });
 
   it("returns 404 for payment recovery when the attempt is no longer held", async () => {
-    const attemptId = await seedHeldCardAttempt(main);
+    const isolated = await counter({ main: 5 });
+    const attemptId = await seedHeldCardAttempt(isolated);
     await prisma.offlineSupportRecord.updateMany({
       where: {
-        tenantId: main.fx.tenantId,
-        branchId: main.fx.mainBranchId,
+        tenantId: isolated.fx.tenantId,
+        branchId: isolated.fx.mainBranchId,
         attemptId,
         status: "held",
       },
       data: { status: "accepted", heldReason: null, verifiedAt: new Date() },
     });
     await expect(
-      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptId),
+      queues.paymentRecoveryByAttemptId(
+        ownerOn(isolated),
+        isolated.fx.mainBranchId,
+        attemptId,
+      ),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
