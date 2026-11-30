@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ExecutionContext, ForbiddenException } from "@nestjs/common";
+import { ExecutionContext, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { DesktopPosRollout, PaymentMethod, RoleName } from "@prisma/client";
 import type { ExternalCardAttemptRecord, OfflineSaleIncident, TerminalIdentity } from "@pharmaceylon/shared";
@@ -594,6 +594,80 @@ describe("sales phase D queues (Postgres)", () => {
       ForbiddenException,
     );
     denyBranchViaTenantGuard(ownerOn(main), otherTenant.fx.mainBranchId);
+  });
+});
+
+describe("sales recovery fetch by id (W11 #145)", () => {
+  it("returns incident notes matching the list item shape", async () => {
+    const list = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, {});
+    const fromList = list.items.find((row) => row.recordId === mainAcceptedIncidentRecordId);
+    expect(fromList).toBeDefined();
+    const one = await queues.incidentNoteByRecordId(
+      ownerOn(main),
+      main.fx.mainBranchId,
+      mainAcceptedIncidentRecordId,
+    );
+    expect(one).toEqual(fromList);
+  });
+
+  it("scopes incident-note fetch by tenant and branch", async () => {
+    await expect(
+      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, otherTenantAcceptedIncidentRecordId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, hiddenBranchIncidentRecordId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, randomUUID()),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("returns payment recovery rows matching the list item shape", async () => {
+    const attemptId = mainPaymentAttemptIds[0]!;
+    const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {});
+    const fromList = list.items.find((row) => row.attemptId === attemptId);
+    expect(fromList).toBeDefined();
+    const one = await queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptId);
+    expect(one).toEqual(fromList);
+  });
+
+  it("scopes payment-recovery fetch by tenant, branch, and queue visibility", async () => {
+    await expect(
+      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, otherTenantPaymentAttemptId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, hiddenBranchPaymentAttemptId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, randomUUID()),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("returns collected-money rows matching the list item shape", async () => {
+    const paymentId = mainCollectedPaymentIds[0]!;
+    const list = await queues.collectedMoney(ownerOn(main), main.fx.mainBranchId, {});
+    const fromList = list.items.find((row) => row.id === paymentId);
+    expect(fromList).toBeDefined();
+    const one = await queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, paymentId);
+    expect(one).toEqual(fromList);
+  });
+
+  it("scopes collected-money fetch by tenant and branch", async () => {
+    await expect(
+      queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, otherTenantCollectedPaymentId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, hiddenBranchCollectedPaymentId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, randomUUID()),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("denies fetch-by-id for cashiers", async () => {
+    await expect(
+      guardPermission(cashierOn(main), main.fx.mainBranchId),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
 

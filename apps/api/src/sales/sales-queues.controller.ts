@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from "@nestjs/common";
+import { Controller, Get, Param, ParseUUIDPipe, Query } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
@@ -31,6 +31,19 @@ export class SalesQueuesController {
     return this.queues.incidentNotes(user, branchId, query);
   }
 
+  @ApiOperation({
+    summary: "One incident note when it would appear on the open or held recovery tab",
+  })
+  @RequirePermission("tenant.management")
+  @Get("incident-notes/:recordId")
+  incidentNoteByRecordId(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("recordId", ParseUUIDPipe) recordId: string,
+  ) {
+    return this.queues.incidentNoteByRecordId(user, branchId, recordId);
+  }
+
   @ApiOperation({ summary: "Held card payment recovery items at this branch" })
   @RequirePermission("tenant.management")
   @Get("payment-recovery")
@@ -42,6 +55,19 @@ export class SalesQueuesController {
     return this.queues.paymentRecovery(user, branchId, query);
   }
 
+  @ApiOperation({
+    summary: "One payment recovery attempt when it would appear in the branch queue",
+  })
+  @RequirePermission("tenant.management")
+  @Get("payment-recovery/:attemptId")
+  paymentRecoveryByAttemptId(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("attemptId", ParseUUIDPipe) attemptId: string,
+  ) {
+    return this.queues.paymentRecoveryByAttemptId(user, branchId, attemptId);
+  }
+
   @ApiOperation({ summary: "Collected card money not tied to a completed sale (unresolved)" })
   @RequirePermission("tenant.management")
   @Get("collected-money")
@@ -51,5 +77,16 @@ export class SalesQueuesController {
     @Query() query: ListCollectedMoneyQueryDto,
   ) {
     return this.queues.collectedMoney(user, branchId, query);
+  }
+
+  @ApiOperation({ summary: "One collected-not-sold payment row at this branch" })
+  @RequirePermission("tenant.management")
+  @Get("collected-money/:paymentId")
+  collectedMoneyByPaymentId(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("paymentId", ParseUUIDPipe) paymentId: string,
+  ) {
+    return this.queues.collectedMoneyByPaymentId(user, branchId, paymentId);
   }
 }

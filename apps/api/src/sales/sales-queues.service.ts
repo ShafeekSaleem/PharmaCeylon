@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { OfflineJournalCommand, OfflineSaleCommand } from "@pharmaceylon/shared";
 import { PrismaService } from "../prisma/prisma.service";
@@ -7,6 +7,7 @@ import { SUPPORT_HELD_REASONS } from "../terminals/journal/support-evidence";
 import {
   incidentNotesWhere,
   paymentRecoveryWhere,
+  SUPPORT_MANAGER_HELD_REASONS,
 } from "../terminals/support-queue-predicates";
 import type {
   ListCollectedMoneyQueryDto,
@@ -140,37 +141,115 @@ export class SalesQueuesService {
     }
     const now = new Date().toISOString();
     return {
-      items: rows.map((row) => {
-        const { terminalLabel, registerLabel } = this.labelPack(labels, row.terminalId);
-        const sale = row.saleCommandId ? saleByCommand.get(row.saleCommandId) ?? null : null;
-        return {
-          id: row.id,
-          recordId: row.recordId,
-          branchId,
-          terminalId: row.terminalId,
-          terminalLabel,
-          registerLabel,
-          status: row.status,
-          heldReason: row.heldReason,
-          incidentCategory: row.incidentCategory ?? "",
-          description: row.description ?? "",
-          recordedAt: row.recordedAt.toISOString(),
-          receivedAt: row.receivedAt.toISOString(),
-          recordedBy: row.recordedByUserId
-            ? {
-                id: row.recordedByUserId,
-                fullName: peopleById.get(row.recordedByUserId) ?? "Unknown",
-              }
-            : null,
-          sale: sale ? { id: sale.id, invoiceNo: sale.invoiceNo } : null,
-          offlineCommandId: row.saleCommandId,
-          href: sale ? `/sales/history/${sale.id}` : null,
-        };
-      }),
+      items: rows.map((row) =>
+        this.mapIncidentNoteRow(row, branchId, labels, peopleById, saleByCommand),
+      ),
       total,
       page,
       pageSize,
       asOf: now,
+    };
+  }
+
+  /** Union of open (`accepted`) and held (manager `heldReason`) queue predicates — same visibility as the tabs together. */
+  async incidentNoteByRecordId(user: RequestUser, branchId: string, recordId: string) {
+    const row = await this.prisma.offlineSupportRecord.findFirst({
+      where: {
+        tenantId: user.tenantId,
+        branchId,
+        kind: "sale_incident",
+        recordId,
+        OR: [
+          { status: "accepted" },
+          {
+            status: "held",
+            heldReason: { in: [...SUPPORT_MANAGER_HELD_REASONS] },
+          },
+        ],
+      },
+      select: {
+        id: true,
+        recordId: true,
+        terminalId: true,
+        status: true,
+        heldReason: true,
+        incidentCategory: true,
+        description: true,
+        recordedAt: true,
+        receivedAt: true,
+        recordedByUserId: true,
+        saleCommandId: true,
+      },
+    });
+    if (!row) throw new NotFoundException("Incident note not found");
+    const labels = await this.terminalLabels(user.tenantId, branchId, [row.terminalId]);
+    const people = row.recordedByUserId
+      ? await this.prisma.appUser.findMany({
+          where: { tenantId: user.tenantId, id: row.recordedByUserId },
+          select: { id: true, fullName: true },
+        })
+      : [];
+    const peopleById = new Map(people.map((p) => [p.id, p.fullName]));
+    const sales = row.saleCommandId
+      ? await this.prisma.sale.findMany({
+          where: {
+            tenantId: user.tenantId,
+            branchId,
+            offlineCommandId: row.saleCommandId,
+          },
+          select: { id: true, invoiceNo: true, offlineCommandId: true },
+        })
+      : [];
+    const saleByCommand = new Map<string, (typeof sales)[number]>();
+    for (const sale of sales) {
+      if (sale.offlineCommandId) saleByCommand.set(sale.offlineCommandId, sale);
+    }
+    return this.mapIncidentNoteRow(row, branchId, labels, peopleById, saleByCommand);
+  }
+
+  private mapIncidentNoteRow(
+    row: {
+      id: string;
+      recordId: string;
+      terminalId: string;
+      status: string;
+      heldReason: string | null;
+      incidentCategory: string | null;
+      description: string | null;
+      recordedAt: Date;
+      receivedAt: Date;
+      recordedByUserId: string | null;
+      saleCommandId: string | null;
+    },
+    branchId: string,
+    labels: Map<string, string>,
+    peopleById: Map<string, string>,
+    saleByCommand: Map<string, { id: string; invoiceNo: string }>,
+  ) {
+    const { terminalLabel, registerLabel } = this.labelPack(labels, row.terminalId);
+    const sale = row.saleCommandId ? saleByCommand.get(row.saleCommandId) ?? null : null;
+    return {
+      id: row.id,
+      recordId: row.recordId,
+      branchId,
+      terminalId: row.terminalId,
+      terminalLabel,
+      registerLabel,
+      status: row.status,
+      heldReason: row.heldReason,
+      incidentCategory: row.incidentCategory ?? "",
+      description: row.description ?? "",
+      recordedAt: row.recordedAt.toISOString(),
+      receivedAt: row.receivedAt.toISOString(),
+      recordedBy: row.recordedByUserId
+        ? {
+            id: row.recordedByUserId,
+            fullName: peopleById.get(row.recordedByUserId) ?? "Unknown",
+          }
+        : null,
+      sale: sale ? { id: sale.id, invoiceNo: sale.invoiceNo } : null,
+      offlineCommandId: row.saleCommandId,
+      href: sale ? `/sales/history/${sale.id}` : null,
     };
   }
 
@@ -231,33 +310,103 @@ export class SalesQueuesService {
     }
     const now = new Date().toISOString();
     return {
-      items: pageRows.map((row) => {
-        const { terminalLabel } = this.labelPack(labels, row.terminalId);
-        const reason = row.heldReason ?? "";
-        const sale = row.saleCommandId ? saleByCommand.get(row.saleCommandId) ?? null : null;
-        return {
-          attemptId: row.attemptId,
-          branchId,
-          terminalId: row.terminalId,
-          terminalLabel,
-          heldReason: reason,
-          explanation:
-            (SUPPORT_HELD_REASONS as Record<string, string>)[reason] ?? "Kept for review.",
-          amountMinor: row.amountMinor != null ? Number(row.amountMinor) : null,
-          providerReference: row.providerReference,
-          approvalCode: row.approvalCode,
-          cardState: row.cardState,
-          recordedAt: row.recordedAt.toISOString(),
-          receivedAt: row.receivedAt.toISOString(),
-          sale: sale ? { id: sale.id, invoiceNo: sale.invoiceNo } : null,
-          offlineCommandId: row.saleCommandId,
-          clearsOnUpload: false,
-        };
-      }),
+      items: pageRows.map((row) =>
+        this.mapPaymentRecoveryRow(row, branchId, labels, saleByCommand),
+      ),
       total,
       page,
       pageSize,
       asOf: now,
+    };
+  }
+
+  async paymentRecoveryByAttemptId(user: RequestUser, branchId: string, attemptId: string) {
+    const row = await this.resolvePaymentRecoveryAttempt(user.tenantId, branchId, attemptId);
+    if (!row) throw new NotFoundException("Payment recovery item not found");
+    const labels = await this.terminalLabels(user.tenantId, branchId, [row.terminalId]);
+    const sales = row.saleCommandId
+      ? await this.prisma.sale.findMany({
+          where: {
+            tenantId: user.tenantId,
+            branchId,
+            offlineCommandId: row.saleCommandId,
+          },
+          select: { id: true, invoiceNo: true, offlineCommandId: true },
+        })
+      : [];
+    const saleByCommand = new Map<string, (typeof sales)[number]>();
+    for (const sale of sales) {
+      if (sale.offlineCommandId) saleByCommand.set(sale.offlineCommandId, sale);
+    }
+    return this.mapPaymentRecoveryRow(row, branchId, labels, saleByCommand);
+  }
+
+  /** Latest held row per attempt within the same 500-row cap as the list queue. */
+  private async resolvePaymentRecoveryAttempt(tenantId: string, branchId: string, attemptId: string) {
+    const where = paymentRecoveryWhere(tenantId, branchId);
+    const rows = await this.prisma.offlineSupportRecord.findMany({
+      where,
+      orderBy: { receivedAt: "desc" },
+      take: PAYMENT_RECOVERY_ROW_CAP,
+      select: {
+        attemptId: true,
+        terminalId: true,
+        heldReason: true,
+        amountMinor: true,
+        providerReference: true,
+        approvalCode: true,
+        cardState: true,
+        recordedAt: true,
+        receivedAt: true,
+        saleCommandId: true,
+      },
+    });
+    const byAttempt = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      if (!row.attemptId) continue;
+      const prev = byAttempt.get(row.attemptId);
+      if (!prev || row.receivedAt > prev.receivedAt) byAttempt.set(row.attemptId, row);
+    }
+    return byAttempt.get(attemptId) ?? null;
+  }
+
+  private mapPaymentRecoveryRow(
+    row: {
+      attemptId: string | null;
+      terminalId: string;
+      heldReason: string | null;
+      amountMinor: bigint | null;
+      providerReference: string | null;
+      approvalCode: string | null;
+      cardState: string | null;
+      recordedAt: Date;
+      receivedAt: Date;
+      saleCommandId: string | null;
+    },
+    branchId: string,
+    labels: Map<string, string>,
+    saleByCommand: Map<string, { id: string; invoiceNo: string }>,
+  ) {
+    const { terminalLabel } = this.labelPack(labels, row.terminalId);
+    const reason = row.heldReason ?? "";
+    const sale = row.saleCommandId ? saleByCommand.get(row.saleCommandId) ?? null : null;
+    return {
+      attemptId: row.attemptId,
+      branchId,
+      terminalId: row.terminalId,
+      terminalLabel,
+      heldReason: reason,
+      explanation:
+        (SUPPORT_HELD_REASONS as Record<string, string>)[reason] ?? "Kept for review.",
+      amountMinor: row.amountMinor != null ? Number(row.amountMinor) : null,
+      providerReference: row.providerReference,
+      approvalCode: row.approvalCode,
+      cardState: row.cardState,
+      recordedAt: row.recordedAt.toISOString(),
+      receivedAt: row.receivedAt.toISOString(),
+      sale: sale ? { id: sale.id, invoiceNo: sale.invoiceNo } : null,
+      offlineCommandId: row.saleCommandId,
+      clearsOnUpload: false,
     };
   }
 
@@ -311,29 +460,88 @@ export class SalesQueuesService {
     }
     const now = new Date().toISOString();
     return {
-      items: rows.map((row) => ({
-        id: row.id,
-        branchId: row.branchId,
-        amountMinor: Number(row.amountMinor),
-        method: row.method,
-        providerReference: row.providerReference,
-        approvalCode: row.approvalCode,
-        approvedAt: row.approvedAt?.toISOString() ?? null,
-        collectedAt: row.collectedAt.toISOString(),
-        shiftId: row.shiftId,
-        shiftNumber: row.shift?.shiftNumber ?? null,
-        staffUserId: row.staffUserId,
-        staffName: peopleById.get(row.staffUserId) ?? "Unknown",
-        settlementId: row.settlementId,
-        journalReviewId: row.settlement.reviewId,
-        offlineCommandId: row.commandId,
-        receiptNumber: receiptByReview.get(row.settlement.reviewId) ?? null,
-        status: "unresolved" as const,
-      })),
+      items: rows.map((row) =>
+        this.mapCollectedMoneyRow(row, peopleById, receiptByReview),
+      ),
       total,
       page,
       pageSize,
       asOf: now,
+    };
+  }
+
+  async collectedMoneyByPaymentId(user: RequestUser, branchId: string, paymentId: string) {
+    const row = await this.prisma.offlineCollectedPayment.findFirst({
+      where: { id: paymentId, tenantId: user.tenantId, branchId },
+      include: {
+        settlement: {
+          select: {
+            id: true,
+            reviewId: true,
+            commandId: true,
+          },
+        },
+        shift: { select: { shiftNumber: true } },
+      },
+    });
+    if (!row) throw new NotFoundException("Collected payment not found");
+    const [people, reviews] = await Promise.all([
+      this.prisma.appUser.findMany({
+        where: { tenantId: user.tenantId, id: row.staffUserId },
+        select: { id: true, fullName: true },
+      }),
+      this.prisma.offlineJournalReview.findMany({
+        where: { tenantId: user.tenantId, branchId, id: row.settlement.reviewId },
+        select: { id: true, envelope: true },
+      }),
+    ]);
+    const peopleById = new Map(people.map((p) => [p.id, p.fullName]));
+    const receiptByReview = new Map<string, string | null>();
+    for (const review of reviews) {
+      const command = (review.envelope as { payload?: OfflineJournalCommand })?.payload;
+      receiptByReview.set(review.id, command ? receiptNumberOf(command) : null);
+    }
+    return this.mapCollectedMoneyRow(row, peopleById, receiptByReview);
+  }
+
+  private mapCollectedMoneyRow(
+    row: {
+      id: string;
+      branchId: string;
+      amountMinor: bigint;
+      method: string;
+      providerReference: string | null;
+      approvalCode: string | null;
+      approvedAt: Date | null;
+      collectedAt: Date;
+      shiftId: string | null;
+      shift?: { shiftNumber: string | null } | null;
+      staffUserId: string;
+      settlementId: string;
+      commandId: string | null;
+      settlement: { reviewId: string };
+    },
+    peopleById: Map<string, string>,
+    receiptByReview: Map<string, string | null>,
+  ) {
+    return {
+      id: row.id,
+      branchId: row.branchId,
+      amountMinor: Number(row.amountMinor),
+      method: row.method,
+      providerReference: row.providerReference,
+      approvalCode: row.approvalCode,
+      approvedAt: row.approvedAt?.toISOString() ?? null,
+      collectedAt: row.collectedAt.toISOString(),
+      shiftId: row.shiftId,
+      shiftNumber: row.shift?.shiftNumber ?? null,
+      staffUserId: row.staffUserId,
+      staffName: peopleById.get(row.staffUserId) ?? "Unknown",
+      settlementId: row.settlementId,
+      journalReviewId: row.settlement.reviewId,
+      offlineCommandId: row.commandId,
+      receiptNumber: receiptByReview.get(row.settlement.reviewId) ?? null,
+      status: "unresolved" as const,
     };
   }
 
