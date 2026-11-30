@@ -65,6 +65,17 @@ describe("sales recovery daily work visibility", () => {
     expect(visibleDailyWorkResponse(data, true)).toBe(data);
   });
 
+  it("leaves recovery rows visible until permissions have loaded", () => {
+    const data = response([...recovery, baseItem], {
+      all: 4,
+      mine: 1,
+      approvals: 0,
+      overdue: 0,
+      counter: 0,
+    });
+    expect(visibleDailyWorkResponse(data, false, false)).toBe(data);
+  });
+
   it("strips recovery rows, counts and categories for cashiers", () => {
     const data = response([...recovery, baseItem], {
       all: 4,

@@ -13,6 +13,7 @@ import { incidentNoteStatusBadge } from "../sync-badges";
 import { supportHeldReasonLabel } from "../support-labels";
 import type { SaleIncidentNoteRow } from "../types";
 import { formatDateTime, incidentNoteAge } from "../utils";
+import { SalesQueueDeepLinkNotice } from "./sales-queue-deep-link-notice";
 import { SalesReadOnlyDrawer } from "./sales-read-only-drawer";
 import css from "../sales.module.css";
 
@@ -71,7 +72,7 @@ export default function SalesIncidentNotes() {
   }, [branchId, page, status]);
 
   const deepRecordId = read("recordId");
-  const { selected, setSelected, notice, closeDrawer } = useQueueDeepLink({
+  const { selected, setSelected, notice, closeDrawer, dismissNotice } = useQueueDeepLink({
     deepId: deepRecordId,
     clearIds,
     items: data.items,
@@ -82,6 +83,7 @@ export default function SalesIncidentNotes() {
     pageSize: PAGE_SIZE,
     loading,
     matchRow: (row, id) => row.recordId === id,
+    noticeScopeKey: `${branchId ?? ""}:${status}`,
   });
 
   useEffect(() => {
@@ -169,9 +171,7 @@ export default function SalesIncidentNotes() {
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
       {notice ? (
-        <p className={css.muted} role="status">
-          {notice}
-        </p>
+        <SalesQueueDeepLinkNotice message={notice} onDismiss={dismissNotice} />
       ) : null}
       <div className={css.toolbar}>
         <div className={css.queueStatusToggle}>

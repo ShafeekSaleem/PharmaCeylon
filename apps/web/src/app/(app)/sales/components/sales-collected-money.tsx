@@ -12,6 +12,7 @@ import { unresolvedMoneyStatusBadge } from "../sync-badges";
 import type { CollectedMoneyRow } from "../types";
 import { paymentMethodLabel } from "../support-labels";
 import { formatDateTime, minorToMoney } from "../utils";
+import { SalesQueueDeepLinkNotice } from "./sales-queue-deep-link-notice";
 import { SalesReadOnlyDrawer } from "./sales-read-only-drawer";
 import css from "../sales.module.css";
 
@@ -55,7 +56,7 @@ export default function SalesCollectedMoney() {
   }, [branchId, page]);
 
   const deepPaymentId = read("paymentId");
-  const { selected, setSelected, notice, closeDrawer } = useQueueDeepLink({
+  const { selected, setSelected, notice, closeDrawer, dismissNotice } = useQueueDeepLink({
     deepId: deepPaymentId,
     clearIds,
     items: data.items,
@@ -66,6 +67,7 @@ export default function SalesCollectedMoney() {
     pageSize: PAGE_SIZE,
     loading,
     matchRow: (row, id) => row.id === id,
+    noticeScopeKey: branchId ?? "",
   });
 
   useEffect(() => {
@@ -146,9 +148,7 @@ export default function SalesCollectedMoney() {
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
       {notice ? (
-        <p className={css.muted} role="status">
-          {notice}
-        </p>
+        <SalesQueueDeepLinkNotice message={notice} onDismiss={dismissNotice} />
       ) : null}
       <div className={css.toolbar}>
         <ActionButton variant="secondary" onClick={() => void reload()} disabled={loading}>

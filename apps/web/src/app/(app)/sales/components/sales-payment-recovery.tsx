@@ -13,6 +13,7 @@ import { clearsOnUploadBadge } from "../sync-badges";
 import type { PaymentRecoveryRow } from "../types";
 import { supportHeldReasonLabel } from "../support-labels";
 import { formatDateTime, minorToMoney } from "../utils";
+import { SalesQueueDeepLinkNotice } from "./sales-queue-deep-link-notice";
 import { SalesReadOnlyDrawer } from "./sales-read-only-drawer";
 import css from "../sales.module.css";
 
@@ -56,7 +57,7 @@ export default function SalesPaymentRecovery() {
   }, [branchId, page]);
 
   const deepAttemptId = read("attemptId");
-  const { selected, setSelected, notice, closeDrawer } = useQueueDeepLink({
+  const { selected, setSelected, notice, closeDrawer, dismissNotice } = useQueueDeepLink({
     deepId: deepAttemptId,
     clearIds,
     items: data.items,
@@ -67,6 +68,7 @@ export default function SalesPaymentRecovery() {
     pageSize: PAGE_SIZE,
     loading,
     matchRow: (row, id) => row.attemptId === id,
+    noticeScopeKey: branchId ?? "",
   });
 
   useEffect(() => {
@@ -148,9 +150,7 @@ export default function SalesPaymentRecovery() {
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
       {notice ? (
-        <p className={css.muted} role="status">
-          {notice}
-        </p>
+        <SalesQueueDeepLinkNotice message={notice} onDismiss={dismissNotice} />
       ) : null}
       <div className={css.toolbar}>
         <ActionButton variant="secondary" onClick={() => void reload()} disabled={loading}>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export const QUEUE_DEEP_LINK_NOT_FOUND =
   "This item isn't in the list. It may already be resolved.";
@@ -17,6 +17,8 @@ type Options<T> = {
   pageSize: number;
   loading: boolean;
   matchRow: (row: T, id: string) => boolean;
+  /** Branch or filter key; when it changes, any deep-link notice is cleared. */
+  noticeScopeKey?: string;
 };
 
 /** Pages through the queue for a Daily-work deep link until the row is found or pages are exhausted. */
@@ -31,15 +33,19 @@ export function useQueueDeepLink<T>({
   pageSize,
   loading,
   matchRow,
+  noticeScopeKey = "",
 }: Options<T>) {
   const [selected, setSelected] = useState<T | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const pursuitId = useRef<string | null>(null);
 
   useEffect(() => {
+    setNotice(null);
+  }, [noticeScopeKey]);
+
+  useEffect(() => {
     if (!deepId) {
       pursuitId.current = null;
-      setNotice(null);
       return;
     }
     if (pursuitId.current !== deepId) {
@@ -87,5 +93,7 @@ export function useQueueDeepLink<T>({
     if (deepId) clearIds();
   };
 
-  return { selected, setSelected, notice, closeDrawer };
+  const dismissNotice = useCallback(() => setNotice(null), []);
+
+  return { selected, setSelected, notice, closeDrawer, dismissNotice };
 }
