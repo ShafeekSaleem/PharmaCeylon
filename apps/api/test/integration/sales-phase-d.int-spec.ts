@@ -717,264 +717,6 @@ describe("sales phase D queues (Postgres)", () => {
   });
 });
 
-describe("sales recovery fetch by id (W11 #145)", () => {
-  it("returns incident notes matching the list item shape", async () => {
-    const list = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, {});
-    const fromList = list.items.find((row) => row.recordId === mainAcceptedIncidentRecordId);
-    expect(fromList).toBeDefined();
-    const one = await queues.incidentNoteByRecordId(
-      ownerOn(main),
-      main.fx.mainBranchId,
-      mainAcceptedIncidentRecordId,
-    );
-    expect(one).toEqual(fromList);
-  });
-
-  it("scopes incident-note fetch by tenant and branch", async () => {
-    await expect(
-      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, otherTenantAcceptedIncidentRecordId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    await expect(
-      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, hiddenBranchIncidentRecordId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    await expect(
-      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, randomUUID()),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it("returns payment recovery rows matching the list item shape", async () => {
-    const attemptId = mainPaymentAttemptIds[0]!;
-    const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {});
-    const fromList = list.items.find((row) => row.attemptId === attemptId);
-    expect(fromList).toBeDefined();
-    const one = await queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptId);
-    expect(one).toEqual(fromList);
-  });
-
-  it("scopes payment-recovery fetch by tenant, branch, and queue visibility", async () => {
-    await expect(
-      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, otherTenantPaymentAttemptId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    await expect(
-      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, hiddenBranchPaymentAttemptId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    await expect(
-      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, randomUUID()),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it("returns collected-money rows matching the list item shape", async () => {
-    const paymentId = mainCollectedPaymentIds[0]!;
-    const list = await queues.collectedMoney(ownerOn(main), main.fx.mainBranchId, {});
-    const fromList = list.items.find((row) => row.id === paymentId);
-    expect(fromList).toBeDefined();
-    const one = await queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, paymentId);
-    expect(one).toEqual(fromList);
-  });
-
-  it("scopes collected-money fetch by tenant and branch", async () => {
-    await expect(
-      queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, otherTenantCollectedPaymentId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    await expect(
-      queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, hiddenBranchCollectedPaymentId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    await expect(
-      queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, randomUUID()),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it("returns a held incident with a manager heldReason, matching the held list item", async () => {
-    const recordId = await seedDirectSupportRecord(main, {
-      kind: "sale_incident",
-      status: "held",
-      heldReason: "sale_not_honoured",
-    });
-    const list = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, { status: "held" });
-    const fromList = list.items.find((row) => row.recordId === recordId);
-    expect(fromList).toBeDefined();
-    expect(fromList!.status).toBe("held");
-    const one = await queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, recordId);
-    expect(one).toEqual(fromList);
-  });
-
-  it("returns 404 for a held incident with a non-manager heldReason", async () => {
-    const recordId = await seedDirectSupportRecord(main, {
-      kind: "sale_incident",
-      status: "held",
-      heldReason: "sale_unverified",
-    });
-    await expect(
-      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, recordId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it("returns 404 for a rejected incident note", async () => {
-    const recordId = await seedDirectSupportRecord(main, {
-      kind: "sale_incident",
-      status: "rejected",
-      heldReason: null,
-    });
-    await expect(
-      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, recordId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it("still returns an accepted incident older than the daily-work age cap", async () => {
-    const staleRecordId = await seedAcceptedIncidentOnPostedSale(
-      main,
-      journaledCommand.commandId,
-      randomUUID(),
-      randomUUID(),
-      "Aged accepted incident for by-id fetch",
-    );
-    await setAcceptedIncidentReceiveTimesForTest(
-      main.fx.tenantId,
-      staleRecordId,
-      new Date(Date.now() - (SALES_RECOVERY_DAILY_WORK_MAX_AGE_DAYS + 3) * 24 * 60 * 60 * 1000),
-    );
-    const one = await queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, staleRecordId);
-    expect(one.status).toBe("accepted");
-    const list = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, { status: "open" });
-    expect(list.items.some((row) => row.recordId === staleRecordId)).toBe(true);
-  });
-
-  it("returns 404 when a card-attempt recordId is requested on the incident route", async () => {
-    const cardRow = await prisma.offlineSupportRecord.findFirstOrThrow({
-      where: {
-        tenantId: main.fx.tenantId,
-        branchId: main.fx.mainBranchId,
-        attemptId: mainPaymentAttemptIds[0],
-      },
-      select: { recordId: true },
-    });
-    await expect(
-      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, cardRow.recordId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it(
-    "honours the payment-recovery 500-row cap on by-id (500th 200, 501st 404)",
-    async () => {
-    const heldCount = await prisma.offlineSupportRecord.count({
-      where: paymentRecoveryWhere(main.fx.tenantId, main.fx.mainBranchId),
-    });
-    const extra = Math.max(0, 501 - heldCount);
-    if (extra > 0) await seedBulkHeldCardAttempts(main, extra);
-    const rows = await prisma.offlineSupportRecord.findMany({
-      where: paymentRecoveryWhere(main.fx.tenantId, main.fx.mainBranchId),
-      orderBy: { receivedAt: "desc" },
-      select: { attemptId: true },
-    });
-    expect(rows.length).toBeGreaterThanOrEqual(501);
-    const attemptInWindow = rows[499]!.attemptId!;
-    const attemptBeyondCap = rows[500]!.attemptId!;
-    let fromList:
-      | Awaited<ReturnType<SalesQueuesService["paymentRecovery"]>>["items"][number]
-      | undefined;
-    for (let page = 1; page <= 6 && !fromList; page++) {
-      const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {
-        page,
-        pageSize: 100,
-      });
-      fromList = list.items.find((row) => row.attemptId === attemptInWindow);
-    }
-    expect(fromList).toBeDefined();
-    const one = await queues.paymentRecoveryByAttemptId(
-      ownerOn(main),
-      main.fx.mainBranchId,
-      attemptInWindow,
-    );
-    expect(one).toEqual(fromList);
-    await expect(
-      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptBeyondCap),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    },
-    120_000,
-  );
-
-  it("returns 404 for payment recovery when heldReason is not manager-owned", async () => {
-    const attemptId = randomUUID();
-    await seedDirectSupportRecord(main, {
-      kind: "external_card_attempt",
-      status: "held",
-      heldReason: "sale_unverified",
-      attemptId,
-      receivedAt: new Date(Date.now() + 180_000),
-    });
-    await expect(
-      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it("returns 404 for payment recovery when the attempt is no longer held", async () => {
-    const attemptId = await seedHeldCardAttempt(main);
-    await prisma.offlineSupportRecord.updateMany({
-      where: {
-        tenantId: main.fx.tenantId,
-        branchId: main.fx.mainBranchId,
-        attemptId,
-        status: "held",
-      },
-      data: { status: "accepted", heldReason: null, verifiedAt: new Date() },
-    });
-    await expect(
-      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptId),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-});
-
-describe("sales recovery fetch by id over HTTP (W11 #145)", () => {
-  let httpApp: INestApplication;
-  let jwt: JwtService;
-
-  const bearerFor = async (userId: string, tenantId: string) => {
-    const row = await prisma.appUser.findUniqueOrThrow({
-      where: { id: userId },
-      select: { tokenVersion: true },
-    });
-    return jwt.sign(
-      { sub: userId, tenantId, tokenVersion: row.tokenVersion, type: "access" },
-      { secret: process.env.JWT_ACCESS_SECRET },
-    );
-  };
-
-  beforeAll(async () => {
-    process.env.DATABASE_URL = integrationDatabaseUrl();
-    process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET ?? "integration-test-access";
-    process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET ?? "integration-test-refresh";
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    httpApp = moduleRef.createNestApplication();
-    httpApp.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
-    );
-    httpApp.setGlobalPrefix("api/v1");
-    await httpApp.init();
-    jwt = moduleRef.get(JwtService);
-  });
-
-  afterAll(async () => {
-    await httpApp?.close();
-  });
-
-  it("returns 403 for cashiers on recovery by-id routes (real guards)", async () => {
-    const token = await bearerFor(main.cashier.userId, main.fx.tenantId);
-    const branch = main.fx.mainBranchId;
-    const cases = [
-      `/api/v1/sales/incident-notes/${mainAcceptedIncidentRecordId}`,
-      `/api/v1/sales/payment-recovery/${mainPaymentAttemptIds[0]}`,
-      `/api/v1/sales/collected-money/${mainCollectedPaymentIds[0]}`,
-    ];
-    for (const path of cases) {
-      await request(httpApp.getHttpServer())
-        .get(path)
-        .set("Authorization", `Bearer ${token}`)
-        .set("x-branch-id", branch)
-        .expect(403);
-    }
-  });
-});
-
 describe("incident notes queue (Postgres)", () => {
   it("lists accepted sale incidents for the caller branch with pagination total", async () => {
     const page = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, {
@@ -1494,3 +1236,261 @@ describe("daily work sales recovery (W11 #145)", () => {
     expect(new Set(rows.map((row) => row.dedupeKey)).size).toBe(rows.length);
   });
 });
+describe("sales recovery fetch by id (W11 #145)", () => {
+  it("returns incident notes matching the list item shape", async () => {
+    const list = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, {});
+    const fromList = list.items.find((row) => row.recordId === mainAcceptedIncidentRecordId);
+    expect(fromList).toBeDefined();
+    const one = await queues.incidentNoteByRecordId(
+      ownerOn(main),
+      main.fx.mainBranchId,
+      mainAcceptedIncidentRecordId,
+    );
+    expect(one).toEqual(fromList);
+  });
+
+  it("scopes incident-note fetch by tenant and branch", async () => {
+    await expect(
+      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, otherTenantAcceptedIncidentRecordId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, hiddenBranchIncidentRecordId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, randomUUID()),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("returns payment recovery rows matching the list item shape", async () => {
+    const attemptId = mainPaymentAttemptIds[0]!;
+    const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {});
+    const fromList = list.items.find((row) => row.attemptId === attemptId);
+    expect(fromList).toBeDefined();
+    const one = await queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptId);
+    expect(one).toEqual(fromList);
+  });
+
+  it("scopes payment-recovery fetch by tenant, branch, and queue visibility", async () => {
+    await expect(
+      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, otherTenantPaymentAttemptId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, hiddenBranchPaymentAttemptId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, randomUUID()),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("returns collected-money rows matching the list item shape", async () => {
+    const paymentId = mainCollectedPaymentIds[0]!;
+    const list = await queues.collectedMoney(ownerOn(main), main.fx.mainBranchId, {});
+    const fromList = list.items.find((row) => row.id === paymentId);
+    expect(fromList).toBeDefined();
+    const one = await queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, paymentId);
+    expect(one).toEqual(fromList);
+  });
+
+  it("scopes collected-money fetch by tenant and branch", async () => {
+    await expect(
+      queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, otherTenantCollectedPaymentId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, hiddenBranchCollectedPaymentId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, randomUUID()),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("returns a held incident with a manager heldReason, matching the held list item", async () => {
+    const recordId = await seedDirectSupportRecord(main, {
+      kind: "sale_incident",
+      status: "held",
+      heldReason: "sale_not_honoured",
+    });
+    const list = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, { status: "held" });
+    const fromList = list.items.find((row) => row.recordId === recordId);
+    expect(fromList).toBeDefined();
+    expect(fromList!.status).toBe("held");
+    const one = await queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, recordId);
+    expect(one).toEqual(fromList);
+  });
+
+  it("returns 404 for a held incident with a non-manager heldReason", async () => {
+    const recordId = await seedDirectSupportRecord(main, {
+      kind: "sale_incident",
+      status: "held",
+      heldReason: "sale_unverified",
+    });
+    await expect(
+      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, recordId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("returns 404 for a rejected incident note", async () => {
+    const recordId = await seedDirectSupportRecord(main, {
+      kind: "sale_incident",
+      status: "rejected",
+      heldReason: null,
+    });
+    await expect(
+      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, recordId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("still returns an accepted incident older than the daily-work age cap", async () => {
+    const staleRecordId = await seedAcceptedIncidentOnPostedSale(
+      main,
+      journaledCommand.commandId,
+      randomUUID(),
+      randomUUID(),
+      "Aged accepted incident for by-id fetch",
+    );
+    await setAcceptedIncidentReceiveTimesForTest(
+      main.fx.tenantId,
+      staleRecordId,
+      new Date(Date.now() - (SALES_RECOVERY_DAILY_WORK_MAX_AGE_DAYS + 3) * 24 * 60 * 60 * 1000),
+    );
+    const one = await queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, staleRecordId);
+    expect(one.status).toBe("accepted");
+    const list = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, { status: "open" });
+    expect(list.items.some((row) => row.recordId === staleRecordId)).toBe(true);
+  });
+
+  it("returns 404 when a card-attempt recordId is requested on the incident route", async () => {
+    const cardRow = await prisma.offlineSupportRecord.findFirstOrThrow({
+      where: {
+        tenantId: main.fx.tenantId,
+        branchId: main.fx.mainBranchId,
+        attemptId: mainPaymentAttemptIds[0],
+      },
+      select: { recordId: true },
+    });
+    await expect(
+      queues.incidentNoteByRecordId(ownerOn(main), main.fx.mainBranchId, cardRow.recordId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it(
+    "honours the payment-recovery 500-row cap on by-id (500th 200, 501st 404)",
+    async () => {
+    const heldCount = await prisma.offlineSupportRecord.count({
+      where: paymentRecoveryWhere(main.fx.tenantId, main.fx.mainBranchId),
+    });
+    const extra = Math.max(0, 501 - heldCount);
+    if (extra > 0) await seedBulkHeldCardAttempts(main, extra);
+    const rows = await prisma.offlineSupportRecord.findMany({
+      where: paymentRecoveryWhere(main.fx.tenantId, main.fx.mainBranchId),
+      orderBy: { receivedAt: "desc" },
+      select: { attemptId: true },
+    });
+    expect(rows.length).toBeGreaterThanOrEqual(501);
+    const attemptInWindow = rows[499]!.attemptId!;
+    const attemptBeyondCap = rows[500]!.attemptId!;
+    let fromList:
+      | Awaited<ReturnType<SalesQueuesService["paymentRecovery"]>>["items"][number]
+      | undefined;
+    for (let page = 1; page <= 6 && !fromList; page++) {
+      const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {
+        page,
+        pageSize: 100,
+      });
+      fromList = list.items.find((row) => row.attemptId === attemptInWindow);
+    }
+    expect(fromList).toBeDefined();
+    const one = await queues.paymentRecoveryByAttemptId(
+      ownerOn(main),
+      main.fx.mainBranchId,
+      attemptInWindow,
+    );
+    expect(one).toEqual(fromList);
+    await expect(
+      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptBeyondCap),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    },
+    120_000,
+  );
+
+  it("returns 404 for payment recovery when heldReason is not manager-owned", async () => {
+    const attemptId = randomUUID();
+    await seedDirectSupportRecord(main, {
+      kind: "external_card_attempt",
+      status: "held",
+      heldReason: "sale_unverified",
+      attemptId,
+      receivedAt: new Date(Date.now() + 180_000),
+    });
+    await expect(
+      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("returns 404 for payment recovery when the attempt is no longer held", async () => {
+    const attemptId = await seedHeldCardAttempt(main);
+    await prisma.offlineSupportRecord.updateMany({
+      where: {
+        tenantId: main.fx.tenantId,
+        branchId: main.fx.mainBranchId,
+        attemptId,
+        status: "held",
+      },
+      data: { status: "accepted", heldReason: null, verifiedAt: new Date() },
+    });
+    await expect(
+      queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe("sales recovery fetch by id over HTTP (W11 #145)", () => {
+  let httpApp: INestApplication;
+  let jwt: JwtService;
+
+  const bearerFor = async (userId: string, tenantId: string) => {
+    const row = await prisma.appUser.findUniqueOrThrow({
+      where: { id: userId },
+      select: { tokenVersion: true },
+    });
+    return jwt.sign(
+      { sub: userId, tenantId, tokenVersion: row.tokenVersion, type: "access" },
+      { secret: process.env.JWT_ACCESS_SECRET },
+    );
+  };
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = integrationDatabaseUrl();
+    process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET ?? "integration-test-access";
+    process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET ?? "integration-test-refresh";
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    httpApp = moduleRef.createNestApplication();
+    httpApp.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
+    httpApp.setGlobalPrefix("api/v1");
+    await httpApp.init();
+    jwt = moduleRef.get(JwtService);
+  });
+
+  afterAll(async () => {
+    await httpApp?.close();
+  });
+
+  it("returns 403 for cashiers on recovery by-id routes (real guards)", async () => {
+    const token = await bearerFor(main.cashier.userId, main.fx.tenantId);
+    const branch = main.fx.mainBranchId;
+    const cases = [
+      `/api/v1/sales/incident-notes/${mainAcceptedIncidentRecordId}`,
+      `/api/v1/sales/payment-recovery/${mainPaymentAttemptIds[0]}`,
+      `/api/v1/sales/collected-money/${mainCollectedPaymentIds[0]}`,
+    ];
+    for (const path of cases) {
+      await request(httpApp.getHttpServer())
+        .get(path)
+        .set("Authorization", `Bearer ${token}`)
+        .set("x-branch-id", branch)
+        .expect(403);
+    }
+  });
+});
+
