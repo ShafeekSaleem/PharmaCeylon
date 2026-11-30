@@ -1262,15 +1262,22 @@ describe("sales recovery fetch by id (W11 #145)", () => {
   });
 
   it("returns payment recovery rows matching the list item shape", async () => {
-    const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {
-      pageSize: 100,
-    });
-    const fromList = list.items[0];
+    const attemptId = await seedHeldCardAttempt(main);
+    let fromList:
+      | Awaited<ReturnType<SalesQueuesService["paymentRecovery"]>>["items"][number]
+      | undefined;
+    for (let page = 1; page <= 6 && !fromList; page++) {
+      const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {
+        page,
+        pageSize: 100,
+      });
+      fromList = list.items.find((row) => row.attemptId === attemptId);
+    }
     expect(fromList).toBeDefined();
     const one = await queues.paymentRecoveryByAttemptId(
       ownerOn(main),
       main.fx.mainBranchId,
-      fromList!.attemptId!,
+      attemptId,
     );
     expect(one).toEqual(fromList);
   });
