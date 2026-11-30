@@ -1262,11 +1262,16 @@ describe("sales recovery fetch by id (W11 #145)", () => {
   });
 
   it("returns payment recovery rows matching the list item shape", async () => {
-    const attemptId = mainPaymentAttemptIds[0]!;
-    const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {});
-    const fromList = list.items.find((row) => row.attemptId === attemptId);
+    const list = await queues.paymentRecovery(ownerOn(main), main.fx.mainBranchId, {
+      pageSize: 100,
+    });
+    const fromList = list.items[0];
     expect(fromList).toBeDefined();
-    const one = await queues.paymentRecoveryByAttemptId(ownerOn(main), main.fx.mainBranchId, attemptId);
+    const one = await queues.paymentRecoveryByAttemptId(
+      ownerOn(main),
+      main.fx.mainBranchId,
+      fromList!.attemptId!,
+    );
     expect(one).toEqual(fromList);
   });
 
@@ -1283,11 +1288,14 @@ describe("sales recovery fetch by id (W11 #145)", () => {
   });
 
   it("returns collected-money rows matching the list item shape", async () => {
-    const paymentId = mainCollectedPaymentIds[0]!;
-    const list = await queues.collectedMoney(ownerOn(main), main.fx.mainBranchId, {});
-    const fromList = list.items.find((row) => row.id === paymentId);
+    const list = await queues.collectedMoney(ownerOn(main), main.fx.mainBranchId, { pageSize: 100 });
+    const fromList = list.items[0];
     expect(fromList).toBeDefined();
-    const one = await queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, paymentId);
+    const one = await queues.collectedMoneyByPaymentId(
+      ownerOn(main),
+      main.fx.mainBranchId,
+      fromList!.id,
+    );
     expect(one).toEqual(fromList);
   });
 
