@@ -50,3 +50,25 @@ export function incidentNotesWhere(
       : {}),
   };
 }
+
+/** Open-tab or held-tab visibility — union of both `incidentNotesWhere` tab predicates. */
+export function incidentNoteQueueVisibilityOr(): Prisma.OfflineSupportRecordWhereInput[] {
+  return [
+    { status: "accepted" },
+    { status: "held", heldReason: { in: [...SUPPORT_MANAGER_HELD_REASONS] } },
+  ];
+}
+
+export function incidentNoteByRecordIdWhere(
+  tenantId: string,
+  branchId: string,
+  recordId: string,
+): Prisma.OfflineSupportRecordWhereInput {
+  return {
+    tenantId,
+    branchId,
+    kind: "sale_incident",
+    recordId,
+    OR: incidentNoteQueueVisibilityOr(),
+  };
+}

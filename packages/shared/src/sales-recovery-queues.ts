@@ -58,7 +58,7 @@ export type CollectedMoneyRow = {
   approvalCode: string | null;
   approvedAt: string | null;
   collectedAt: string;
-  shiftId: string;
+  shiftId: string | null;
   shiftNumber: string | null;
   staffUserId: string;
   staffName: string;

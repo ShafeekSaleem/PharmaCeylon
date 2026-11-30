@@ -5,9 +5,9 @@ import { PrismaService } from "../prisma/prisma.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { SUPPORT_HELD_REASONS } from "../terminals/journal/support-evidence";
 import {
+  incidentNoteByRecordIdWhere,
   incidentNotesWhere,
   paymentRecoveryWhere,
-  SUPPORT_MANAGER_HELD_REASONS,
 } from "../terminals/support-queue-predicates";
 import type {
   ListCollectedMoneyQueryDto,
@@ -154,19 +154,8 @@ export class SalesQueuesService {
   /** Union of open (`accepted`) and held (manager `heldReason`) queue predicates — same visibility as the tabs together. */
   async incidentNoteByRecordId(user: RequestUser, branchId: string, recordId: string) {
     const row = await this.prisma.offlineSupportRecord.findFirst({
-      where: {
-        tenantId: user.tenantId,
-        branchId,
-        kind: "sale_incident",
-        recordId,
-        OR: [
-          { status: "accepted" },
-          {
-            status: "held",
-            heldReason: { in: [...SUPPORT_MANAGER_HELD_REASONS] },
-          },
-        ],
-      },
+      where: incidentNoteByRecordIdWhere(user.tenantId, branchId, recordId),
+      orderBy: { receivedAt: "desc" },
       select: {
         id: true,
         recordId: true,
