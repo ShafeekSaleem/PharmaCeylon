@@ -49,6 +49,7 @@ export default function SalesIncidentNotes() {
   const [permissionDenied, setPermissionDenied] = useState(false);
   const loadGen = useRef(0);
   const prevBranchId = useRef<string | null>(branchId);
+  const heldDeepLinkRecordId = useRef<string | null>(null);
 
   const reload = useCallback(async () => {
     if (!branchId) return;
@@ -124,6 +125,21 @@ export default function SalesIncidentNotes() {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  useEffect(() => {
+    const urlHeld = searchParams.get("status") === "held";
+    if (!urlHeld || !deepRecordId) {
+      if (!deepRecordId) heldDeepLinkRecordId.current = null;
+      return;
+    }
+    if (deepRecordId === heldDeepLinkRecordId.current) return;
+    heldDeepLinkRecordId.current = deepRecordId;
+    setStatus((current) => {
+      if (current === "held") return current;
+      setPage(1);
+      return "held";
+    });
+  }, [deepRecordId, searchParams]);
 
   const onStatusChange = (next: IncidentNotesQueueStatus) => {
     setStatus(next);

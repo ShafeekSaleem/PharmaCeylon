@@ -362,6 +362,25 @@ describe("incident notes queue", () => {
     expect(screen.queryByText(QUEUE_DEEP_LINK_NOT_FOUND)).not.toBeInTheDocument();
   });
 
+  it("selects Held when a held deep link arrives after mount", async () => {
+    jest.mocked(apiJson).mockResolvedValue({
+      items: [incidentRow({ status: "held", heldReason: "payment_uncertain" })],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      asOf: "2026-11-20T12:00:00.000Z",
+    });
+    mockSearchParams = new URLSearchParams("view=incident-notes");
+    const view = render(<SalesIncidentNotes />);
+    await waitFor(() => expect(incidentCalls().at(-1)?.get("status")).toBe("open"));
+    applyHref("/sales?view=incident-notes&recordId=INC-0042&status=held");
+    view.rerender(<SalesIncidentNotes />);
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Held" })).toHaveAttribute("aria-selected", "true"),
+    );
+    await screen.findByRole("dialog");
+  });
+
   it("syncs the Open tab to the URL on the first click during a held deep link", async () => {
     mockSearchParams = new URLSearchParams(
       "view=incident-notes&recordId=INC-0042&status=held",
