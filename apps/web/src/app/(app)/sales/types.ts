@@ -164,66 +164,12 @@ export type SalesQueuePage<T> = {
   asOf: string;
 };
 
-/** `GET /sales/incident-notes` item (#247). */
-export type SaleIncidentNoteRow = {
-  id: string;
-  recordId: string;
-  branchId: string;
-  terminalId: string;
-  terminalLabel: string;
-  registerLabel: string | null;
-  /** Row status from the server (`accepted` = open queue row, `held` = held). */
-  status: "accepted" | "held";
-  heldReason: string | null;
-  incidentCategory: string;
-  description: string;
-  recordedAt: string;
-  receivedAt: string;
-  recordedBy: { id: string; fullName: string } | null;
-  sale: { id: string; invoiceNo: string } | null;
-  offlineCommandId: string | null;
-  href: string | null;
-};
-
-/** `GET /sales/payment-recovery` item (#247). */
-export type PaymentRecoveryRow = {
-  attemptId: string;
-  branchId: string;
-  terminalId: string;
-  terminalLabel: string;
-  heldReason: string;
-  explanation: string;
-  amountMinor: number | null;
-  providerReference: string | null;
-  approvalCode: string | null;
-  cardState: string | null;
-  recordedAt: string;
-  receivedAt: string;
-  sale: { id: string; invoiceNo: string } | null;
-  offlineCommandId: string | null;
-  clearsOnUpload: boolean;
-};
-
-/** `GET /sales/collected-money` item (#247). */
-export type CollectedMoneyRow = {
-  id: string;
-  branchId: string;
-  amountMinor: number;
-  method: string;
-  providerReference: string | null;
-  approvalCode: string | null;
-  approvedAt: string | null;
-  collectedAt: string;
-  shiftId: string;
-  shiftNumber: string | null;
-  staffUserId: string;
-  staffName: string;
-  settlementId: string;
-  journalReviewId: string;
-  offlineCommandId: string | null;
-  receiptNumber: string | null;
-  status: "unresolved";
-};
+/** W11 recovery queue rows — canonical shapes live in `@pharmaceylon/shared`. */
+export type {
+  CollectedMoneyRow,
+  PaymentRecoveryRow,
+  SaleIncidentNoteRow,
+} from "@pharmaceylon/shared";
 
 export type SalesWorkspaceTab = SalesWorkspaceView | "history";
 

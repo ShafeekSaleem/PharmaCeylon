@@ -379,6 +379,155 @@ describe("incident notes queue", () => {
       expect(screen.getByRole("tab", { name: "Held" })).toHaveAttribute("aria-selected", "true"),
     );
     await screen.findByRole("dialog");
+    const byIdCalls = jest
+      .mocked(apiJson)
+      .mock.calls.filter(([path]) => String(path).startsWith("/sales/incident-notes/"));
+    expect(byIdCalls.length).toBe(0);
+  });
+
+  it("fetches by id once when a held deep link arrives after mount and the row is off the list", async () => {
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/incident-notes/INC-HELD-LATE") {
+        return Promise.resolve(
+          incidentRow({
+            recordId: "INC-HELD-LATE",
+            status: "held",
+            heldReason: "payment_uncertain",
+            terminalLabel: "Held by-id",
+          }),
+        );
+      }
+      const status = new URLSearchParams(value.split("?")[1]).get("status");
+      return Promise.resolve({
+        items:
+          status === "held"
+            ? []
+            : [incidentRow({ recordId: "INC-OTHER", status: "accepted" })],
+        total: status === "held" ? 0 : 1,
+        page: 1,
+        pageSize: 25,
+        asOf: "2026-11-20T12:00:00.000Z",
+      });
+    });
+    mockSearchParams = new URLSearchParams("view=incident-notes");
+    const view = render(<SalesIncidentNotes />);
+    await waitFor(() => expect(incidentCalls().at(-1)?.get("status")).toBe("open"));
+    applyHref("/sales?view=incident-notes&recordId=INC-HELD-LATE&status=held");
+    view.rerender(<SalesIncidentNotes />);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Held by-id")).toBeInTheDocument();
+    const byIdCalls = jest
+      .mocked(apiJson)
+      .mock.calls.filter(([path]) => path === "/sales/incident-notes/INC-HELD-LATE");
+    expect(byIdCalls.length).toBe(1);
+  });
+
+  it("shows the not-found notice on a 400 by-id response and clears the id", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=incident-notes&recordId=not-a-uuid",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/incident-notes/not-a-uuid") {
+        return Promise.reject(new ApiError("Validation failed (uuid is expected)", 400, {}));
+      }
+      return Promise.resolve({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    render(<SalesIncidentNotes />);
+    expect(await screen.findByText(QUEUE_DEEP_LINK_NOT_FOUND)).toBeInTheDocument();
+    await waitFor(() => expect(mockSearchParams.get("recordId")).toBeNull());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("surfaces a generic error on 5xx by-id and clears the id", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=payment-recovery&attemptId=att-server-error",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/payment-recovery/att-server-error") {
+        return Promise.reject(new ApiError("Internal error", 503, {}));
+      }
+      return Promise.resolve({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    render(<SalesPaymentRecovery />);
+    expect(await screen.findByText("Couldn't load that item")).toBeInTheDocument();
+    await waitFor(() => expect(mockSearchParams.get("attemptId")).toBeNull());
+  });
+
+  it("surfaces a generic error on a network by-id failure and clears the id", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=unresolved-money&paymentId=money-net-fail",
+    );
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/collected-money/money-net-fail") {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return Promise.resolve({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    render(<SalesCollectedMoney />);
+    expect(await screen.findByText("Couldn't load that item")).toBeInTheDocument();
+    await waitFor(() => expect(mockSearchParams.get("paymentId")).toBeNull());
+  });
+
+  it("does not open the drawer when a by-id response arrives after the branch changes", async () => {
+    mockSearchParams = new URLSearchParams(
+      "view=incident-notes&recordId=INC-LATE",
+    );
+    let resolveById: (value: unknown) => void = () => {};
+    jest.mocked(apiJson).mockImplementation((path) => {
+      const value = String(path);
+      if (value === "/sales/incident-notes/INC-LATE") {
+        return new Promise((resolve) => {
+          resolveById = resolve;
+        });
+      }
+      return Promise.resolve({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+        asOf: "",
+      });
+    });
+    const view = render(<SalesIncidentNotes />);
+    jest.mocked(apiJson).mockResolvedValue({
+      items: [incidentRow({ terminalLabel: "Branch B till" })],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      asOf: "2026-11-20T12:00:00.000Z",
+    });
+    branchId = "branch-b";
+    view.rerender(<SalesIncidentNotes />);
+    await act(async () => {
+      resolveById(
+        incidentRow({ recordId: "INC-LATE", terminalLabel: "Stale by-id" }),
+      );
+    });
+    await waitFor(() => expect(screen.getByText("Branch B till")).toBeInTheDocument());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("Stale by-id")).not.toBeInTheDocument();
   });
 
   it("syncs the Open tab to the URL on the first click during a held deep link", async () => {
@@ -584,25 +733,20 @@ describe("collected money queue", () => {
     await waitFor(() => expect(screen.getByText("Receipt number")).toBeInTheDocument());
   });
 
-  it("opens from paymentId on a later page", async () => {
+  it("opens by id after page 1 misses instead of paging the list", async () => {
     jest.mocked(apiJson).mockImplementation((path) => {
-      const params = new URLSearchParams(String(path).split("?")[1]);
-      const page = Number(params.get("page") ?? "1");
-      if (page === 1) {
-        return Promise.resolve({
-          items: Array.from({ length: 25 }, (_, i) =>
-            moneyRow({ id: `fill-${i}`, staffName: `Staff ${i}` }),
-          ),
-          total: 26,
-          page: 1,
-          pageSize: 25,
-          asOf: "",
-        });
+      const value = String(path);
+      if (value === "/sales/collected-money/money-26") {
+        return Promise.resolve(
+          moneyRow({ id: "money-26", staffName: "Target staff" }),
+        );
       }
       return Promise.resolve({
-        items: [moneyRow({ id: "money-26", staffName: "Target staff" })],
+        items: Array.from({ length: 25 }, (_, i) =>
+          moneyRow({ id: `fill-${i}`, staffName: `Staff ${i}` }),
+        ),
         total: 26,
-        page: 2,
+        page: 1,
         pageSize: 25,
         asOf: "",
       });
@@ -615,8 +759,12 @@ describe("collected money queue", () => {
     expect(within(dialog).getByText("Target staff")).toBeInTheDocument();
     const pages = jest
       .mocked(apiJson)
-      .mock.calls.map(([path]) => new URLSearchParams(String(path).split("?")[1]).get("page"));
-    expect(pages).toContain("2");
+      .mock.calls.map(([path]) => new URLSearchParams(String(path).split("?")[1]).get("page"))
+      .filter(Boolean);
+    expect(pages).toEqual(["1"]);
+    expect(
+      jest.mocked(apiJson).mock.calls.some(([path]) => path === "/sales/collected-money/money-26"),
+    ).toBe(true);
   });
 
   it("shows a notice when paymentId is not in the queue", async () => {

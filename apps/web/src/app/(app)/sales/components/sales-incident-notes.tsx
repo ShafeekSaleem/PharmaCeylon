@@ -93,8 +93,12 @@ export default function SalesIncidentNotes() {
   );
 
   const deepRecordId = read("recordId");
+  const urlHeldDeepLink =
+    searchParams.get("status") === "held" && Boolean(deepRecordId);
+  const deepIdForPursuit =
+    urlHeldDeepLink && status !== "held" ? null : deepRecordId;
   const { selected, setSelected, notice, closeDrawer, dismissNotice } = useQueueDeepLink({
-    deepId: deepRecordId,
+    deepId: deepIdForPursuit,
     clearIds,
     items: data.items,
     total: data.total,
@@ -136,14 +140,18 @@ export default function SalesIncidentNotes() {
     heldDeepLinkRecordId.current = deepRecordId;
     setStatus((current) => {
       if (current === "held") return current;
+      loadGen.current += 1;
       setPage(1);
+      setData({ items: [], total: 0, loadedPage: 0, asOf: "" });
       return "held";
     });
   }, [deepRecordId, searchParams]);
 
   const onStatusChange = (next: IncidentNotesQueueStatus) => {
     setStatus(next);
+    loadGen.current += 1;
     setPage(1);
+    setData({ items: [], total: 0, loadedPage: 0, asOf: "" });
     setSelected(null);
     replaceQuery({
       recordId: null,
