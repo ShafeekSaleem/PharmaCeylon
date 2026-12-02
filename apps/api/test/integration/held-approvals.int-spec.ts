@@ -291,4 +291,23 @@ describe("correcting a held write-off on the web", () => {
       .rejects.toThrow(/changed; refresh/);
     expect((await prisma.heldAdjustment.findFirstOrThrow({ where: { tenantId: fx.tenantId, id: c.id } })).qty).toBe(3);
   });
+
+  it("a note edit on a correction rewrites the reason it posts with and withdraws the approval", async () => {
+    const batchId = await createStockedBatch(prisma, stock, fx, { qty: 20 });
+    const { heldAdjustment } = await adjustments.request(user(fx.clerkId), branch(), {
+      productId: fx.productId, batchId, qty: 2, kind: "correction", movementType: "adjustment_out", reason: "Count off",
+    });
+    const approved = await accept("adjustment", heldAdjustment.id);
+    const corrected = await adjustments.correct(user(fx.managerId), branch(), heldAdjustment.id,
+      { ...(await review(heldAdjustment.id)).approvalReview, note: "Counted 2 short on shelf 4" });
+    expect(corrected).toMatchObject({ needsFreshApproval: true, status: "awaiting_approval", executionApprovalId: null,
+      requestReason: "Counted 2 short on shelf 4" });
+    await expect(adjustments.post(user(fx.ownerId), branch(), heldAdjustment.id, { approvalId: approved.executionApprovalId! }))
+      .rejects.toThrow(/Approval changed/);
+    await accept("adjustment", heldAdjustment.id);
+    await post("adjustment", heldAdjustment.id);
+    const ledger = await prisma.stockLedger.findFirstOrThrow({ where: { tenantId: fx.tenantId, batchId,
+      movementType: "adjustment_out" }, orderBy: { occurredAt: "desc" } });
+    expect(JSON.stringify(ledger)).toContain("Counted 2 short on shelf 4");
+  });
 });

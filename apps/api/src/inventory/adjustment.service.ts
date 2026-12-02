@@ -331,7 +331,8 @@ export class AdjustmentService {
    * Quantity, kind and "from quarantine" are what gets written off: changing any of them rewrites
    * the saved adjustment, and the revision trigger bumps the approval version, clears the approval
    * and returns an approved write-off to awaiting approval. The note is not material — editing it
-   * alone keeps the approval. Moves no stock.
+   * alone keeps the approval, except on a correction, whose note is the reason it posts with.
+   * Moves no stock.
    */
   async correct(user: RequestUser, branchId: string, id: string, dto: CorrectHeldAdjustmentDto) {
     const result = await this.prisma.$transaction(async tx => {
@@ -352,7 +353,10 @@ export class AdjustmentService {
       const qty = dto.qty ?? row.qty;
       const fromQuarantine = dto.fromQuarantine ?? entered.fromQuarantine === true;
       const note = dto.note === undefined ? row.note : dto.note.trim() || null;
-      const reason = entered.reason ?? (kind === "correction" ? note ?? undefined : undefined);
+      // For a correction the note is the reason the ledger records, so editing it rewrites
+      // `payload.reason` (material: the approval is withdrawn), and a reason left blank takes it.
+      const reason = kind === "correction" && (note !== row.note || !entered.reason)
+        ? note ?? undefined : entered.reason;
       if (kind === "correction" && !reason?.trim()) throw new BadRequestException("Say what the correction is for");
 
       // Only what changed is rewritten, so a payload saved without `kind` (legacy) or with an

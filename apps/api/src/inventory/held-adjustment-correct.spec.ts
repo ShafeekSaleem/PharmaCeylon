@@ -156,6 +156,21 @@ describe("correcting a held write-off", () => {
     }));
   });
 
+  it("treats a note edit on a correction as its reason, which needs fresh approval", async () => {
+    const payload = { productId: "product-1", batchId: "batch-1", qty: 2, kind: "correction", reason: "Count off",
+      movementType: "adjustment_out" };
+    const row = heldRow({ kind: "correction", note: "Count off", payload, status: "approved", executionApprovalId: "approval-1" });
+    const { service, tx } = setup(row);
+    const result = await service.correct(manager, BRANCH, ID, body(row, { note: "Counted 3 short on shelf 4" }));
+    expect(result.needsFreshApproval).toBe(true);
+    expect(tx.heldAdjustment.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ note: "Counted 3 short on shelf 4",
+        payload: expect.objectContaining({ reason: "Counted 3 short on shelf 4" }) }),
+    }));
+    await expect(setup(row).service.correct(manager, BRANCH, ID, body(row, { note: "  " })))
+      .rejects.toThrow(new BadRequestException("Say what the correction is for"));
+  });
+
   it("refuses a correction pinned to a preview that has since changed", async () => {
     const row = heldRow();
     const { service, tx } = setup(row);

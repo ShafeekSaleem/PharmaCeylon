@@ -40,10 +40,15 @@ type HeldWriteOff = {
 
 type Correction = { qty: string; kind: WriteOffKind; fromQuarantine: boolean; note: string };
 
-/** Quantity, what happened and "from quarantine" are what gets written off; the note is not. */
+/**
+ * Quantity, what happened and "from quarantine" are what gets written off; the note is not —
+ * except on a correction, where the note is the reason the write-off posts with.
+ */
 export function correctionIsMaterial(row: HeldWriteOff, draft: Correction): boolean {
+  const note = draft.note.trim() || null;
   return Number(draft.qty) !== row.qty || draft.kind !== row.kind
-    || draft.fromQuarantine !== (row.fromQuarantine === true);
+    || draft.fromQuarantine !== (row.fromQuarantine === true)
+    || (draft.kind === "correction" && (note !== (row.note ?? null) || !row.requestReason));
 }
 
 type Summary = {
@@ -82,7 +87,12 @@ export function WriteOffPanel({ focusId, onChanged, onError }: Props) {
   const load = useCallback(() => {
     if (!branchId) return;
     apiJson<HeldWriteOff[]>("/inventory/held-adjustments")
-      .then(setHeld)
+      .then((rows) => {
+        setHeld(rows);
+        // An open correction follows the current preview, so a retry after a 409 is pinned to
+        // what the server has now; if the write-off was decided meanwhile, the dialog closes.
+        setCorrecting((open) => (open ? rows.find((row) => row.id === open.id) ?? null : null));
+      })
       .catch(() => setHeld([]));
     apiJson<Summary>("/inventory/write-offs/summary")
       .then(setSummary)
@@ -168,6 +178,7 @@ export function WriteOffPanel({ focusId, onChanged, onError }: Props) {
       );
     } catch (err) {
       onError(err instanceof Error ? err.message : "Couldn't correct the write-off");
+      load();
     } finally {
       setBusy(false);
     }

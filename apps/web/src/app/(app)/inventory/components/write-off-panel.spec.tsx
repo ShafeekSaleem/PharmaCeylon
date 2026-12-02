@@ -100,3 +100,69 @@ it("needs a note before correcting to a correction with no reason on file", asyn
   fireEvent.change(within(dialog).getByLabelText("Note"), { target: { value: "Count was short" } });
   expect(within(dialog).getByRole("button", { name: "Save correction" })).toBeEnabled();
 });
+
+it("treats a note edit on a correction as material, since it is the reason posted", async () => {
+  jest.mocked(apiJson).mockImplementation(async path => String(path).endsWith("/summary") ? { rows: [] } as never
+    : [{ ...base, kind: "correction", kindLabel: "Correction", note: "Count off", requestReason: "Count off",
+      status: "approved", executionApprovalId: "approval-id" }] as never);
+  render(<WriteOffPanel onChanged={jest.fn()} onError={jest.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Correct" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: "Save note" })).toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText("Note"), { target: { value: "Counted 3 short" } });
+  expect(within(dialog).getByRole("button", { name: "Save correction" })).toBeInTheDocument();
+  expect(within(dialog).getByText(/its approval is withdrawn/)).toBeInTheDocument();
+});
+
+it("after a refused save, reloads and retries against the current preview", async () => {
+  const fresh = { expectedVersion: 2, expectedDigest: "b".repeat(64) };
+  let review = base.approvalReview;
+  let patches = 0;
+  const onError = jest.fn();
+  jest.mocked(apiJson).mockImplementation(async (path, options) => {
+    if (String(path).endsWith("/summary")) return { rows: [] } as never;
+    if (options?.method === "PATCH") {
+      patches += 1;
+      if (patches === 1) {
+        review = fresh;
+        throw new Error("This write-off changed; refresh before saving corrections");
+      }
+      return { ...base, qty: 1, needsFreshApproval: true } as never;
+    }
+    return [{ ...base, approvalReview: review }] as never;
+  });
+  render(<WriteOffPanel onChanged={jest.fn()} onError={onError} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Correct" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Units to write off"), { target: { value: "1" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save correction" }));
+  await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringMatching(/changed; refresh/)));
+  // The dialog stays open with the typed quantity, now pinned to the reloaded preview.
+  await waitFor(() => expect(apiJson).toHaveBeenCalledTimes(5));
+  expect(within(screen.getByRole("dialog")).getByLabelText("Units to write off")).toHaveValue(1);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save correction" }));
+  await waitFor(() => expect(apiJson).toHaveBeenLastCalledWith("/inventory/held-adjustments/held", expect.objectContaining({
+    method: "PATCH",
+    body: JSON.stringify({ ...fresh, qty: 1, kind: "lost", fromQuarantine: false, note: "Missing" }),
+  })));
+});
+
+it("closes the correction when the write-off was decided meanwhile", async () => {
+  let rows: unknown[] = [base];
+  const onError = jest.fn();
+  jest.mocked(apiJson).mockImplementation(async (path, options) => {
+    if (String(path).endsWith("/summary")) return { rows: [] } as never;
+    if (options?.method === "PATCH") {
+      rows = [];
+      throw new Error("This write-off has already been decided — refresh to see it");
+    }
+    return rows as never;
+  });
+  render(<WriteOffPanel onChanged={jest.fn()} onError={onError} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Correct" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Units to write off"), { target: { value: "1" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save correction" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(onError).toHaveBeenCalled();
+});
