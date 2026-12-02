@@ -32,6 +32,7 @@ function detail(overrides: Partial<StockCaseDetail> = {}): StockCaseDetail {
     offline: {
       commandId: "cmd", counter: "Front", sequence: 2, occurredAt: "2026-11-06T04:00:00.000Z",
       signIn: { signInId: "s", staff: { id: "u-cashier", name: "Dilini Cashier" }, authenticatedAt: "2026-11-06T03:30:00.000Z" },
+      commandDigest: "f".repeat(64),
       syncedAt: "2026-11-06T05:00:00.000Z", uploadedBy: { id: "u-cashier", name: "Dilini Cashier" },
     },
     sale: {
@@ -189,5 +190,37 @@ describe("offline stock cases (P5 #51)", () => {
     expect(await screen.findByRole("button", { name: /INV-2611-000042 · 5 unit\(s\) pending/ })).toHaveTextContent("Needs a plan");
     await waitFor(() => expect(apiJson).toHaveBeenCalledWith("/offline-stock-cases/case-1"));
     expect(apiJson).toHaveBeenCalledWith("/offline-stock-cases?status=open");
+  });
+});
+
+describe("W5 #67: the evidence a manager decides on", () => {
+  const props = { busy: false, userId: "u-manager", canSelfApprove: false,
+    onPrepare: jest.fn(), onApprove: jest.fn(), onCancel: jest.fn() };
+
+  it("shows who signed in offline and the signed record, and which batches are paused", () => {
+    render(<CaseDetail detail={detail()} {...props} />);
+    const sale = screen.getByRole("region", { name: "Offline sale" });
+    expect(within(sale).getByText(/^Dilini Cashier at /)).toBeInTheDocument();
+    expect(within(sale).getByText("ffffffffffff…")).toBeInTheDocument();
+    const paused = screen.getByRole("region", { name: "Batches paused for sale" });
+    expect(paused).toHaveTextContent("Paracetamol 500mg · batch PCM-7 — held by this case");
+  });
+
+  it("lists count evidence with who counted, the difference and whether it posted, and what is promised", () => {
+    const base = detail();
+    const batch = { ...base.batches[0]!, blocked: false, heldByThisCase: false,
+      stocktakes: [{ stocktakeId: "st", stocktakeNumber: "ST-0009", status: "completed", lineId: "ln", systemQty: 10,
+        countedQty: 3, varianceQty: -7, countedAt: "2026-11-06T06:00:00.000Z", postedAt: "2026-11-06T07:00:00.000Z",
+        countedBy: manager, settlesThisSale: true }],
+      reservations: [{ qty: 2, sourceType: "transfer", sourceId: "t", createdAt: "2026-11-06T02:00:00.000Z" }] };
+    render(<CaseDetail detail={{ ...base, batches: [batch] }} {...props} />);
+    const counts = screen.getByRole("table", { name: "Count evidence: batch PCM-7" });
+    const row = within(counts).getAllByRole("row")[1]!;
+    expect(row).toHaveTextContent("ST-0009");
+    expect(row).toHaveTextContent("counted after the sale");
+    expect(row).toHaveTextContent("Nimal Manager");
+    expect(row).toHaveTextContent("-7");
+    expect(screen.getByText(/Promised: 2 to a transfer since/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Batches paused for sale" })).toHaveTextContent("None of this sale's batches is paused");
   });
 });

@@ -118,6 +118,20 @@ export function CaseDetail({
             </dd>
           </div>
           <div>
+            <dt>Signed in</dt>
+            <dd>
+              {detail.offline.signIn
+                ? `${name(detail.offline.signIn.staff)} at ${when(detail.offline.signIn.authenticatedAt)}`
+                : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>Signed record</dt>
+            <dd title={detail.offline.commandDigest ?? undefined}>
+              {detail.offline.commandDigest ? `${detail.offline.commandDigest.slice(0, 12)}…` : "—"}
+            </dd>
+          </div>
+          <div>
             <dt>Synced</dt>
             <dd>
               {when(detail.offline.syncedAt)} by {name(detail.offline.uploadedBy)}
@@ -162,6 +176,8 @@ export function CaseDetail({
         </table>
       </section>
 
+      <PausedBatches detail={detail} />
+
       {detail.batches.map((batch) => (
         <BatchEvidence key={batch.batchId} batch={batch} />
       ))}
@@ -183,6 +199,33 @@ export function CaseDetail({
         ) : null}
       </section>
     </div>
+  );
+}
+
+/**
+ * Which of the sale's batches checkout and offline counters won't sell from while the case is
+ * open, and why: this case holds them, or another open case does.
+ */
+function PausedBatches({ detail }: { detail: StockCaseDetail }) {
+  const paused = detail.batches.filter((b) => b.blocked);
+  if (detail.status !== "open") return null;
+  return (
+    <section className={css.card} aria-label="Batches paused for sale">
+      <h2 className={css.cardTitle}>Batches paused for sale</h2>
+      {paused.length ? (
+        <ul className={css.pausedList}>
+          {paused.map((b) => (
+            <li key={b.batchId}>
+              {b.productName} · batch {b.batchNo}
+              {b.heldByThisCase ? " — held by this case" : " — held by another open case"}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className={css.sub}>None of this sale&apos;s batches is paused; other batches of the same products keep selling.</p>
+      )}
+      <p className={css.sub}>Each paused batch sells again once every open case holding it is resolved.</p>
+    </section>
   );
 }
 
@@ -263,10 +306,41 @@ function BatchEvidence({ batch }: { batch: CaseBatch }) {
         </tbody>
       </table>
       {batch.stocktakes.length ? (
+        <table className={css.table} aria-label={`Count evidence: batch ${batch.batchNo ?? ""}`}>
+          <thead>
+            <tr>
+              <th>Stocktake</th>
+              <th>Counted</th>
+              <th>By</th>
+              <th className={css.num}>Expected</th>
+              <th className={css.num}>Counted</th>
+              <th className={css.num}>Difference</th>
+              <th>Posted</th>
+            </tr>
+          </thead>
+          <tbody>
+            {batch.stocktakes.map((s) => (
+              <tr key={s.lineId}>
+                <td>
+                  {s.stocktakeNumber}
+                  {s.settlesThisSale ? <span className={css.sub}> · counted after the sale</span> : null}
+                </td>
+                <td>{when(s.countedAt)}</td>
+                <td>{name(s.countedBy)}</td>
+                <td className={css.num}>{s.systemQty}</td>
+                <td className={css.num}>{s.countedQty ?? "—"}</td>
+                <td className={css.num}>{s.varianceQty == null ? "—" : signed(s.varianceQty)}</td>
+                <td>{s.postedAt ? when(s.postedAt) : "Not posted"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {batch.reservations.length ? (
         <p className={css.sub}>
-          Counted:{" "}
-          {batch.stocktakes
-            .map((s) => `${s.stocktakeNumber} counted ${s.countedQty ?? "—"} at ${when(s.countedAt)} by ${name(s.countedBy)}${s.settlesThisSale ? " (after the sale)" : ""}`)
+          Promised:{" "}
+          {batch.reservations
+            .map((r) => `${r.qty} to ${r.sourceType === "transfer" ? "a transfer" : r.sourceType.replace(/_/g, " ")} since ${when(r.createdAt)}`)
             .join("; ")}
         </p>
       ) : null}
