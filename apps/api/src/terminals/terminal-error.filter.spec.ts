@@ -18,6 +18,7 @@ import { OfflineActivationController } from "./offline-activation.controller";
 import { OfflineAssignmentController } from "./offline-assignment.controller";
 import { OfflineAuthorityController } from "./offline-authority.controller";
 import { OFFLINE_ASSIGNMENT_ERRORS } from "./offline-assignment.service";
+import { DesktopReleaseController } from "./desktop-release.controller";
 import { TerminalEnrollmentController } from "./terminal-enrollment.controller";
 import {
   TerminalErrorFilter,
@@ -197,6 +198,7 @@ describe("terminal error filter coverage", () => {
       TerminalEnrollmentController,
       TerminalCommandsController,
       CounterWorkController,
+      DesktopReleaseController,
     ];
     for (const controller of controllers)
       expect(
@@ -210,6 +212,7 @@ describe("terminal error filter coverage", () => {
     );
     expect(files.sort()).toEqual([
       "counter-work.controller.ts",
+      "desktop-release.controller.ts",
       "enrollment-codes.controller.ts",
       "offline-activation.controller.ts",
       "offline-assignment.controller.ts",

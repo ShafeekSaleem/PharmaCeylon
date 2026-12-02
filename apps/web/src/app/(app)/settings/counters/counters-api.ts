@@ -1,5 +1,6 @@
 import type {
   CounterJournalSyncStatus,
+  DesktopReleaseView,
   TerminalCounterView,
   TerminalEnrollmentCodeIssued,
   TerminalEnrollmentCodeView,
@@ -31,6 +32,8 @@ export const countersApi = {
     }),
   deleteCounter: (registerId: string) =>
     apiJson<void>(`/terminals/counters/${registerId}`, { method: "DELETE" }),
+  /** W6 #68: the published PharmaCeylon POS installer, or `release: null` before there is one. */
+  desktopRelease: () => apiJson<DesktopReleaseView>("/terminals/desktop-release"),
   codes: () => apiJson<TerminalEnrollmentCodeView[]>("/terminals/enrollment-codes"),
   issueCode: (registerId: string, expiresInMinutes: number) =>
     apiJson<TerminalEnrollmentCodeIssued>(

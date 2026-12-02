@@ -18,6 +18,8 @@ import {
 export const EMITTED_COUNTER_ALERT_TYPES: readonly CounterAlertType[] = [
   "fallback_changed",
   "pin_switched_off",
+  // W6 #68: Settings → Counters' Report lost (`LostDeviceAlerts`).
+  "device_lost",
 ];
 
 /** A stored policy that fails to parse is treated as the default rather than silencing alerts. */

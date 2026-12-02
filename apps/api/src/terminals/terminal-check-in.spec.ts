@@ -24,6 +24,7 @@ function setup(
     shifts?: object[];
     staff?: object[];
     sessions?: object[];
+    grants?: object[];
   } = {},
 ) {
   const tx = {
@@ -57,6 +58,10 @@ function setup(
     terminalStaffSession: {
       findMany: jest.fn().mockResolvedValue(opts.sessions ?? []),
     },
+    // W6 #68: newest offline permission per key.
+    $queryRaw: jest.fn().mockResolvedValue(opts.grants ?? []),
+    terminalEnrollment: { findMany: jest.fn().mockResolvedValue([]) },
+    auditEvent: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const prisma = {
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -160,6 +165,17 @@ describe("TerminalEnrollmentService.listCounters (W6 #68 Phase B)", () => {
     expect(counter!.openShift).toBeNull();
     expect(counter!.hasOpenShift).toBe(false);
     expect(counter!.terminal!.hasOpenSession).toBe(false);
+  });
+
+  it("reports when the current key's newest offline permission runs out", async () => {
+    const s = setup({
+      grants: [{ enrollment_id: enrollmentId, expires_at: BigInt(86_400_000) }],
+    });
+    const [counter] = await s.service.listCounters(user, branchId);
+    expect(counter!.terminal).toMatchObject({
+      offlineGrantExpiresAt: 86_400_000,
+      revokedKey: null,
+    });
   });
 
   it("says whether someone's session is open on the current key", async () => {

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type {
   LocalAttendanceProofReceipt,
   TerminalCounterView,
@@ -14,6 +14,7 @@ import { AccessService } from "../security/access.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { AttendanceProofsService } from "./attendance-proofs.service";
 import { buildEnrollmentOfflineBackup } from "./enrollment-status.util";
+import { LostDeviceAlerts } from "./lost-device-alerts.service";
 import { TerminalTrustService } from "./terminal-trust.service";
 import { denied, object, parseIdentity, text, uuid } from "./terminal-wire";
 
@@ -37,6 +38,7 @@ export class TerminalEnrollmentService {
     private readonly trust: TerminalTrustService,
     private readonly attendance: AttendanceProofsService,
     private readonly audit: AuditService,
+    @Optional() private readonly lostAlerts?: LostDeviceAlerts,
   ) {}
 
   async listCounters(
@@ -101,11 +103,15 @@ export class TerminalEnrollmentService {
               select: { id: true, fullName: true },
             })
           : [];
-        const names = new Map(staff.map((person) => [person.id, person.fullName]));
+        const names = new Map(
+          staff.map((person) => [person.id, person.fullName]),
+        );
         // Current keys with someone's staff session still open on them: only then is a silent
         // computer worth a warning, because a check-in needs a signed-in session to carry it.
         const currentKeys = counters.flatMap((counter) =>
-          counter.terminals.flatMap((terminal) => terminal.enrollments.map((e) => e.id)),
+          counter.terminals.flatMap((terminal) =>
+            terminal.enrollments.map((e) => e.id),
+          ),
         );
         const signedIn = new Set(
           currentKeys.length
@@ -135,6 +141,108 @@ export class TerminalEnrollmentService {
             },
           ]),
         );
+        // W6 #68 lost-device reporting: for a computer whose key is gone, the newest revoked key,
+        // who revoked it, and how long an offline permission it held still runs.
+        const keyless = counters.flatMap((counter) =>
+          counter.terminals
+            .filter((t) => t.enrollments.length === 0)
+            .map((t) => t.id),
+        );
+        const revokedRows = keyless.length
+          ? await tx.terminalEnrollment.findMany({
+              where: {
+                tenantId: user.tenantId,
+                branchId,
+                terminalId: { in: keyless },
+                revokedAt: { not: null },
+              },
+              orderBy: { revokedAt: "desc" },
+              select: {
+                id: true,
+                terminalId: true,
+                revokedAt: true,
+                revocationReason: true,
+              },
+            })
+          : [];
+        const revokedByTerminal = new Map<
+          string,
+          (typeof revokedRows)[number]
+        >();
+        for (const row of revokedRows)
+          if (!revokedByTerminal.has(row.terminalId))
+            revokedByTerminal.set(row.terminalId, row);
+        const revokedKeys = [...revokedByTerminal.values()].map(
+          (row) => row.id,
+        );
+        const revocations = revokedKeys.length
+          ? await tx.auditEvent.findMany({
+              where: {
+                tenantId: user.tenantId,
+                eventName: "terminal.revoked",
+                entityId: { in: revokedKeys },
+              },
+              select: { entityId: true, actorUserId: true },
+            })
+          : [];
+        const revokerIds = [
+          ...new Set(
+            revocations.flatMap((e) => (e.actorUserId ? [e.actorUserId] : [])),
+          ),
+        ];
+        // tenant-scope: verified-parent — the membership filter scopes the accounts to this tenant.
+        const revokers = revokerIds.length
+          ? await tx.appUser.findMany({
+              where: {
+                id: { in: revokerIds },
+                tenantMemberships: { some: { tenantId: user.tenantId } },
+              },
+              select: { id: true, fullName: true },
+            })
+          : [];
+        const revokerName = new Map(revokers.map((u) => [u.id, u.fullName]));
+        const revokedBy = new Map(
+          revocations.map((e) => [
+            e.entityId,
+            e.actorUserId ? (revokerName.get(e.actorUserId) ?? null) : null,
+          ]),
+        );
+        // Newest offline permission per key, from the signed grants issued to it.
+        const grantKeys = [...currentKeys, ...revokedKeys];
+        const grantRows = grantKeys.length
+          ? await tx.$queryRaw<
+              { enrollment_id: string; expires_at: bigint | null }[]
+            >`
+              SELECT enrollment_id::text AS enrollment_id,
+                     MAX(("grant" -> 'payload' ->> 'expiresAt')::bigint) AS expires_at
+                FROM offline_authority_issuance
+               WHERE tenant_id = ${user.tenantId}::uuid
+                 AND branch_id = ${branchId}::uuid
+                 AND enrollment_id = ANY(${grantKeys}::uuid[])
+               GROUP BY enrollment_id`
+          : [];
+        const grantExpiry = new Map(
+          grantRows.map((r) => [
+            r.enrollment_id,
+            r.expires_at === null ? null : Number(r.expires_at),
+          ]),
+        );
+        const now = Date.now();
+
+        const revokedKeyView = (
+          row: (typeof revokedRows)[number] | undefined,
+        ): NonNullable<TerminalCounterView["terminal"]>["revokedKey"] => {
+          if (!row?.revokedAt) return null;
+          const expires = grantExpiry.get(row.id) ?? null;
+          return {
+            enrollmentId: row.id,
+            revokedAt: row.revokedAt.getTime(),
+            reason: row.revocationReason,
+            revokedByName: revokedBy.get(row.id) ?? null,
+            offlineGrantExpiresAt:
+              expires !== null && expires > now ? expires : null,
+          };
+        };
         return counters.map((counter) => {
           const terminal = counter.terminals[0] ?? null;
           const enrollment = terminal?.enrollments[0] ?? null;
@@ -154,7 +262,15 @@ export class TerminalEnrollmentService {
                   enrolledAt: enrollment?.createdAt.getTime() ?? null,
                   lastSeenAt: enrollment?.checkIn?.lastSeenAt.getTime() ?? null,
                   appVersion: enrollment?.checkIn?.appVersion ?? null,
-                  hasOpenSession: enrollment ? signedIn.has(enrollment.id) : false,
+                  hasOpenSession: enrollment
+                    ? signedIn.has(enrollment.id)
+                    : false,
+                  offlineGrantExpiresAt: enrollment
+                    ? (grantExpiry.get(enrollment.id) ?? null)
+                    : null,
+                  revokedKey: revokedKeyView(
+                    revokedByTerminal.get(terminal.id),
+                  ),
                 }
               : null,
           };
@@ -302,7 +418,11 @@ export class TerminalEnrollmentService {
         // The last confirmed test receipt from this enrollment (go-live evidence), so the counter
         // can show it after a restart rather than only in the session that confirmed it.
         const lastTestReceipt = await tx.terminalTestReceipt.findFirst({
-          where: { tenantId: user.tenantId, branchId, enrollmentId: enrollment.id },
+          where: {
+            tenantId: user.tenantId,
+            branchId,
+            enrollmentId: enrollment.id,
+          },
           orderBy: { confirmedAt: "desc" },
           select: { confirmedAt: true, confirmedBy: true, printerName: true },
         });
@@ -319,7 +439,10 @@ export class TerminalEnrollmentService {
             : new Map(
                 (
                   await tx.appUser.findMany({
-                    where: { tenantId: user.tenantId, id: { in: [...new Set(actorIds)] } },
+                    where: {
+                      tenantId: user.tenantId,
+                      id: { in: [...new Set(actorIds)] },
+                    },
                     select: { id: true, fullName: true },
                   })
                 ).map((u) => [u.id, u.fullName] as const),
@@ -333,7 +456,11 @@ export class TerminalEnrollmentService {
           tillId: terminal.tillId,
           label: terminal.label,
           counterLabel,
-          status: terminal.retiredAt ? "retired" : enrollment.revokedAt ? "revoked" : "active",
+          status: terminal.retiredAt
+            ? "retired"
+            : enrollment.revokedAt
+              ? "revoked"
+              : "active",
           offlineBackup: buildEnrollmentOfflineBackup(
             enrollment.id,
             nomination,
@@ -390,9 +517,14 @@ export class TerminalEnrollmentService {
     enrollmentId: string,
     reason: string,
   ) {
-    await this.prisma.$transaction((tx) =>
-      this.trust.revokeEnrollment(tx, user, branchId, enrollmentId, reason),
+    // Stored, audited and announced as the person wrote it, without stray spaces.
+    const why = reason.trim();
+    const revoked = await this.prisma.$transaction((tx) =>
+      this.trust.revokeEnrollment(tx, user, branchId, enrollmentId, why),
     );
+    // W6 #68: after the commit, and only the first time; never fails the revocation.
+    if (revoked && this.lostAlerts)
+      await this.lostAlerts.reported(user.tenantId, branchId, enrollmentId, why, user.userId);
   }
 
   async retireTerminal(

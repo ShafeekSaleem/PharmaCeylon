@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type {
   CounterJournalSyncStatus,
   CounterJournalSyncView,
+  DesktopReleaseView,
   OfflineAssignmentView,
   TerminalCounterView,
   TerminalEnrollmentCodeView,
@@ -63,6 +64,8 @@ const enrolled: TerminalCounterView = {
     lastSeenAt: null,
     appVersion: null,
     hasOpenSession: false,
+    offlineGrantExpiresAt: null,
+    revokedKey: null,
   },
 };
 const retired: TerminalCounterView = {
@@ -121,14 +124,17 @@ const noOffline: OfflineAssignmentView = {
   authorizations: [],
 };
 let offlineView: OfflineAssignmentView | Error = noOffline;
+let releaseView: DesktopReleaseView = { release: null };
 
 beforeEach(() => {
   journal = status(synced);
   offlineView = noOffline;
+  releaseView = { release: null };
   (apiJson as jest.Mock).mockReset();
   (apiJson as jest.Mock).mockImplementation((path: string, init?: RequestInit) => {
     if (init?.method === "POST" && path === "/terminals/enrollment-codes")
       return Promise.resolve({ code: "ABCDE-FGHJK", view: code });
+    if (path === "/terminals/desktop-release") return Promise.resolve(releaseView);
     if (path === "/terminals/offline-assignment")
       return offlineView instanceof Error ? Promise.reject(offlineView) : Promise.resolve(offlineView);
     if (init?.method === "PATCH") return Promise.resolve(empty);
@@ -427,6 +433,147 @@ it("reports a computer lost only with a reason", async () => {
       }),
     ),
   );
+});
+
+describe("lost computers (W6 #68)", () => {
+  const ahead = Date.now() + 6 * 3_600_000;
+
+  it("warns before revoking a computer that holds offline permission, and says who is told", async () => {
+    (apiJson as jest.Mock).mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/terminals/counters")
+        return Promise.resolve([
+          { ...enrolled, terminal: { ...enrolled.terminal!, offlineGrantExpiresAt: ahead } },
+        ]);
+      if (path === "/terminals/desktop-release") return Promise.resolve({ release: null });
+      if (path === "/terminals/offline-assignment") return Promise.resolve(noOffline);
+      if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
+      if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
+      if (init?.method === "POST") return Promise.resolve(undefined);
+      return Promise.reject(new Error(path));
+    });
+    render(<CountersSettingsPage />);
+    fireEvent.click(
+      within(await cardOf("Back counter")).getByRole("button", { name: "Report lost" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      `It holds offline permission until ${syncTime(ahead, ZONE)}. If it is still running somewhere, it may keep selling offline until then`,
+    );
+    expect(dialog).toHaveTextContent("counter-alert recipients are told");
+  });
+
+  it("doesn't warn about a permission that has run out", async () => {
+    (apiJson as jest.Mock).mockImplementation((path: string) => {
+      if (path === "/terminals/counters")
+        return Promise.resolve([
+          { ...enrolled, terminal: { ...enrolled.terminal!, offlineGrantExpiresAt: 1 } },
+        ]);
+      if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
+      if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
+      return Promise.resolve(path === "/terminals/desktop-release" ? { release: null } : noOffline);
+    });
+    render(<CountersSettingsPage />);
+    fireEvent.click(
+      within(await cardOf("Back counter")).getByRole("button", { name: "Report lost" }),
+    );
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/holds offline permission/);
+  });
+
+  it("shows when, why and by whom the key was revoked, and what a lost offline counter can still do", async () => {
+    const revokedAt = noon.getTime();
+    (apiJson as jest.Mock).mockImplementation((path: string) => {
+      if (path === "/terminals/counters")
+        return Promise.resolve([
+          {
+            ...enrolled,
+            terminal: {
+              ...enrolled.terminal!,
+              enrollmentId: null,
+              revokedKey: {
+                enrollmentId: "old-key",
+                revokedAt,
+                reason: "Stolen overnight",
+                revokedByName: "Shafeek",
+                offlineGrantExpiresAt: ahead,
+              },
+            },
+          },
+        ]);
+      if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
+      if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
+      return Promise.resolve(path === "/terminals/desktop-release" ? { release: null } : noOffline);
+    });
+    render(<CountersSettingsPage />);
+    const back = await cardOf("Back counter");
+    const note = within(back).getByRole("note", { name: "Key revoked" });
+    expect(note).toHaveTextContent(
+      `Key revoked ${syncTime(revokedAt, ZONE)} by Shafeek: “Stolen overnight”`,
+    );
+    expect(note).toHaveTextContent(
+      `it may keep selling offline until ${syncTime(ahead, ZONE)}: the server can't reach it`,
+    );
+    expect(within(note).getByRole("link", { name: "Offline selling" })).toHaveAttribute(
+      "href",
+      "/settings/offline-selling",
+    );
+    expect(within(back).queryByRole("button", { name: "Report lost" })).toBeNull();
+  });
+});
+
+describe("the PharmaCeylon POS installer (W6 #68)", () => {
+  const published: DesktopReleaseView = {
+    release: {
+      version: "1.10.0",
+      downloadUrl: "https://downloads.example.com/PharmaCeylon-POS-Setup-1.10.0.exe",
+      sha256: "a".repeat(64),
+      releaseNotesUrl: "https://downloads.example.com/notes/1.10.0",
+      publishedAt: Date.UTC(2026, 11, 1),
+    },
+  };
+  const panel = () => screen.findByRole("region", { name: "PharmaCeylon POS for Windows" });
+
+  it("says plainly when no installer is published, without a link", async () => {
+    render(<CountersSettingsPage />);
+    const p = await panel();
+    expect(await within(p).findByText(/isn't published here yet/)).toBeInTheDocument();
+    expect(within(p).queryByRole("link")).toBeNull();
+  });
+
+  it("offers the published installer, its notes and checksum, and names counters behind it", async () => {
+    releaseView = published;
+    (apiJson as jest.Mock).mockImplementation((path: string) => {
+      if (path === "/terminals/counters")
+        return Promise.resolve([
+          empty,
+          { ...enrolled, terminal: { ...enrolled.terminal!, appVersion: "1.9.3" } },
+        ]);
+      if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
+      if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
+      return Promise.resolve(path === "/terminals/desktop-release" ? published : noOffline);
+    });
+    render(<CountersSettingsPage />);
+    const p = await panel();
+    expect(await within(p).findByRole("link", { name: "Download installer" })).toHaveAttribute(
+      "href",
+      published.release!.downloadUrl,
+    );
+    expect(within(p).getByRole("link", { name: "What's new in 1.10.0" })).toHaveAttribute(
+      "href",
+      published.release!.releaseNotesUrl,
+    );
+    expect(within(p).getByText("a".repeat(64))).toBeInTheDocument();
+    expect(within(p).getByRole("note")).toHaveTextContent(
+      "One counter here runs an older version: Back counter (1.9.3). Install 1.10.0 on it.",
+    );
+  });
+
+  it("names nobody when every counter is up to date", async () => {
+    releaseView = published;
+    render(<CountersSettingsPage />);
+    const p = await panel();
+    await within(p).findByRole("link", { name: "Download installer" });
+    expect(within(p).queryByRole("note")).toBeNull();
+  });
 });
 
 it("retires a computer only after a destructive, reasoned confirmation", async () => {
@@ -756,22 +903,62 @@ describe("choosing the offline counter (W6 #68 Phase C, revised D13)", () => {
     expect(menuItem()).toBeNull();
   });
 
+  const side: TerminalCounterView = {
+    ...enrolled,
+    registerId: "99999999-9999-4999-8999-999999999990",
+    label: "Side counter",
+    terminal: {
+      ...enrolled.terminal!,
+      terminalId: "99999999-9999-4999-8999-999999999991",
+      label: "SIDE-PC",
+      enrollmentId: "99999999-9999-4999-8999-999999999992",
+    },
+  };
+
   it("explains that a replacement waits for D11 clearance", async () => {
     mockRoles = ownerRoles;
     offlineView = {
       ...nominated,
       authorizations: [
-        authorization({ targetEnrollmentId: "other-key", expectedNominationVersion: 1 }),
+        authorization({
+          targetTerminalId: side.terminal!.terminalId,
+          targetEnrollmentId: side.terminal!.enrollmentId!,
+          expectedNominationVersion: 1,
+        }),
       ],
     };
+    (apiJson as jest.Mock).mockImplementation((path: string) => {
+      if (path === "/terminals/counters") return Promise.resolve([enrolled, side]);
+      if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
+      if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
+      if (path === "/terminals/desktop-release") return Promise.resolve({ release: null });
+      return Promise.resolve(offlineView);
+    });
     render(<CountersSettingsPage />);
     const waiting = await screen.findByRole("group", { name: "Waiting for activation" });
-    expect(waiting).toHaveTextContent("a computer no longer enrolled here");
+    expect(waiting).toHaveTextContent("Side counter (SIDE-PC)");
     expect(waiting).toHaveTextContent(/current offline counter keeps the role/);
     expect(within(waiting).getByRole("link", { name: "Offline selling" })).toHaveAttribute(
       "href",
       "/settings/offline-selling",
     );
+  });
+
+  it("never shows an authorization on a key that's gone as waiting (W6 #68)", async () => {
+    mockRoles = ownerRoles;
+    offlineView = {
+      ...noOffline,
+      authorizations: [authorization({ targetEnrollmentId: "revoked-key" })],
+    };
+    render(<CountersSettingsPage />);
+    const group = await screen.findByRole("group", {
+      name: "Authorization that can't be activated",
+    });
+    expect(within(group).getByText("Can't be activated")).toBeInTheDocument();
+    expect(group).toHaveTextContent("a computer no longer enrolled here");
+    expect(group).toHaveTextContent(/can never be activated/);
+    expect(group).not.toHaveTextContent(/signs in on that computer/);
+    expect(within(group).getByRole("button", { name: "Revoke authorization" })).toBeEnabled();
   });
 
   it("revokes a waiting authorization with a reason", async () => {
