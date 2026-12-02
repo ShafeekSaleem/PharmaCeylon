@@ -185,7 +185,8 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/stocktakes/:id/approve": "management",
   "POST /api/v1/stocktakes/:id/cancel": "management",
   "POST /api/v1/stocktakes/:id/complete": "local_record",
-  "PATCH /api/v1/stocktakes/:id/lines": "local_record",
+  // D-W3 (W5 #67): attributed count entry from the counter, phones and the web while a count is open.
+  "PATCH /api/v1/stocktakes/:id/lines": "count_entry",
   "POST /api/v1/stocktakes/:id/lines/add": "management",
   "POST /api/v1/stocktakes/:id/lines/remove": "management",
   "POST /api/v1/stocktakes/:id/post": "stock",

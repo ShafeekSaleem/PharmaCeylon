@@ -5,6 +5,7 @@ import { PrescriptionsController } from "../customers/prescriptions.controller";
 import { RefundRequestsController } from "../sales/refund-requests.controller";
 import { SalesController } from "../sales/sales.controller";
 import { StockCasesController } from "../stock-cases/stock-cases.controller";
+import { StocktakesController } from "../stocktakes/stocktakes.controller";
 import { DashboardController } from "../dashboard/dashboard.controller";
 import { CounterWorkController } from "../terminal-commands/counter-work.controller";
 import { TenantController } from "../tenant/tenant.controller";
@@ -81,6 +82,9 @@ describe("routes a PIN-opened counter login may call", () => {
     // P5 #51: approved stock-case plans and the batches to count. Approving stays on the web, and
     // the plan executes through the signed command above, never its own route.
     [StockCasesController, ["ready"]],
+    // W5 #67 (D-W3): the counter reads the counts it opens and enters lines while one is open.
+    // Starting, submitting and completing go through the signed command above, never these routes.
+    [StocktakesController, ["list", "getOne", "upsertLines"]],
     [
       TerminalEnrollmentController,
       [
