@@ -167,39 +167,6 @@ function GetStartedContent() {
       {error ? <Alert variant="error">{error}</Alert> : null}
 
       <OpeningStockDrafts />
-      {data.desktopSetup ? (
-        <section
-          className={css.optionalCard}
-          aria-label="Counter setup dependencies"
-        >
-          <h2>Prepare staff for the counter</h2>
-          <p>
-            Each person signs in on an enrolled counter once while online and
-            enters their PIN there. A manager then prints a test receipt from
-            the counter.
-          </p>
-          <ul>
-            <li>
-              Counters enrolled: {data.desktopSetup.enrolledCounters}
-            </li>
-            <li>
-              Staff prepared on a counter:{" "}
-              {data.desktopSetup.staffPrepared ? "Yes" : "Not yet"}
-            </li>
-            <li>
-              Test receipt printed:{" "}
-              {data.desktopSetup.testReceipt ? "Yes" : "Not yet"}
-            </li>
-          </ul>
-          <h3>Choose an offline counter — optional</h3>
-          <p>
-            Offline assignment is a separate step once counter enrollment and
-            the offline runtime are available. Planned counters (
-            {data.branch.plannedCounterCount ?? 1}) do not count as enrolled
-            devices.
-          </p>
-        </section>
-      ) : null}
       <div className={css.layout}>
         <section className={css.checklistCard}>
           <div className={css.progressHeader}>
@@ -222,18 +189,12 @@ function GetStartedContent() {
             {data.tasks.map((task, index) => {
               // Steps completed by an explicit decision rather than by something happening.
               // Opening stock joined them: an import posts the units, a person confirms the
-              // figures match the shelves.
-              // A live branch completes checkout by enrolling a counter. Posted opening stock
-              // is still confirmed here: there is no counter confirmation yet, and hiding it
-              // would leave the journey (and assertCanSell) with no way to finish.
-              const counterOnly = Boolean(
-                data.branch.desktopPosLive && task.key === "checkout",
-              );
+              // figures match the shelves. Web-POS checkout confirm applies on not-live branches only.
               const explicit =
-                !counterOnly &&
-                (task.key === "sales_settings" ||
-                  task.key === "checkout" ||
-                  (task.key === "opening_inventory" && Boolean(task.facts)));
+                task.key === "sales_settings" ||
+                (!data.branch.desktopPosLive && task.key === "checkout") ||
+                (task.key === "opening_inventory" && Boolean(task.facts));
+              const optionalRow = Boolean(task.optional);
               return (
                 <li
                   key={task.key}
@@ -267,10 +228,6 @@ function GetStartedContent() {
                   <div className={css.taskActions}>
                     {task.complete ? (
                       <span className={css.completeBadge}>Complete</span>
-                    ) : counterOnly && task.key === "checkout" ? (
-                      <span className={css.pendingBadge}>
-                        Counter setup pending
-                      </span>
                     ) : !task.available ? (
                       <span className={css.pendingBadge}>
                         After previous step
@@ -306,11 +263,20 @@ function GetStartedContent() {
                                 : "Looks right"}
                         </button>
                       </>
+                    ) : optionalRow ? (
+                      <>
+                        <span className={css.pendingBadge}>Optional</span>
+                        <Link href={task.href} className={css.textLink}>
+                          Continue
+                        </Link>
+                      </>
                     ) : (
                       <Link href={task.href} className={css.primarySmall}>
                         {task.key === "products"
                           ? "Set up products"
-                          : "Continue"}
+                          : task.key === "enroll_counter"
+                            ? "Set up counter"
+                            : "Continue"}
                       </Link>
                     )}
                   </div>
@@ -336,7 +302,7 @@ function GetStartedContent() {
               <span>
                 {data.readyForSales
                   ? "All required checks for this branch are complete."
-                  : "Finish the required setup for this branch before checkout."}
+                  : "Finish the required setup for this branch before selling."}
               </span>
             </div>
           </footer>
@@ -369,7 +335,11 @@ function GetStartedContent() {
                   : "Your first branch is ready to serve customers."}
               </p>
               {nextTask &&
-              !["sales_settings", "checkout"].includes(nextTask.key) ? (
+              !(
+                nextTask.key === "sales_settings" ||
+                (nextTask.key === "checkout" && !data.branch.desktopPosLive) ||
+                (nextTask.key === "opening_inventory" && nextTask.facts?.length)
+              ) ? (
                 <Link href={nextTask.href} className={css.secondaryButton}>
                   Continue setup
                 </Link>
