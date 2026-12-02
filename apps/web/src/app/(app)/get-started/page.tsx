@@ -226,7 +226,18 @@ function GetStartedContent() {
                     )}
                   </div>
                   <div className={css.taskActions}>
-                    {task.complete ? (
+                    {optionalRow ? (
+                      <>
+                        <span className={css.pendingBadge}>Optional</span>
+                        {task.complete ? (
+                          <span className={css.completeBadge}>Complete</span>
+                        ) : task.available ? (
+                          <Link href={task.href} className={css.textLink}>
+                            Continue
+                          </Link>
+                        ) : null}
+                      </>
+                    ) : task.complete ? (
                       <span className={css.completeBadge}>Complete</span>
                     ) : !task.available ? (
                       <span className={css.pendingBadge}>
@@ -262,13 +273,6 @@ function GetStartedContent() {
                                 ? "Ready to sell"
                                 : "Looks right"}
                         </button>
-                      </>
-                    ) : optionalRow ? (
-                      <>
-                        <span className={css.pendingBadge}>Optional</span>
-                        <Link href={task.href} className={css.textLink}>
-                          Continue
-                        </Link>
                       </>
                     ) : (
                       <Link href={task.href} className={css.primarySmall}>

@@ -231,6 +231,41 @@ describe("GetStartedPage — not-live checkout", () => {
   });
 });
 
+describe("GetStartedPage — before counter enrolled", () => {
+  it("shows Optional on unavailable optional rows instead of After previous step", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue({
+      ...liveReadyBase,
+      readyForSales: false,
+      completedCount: 4,
+      totalCount: 5,
+      percent: 80,
+      nextTask: "enroll_counter",
+      tasks: [
+        ...liveReadyBase.tasks.slice(0, 4),
+        { ...liveDesktopTasks[0], complete: false, available: true },
+        { ...liveDesktopTasks[1], complete: false, available: false },
+        { ...liveDesktopTasks[2], complete: false, available: false },
+      ],
+    });
+    render(<GetStartedPage />);
+    await screen.findByText("Prepare staff for the counter");
+    const staffRow = screen
+      .getByText("Prepare staff for the counter")
+      .closest("li");
+    expect(within(staffRow!).getByText("Optional")).toBeInTheDocument();
+    expect(
+      within(staffRow!).queryByText("After previous step"),
+    ).not.toBeInTheDocument();
+    const offlineRow = screen
+      .getByText("Choose an offline counter — optional")
+      .closest("li");
+    expect(within(offlineRow!).getByText("Optional")).toBeInTheDocument();
+    expect(
+      within(offlineRow!).queryByText("After previous step"),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("GetStartedPage — live branch in progress", () => {
   it("still confirms posted opening stock when enroll is incomplete", async () => {
     (fetchSetupReadiness as jest.Mock).mockResolvedValue({
