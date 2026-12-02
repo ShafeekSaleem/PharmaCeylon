@@ -43,6 +43,11 @@ export type TerminalCounterView = Readonly<{
     lastSeenAt: number | null;
     /** The PharmaCeylon POS version it reported with that check-in. */
     appVersion: string | null;
+    /**
+     * Someone's staff session is open on its current key, so it should be checking in. A session
+     * the counter couldn't end while offline also counts until it is replaced.
+     */
+    hasOpenSession: boolean;
   }> | null;
 }>;
 

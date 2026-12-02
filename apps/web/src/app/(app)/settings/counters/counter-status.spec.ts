@@ -29,6 +29,7 @@ const counter = (
     enrolledAt: 0,
     lastSeenAt: null,
     appVersion: null,
+    hasOpenSession: false,
     ...terminal,
   },
   ...over,
@@ -47,27 +48,28 @@ describe("last heard from (W6 #68 Phase B)", () => {
 });
 
 describe("quiet counters", () => {
-  it("warns only when a shift is open and the computer has been silent ten minutes", () => {
-    expect(
-      quietWarning(
-        counter({ hasOpenShift: true }, { lastSeenAt: ago(9) }),
-        now,
-      ),
-    ).toBeNull();
-    expect(
-      quietWarning(
-        counter({ hasOpenShift: false }, { lastSeenAt: ago(60) }),
-        now,
-      ),
-    ).toBeNull();
-    expect(
-      quietWarning(
-        counter({ hasOpenShift: true }, { lastSeenAt: ago(190) }),
-        now,
-      ),
-    ).toBe(
-      "Not heard from for 3 h 10 min while a shift is open. It may be offline or switched off.",
+  const signedIn = (lastSeenAt: number, hasOpenShift = true) =>
+    counter({ hasOpenShift }, { lastSeenAt, hasOpenSession: true });
+
+  it("warns only when a shift is open, someone is signed in, and it's been silent ten minutes", () => {
+    expect(quietWarning(signedIn(ago(9)), now)).toBeNull();
+    expect(quietWarning(signedIn(ago(60), false), now)).toBeNull();
+    expect(quietWarning(signedIn(ago(190)), now)).toBe(
+      "Not heard from for 3 h 10 min, though a shift is open and someone is still signed in there. It may be offline or switched off.",
     );
+  });
+
+  it("expects silence when nobody is signed in, shift or not", () => {
+    // A shift left open over lunch with everyone signed out: nothing carries a check-in.
+    expect(
+      quietWarning(
+        counter(
+          { hasOpenShift: true },
+          { lastSeenAt: ago(190), hasOpenSession: false },
+        ),
+        now,
+      ),
+    ).toBeNull();
   });
 
   it("says nothing about a computer that has never checked in (an older app never will)", () => {

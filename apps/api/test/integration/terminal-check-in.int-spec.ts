@@ -167,6 +167,7 @@ describe("counter check-in (W6 #68 Phase B)", () => {
     expect((await listed(c.registerId)).terminal).toMatchObject({
       lastSeenAt: null,
       appVersion: null,
+      hasOpenSession: true,
     });
 
     const before = Date.now();
@@ -207,7 +208,10 @@ describe("counter check-in (W6 #68 Phase B)", () => {
     await expect(
       enrollments.checkIn(manager, fx.mainBranchId, c.workSessionId, "1.4.2"),
     ).rejects.toMatchObject({ response: { code: "SESSION_INVALID" } });
-    expect((await listed(c.registerId)).terminal!.lastSeenAt).toBeNull();
+    const after = (await listed(c.registerId)).terminal!;
+    expect(after.lastSeenAt).toBeNull();
+    // Nobody is signed in now, so the page won't expect it to check in.
+    expect(after.hasOpenSession).toBe(false);
   });
 
   it("names the open shift, who opened it and when", async () => {

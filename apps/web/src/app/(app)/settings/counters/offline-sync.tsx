@@ -83,7 +83,7 @@ export function CounterOfflineSales({
   timeZone: string;
   failed: boolean;
   now?: Date;
-  /** Leave the time out of "All on the server": the counter card shows it on its own. */
+  /** The counter card's wording: "None yet" rather than a dash or the longer sentence. */
   brief?: boolean;
 }) {
   if (failed) return <span className={css.rowHint}>Couldn&apos;t check</span>;
@@ -105,7 +105,7 @@ export function CounterOfflineSales({
       {summary ? (
         summary.tone === "ok" || summary.tone === "none" ? (
           <span>
-            {!brief ? summary.text : summary.tone === "ok" ? "All on the server" : "None yet"}
+            {brief && summary.tone === "none" ? "None yet" : summary.text}
           </span>
         ) : (
           <StatusBadge

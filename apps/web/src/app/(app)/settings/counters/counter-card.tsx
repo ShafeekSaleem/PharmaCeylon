@@ -57,6 +57,7 @@ export function CounterCard({
   journalFailed,
   similarTo,
   newestVersion = null,
+  timeZone,
   revokingCode,
   onAction,
   onRevokeCode,
@@ -70,6 +71,8 @@ export function CounterCard({
   similarTo: string | null;
   /** The newest app version any counter in use at the branch reports, to flag an older one. */
   newestVersion?: string | null;
+  /** The branch's own timezone, which every time on the card is read in. */
+  timeZone: string;
   revokingCode: boolean;
   onAction: (action: CounterCardAction) => void;
   onRevokeCode: (codeId: string) => void;
@@ -79,7 +82,6 @@ export function CounterCard({
   const titleId = `counter-${counter.registerId}-title`;
   const terminal = counter.terminal;
   const needsComputer = counter.isActive && !terminal;
-  const timeZone = journal?.timezone ?? "Asia/Colombo";
   const quiet = counter.isActive ? quietWarning(counter) : null;
 
   const primary = !counter.isActive
@@ -203,7 +205,7 @@ export function CounterCard({
               <CounterOfflineSales
                 counter={counter}
                 journal={journal?.enrollments ?? null}
-                timeZone={journal?.timezone ?? "Asia/Colombo"}
+                timeZone={timeZone}
                 failed={journalFailed}
                 brief
               />

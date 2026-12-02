@@ -146,6 +146,8 @@ export class ActionFailure extends Error {
  */
 export class TerminalService {
   private staff: StaffSession | null = null;
+  /** The last check-in failed; the next success is logged as the recovery. */
+  private checkInFailing = false;
   private credential: TerminalStaffCredentialView | null = null;
   private locked = false;
   private branches: Branch[] = [];
@@ -1151,11 +1153,19 @@ export class TerminalService {
           body: { appVersion: this.deps.appVersion },
         },
       );
+      if (this.checkInFailing) {
+        this.checkInFailing = false;
+        this.deps.logger.info("terminal.check_in_restored", {});
+      }
       return true;
     } catch (error) {
-      this.deps.logger.warn("terminal.check_in_failed", {
-        code: error instanceof ApiError ? error.code : "unknown",
-      });
+      // Offline, a check-in fails every minute: log the change, not each tick.
+      if (!this.checkInFailing) {
+        this.checkInFailing = true;
+        this.deps.logger.warn("terminal.check_in_failed", {
+          code: error instanceof ApiError ? error.code : "unknown",
+        });
+      }
       return false;
     }
   }

@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type {
   CounterJournalSyncStatus,
   CounterJournalSyncView,
   TerminalCounterView,
   TerminalEnrollmentCodeView,
 } from "@pharmaceylon/shared";
-import { apiJson } from "@/lib/auth-client";
+import { apiJson, fetchTenantBranches } from "@/lib/auth-client";
 import { syncTime } from "./offline-sync";
 import CountersSettingsPage from "./page";
 
@@ -60,6 +60,7 @@ const enrolled: TerminalCounterView = {
     enrolledAt: Date.UTC(2026, 9, 30),
     lastSeenAt: null,
     appVersion: null,
+    hasOpenSession: false,
   },
 };
 const retired: TerminalCounterView = {
@@ -192,7 +193,12 @@ describe("one card per counter (UI1 #205)", () => {
   it("shows what reached the server, and that nothing has checked in or opened a shift yet", async () => {
     render(<CountersSettingsPage />);
     const back = await cardOf("Back counter");
-    expect(await within(back).findByText("All on the server")).toBeInTheDocument();
+    // The card keeps when offline sales last arrived, now that "last heard from" has its own fact.
+    expect(
+      await within(back).findByText(
+        `All on the server, last received ${syncTime(noon.getTime(), ZONE)}`,
+      ),
+    ).toBeInTheDocument();
     expect(within(back).getByText("Last heard from")).toBeInTheDocument();
     expect(within(back).getByText("Not yet")).toBeInTheDocument();
     expect(within(back).getByText("App version")).toBeInTheDocument();
@@ -271,15 +277,72 @@ describe("one card per counter (UI1 #205)", () => {
       {
         ...enrolled,
         hasOpenShift: true,
-        terminal: { ...enrolled.terminal!, lastSeenAt: Date.now() - 25 * 60_000, appVersion: "1.4.2" },
+        terminal: {
+          ...enrolled.terminal!,
+          lastSeenAt: Date.now() - 25 * 60_000,
+          appVersion: "1.4.2",
+          hasOpenSession: true,
+        },
       },
     ]);
     render(<CountersSettingsPage />);
     expect(
       await within(await cardOf("Back counter")).findByText(
-        "Not heard from for 25 min while a shift is open. It may be offline or switched off.",
+        "Not heard from for 25 min, though a shift is open and someone is still signed in there. It may be offline or switched off.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("reads times on the branch's own clock, even when the journal can't be read", async () => {
+    const branches = fetchTenantBranches as jest.Mock;
+    const usual = branches.getMockImplementation();
+    branches.mockImplementation(() =>
+      Promise.resolve([
+        { id: "branch-1", code: "LDN", name: "London", city: null, timezone: "Europe/London" },
+      ]),
+    );
+    journal = new Error("Forbidden");
+    const openedAt = Date.now() - 3 * 60 * 60_000;
+    serving([
+      {
+        ...enrolled,
+        hasOpenShift: true,
+        openShift: {
+          shiftId: "s1",
+          shiftNumber: "S-1",
+          openedAt,
+          staffUserId: "u9",
+          staffName: null,
+        },
+      },
+    ]);
+    try {
+      render(<CountersSettingsPage />);
+      expect(
+        await within(await cardOf("Back counter")).findByText(
+          `S-1, since ${syncTime(openedAt, "Europe/London")}`,
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      branches.mockImplementation(usual);
+    }
+  });
+
+  it("re-reads the counters each minute while the page is in view", async () => {
+    jest.useFakeTimers();
+    try {
+      render(<CountersSettingsPage />);
+      await cardOf("Back counter");
+      const reads = () =>
+        (apiJson as jest.Mock).mock.calls.filter((c) => c[0] === "/terminals/counters").length;
+      const before = reads();
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(reads()).toBe(before + 1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("warns when two counters in use have names staff could mix up", async () => {
@@ -502,7 +565,7 @@ describe("offline sales (P5 #51)", () => {
     const earlier = await within(back).findByText(/OLD-PC, key revoked/);
     expect(earlier).toHaveTextContent("stopped at entry 9");
     expect(within(earlier).getByRole("link", { name: "1 stock case open" })).toBeInTheDocument();
-    expect(within(back).getByText("All on the server")).toBeInTheDocument();
+    expect(within(back).getByText(/^All on the server/)).toBeInTheDocument();
   });
 
   it("still lists the counters when the sync status can't be read", async () => {

@@ -35,19 +35,25 @@ function duration(ms: number): string {
 }
 
 /**
- * A shift is open but the computer has stopped checking in: it may be offline, switched off, or
- * nobody is signed in there. Null when there is nothing to say — including when it has never
- * checked in, because a computer on an older app version never will.
+ * A shift is open and someone's session is still open there, yet the computer has stopped checking
+ * in: it is probably offline or switched off. A check-in needs a signed-in session to carry it, so
+ * with nobody signed in silence is expected and nothing is said. Nor for a computer that has never
+ * checked in, because one on an older app version never will.
  */
 export function quietWarning(
   counter: TerminalCounterView,
   now: Date = new Date(),
 ): string | null {
   const seen = counter.terminal?.lastSeenAt ?? null;
-  if (seen === null || !counter.hasOpenShift) return null;
+  if (
+    seen === null ||
+    !counter.hasOpenShift ||
+    !counter.terminal?.hasOpenSession
+  )
+    return null;
   const age = now.getTime() - seen;
   if (age < QUIET_AFTER_MS) return null;
-  return `Not heard from for ${duration(age)} while a shift is open. It may be offline or switched off.`;
+  return `Not heard from for ${duration(age)}, though a shift is open and someone is still signed in there. It may be offline or switched off.`;
 }
 
 /** Dotted numeric versions compared part by part ("1.10.0" > "1.9.3"); pre-release tags ignored. */

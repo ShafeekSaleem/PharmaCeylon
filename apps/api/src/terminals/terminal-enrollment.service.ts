@@ -102,6 +102,27 @@ export class TerminalEnrollmentService {
             })
           : [];
         const names = new Map(staff.map((person) => [person.id, person.fullName]));
+        // Current keys with someone's staff session still open on them: only then is a silent
+        // computer worth a warning, because a check-in needs a signed-in session to carry it.
+        const currentKeys = counters.flatMap((counter) =>
+          counter.terminals.flatMap((terminal) => terminal.enrollments.map((e) => e.id)),
+        );
+        const signedIn = new Set(
+          currentKeys.length
+            ? (
+                await tx.terminalStaffSession.findMany({
+                  where: {
+                    tenantId: user.tenantId,
+                    branchId,
+                    enrollmentId: { in: currentKeys },
+                    closedAt: null,
+                  },
+                  select: { enrollmentId: true },
+                  distinct: ["enrollmentId"],
+                })
+              ).map((session) => session.enrollmentId)
+            : [],
+        );
         const openShifts = new Map(
           shifts.map((shift) => [
             shift.registerId,
@@ -133,6 +154,7 @@ export class TerminalEnrollmentService {
                   enrolledAt: enrollment?.createdAt.getTime() ?? null,
                   lastSeenAt: enrollment?.checkIn?.lastSeenAt.getTime() ?? null,
                   appVersion: enrollment?.checkIn?.appVersion ?? null,
+                  hasOpenSession: enrollment ? signedIn.has(enrollment.id) : false,
                 }
               : null,
           };

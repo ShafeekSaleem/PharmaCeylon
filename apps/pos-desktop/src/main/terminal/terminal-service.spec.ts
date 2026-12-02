@@ -1217,6 +1217,31 @@ describe("TerminalService check-in (W6 #68 Phase B)", () => {
     server.checkInFails = false;
     await expect(terminal.checkIn()).resolves.toBe(true);
   });
+
+  it("logs a run of failures once, and the recovery once", async () => {
+    const warn = jest.spyOn(logger, "warn");
+    const info = jest.spyOn(logger, "info");
+    try {
+      const terminal = service();
+      await enrolled(terminal);
+      await terminal.signIn(manager.email, "password");
+      await new Promise((resolve) => setImmediate(resolve));
+      warn.mockClear();
+      info.mockClear();
+      server.checkInFails = true;
+      for (let i = 0; i < 5; i++) await terminal.checkIn();
+      const failed = (spy: jest.SpyInstance, event: string) =>
+        spy.mock.calls.filter((call) => call[0] === event).length;
+      expect(failed(warn, "terminal.check_in_failed")).toBe(1);
+      server.checkInFails = false;
+      await terminal.checkIn();
+      await terminal.checkIn();
+      expect(failed(info, "terminal.check_in_restored")).toBe(1);
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+    }
+  });
 });
 
 describe("TerminalService test receipt confirmation", () => {

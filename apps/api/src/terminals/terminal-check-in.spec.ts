@@ -19,7 +19,12 @@ const user = {
 };
 
 function setup(
-  opts: { checkIn?: object | null; shifts?: object[]; staff?: object[] } = {},
+  opts: {
+    checkIn?: object | null;
+    shifts?: object[];
+    staff?: object[];
+    sessions?: object[];
+  } = {},
 ) {
   const tx = {
     terminalCheckIn: { upsert: jest.fn().mockResolvedValue({}) },
@@ -49,6 +54,9 @@ function setup(
     },
     tillShift: { findMany: jest.fn().mockResolvedValue(opts.shifts ?? []) },
     appUser: { findMany: jest.fn().mockResolvedValue(opts.staff ?? []) },
+    terminalStaffSession: {
+      findMany: jest.fn().mockResolvedValue(opts.sessions ?? []),
+    },
   };
   const prisma = {
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -151,6 +159,23 @@ describe("TerminalEnrollmentService.listCounters (W6 #68 Phase B)", () => {
     });
     expect(counter!.openShift).toBeNull();
     expect(counter!.hasOpenShift).toBe(false);
+    expect(counter!.terminal!.hasOpenSession).toBe(false);
+  });
+
+  it("says whether someone's session is open on the current key", async () => {
+    const s = setup({ sessions: [{ enrollmentId }] });
+    const [counter] = await s.service.listCounters(user, branchId);
+    expect(counter!.terminal!.hasOpenSession).toBe(true);
+    expect(s.tx.terminalStaffSession.findMany).toHaveBeenCalledWith({
+      where: {
+        tenantId,
+        branchId,
+        enrollmentId: { in: [enrollmentId] },
+        closedAt: null,
+      },
+      select: { enrollmentId: true },
+      distinct: ["enrollmentId"],
+    });
   });
 
   it("names the open shift, who opened it and when", async () => {
