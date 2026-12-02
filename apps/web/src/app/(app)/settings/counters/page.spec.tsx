@@ -4,6 +4,7 @@ import type {
   CounterJournalSyncView,
   DesktopReleaseView,
   OfflineAssignmentView,
+  OfflineCounterCardView,
   TerminalCounterView,
   TerminalEnrollmentCodeView,
 } from "@pharmaceylon/shared";
@@ -125,16 +126,19 @@ const noOffline: OfflineAssignmentView = {
 };
 let offlineView: OfflineAssignmentView | Error = noOffline;
 let releaseView: DesktopReleaseView = { release: null };
+let cardView: OfflineCounterCardView = { counter: null };
 
 beforeEach(() => {
   journal = status(synced);
   offlineView = noOffline;
   releaseView = { release: null };
+  cardView = { counter: null };
   (apiJson as jest.Mock).mockReset();
   (apiJson as jest.Mock).mockImplementation((path: string, init?: RequestInit) => {
     if (init?.method === "POST" && path === "/terminals/enrollment-codes")
       return Promise.resolve({ code: "ABCDE-FGHJK", view: code });
     if (path === "/terminals/desktop-release") return Promise.resolve(releaseView);
+    if (path === "/terminals/offline-counter") return Promise.resolve(cardView);
     if (path === "/terminals/offline-assignment")
       return offlineView instanceof Error ? Promise.reject(offlineView) : Promise.resolve(offlineView);
     if (init?.method === "PATCH") return Promise.resolve(empty);
@@ -433,6 +437,94 @@ it("reports a computer lost only with a reason", async () => {
       }),
     ),
   );
+});
+
+describe("the offline counter's card (W6 #68 Phase C)", () => {
+  const key = enrolled.terminal!.enrollmentId!;
+  const nominatedHere: OfflineAssignmentView = {
+    ...noOffline,
+    nomination: {
+      terminalId: enrolled.terminal!.terminalId,
+      enrollmentId: key,
+      version: 1,
+      activatedAt: noon.getTime(),
+      activatedByUserId: "m1",
+      activatedByFullName: "Dilini",
+    },
+    nominationVersion: 1,
+  };
+  const counterCard = (over: Partial<NonNullable<OfflineCounterCardView["counter"]>> = {}) => ({
+    counter: {
+      registerId: enrolled.registerId,
+      counterLabel: "Back counter",
+      terminalId: enrolled.terminal!.terminalId,
+      computerLabel: "DISPENSARY-PC",
+      enrollmentId: key,
+      disabled: false,
+      grant: { version: 2, issuedAt: Date.now() - 60_000, expiresAt: Date.now() + 3_600_000, externalCardAllowed: false },
+      snapshotGeneratedAt: Date.now() - 60_000,
+      maxSnapshotAgeAtOutageMs: 15 * 60_000,
+      staff: [
+        { staffUserId: "u1", name: "Nimal", inGrant: true, offlineManagerActions: [], state: "ready" as const },
+        { staffUserId: "u2", name: "Kamala", inGrant: true, offlineManagerActions: ["assist_shift_handover" as const], state: "pin_changed" as const },
+      ],
+      health: null,
+      ...over,
+    },
+  });
+
+  it("shows readiness and who can sign in offline, warning about a changed PIN", async () => {
+    offlineView = nominatedHere;
+    cardView = counterCard();
+    render(<CountersSettingsPage />);
+    const facts = await screen.findByLabelText("Offline counter readiness");
+    expect(facts).toHaveTextContent(/Offline permission\s*Valid until/);
+    expect(facts).toHaveTextContent(/Stock and prices\s*Saved/);
+    expect(screen.getByText(/hasn't reported its disk space/)).toBeInTheDocument();
+    const staff = screen.getByRole("list", { name: "Staff on the offline counter" });
+    expect(within(staff).getByText("Nimal")).toBeInTheDocument();
+    expect(within(staff).getByText("Can sign in offline")).toBeInTheDocument();
+    expect(within(staff).getByText("Changed their PIN")).toBeInTheDocument();
+    expect(within(staff).getByText("Offline, can also close someone else's shift.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Kamala can't sign in offline on Back counter until they sign in there once online."),
+    ).toBeInTheDocument();
+  });
+
+  it("adds what the counter reported about itself", async () => {
+    offlineView = nominatedHere;
+    cardView = counterCard({
+      health: {
+        freeDiskBytes: 100 * 1024 ** 2,
+        clock: { trusted: true, anchoredAt: Date.now() - 120_000 },
+        lastBackupAt: Date.now() - 3_600_000,
+        backupFailures: 0,
+        undeliveredSupportRecords: 0,
+        unresolvedCardPayments: 0,
+        reportedAt: Date.now() - 30_000,
+      },
+    });
+    render(<CountersSettingsPage />);
+    const facts = await screen.findByLabelText("Offline counter readiness");
+    expect(facts).toHaveTextContent("Problem: Only 100 MB free. Sales stop when it fills: free up space now.");
+    expect(facts).toHaveTextContent(/Trusted time\s*Set from the server's time/);
+    expect(screen.getByText(/as the counter reported them just now/)).toBeInTheDocument();
+  });
+
+  it("leaves the details out when the card can't be read, keeping who holds the role", async () => {
+    offlineView = nominatedHere;
+    (apiJson as jest.Mock).mockImplementation((path: string) => {
+      if (path === "/terminals/offline-counter") return Promise.reject(new Error("down"));
+      if (path === "/terminals/counters") return Promise.resolve([enrolled]);
+      if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
+      if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
+      if (path === "/terminals/desktop-release") return Promise.resolve({ release: null });
+      return Promise.resolve(nominatedHere);
+    });
+    render(<CountersSettingsPage />);
+    expect(await screen.findByText(/keeps selling through an internet outage/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Offline counter readiness")).toBeNull();
+  });
 });
 
 describe("lost computers (W6 #68)", () => {

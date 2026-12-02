@@ -325,3 +325,78 @@
   font-size: 0.76rem;
   overflow-wrap: anywhere;
 }
+
+/* W6 #68 Phase C: the offline counter's readiness and staff. */
+.offlineDetails {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.offlineFacts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.6rem 1rem;
+}
+
+.offlineFact dt {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--pc-muted-fg);
+  margin-bottom: 0.15rem;
+}
+
+.offlineFact dd {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.toneDot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--pc-muted-fg);
+  flex: 0 0 auto;
+}
+
+.offlineFact[data-tone="ok"] .toneDot {
+  background: var(--pc-success);
+}
+
+.offlineFact[data-tone="warning"] .toneDot {
+  background: var(--pc-alert-warning-icon);
+}
+
+.offlineFact[data-tone="failed"] .toneDot {
+  background: var(--pc-danger);
+}
+
+.offlineSubtitle {
+  margin: 0.2rem 0 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.staffList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.staffList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+}
+
+.staffName {
+  font-weight: 500;
+}

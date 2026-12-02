@@ -1,4 +1,9 @@
-import { MAX_SNAPSHOT_AGE_AT_OUTAGE_MS, type OfflineStaffAuthorization } from "@pharmaceylon/shared";
+import {
+  DISK_FAILED_BYTES,
+  DISK_WARNING_BYTES,
+  MAX_SNAPSHOT_AGE_AT_OUTAGE_MS,
+  type OfflineStaffAuthorization,
+} from "@pharmaceylon/shared";
 import { drainHoldSentences } from "../shared/drain-holds";
 import type { OfflineBackup, ReadinessCheck, ReadinessReport } from "../shared/ipc-contract";
 import type { StoreBackupStatus } from "./backup/store-backup";
@@ -383,9 +388,9 @@ function backupRow(facts: ReadinessFacts, now: Date): Row | null {
   return { status: "ok", detail: `${last} Backups stay on this computer.` };
 }
 
-/** Below this the disk row warns; below `DISK_FAILED_BYTES` it fails (P2 #48). */
-export const DISK_WARNING_BYTES = 1024 ** 3;
-export const DISK_FAILED_BYTES = 200 * 1024 ** 2;
+/** Below `DISK_WARNING_BYTES` the disk row warns; below `DISK_FAILED_BYTES` it fails (P2 #48).
+ * Shared, so the back office's offline-counter card judges the counter's report the same way. */
+export { DISK_FAILED_BYTES, DISK_WARNING_BYTES };
 
 function megabytesOrGigabytes(bytes: number): string {
   return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.floor(bytes / 1024 ** 2)} MB`;

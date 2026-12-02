@@ -15,6 +15,7 @@ import type { RequestUser } from "../security/interfaces/authenticated-request.i
 import { AttendanceProofsService } from "./attendance-proofs.service";
 import { buildEnrollmentOfflineBackup } from "./enrollment-status.util";
 import { LostDeviceAlerts } from "./lost-device-alerts.service";
+import { parseHealthReport } from "./terminal-health";
 import { TerminalTrustService } from "./terminal-trust.service";
 import { denied, object, parseIdentity, text, uuid } from "./terminal-wire";
 
@@ -592,8 +593,10 @@ export class TerminalEnrollmentService {
     branchId: string,
     workSessionId: string,
     appVersion: string,
+    rawHealth?: unknown,
   ): Promise<void> {
     const version = text(appVersion, 64);
+    const health = rawHealth === undefined ? undefined : parseHealthReport(rawHealth);
     await this.prisma.$transaction(async (tx) => {
       const { identity } = await this.trust.requireOpenSession(
         tx,
@@ -618,8 +621,15 @@ export class TerminalEnrollmentService {
           lastSeenAt,
           appVersion: version,
           staffUserId: user.userId,
+          ...(health ? { health, healthReportedAt: lastSeenAt } : {}),
         },
-        update: { lastSeenAt, appVersion: version, staffUserId: user.userId },
+        // An older desktop sends no health: the last report stays, with its own time.
+        update: {
+          lastSeenAt,
+          appVersion: version,
+          staffUserId: user.userId,
+          ...(health ? { health, healthReportedAt: lastSeenAt } : {}),
+        },
       });
     });
   }

@@ -87,6 +87,7 @@ function verifies(
 class FakeServer {
   user: AuthUser | null = null;
   checkIns: string[] = [];
+  checkInBodies: Record<string, unknown>[] = [];
   checkInFails = false;
   enrollmentStatus: "active" | "revoked" = "active";
   enrollmentOfflineBackup = {
@@ -459,6 +460,7 @@ class FakeServer {
     if (path.endsWith("/check-in")) {
       if (this.checkInFails) throw new ApiError(503, "UNAVAILABLE", "x");
       this.checkIns.push(body.appVersion);
+      this.checkInBodies.push(body);
       return undefined;
     }
     throw new Error(`Unexpected ${method} ${path}`);
@@ -1216,6 +1218,44 @@ describe("TerminalService check-in (W6 #68 Phase B)", () => {
     await expect(terminal.checkIn()).resolves.toBe(false);
     server.checkInFails = false;
     await expect(terminal.checkIn()).resolves.toBe(true);
+  });
+
+  it("sends this computer's health with the check-in, and goes without it if reading fails", async () => {
+    const health = {
+      freeDiskBytes: 2 * 1024 ** 3,
+      clock: { trusted: true as const, anchoredAt: 1_000 },
+      lastBackupAt: null,
+      backupFailures: 0,
+      undeliveredSupportRecords: 1,
+      unresolvedCardPayments: 0,
+    };
+    const asked: string[] = [];
+    let fail = false;
+    const terminal = new TerminalService({
+      store: new DeviceStore(local.db),
+      pins: new PinStore(local.db),
+      api: server.api as unknown as ApiSession,
+      serverUrl: () => "https://pos.example.test/api/v1",
+      serverUrlEditable: true,
+      readWindowsSession: () => windowsSession,
+      listProcesses: async () => processes,
+      appVersion: "0.0.1",
+      logger,
+      health: async (enrollmentId) => {
+        asked.push(enrollmentId);
+        if (fail) throw new Error("disk unreadable");
+        return health;
+      },
+    });
+    await enrolled(terminal);
+    await terminal.signIn(manager.email, "password");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(server.checkInBodies.at(-1)).toEqual({ appVersion: "0.0.1", health });
+    // Asked about this computer's own enrollment.
+    expect(asked.at(-1)).toBe(new DeviceStore(local.db).read()!.identity.enrollmentId);
+    fail = true;
+    await expect(terminal.checkIn()).resolves.toBe(true);
+    expect(server.checkInBodies.at(-1)).toEqual({ appVersion: "0.0.1" });
   });
 
   it("logs a run of failures once, and the recovery once", async () => {

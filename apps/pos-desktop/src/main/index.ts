@@ -130,6 +130,7 @@ import {
   formatDisplayDate,
   formatDisplayTime,
   TERMINAL_CHECK_IN_INTERVAL_MS,
+  type TerminalHealthReport,
 } from "@pharmaceylon/shared";
 
 const smokeMode = process.argv.includes("--smoke-test");
@@ -438,6 +439,27 @@ async function diskFacts(): Promise<Pick<ReadinessFacts, "freeDiskBytes">> {
   } catch {
     return { freeDiskBytes: null };
   }
+}
+
+/**
+ * W6 #68 Phase C: what the back office's offline-counter card shows of this computer, from the
+ * same facts the readiness checks read. Null until the store and trusted clock are open.
+ */
+async function terminalHealth(enrollmentId: string): Promise<TerminalHealthReport | null> {
+  if (!store || !offlineClock) return null;
+  const clock = offlineClock.now();
+  const { freeDiskBytes } = await diskFacts();
+  const backups = storeBackups?.status() ?? null;
+  return {
+    freeDiskBytes: freeDiskBytes ?? null,
+    clock: clock.trusted
+      ? { trusted: true, anchoredAt: clock.anchoredAt }
+      : { trusted: false, reason: clock.reason },
+    lastBackupAt: backups?.lastBackupAt ?? null,
+    backupFailures: backups?.failures ?? 0,
+    undeliveredSupportRecords: undeliveredSupportRecords(store.db, enrollmentId),
+    unresolvedCardPayments: cardAttemptCounts(store.db, enrollmentId).unresolved,
+  };
 }
 
 /** Trusted time and the offline card payments and records still open, for the readiness checks. */
@@ -1432,6 +1454,7 @@ async function start(): Promise<void> {
     appVersion: app.getVersion(),
     logger,
     offlineJournal: offlineJournalWriter,
+    health: terminalHealth,
   });
   // W6 #68 Phase B: "last heard from" and the app version on Settings → Counters.
   setInterval(

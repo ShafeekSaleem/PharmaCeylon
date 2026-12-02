@@ -124,6 +124,11 @@
   "backgroundWorkers": [],
   "rawSqlReview": [
     {
+      "path": "src/terminals/offline-counter-card.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "W6 #68 Phase C offline-counter card: reads the newest offline_authority_issuance grant (ordered by its grant version) for the branch's nominated enrollment, filtered by bound tenant_id, branch_id and enrollment_id, after resolveLive and tenant.management."
+    },
+    {
       "path": "src/terminals/terminal-enrollment.service.ts",
       "mode": "tenant-filtered-aggregate",
       "reason": "W6 #68 Settings → Counters: read-only max(grant expiresAt) per enrollment over offline_authority_issuance, filtered by bound tenant_id, branch_id and the branch's own enrollment ids, after resolveLive and tenant.management."

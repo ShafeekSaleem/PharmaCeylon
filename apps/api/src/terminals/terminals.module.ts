@@ -27,6 +27,7 @@ import { OfflineSupportRecords } from "./offline-support-records.service";
 import { OperatingHoursEvidence } from "./operating-hours.evidence";
 import { PinAlerts } from "./pin-alerts.service";
 import { LostDeviceAlerts } from "./lost-device-alerts.service";
+import { OfflineCounterCardService } from "./offline-counter-card.service";
 import { DesktopReleaseController } from "./desktop-release.controller";
 import { PinSignInService } from "./pin-sign-in.service";
 import { StaffCredentialsService } from "./staff-credentials.service";
@@ -66,6 +67,7 @@ import { TillShiftsService } from "./shifts/till-shifts.service";
     PinSignInService,
     PinAlerts,
     LostDeviceAlerts,
+    OfflineCounterCardService,
     EnrollmentCodesService,
     OfflineActivationClearance,
     OfflineActivationService,
