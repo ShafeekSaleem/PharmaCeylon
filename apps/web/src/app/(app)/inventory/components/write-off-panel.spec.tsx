@@ -166,3 +166,21 @@ it("closes the correction when the write-off was decided meanwhile", async () =>
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(onError).toHaveBeenCalled();
 });
+
+it("marks a write-off corrected after approval as needing fresh approval, with what changed", async () => {
+  jest.mocked(apiJson).mockImplementation(async path => String(path).endsWith("/summary") ? { rows: [] } as never
+    : [{ ...base, qty: 1, lastApproval: { state: "changed", approvedVersion: 1, approvedAt: "2026-12-01T10:00:00Z",
+      changes: ["the details", "quantity", "value"] } }] as never);
+  render(<WriteOffPanel onChanged={jest.fn()} onError={jest.fn()} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Changed since approval — needs fresh approval. What changed: the details, quantity and value.");
+  expect(screen.getByText(/Corrected, awaiting fresh approval/)).toBeInTheDocument();
+});
+
+it("shows no warning for a write-off never approved", async () => {
+  jest.mocked(apiJson).mockImplementation(async path => String(path).endsWith("/summary") ? { rows: [] } as never
+    : [{ ...base, lastApproval: { state: "none", approvedVersion: null, approvedAt: null, changes: [] } }] as never);
+  render(<WriteOffPanel onChanged={jest.fn()} onError={jest.fn()} />);
+  expect(await screen.findByText(/Awaiting approval/)).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});

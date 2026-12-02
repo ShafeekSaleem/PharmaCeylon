@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import { ApprovalEvidencePanel, STALE_APPROVAL_MESSAGE } from "./approval-evidence-panel";
+import { ApprovalEvidencePanel, NeedsFreshApproval, REVOKED_APPROVAL_MESSAGE, STALE_APPROVAL_MESSAGE } from "./approval-evidence-panel";
 
 function valueOf(label: string): HTMLElement {
   const term = screen.getByText(label, { selector: "dt" });
@@ -92,5 +92,47 @@ describe("ApprovalEvidencePanel", () => {
     );
     const panel = screen.getByRole("region", { name: "Delivery approval" });
     expect(within(panel).getAllByText("Owner One")).toHaveLength(2);
+  });
+});
+
+describe("server-reported staleness (W5 #67)", () => {
+  it("trusts the server's answer and says what changed, even when the version did not move", () => {
+    render(
+      <ApprovalEvidencePanel approvedVersion={2} currentVersion={2} stale changes={["the purchase order"]}
+        status="draft" requester={{ name: "Clerk" }} approver={null} executor={null} />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(`${STALE_APPROVAL_MESSAGE} What changed: the purchase order.`);
+    expect(screen.queryByText(/now version/)).not.toBeInTheDocument();
+  });
+
+  it("stays quiet when the server says the approval still covers it", () => {
+    render(
+      <ApprovalEvidencePanel approvedVersion={1} currentVersion={2} stale={false}
+        status="approved" requester={null} approver={null} executor={null} />,
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("NeedsFreshApproval", () => {
+  const base = { approvedVersion: 1, approvedAt: "2026-12-01T10:00:00Z", changes: [] as string[] };
+  it("shows nothing for a document never approved or still covered", () => {
+    const { container, rerender } = render(<NeedsFreshApproval lastApproval={{ ...base, state: "none" }} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<NeedsFreshApproval lastApproval={{ ...base, state: "current" }} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<NeedsFreshApproval lastApproval={undefined} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("names what changed since approval", () => {
+    render(<NeedsFreshApproval lastApproval={{ ...base, state: "changed", changes: ["the details", "quantity", "value"] }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `${STALE_APPROVAL_MESSAGE} What changed: the details, quantity and value.`);
+  });
+
+  it("says a withdrawn approval needs a fresh one", () => {
+    render(<NeedsFreshApproval lastApproval={{ ...base, state: "revoked" }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(REVOKED_APPROVAL_MESSAGE);
   });
 });

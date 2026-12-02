@@ -21,6 +21,7 @@ import type { ApproveHeldDto, PostHeldDto } from "../security/dto/approve-held.d
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { ManagementApprovalsService } from "../security/management-approvals.service";
 import { documentReview, preparedReceiptMaterial } from "../security/receiving-approval-material";
+import { lastApprovals } from "../security/last-approval";
 import type { CommandProvenance } from "../terminals/command-provenance";
 import type {
   CancelPreparedReceiptDto,
@@ -374,6 +375,11 @@ export class PreparedReceiptService {
       ? await this.prisma.appUser.findMany({ where: { tenantId, id: { in: userIds } }, select: { id: true, fullName: true } })
       : [];
     const person = (userId: string | null) => (userId ? users.find((u) => u.id === userId) ?? { id: userId, fullName: null } : null);
+    // Each receipt's last approval, so the web can say "changed since approval" (W5 #67).
+    const last = await lastApprovals(this.prisma, tenantId, "prepared_receipt", rows.map((row) => ({
+      id: row.id, approvalVersion: row.approvalVersion, executionApprovalId: row.executionApprovalId,
+      material: () => preparedReceiptMaterial(row, row.purchaseOrder),
+    })));
     return rows.map((row) => {
       const delivery = row.payload as unknown as PreparedDeliveryDto;
       const orderOpen = RECEIVABLE.includes(row.purchaseOrder.status);
@@ -391,6 +397,7 @@ export class PreparedReceiptService {
           ? documentReview("prepared_receipt", row.approvalVersion, preparedReceiptMaterial(row, row.purchaseOrder))
           : null,
         executionApprovalId: row.executionApprovalId,
+        lastApproval: last.get(row.id)!,
         preparedBy: row.preparer,
         preparedAt: row.preparedAt.toISOString(),
         approvedBy: person(row.approvedBy),

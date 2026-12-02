@@ -9,6 +9,7 @@ import { formatMovementDateTime, formatMovementType } from "../../products/utils
 import type { InventoryAccess } from "../hooks/use-inventory-access";
 import { useProductStock } from "../hooks/use-product-stock";
 import css from "../inventory.module.css";
+import { PendingOfflineNote } from "./pending-offline";
 import type { BatchRow } from "../types";
 import { daysLabel, formatExpiry, formatMoney, formatUnits, movementSourceHref } from "../utils";
 import { HeldChips } from "./batches-table";
@@ -197,6 +198,7 @@ export function ProductStockSheet({ productId, access, onClose, onAdjust }: Prop
                           <span className={css.qtyStack}>
                             <span className={css.qtyPrimary}>{batch.availableQty}</span>
                             <span className={css.qtySecondary}>of {batch.qtyOnHand}</span>
+                            <PendingOfflineNote qty={batch.pendingOfflineQty} />
                           </span>
                           {actions.length > 0 && (
                             <RowMenu label={`batch ${batch.batchNo}`} actions={actions} />

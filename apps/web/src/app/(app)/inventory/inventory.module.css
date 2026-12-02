@@ -1992,3 +1992,11 @@
   font-size: 0.82rem;
   color: var(--pc-foreground);
 }
+
+/* W5 #67: offline sales pending posting sit beside posted stock, never inside it. */
+.pendingOffline {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--pc-warning);
+  white-space: nowrap;
+}

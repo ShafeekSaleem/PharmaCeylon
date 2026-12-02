@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CounterHandoff, ModalButton } from "@/components/ui";
+import { CounterHandoff, ModalButton, NeedsFreshApproval, type LastApproval } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
 import { useBranchRollout } from "@/lib/branch-rollout";
@@ -26,6 +26,8 @@ type HeldWriteOff = {
   status: "awaiting_approval" | "approved" | "accepted" | "rejected";
   approvalReview: { expectedVersion: number; expectedDigest: string };
   executionApprovalId: string | null;
+  /** Its most recent approval; `changed` means it was approved and has since been corrected. */
+  lastApproval?: LastApproval;
   kindLabel: string;
   qty: number;
   value: string | null;
@@ -205,7 +207,8 @@ export function WriteOffPanel({ focusId, onChanged, onError }: Props) {
                     {row.product.name} · {row.qty} unit{row.qty === 1 ? "" : "s"}
                   </strong>
                   <span className={css.fieldHint}>
-                    {row.status === "approved" ? "Approved, awaiting posting · " : "Awaiting approval · "}{row.kindLabel} · batch {row.batch.batchNo} · {row.requester.fullName}
+                    {row.status === "approved" ? "Approved, awaiting posting · "
+                      : row.lastApproval?.state === "changed" ? "Corrected, awaiting fresh approval · " : "Awaiting approval · "}{row.kindLabel} · batch {row.batch.batchNo} · {row.requester.fullName}
                     {row.value != null ? ` · ${formatMoney(Number(row.value))}` : ""}
                     {row.requestReason ? ` · ${row.requestReason}` : ""}
                     {row.note && row.note !== row.requestReason ? ` · Note: ${row.note}` : ""}
@@ -226,6 +229,7 @@ export function WriteOffPanel({ focusId, onChanged, onError }: Props) {
                     Post write-off
                   </ModalButton> : null}
                 </div> : null}
+                <NeedsFreshApproval lastApproval={row.lastApproval} className={css.writeOffHandoff} />
                 {row.status === "approved" && row.executionApprovalId && counterOnly ? (
                   <CounterHandoff className={css.writeOffHandoff} branchName="this branch" action="Post the write-off"
                     whoCan={["Inventory clerk", "Pharmacist", "Manager"]} />

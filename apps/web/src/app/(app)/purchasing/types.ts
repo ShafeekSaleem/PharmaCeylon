@@ -1,3 +1,5 @@
+import type { LastApproval } from "@/components/ui";
+
 export type PoStatus =
   | "draft"
   | "pending_approval"
@@ -177,6 +179,8 @@ export type HeldDelivery = {
   decider: { id: string; fullName: string | null } | null;
   decisionNote: string | null;
   corrected: boolean;
+  /** Its most recent approval; `changed` means it was approved and has since changed. */
+  lastApproval?: LastApproval;
   goodsReceiptId: string | null;
   purchaseOrder: { id: string; poNumber: string; supplier: { id: string; name: string } };
   delivery: {
@@ -219,6 +223,8 @@ export type PreparedReceipt = {
   approvalVersion: number;
   approvalReview: { expectedVersion: number; expectedDigest: string } | null;
   executionApprovalId: string | null;
+  /** Its most recent approval; `changed` means it was approved and has since changed. */
+  lastApproval?: LastApproval;
   selfApprovalBlocked?: boolean;
   preparedBy: PersonRef;
   preparedAt: string;

@@ -311,3 +311,36 @@ describe("correcting a held write-off on the web", () => {
     expect(JSON.stringify(ledger)).toContain("Counted 2 short on shelf 4");
   });
 });
+
+describe("last approval on the web's lists (needs fresh approval)", () => {
+  const heldRow = async (id: string) => (await adjustments.listHeld(fx.tenantId, branch(), true)).find(row => row.id === id)!;
+  const deliveryRow = async (id: string) => (await deliveries.list(fx.tenantId, branch(), { canViewCost: true })).find(row => row.id === id)!;
+
+  it("a write-off goes none → current → changed on a material correction, and stays current on a note", async () => {
+    const c = await fixture("adjustment");
+    expect((await heldRow(c.id)).lastApproval).toMatchObject({ state: "none", approvedVersion: null });
+    await accept("adjustment", c.id);
+    expect((await heldRow(c.id)).lastApproval).toMatchObject({ state: "current", approvedVersion: 1 });
+    await adjustments.correct(user(fx.managerId), branch(), c.id, { ...(await heldRow(c.id)).approvalReview, note: "Shelf 4" });
+    expect((await heldRow(c.id)).lastApproval.state).toBe("current");
+    await adjustments.correct(user(fx.managerId), branch(), c.id, { ...(await heldRow(c.id)).approvalReview, qty: 1 });
+    const changed = await heldRow(c.id);
+    expect(changed.status).toBe("awaiting_approval");
+    expect(changed.lastApproval).toMatchObject({ state: "changed", approvedVersion: 1 });
+    expect(changed.lastApproval.changes).toEqual(expect.arrayContaining(["quantity"]));
+    await accept("adjustment", c.id);
+    expect((await heldRow(c.id)).lastApproval).toMatchObject({ state: "current", approvedVersion: 2 });
+  });
+
+  it("a delivery corrected after approval reads as changed", async () => {
+    const c = await fixture("delivery");
+    await accept("delivery", c.id);
+    const row = await deliveryRow(c.id);
+    expect(row.lastApproval).toMatchObject({ state: "current" });
+    await deliveries.prepare(user(fx.managerId), branch(), c.id, { ...row.approvalReview,
+      delivery: { ...row.delivery, lines: row.delivery.lines.map(line => ({ ...line, receivedQty: 1 })) } });
+    const changed = await deliveryRow(c.id);
+    expect(changed.status).toBe("awaiting_approval");
+    expect(changed.lastApproval).toMatchObject({ state: "changed", changes: expect.arrayContaining(["the delivery lines: 1 line changed"]) });
+  });
+});

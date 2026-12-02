@@ -203,6 +203,9 @@ describe("prepared receipts: remote approval, counter posting", () => {
     });
     expect(edited.status).toBe("draft");
     expect(edited.executionApprovalId).toBeNull();
+    // The web can still say it was approved, and what changed since (W5 #67).
+    expect(edited.lastApproval).toMatchObject({ state: "changed", approvedVersion: first.approvalVersion });
+    expect(edited.lastApproval.changes.length).toBeGreaterThan(0);
     await expect(prepared.post(user(fx.clerkId), branch(), d.id, { approvalId: first.executionApprovalId! }))
       .rejects.toThrow(/Approval changed/);
     await expect(prepared.approve(user(fx.managerId), branch(), d.id, { approvalId: randomUUID(), ...d.review }))
@@ -211,6 +214,7 @@ describe("prepared receipts: remote approval, counter posting", () => {
     const second = await approvePrepared(d.id);
     const noted = await prepared.update(user(fx.clerkId), branch(), d.id, { expectedVersion: second.approvalVersion, notes: "Driver arrives at 3" });
     expect(noted.executionApprovalId).toBe(second.executionApprovalId);
+    expect(noted.lastApproval).toMatchObject({ state: "current", approvedVersion: second.approvalVersion });
     await prepared.post(user(fx.clerkId), branch(), d.id, { approvalId: second.executionApprovalId! });
     expect(await receiptsOn(d.poId)).toBe(1);
   });

@@ -3,6 +3,7 @@ import { ManagementApprovalsService } from "../security/management-approvals.ser
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import type { CommandProvenance } from "../terminals/command-provenance";
 import { heldDeliveryMaterial, heldReview } from "../security/held-approval-material";
+import { lastApprovals } from "../security/last-approval";
 import {
   BadRequestException,
   ConflictException,
@@ -248,7 +249,12 @@ export class HeldDeliveryService {
       include: HELD_INCLUDE,
       orderBy: { requestedAt: "desc" },
     });
-    return rows.map((row) => this.map(row, opts.canViewCost));
+    // Each delivery's last approval, so the web can say "changed since approval" (W5 #67).
+    const last = await lastApprovals(this.prisma, tenantId, "held_delivery", rows.map((row) => ({
+      id: row.id, approvalVersion: row.approvalVersion, executionApprovalId: row.executionApprovalId,
+      material: () => heldDeliveryMaterial(row, row.purchaseOrder.approvalVersion),
+    })));
+    return rows.map((row) => ({ ...this.map(row, opts.canViewCost), lastApproval: last.get(row.id)! }));
   }
 
   /** Save corrections separately, then approve the returned exact preview. */

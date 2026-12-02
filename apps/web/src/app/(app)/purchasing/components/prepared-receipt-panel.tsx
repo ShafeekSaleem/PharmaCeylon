@@ -226,8 +226,10 @@ export function PreparedReceiptPanel({
       ) : null}
 
       <ApprovalEvidencePanel
-        approvedVersion={approved ? receipt.approvalVersion : null}
+        approvedVersion={receipt.lastApproval?.approvedVersion ?? (approved ? receipt.approvalVersion : null)}
         currentVersion={receipt.approvalVersion}
+        stale={receipt.lastApproval ? receipt.lastApproval.state === "changed" : undefined}
+        changes={receipt.lastApproval?.changes}
         status={receipt.status === "approved" ? "approved" : receipt.status === "posted" ? "completed" : "pending"}
         statusLabel={STATUS_LABEL[receipt.status]}
         requester={{ name: receipt.preparedBy.fullName ?? "A colleague", at: receipt.preparedAt }}

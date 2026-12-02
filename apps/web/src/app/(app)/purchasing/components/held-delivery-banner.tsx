@@ -1,6 +1,6 @@
 "use client";
 
-import { ModalButton } from "@/components/ui";
+import { ModalButton, NeedsFreshApproval } from "@/components/ui";
 import type { HeldDelivery, PurchaseOrderDetail } from "../types";
 import { formatDateTime, formatMoney } from "../utils";
 import css from "../purchasing.module.css";
@@ -61,6 +61,7 @@ export function HeldDeliveryBanner({ held, order, canDecide, canPost, onPost, bu
           </div>
         ) : null}
       </div>
+      <NeedsFreshApproval lastApproval={held.lastApproval} />
       <p className={css.heldBannerMeta}>Received on {held.delivery.receivedOn.slice(0, 10)}
         {held.delivery.supplierDeliveryNote ? ` · Note ${held.delivery.supplierDeliveryNote}` : ""}
         {held.delivery.updateSupplierPrice ? " · Update the supplier's agreed prices" : ""}

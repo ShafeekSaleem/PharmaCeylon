@@ -26,6 +26,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { AccessService, assertMayApprove, type ActorAccess } from "../security/access.service";
 import { CorrectHeldAdjustmentDto } from "./dto/correct-held-adjustment.dto";
+import { lastApprovals } from "../security/last-approval";
 import {
   ADJUSTMENT_KIND_LABELS,
   ADJUSTMENT_KINDS,
@@ -323,7 +324,12 @@ export class AdjustmentService {
       include: HELD_INCLUDE,
       orderBy: { requestedAt: "desc" },
     });
-    return rows.map((row) => this.map(row, canViewCost));
+    // Each write-off's last approval, so the web can say "changed since approval" (W5 #67).
+    const last = await lastApprovals(this.prisma, tenantId, "held_adjustment", rows.map((row) => ({
+      id: row.id, approvalVersion: row.approvalVersion, executionApprovalId: row.executionApprovalId,
+      material: () => heldAdjustmentMaterial(row),
+    })));
+    return rows.map((row) => ({ ...this.map(row, canViewCost), lastApproval: last.get(row.id)! }));
   }
 
   /**
