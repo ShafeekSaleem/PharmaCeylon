@@ -15,6 +15,14 @@ export type ApprovalEvidencePanelProps = {
    * version, so they never trigger the warning and the approval stands.
    */
   currentVersion?: number | null;
+  /**
+   * Whether what was approved has changed, when the server says so (`lastApproval.state`). A
+   * document can change without its version moving (a held delivery's order changing under
+   * it), so the server's answer wins over comparing versions.
+   */
+  stale?: boolean;
+  /** Where the document changed since approval, in words (`lastApproval.changes`). */
+  changes?: string[];
   /** The document's status key, shown through `StatusBadge`. */
   status: string;
   statusLabel?: string;
@@ -26,6 +34,46 @@ export type ApprovalEvidencePanelProps = {
 };
 
 export const STALE_APPROVAL_MESSAGE = "Changed since approval — needs fresh approval.";
+export const REVOKED_APPROVAL_MESSAGE = "Approval withdrawn — needs fresh approval.";
+
+/**
+ * The API's account of a document's most recent approval (W5 #67). Held write-offs, held
+ * deliveries and prepared receipts clear their approval when what was approved changes, so
+ * without this the web could not tell "never approved" from "approved, then changed".
+ */
+export type LastApproval = {
+  state: "none" | "current" | "changed" | "revoked";
+  approvedVersion: number | null;
+  approvedAt: string | null;
+  changes: string[];
+};
+
+/** "What changed: quantity and value." — or nothing when the server didn't say. */
+function changedText(changes: string[] | undefined): string | null {
+  if (!changes?.length) return null;
+  const list = changes.length === 1 ? changes[0]
+    : `${changes.slice(0, -1).join(", ")} and ${changes[changes.length - 1]}`;
+  return `What changed: ${list}.`;
+}
+
+/**
+ * The one-line "needs fresh approval" for list rows that don't carry the full evidence panel.
+ * Shows only when an approval existed and no longer covers the document; a note-only edit
+ * keeps the approval current, so it never shows for one.
+ */
+export function NeedsFreshApproval({ lastApproval, className }: {
+  lastApproval: LastApproval | null | undefined;
+  className?: string;
+}) {
+  if (lastApproval?.state !== "changed" && lastApproval?.state !== "revoked") return null;
+  const what = lastApproval.state === "changed" ? changedText(lastApproval.changes) : null;
+  return (
+    <Alert variant="warning" className={className}>
+      {lastApproval.state === "changed" ? STALE_APPROVAL_MESSAGE : REVOKED_APPROVAL_MESSAGE}
+      {what ? <> {what}</> : null}
+    </Alert>
+  );
+}
 
 function formatWhen(iso: string): string | null {
   const date = new Date(iso);
@@ -63,6 +111,8 @@ function Party({ party, pending }: { party: ApprovalParty; pending: string }) {
 export function ApprovalEvidencePanel({
   approvedVersion,
   currentVersion,
+  stale: staleFromServer,
+  changes,
   status,
   statusLabel,
   requester,
@@ -71,8 +121,9 @@ export function ApprovalEvidencePanel({
   title = "Approval",
   className,
 }: ApprovalEvidencePanelProps) {
-  const stale =
-    approvedVersion != null && currentVersion != null && currentVersion > approvedVersion;
+  const stale = staleFromServer ??
+    (approvedVersion != null && currentVersion != null && currentVersion > approvedVersion);
+  const what = stale ? changedText(changes) : null;
 
   return (
     <section
@@ -87,6 +138,7 @@ export function ApprovalEvidencePanel({
       {stale && (
         <Alert variant="warning" className={css.stale}>
           {STALE_APPROVAL_MESSAGE}
+          {what ? <> {what}</> : null}
         </Alert>
       )}
 
@@ -99,7 +151,8 @@ export function ApprovalEvidencePanel({
             ) : (
               <span className={css.name}>
                 Version {approvedVersion}
-                {stale && <span className={css.current}> · now version {currentVersion}</span>}
+                {stale && currentVersion != null && currentVersion !== approvedVersion
+                  && <span className={css.current}> · now version {currentVersion}</span>}
               </span>
             )}
           </dd>

@@ -56,3 +56,17 @@ it("hands an approved delivery to the counter at a live branch", () => {
   expect(screen.queryByRole("button", { name: "Post receipt" })).toBeNull();
   expect(screen.getByText("Approved — waiting at the counter")).toBeInTheDocument();
 });
+
+it("shows the version that was approved and what changed after an edit cleared it", () => {
+  show(receipt({ approvalVersion: 3, lastApproval: { state: "changed", approvedVersion: 2, approvedAt: "2026-10-28T01:00:00Z",
+    changes: ["the delivery lines: 1 line changed"] } }), true);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Changed since approval — needs fresh approval. What changed: the delivery lines: 1 line changed.");
+  expect(screen.getByText(/Version 2/)).toHaveTextContent("Version 2 · now version 3");
+});
+
+it("keeps quiet after a note-only edit", () => {
+  show(receipt({ status: "approved", executionApprovalId: "a", lastApproval: { state: "current", approvedVersion: 2,
+    approvedAt: "2026-10-28T01:00:00Z", changes: [] } }), true);
+  expect(screen.queryByText(/needs fresh approval/)).not.toBeInTheDocument();
+});

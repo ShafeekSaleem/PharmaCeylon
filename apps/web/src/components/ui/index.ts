@@ -39,8 +39,11 @@ export {
 export { StatusStrip } from "./status-strip";
 export {
   ApprovalEvidencePanel,
+  NeedsFreshApproval,
+  REVOKED_APPROVAL_MESSAGE,
   STALE_APPROVAL_MESSAGE,
   type ApprovalEvidencePanelProps,
+  type LastApproval,
   type ApprovalParty,
 } from "./approval-evidence-panel";
 export {
