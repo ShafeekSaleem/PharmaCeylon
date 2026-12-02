@@ -6,6 +6,13 @@
   Idempotency-Key as `/confirm`, with no physical stock effect. `/confirm` retains legacy
   not-live behavior but auto-stages at desktop-live branches, including checkout fallback. Its
   classification is resolved, not mixed: physical only for that legacy not-live stock posting.
+- `POST /products/import/manual` (W5 #67, D-W2 "by entry"): `{ label?, rows }`, the same rows as
+  `stock/replace` (at least one), typed in on the web with no file. Requires `products.import` and
+  `costs.view` at the selected branch; every product must already exist in the tenant (a product the
+  pharmacy doesn't sell yet is added to its products first). Creates a completed, staged import
+  (`label` or "Opening stock entered by hand") with no stock effect and returns the draft view
+  (`importId`, `version: 1`, rows). It is then replaced, listed in Counter work and posted at the
+  counter exactly like a staged import file. `management`; audited `products.import_stock_entered`.
 - `GET /products/import/:importId/stock`: selected-branch draft, version, rows, staging actor
   and first posting time. Requires current `products.import`; saved `costPrice` is null without
   `costs.view`. Row `postedBatchId` is the durable posting result.
