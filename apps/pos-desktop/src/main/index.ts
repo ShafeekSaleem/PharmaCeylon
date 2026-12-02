@@ -126,7 +126,11 @@ import {
 import { createMainWindow } from "./window";
 import { createCounterBrand } from "./brand";
 import { createCounterTheme } from "./theme";
-import { formatDisplayDate, formatDisplayTime } from "@pharmaceylon/shared";
+import {
+  formatDisplayDate,
+  formatDisplayTime,
+  TERMINAL_CHECK_IN_INTERVAL_MS,
+} from "@pharmaceylon/shared";
 
 const smokeMode = process.argv.includes("--smoke-test");
 if (smokeMode) {
@@ -1429,6 +1433,11 @@ async function start(): Promise<void> {
     logger,
     offlineJournal: offlineJournalWriter,
   });
+  // W6 #68 Phase B: "last heard from" and the app version on Settings → Counters.
+  setInterval(
+    () => void terminal?.checkIn(),
+    TERMINAL_CHECK_IN_INTERVAL_MS,
+  ).unref();
   const authorityKeyId = process.env.POS_OFFLINE_AUTHORITY_KEY_ID;
   const authorityPublicKey = process.env.POS_OFFLINE_AUTHORITY_PUBLIC_KEY;
   if (authorityKeyId && authorityPublicKey) {

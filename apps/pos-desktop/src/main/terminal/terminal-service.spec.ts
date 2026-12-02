@@ -86,6 +86,8 @@ function verifies(
 /** A server that checks what a real one would: signatures, digests and bindings. */
 class FakeServer {
   user: AuthUser | null = null;
+  checkIns: string[] = [];
+  checkInFails = false;
   enrollmentStatus: "active" | "revoked" = "active";
   enrollmentOfflineBackup = {
     authorizedAt: null as number | null,
@@ -454,6 +456,11 @@ class FakeServer {
     }
     if (path.endsWith("/test-receipt"))
       return { testReceiptId: randomUUID(), confirmedAt: now };
+    if (path.endsWith("/check-in")) {
+      if (this.checkInFails) throw new ApiError(503, "UNAVAILABLE", "x");
+      this.checkIns.push(body.appVersion);
+      return undefined;
+    }
     throw new Error(`Unexpected ${method} ${path}`);
   }
 }
@@ -1177,6 +1184,38 @@ describe("TerminalService enrollment display backfill", () => {
     const fresh = service();
     await fresh.signIn(cashier.email, "password");
     expect(new DeviceStore(local.db).read()?.branchCode).toBe("");
+  });
+});
+
+describe("TerminalService check-in (W6 #68 Phase B)", () => {
+  it("checks in with the app version as soon as someone signs in, and again when asked", async () => {
+    const terminal = service();
+    await enrolled(terminal);
+    await terminal.signIn(manager.email, "password");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(server.checkIns).toEqual(["0.0.1"]);
+    expect(await terminal.checkIn()).toBe(true);
+    expect(server.checkIns).toEqual(["0.0.1", "0.0.1"]);
+    expect(
+      server.calls.filter((c) => c.startsWith("POST /terminals/sessions/") && c.endsWith("/check-in")),
+    ).toHaveLength(2);
+  });
+
+  it("does nothing with nobody signed in", async () => {
+    const terminal = service();
+    await enrolled(terminal);
+    expect(await terminal.checkIn()).toBe(false);
+    expect(server.checkIns).toEqual([]);
+  });
+
+  it("swallows a failed check-in; the next tick tries again", async () => {
+    const terminal = service();
+    await enrolled(terminal);
+    await terminal.signIn(manager.email, "password");
+    server.checkInFails = true;
+    await expect(terminal.checkIn()).resolves.toBe(false);
+    server.checkInFails = false;
+    await expect(terminal.checkIn()).resolves.toBe(true);
   });
 });
 

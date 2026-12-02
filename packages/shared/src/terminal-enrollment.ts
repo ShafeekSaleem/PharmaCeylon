@@ -19,6 +19,15 @@ export type TerminalCounterView = Readonly<{
   hasHistory: boolean;
   /** A shift is open on this counter's till, so it cannot be stopped yet. */
   hasOpenShift: boolean;
+  /** W6 #68 Phase B: the shift open on this till, if any (one at a time). */
+  openShift: Readonly<{
+    shiftId: string;
+    /** What staff call it (`S-0412`). */
+    shiftNumber: string;
+    openedAt: number;
+    staffUserId: string;
+    staffName: string | null;
+  }> | null;
   /** The terminal currently occupying this counter (not retired), if any. */
   terminal: Readonly<{
     terminalId: string;
@@ -26,8 +35,22 @@ export type TerminalCounterView = Readonly<{
     /** Its active enrollment; null when every key has been revoked. */
     enrollmentId: string | null;
     enrolledAt: number | null;
+    /**
+     * W6 #68 Phase B: when the computer on its current key last checked in. It checks in about
+     * once a minute while someone is signed in there and online, so a quiet counter may simply
+     * have nobody signed in. Null: it hasn't checked in since enrolling (or since this was added).
+     */
+    lastSeenAt: number | null;
+    /** The PharmaCeylon POS version it reported with that check-in. */
+    appVersion: string | null;
   }> | null;
 }>;
+
+/** W6 #68 Phase B: body of `POST /terminals/sessions/:workSessionId/check-in`. */
+export type TerminalCheckInRequest = Readonly<{ appVersion: string }>;
+
+/** How often the desktop checks in while someone is signed in. */
+export const TERMINAL_CHECK_IN_INTERVAL_MS = 60_000;
 
 /**
  * P5 #51: one enrollment in GET `/terminals/offline-journal/sync-status`. How far its offline

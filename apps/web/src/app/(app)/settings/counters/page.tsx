@@ -28,6 +28,7 @@ import { CounterCard, type CounterCardAction } from "./counter-card";
 import { countersApi } from "./counters-api";
 import { CounterDefaultsCard } from "./counter-defaults-card";
 import { nearDuplicateOf } from "./counter-names";
+import { newestVersion } from "./counter-status";
 
 const CODE_LIFETIMES = [
   { minutes: 30, label: "30 minutes" },
@@ -211,6 +212,8 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
           active.filter((c) => c.registerId !== counter.registerId),
         )?.label ?? null)
       : null;
+  // Flags a counter running an older app than another one here (W6 #68 Phase B).
+  const newest = newestVersion(active);
 
   return (
     <>
@@ -228,6 +231,7 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
             journal={journal}
             journalFailed={journalFailed}
             similarTo={similarTo(counter)}
+            newestVersion={newest}
             revokingCode={revoking !== null}
             onAction={(action) => act(counter, action)}
             onRevokeCode={(codeId) => void revokeCode(codeId)}

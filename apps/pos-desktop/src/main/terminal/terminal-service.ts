@@ -1126,6 +1126,38 @@ export class TerminalService {
       (!this.credential.pinSet || local !== this.credential.pinVersion)
     )
       this.deps.pins.forget(user.id);
+    // Settings → Counters shows "last heard from" straight away, not a minute later.
+    void this.checkIn();
+  }
+
+  /**
+   * W6 #68 Phase B: tells the server this computer is up, and which app version it runs, through
+   * the signed-in person's open session. Settings → Counters shows it as "last heard from". Main
+   * calls it every `TERMINAL_CHECK_IN_INTERVAL_MS`; with nobody signed in online there is no
+   * session to carry it, so it does nothing. It never throws: a missed check-in is only telemetry,
+   * and the next one tries again. Resolves true when the server took it.
+   */
+  async checkIn(): Promise<boolean> {
+    const staff = this.staff;
+    const device = this.deps.store.read();
+    if (!staff || !device || device.status !== "active" || !this.deps.api.user)
+      return false;
+    try {
+      await this.deps.api.request<void>(
+        "POST",
+        `/terminals/sessions/${staff.workSessionId}/check-in`,
+        {
+          branchId: device.identity.branchId,
+          body: { appVersion: this.deps.appVersion },
+        },
+      );
+      return true;
+    } catch (error) {
+      this.deps.logger.warn("terminal.check_in_failed", {
+        code: error instanceof ApiError ? error.code : "unknown",
+      });
+      return false;
+    }
   }
 
   private sameIdentity(a: TerminalIdentity, b: TerminalIdentity): boolean {
