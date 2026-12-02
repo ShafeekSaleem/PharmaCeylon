@@ -948,23 +948,24 @@ describe("daily work sales recovery (W11 #145)", () => {
   });
 
   it("does not resolve legacy counter notifications when recovery rows exceed the separate scan cap", async () => {
+    const isolated = await counter({ main: 10 });
     await prisma.branch.update({
-      where: { id: main.fx.mainBranchId, tenantId: main.fx.tenantId },
+      where: { id: isolated.fx.mainBranchId, tenantId: isolated.fx.tenantId },
       data: { desktopPosRollout: DesktopPosRollout.live, desktopPosLiveAt: new Date() },
     });
     const importRow = await prisma.productImport.create({
       data: {
-        tenantId: main.fx.tenantId,
-        branchId: main.fx.mainBranchId,
+        tenantId: isolated.fx.tenantId,
+        branchId: isolated.fx.mainBranchId,
         filename: "w11-notification-starvation.csv",
         status: "completed",
         stockStaged: true,
-        stockStagedBy: main.manager.userId,
-        createdBy: main.manager.userId,
+        stockStagedBy: isolated.manager.userId,
+        createdBy: isolated.manager.userId,
         stagedStock: [
           {
             rowNumber: 1,
-            productId: main.fx.productId,
+            productId: isolated.fx.productId,
             name: "Opening",
             categoryName: "Medicines",
             qty: 5,
@@ -975,18 +976,18 @@ describe("daily work sales recovery (W11 #145)", () => {
         ],
       },
     });
-    for (let n = 0; n < 24; n++) {
-      await seedCollectedPaymentRow(main, {
+    for (let n = 0; n < 26; n++) {
+      await seedCollectedPaymentRow(isolated, {
         sequence: 88_000 + n,
         providerReference: `RRN-STARVE-${n}`,
       });
     }
-    const owner = ownerOn(main);
+    const owner = ownerOn(isolated);
     const svc = notify();
     await svc.updatePreferences(owner.tenantId, owner.userId, {});
-    await svc.list(owner, main.fx.mainBranchId, { status: "all", take: 200 });
+    await svc.list(owner, isolated.fx.mainBranchId, { status: "all", take: 200 });
 
-    const importKey = `operational:${main.fx.mainBranchId}:work:import:${importRow.id}:import_stock.post`;
+    const importKey = `operational:${isolated.fx.mainBranchId}:work:import:${importRow.id}:import_stock.post`;
     const staged = await prisma.notification.findFirst({
       where: {
         tenantId: owner.tenantId,
@@ -996,7 +997,7 @@ describe("daily work sales recovery (W11 #145)", () => {
     });
     expect(staged?.resolvedAt).toBeNull();
 
-    const work = await dailyWork().get(owner, main.fx.mainBranchId, {
+    const work = await dailyWork().get(owner, isolated.fx.mainBranchId, {
       filter: "all",
       page: 1,
       pageSize: 100,
@@ -1023,25 +1024,27 @@ describe("daily work sales recovery (W11 #145)", () => {
   });
 
   it("drops stale accepted incidents and collected money from work and resolves notifications", async () => {
-    const owner = ownerOn(main);
-    const branchId = main.fx.mainBranchId;
+    const isolated = await counter({ main: 10 });
+    const owner = ownerOn(isolated);
+    const branchId = isolated.fx.mainBranchId;
+    const baselineAcceptedIncidentId = await seedAcceptedSaleIncidentViaSync(isolated);
     const staleMs = (SALES_RECOVERY_DAILY_WORK_MAX_AGE_DAYS + 1) * 24 * 60 * 60 * 1000;
     const insideMs = (SALES_RECOVERY_DAILY_WORK_MAX_AGE_DAYS - 1) * 24 * 60 * 60 * 1000;
     const staleAt = new Date(Date.now() - staleMs);
     const freshAt = new Date(Date.now() - insideMs);
-    const staleCollectedId = await seedCollectedPaymentRow(main, {
+    const staleCollectedId = await seedCollectedPaymentRow(isolated, {
       sequence: 99_880,
       providerReference: "RRN-AGE-STALE",
       collectedAt: freshAt,
       createdAt: staleAt,
     });
-    const freshCollectedId = await seedCollectedPaymentRow(main, {
+    const freshCollectedId = await seedCollectedPaymentRow(isolated, {
       sequence: 99_881,
       providerReference: "RRN-AGE-FRESH",
       collectedAt: freshAt,
     });
     const staleIncidentRecordId = await seedAcceptedIncidentOnPostedSale(
-      main,
+      isolated,
       randomUUID(),
       randomUUID(),
       randomUUID(),
@@ -1049,7 +1052,7 @@ describe("daily work sales recovery (W11 #145)", () => {
       Date.now() - insideMs,
     );
     await setAcceptedIncidentReceiveTimesForTest(
-      main.fx.tenantId,
+      isolated.fx.tenantId,
       staleIncidentRecordId,
       staleAt,
       freshAt,
@@ -1068,9 +1071,7 @@ describe("daily work sales recovery (W11 #145)", () => {
     expect(work.items.some((row) => row.id === `collected_money:${staleCollectedId}`)).toBe(false);
     expect(work.items.some((row) => row.id === `collected_money:${freshCollectedId}`)).toBe(true);
     expect(work.items.some((row) => row.id === `incident:${staleIncidentRecordId}`)).toBe(false);
-    expect(work.items.some((row) => row.id === `incident:${mainAcceptedIncidentRecordId}`)).toBe(
-      true,
-    );
+    expect(work.items.some((row) => row.id === `incident:${baselineAcceptedIncidentId}`)).toBe(true);
 
     const [collectedQueue, incidentQueue] = await Promise.all([
       queues.collectedMoney(owner, branchId, { pageSize: 100 }),
@@ -1092,16 +1093,17 @@ describe("daily work sales recovery (W11 #145)", () => {
   });
 
   it("uses server receive time for max-age so old device timestamps still show after sync", async () => {
-    const owner = ownerOn(main);
-    const branchId = main.fx.mainBranchId;
+    const isolated = await counter({ main: 5 });
+    const owner = ownerOn(isolated);
+    const branchId = isolated.fx.mainBranchId;
     const staleDeviceMs = (SALES_RECOVERY_DAILY_WORK_MAX_AGE_DAYS + 2) * 24 * 60 * 60 * 1000;
-    const paymentId = await seedCollectedPaymentRow(main, {
+    const paymentId = await seedCollectedPaymentRow(isolated, {
       sequence: 99_770,
       providerReference: "RRN-OFFLINE-SYNC",
       collectedAt: new Date(Date.now() - staleDeviceMs),
     });
     const incidentRecordId = await seedAcceptedIncidentOnPostedSale(
-      main,
+      isolated,
       randomUUID(),
       randomUUID(),
       randomUUID(),
@@ -1141,17 +1143,18 @@ describe("daily work sales recovery (W11 #145)", () => {
   });
 
   it("keeps rows at the max-age boundary and drops rows just past it", async () => {
-    const owner = ownerOn(main);
-    const branchId = main.fx.mainBranchId;
+    const isolated = await counter({ main: 5 });
+    const owner = ownerOn(isolated);
+    const branchId = isolated.fx.mainBranchId;
     const edgeMs = SALES_RECOVERY_DAILY_WORK_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
     const boundary = new Date(Date.now() - edgeMs + 2_000);
     const pastBoundary = new Date(Date.now() - edgeMs - 2_000);
-    const insideId = await seedCollectedPaymentRow(main, {
+    const insideId = await seedCollectedPaymentRow(isolated, {
       sequence: 99_771,
       providerReference: "RRN-BOUNDARY-IN",
       createdAt: boundary,
     });
-    const outsideId = await seedCollectedPaymentRow(main, {
+    const outsideId = await seedCollectedPaymentRow(isolated, {
       sequence: 99_772,
       providerReference: "RRN-BOUNDARY-OUT",
       createdAt: pastBoundary,
@@ -1163,15 +1166,17 @@ describe("daily work sales recovery (W11 #145)", () => {
   });
 
   it("does not resolve accepted-incident notifications when collected-money rows fill that kind's cap", async () => {
-    const owner = ownerOn(main);
-    const branchId = main.fx.mainBranchId;
+    const isolated = await counter({ main: 10 });
+    const owner = ownerOn(isolated);
+    const branchId = isolated.fx.mainBranchId;
+    const acceptedIncidentRecordId = await seedAcceptedSaleIncidentViaSync(isolated);
     for (let n = 0; n < 26; n++) {
-      await seedCollectedPaymentRow(main, {
+      await seedCollectedPaymentRow(isolated, {
         sequence: 77_000 + n,
         providerReference: `RRN-PER-KIND-CAP-${n}`,
       });
     }
-    const acceptedKey = `operational:${branchId}:work:incident:${mainAcceptedIncidentRecordId}:sale_incident.review`;
+    const acceptedKey = `operational:${branchId}:work:incident:${acceptedIncidentRecordId}:sale_incident.review`;
     const svc = notify();
     await svc.list(owner, branchId, { status: "all", take: 200 });
     const acceptedNotice = await prisma.notification.findFirst({
