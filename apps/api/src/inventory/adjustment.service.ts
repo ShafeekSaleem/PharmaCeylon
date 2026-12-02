@@ -35,6 +35,8 @@ import {
   StockAdjustmentDto,
 } from "./dto/stock-adjustment.dto";
 import { InventoryService } from "./inventory.service";
+import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
+import { denied } from "../terminals/terminal-wire";
 
 const HELD_INCLUDE = {
   product: { select: { id: true, sku: true, name: true } },
@@ -82,6 +84,18 @@ export class AdjustmentService {
     private readonly access: AccessService,
     private readonly approvals: ManagementApprovalsService,
   ) {}
+
+  /**
+   * W5 #67: a direct adjustment is counter work. At a branch live on PharmaCeylon POS the browser
+   * route refuses (`TERMINAL_REQUIRED`): the counter posts with its signed command, and the web
+   * sends a write-off for approval with `adjustment-requests`. Before go-live, and during an
+   * owner's fallback when the web is the branch's system, the browser still may.
+   */
+  async assertBrowserMayAdjust(tenantId: string, branchId: string) {
+    const branch = await this.prisma.branch.findFirst({ where: { id: branchId, tenantId }, select: POS_ROLLOUT_SELECT });
+    if (!branch) throw new NotFoundException("Branch not found");
+    if (resolvePosRollout(branch).state === "live") denied("TERMINAL_REQUIRED");
+  }
 
   /**
    * The browser route. With an `Idempotency-Key` (scope `stock_adjustment`) a resend of the same

@@ -94,3 +94,9 @@ it("makes distinct UUID-based keys within the API's 128-character limit by defau
   expect(keys.post.slice("adjustment-".length)).not.toBe(keys.request.slice("write-off-".length));
   expect(Math.max(keys.post.length, keys.request.length)).toBeLessThanOrEqual(128);
 });
+
+it("at a live branch never posts: the write-off goes straight to approval under the request key (W5 #67)", async () => {
+  jest.mocked(apiJson).mockResolvedValueOnce({ held: true });
+  await expect(submitAdjustment(body, KEYS, { requestOnly: true })).resolves.toEqual({ held: true });
+  expect(jest.mocked(apiJson).mock.calls).toEqual([sent("/inventory/adjustment-requests", KEYS.request)]);
+});

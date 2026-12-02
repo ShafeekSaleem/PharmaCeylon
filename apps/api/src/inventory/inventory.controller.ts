@@ -306,12 +306,13 @@ export class InventoryController {
    */
   @RequirePermission("inventory.manage", "inventory.write_off")
   @Post("adjustments")
-  adjustment(
+  async adjustment(
     @CurrentUser() user: RequestUser,
     @RequireBranchId() branchId: string,
     @Body() dto: StockAdjustmentDto,
     @Headers("idempotency-key") idempotencyKey: string | undefined,
   ) {
+    await this.adjustments.assertBrowserMayAdjust(user.tenantId, branchId);
     return this.adjustments.postDirect(user, branchId, dto, idempotencyKey);
   }
 
