@@ -227,3 +227,42 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* W6 #68 Phase C: the branch's offline counter and an authorization waiting at a counter. */
+.offlinePanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md, 10px);
+  background: var(--pc-card-bg);
+  font-size: 0.85rem;
+  color: var(--pc-foreground);
+}
+
+.offlinePanel p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.offlineTitle {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--pc-border);
+}
+
+.modalNote {
+  margin: 0 0 0.6rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--pc-muted-fg);
+}

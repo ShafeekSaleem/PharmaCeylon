@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type {
   CounterJournalSyncStatus,
   CounterJournalSyncView,
+  OfflineAssignmentView,
   TerminalCounterView,
   TerminalEnrollmentCodeView,
 } from "@pharmaceylon/shared";
+import { ApiError } from "@/lib/api-error";
 import { apiJson, fetchTenantBranches } from "@/lib/auth-client";
 import { syncTime } from "./offline-sync";
 import CountersSettingsPage from "./page";
@@ -28,7 +30,7 @@ let mockRoles = managerRoles;
 jest.mock("@/lib/use-auth", () => ({
   useAuth: () => ({
     branchId: "branch-1",
-    user: { branchRoles: mockRoles },
+    user: { id: "me", branchRoles: mockRoles },
     setBranchId: mockSetBranchId,
   }),
 }));
@@ -110,12 +112,25 @@ const status = (...enrollments: CounterJournalSyncView[]): CounterJournalSyncSta
 });
 let journal: CounterJournalSyncStatus | Error = status(synced);
 
+// W6 #68 Phase C: the branch's offline counter (revised D13).
+const noOffline: OfflineAssignmentView = {
+  branchId: "branch-1",
+  nomination: null,
+  nominationVersion: 0,
+  delegations: [],
+  authorizations: [],
+};
+let offlineView: OfflineAssignmentView | Error = noOffline;
+
 beforeEach(() => {
   journal = status(synced);
+  offlineView = noOffline;
   (apiJson as jest.Mock).mockReset();
   (apiJson as jest.Mock).mockImplementation((path: string, init?: RequestInit) => {
     if (init?.method === "POST" && path === "/terminals/enrollment-codes")
       return Promise.resolve({ code: "ABCDE-FGHJK", view: code });
+    if (path === "/terminals/offline-assignment")
+      return offlineView instanceof Error ? Promise.reject(offlineView) : Promise.resolve(offlineView);
     if (init?.method === "PATCH") return Promise.resolve(empty);
     if (init?.method === "DELETE" || init?.method === "POST") return Promise.resolve(undefined);
     if (path === "/terminals/counters?includeInactive=true")
@@ -632,5 +647,206 @@ describe("adding a counter", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(taken);
     expect(input).toHaveValue("Front counter");
+  });
+});
+
+describe("choosing the offline counter (W6 #68 Phase C, revised D13)", () => {
+  const ownerRoles = [{ branchId: "branch-1", role: "owner", roleId: "r0" }];
+  const target = enrolled.terminal!;
+  const authorization = (
+    over: Partial<OfflineAssignmentView["authorizations"][number]> = {},
+  ): OfflineAssignmentView["authorizations"][number] => ({
+    authorizationId: "auth-1",
+    tenantId: "t",
+    branchId: "branch-1",
+    targetTerminalId: target.terminalId,
+    targetEnrollmentId: target.enrollmentId!,
+    expectedNominationVersion: 0,
+    reason: "Has the UPS",
+    authorizedByUserId: "owner-1",
+    authorizedByFullName: "Shafeek",
+    authorizedAt: noon.getTime(),
+    status: "authorized",
+    authority: "owner",
+    delegationId: null,
+    revokedAt: null,
+    revocationReason: null,
+    consumedAt: null,
+    ...over,
+  });
+  const nominated: OfflineAssignmentView = {
+    ...noOffline,
+    nomination: {
+      terminalId: target.terminalId,
+      enrollmentId: target.enrollmentId!,
+      version: 1,
+      activatedAt: noon.getTime(),
+      activatedByUserId: "m1",
+      activatedByFullName: "Dilini",
+    },
+    nominationVersion: 1,
+  };
+  const menuItem = () =>
+    screen.queryByRole("menuitem", { name: /^Make this the offline counter/ });
+  const posts = (path: string) =>
+    (apiJson as jest.Mock).mock.calls.filter(
+      (c) => c[0] === path && c[1]?.method === "POST",
+    );
+
+  beforeEach(() => {
+    Object.defineProperty(globalThis.crypto, "randomUUID", {
+      configurable: true,
+      value: () => "11111111-aaaa-4aaa-8aaa-111111111111",
+    });
+  });
+
+  it("lets an owner authorize an enrolled counter, then shows it waiting at the counter", async () => {
+    mockRoles = ownerRoles;
+    render(<CountersSettingsPage />);
+    expect(await screen.findByText(/No counter sells offline at this branch yet/)).toBeInTheDocument();
+    openMenu(await cardOf("Back counter"), "Back counter");
+    fireEvent.click(menuItem()!);
+    const dialog = await screen.findByRole("dialog");
+    const authorize = within(dialog).getByRole("button", { name: "Authorize" });
+    expect(authorize).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), {
+      target: { value: "  Has the UPS  " },
+    });
+
+    (apiJson as jest.Mock).mockImplementationOnce(() =>
+      Promise.resolve({ ...noOffline, authorizations: [authorization()] }),
+    );
+    fireEvent.click(authorize);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const [call] = posts("/terminals/offline-assignment/authorizations");
+    expect(JSON.parse(call![1].body)).toEqual({
+      authorizationId: "11111111-aaaa-4aaa-8aaa-111111111111",
+      targetTerminalId: target.terminalId,
+      targetEnrollmentId: target.enrollmentId,
+      expectedNominationVersion: 0,
+      reason: "Has the UPS",
+    });
+    const back = await cardOf("Back counter");
+    expect(within(back).getByText("Waiting for activation at the counter")).toBeInTheDocument();
+    const waiting = screen.getByRole("group", { name: "Waiting for activation" });
+    expect(waiting).toHaveTextContent("Back counter (DISPENSARY-PC), authorized");
+    expect(waiting).toHaveTextContent("by Shafeek");
+    expect(waiting).toHaveTextContent("“Has the UPS”");
+    expect(waiting).toHaveTextContent(/signs in on that computer/);
+  });
+
+  it("never offers a counter without a computer, and says why", async () => {
+    mockRoles = ownerRoles;
+    render(<CountersSettingsPage />);
+    openMenu(await cardOf("Front counter"), "Front counter");
+    expect(menuItem()).toBeDisabled();
+    expect(menuItem()).toHaveTextContent("It has no computer enrolled.");
+  });
+
+  it("shows the current offline counter and doesn't offer it again", async () => {
+    mockRoles = ownerRoles;
+    offlineView = nominated;
+    render(<CountersSettingsPage />);
+    const back = await cardOf("Back counter");
+    expect(await within(back).findByText("Offline counter")).toBeInTheDocument();
+    expect(
+      screen.getByText(/keeps selling through an internet outage/).closest("p"),
+    ).toHaveTextContent("Back counter (DISPENSARY-PC) keeps selling");
+    openMenu(back, "Back counter");
+    expect(menuItem()).toBeNull();
+  });
+
+  it("explains that a replacement waits for D11 clearance", async () => {
+    mockRoles = ownerRoles;
+    offlineView = {
+      ...nominated,
+      authorizations: [
+        authorization({ targetEnrollmentId: "other-key", expectedNominationVersion: 1 }),
+      ],
+    };
+    render(<CountersSettingsPage />);
+    const waiting = await screen.findByRole("group", { name: "Waiting for activation" });
+    expect(waiting).toHaveTextContent("a computer no longer enrolled here");
+    expect(waiting).toHaveTextContent(/current offline counter keeps the role/);
+    expect(within(waiting).getByRole("link", { name: "Offline selling" })).toHaveAttribute(
+      "href",
+      "/settings/offline-selling",
+    );
+  });
+
+  it("revokes a waiting authorization with a reason", async () => {
+    mockRoles = ownerRoles;
+    offlineView = { ...noOffline, authorizations: [authorization()] };
+    render(<CountersSettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke authorization" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), {
+      target: { value: "Wrong counter" },
+    });
+    (apiJson as jest.Mock).mockImplementationOnce(() => Promise.resolve(noOffline));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Revoke authorization" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const [call] = posts("/terminals/offline-assignment/authorizations/auth-1/revoke");
+    expect(JSON.parse(call![1].body)).toEqual({ reason: "Wrong counter" });
+    expect(await screen.findByText(/No counter sells offline/)).toBeInTheDocument();
+  });
+
+  it("re-reads the offline counter when someone changed it meanwhile", async () => {
+    mockRoles = ownerRoles;
+    render(<CountersSettingsPage />);
+    openMenu(await cardOf("Back counter"), "Back counter");
+    fireEvent.click(menuItem()!);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: "x" } });
+    const reads = () =>
+      (apiJson as jest.Mock).mock.calls.filter((c) => c[0] === "/terminals/offline-assignment")
+        .length;
+    const before = reads();
+    (apiJson as jest.Mock).mockImplementationOnce(() =>
+      Promise.reject(
+        new ApiError("Nomination version changed", 409, { code: "NOMINATION_VERSION_CHANGED" }),
+      ),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Authorize" }));
+    expect(
+      await within(dialog).findByText(/The offline counter changed while you were choosing/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBe(before + 1));
+  });
+
+  it("lets only an owner or a delegated manager choose", async () => {
+    // A manager without the owner's delegation sees the state but can't change it.
+    const { unmount } = render(<CountersSettingsPage />);
+    expect(await screen.findByText(/Only an owner, or a manager the owner has delegated/)).toBeInTheDocument();
+    openMenu(await cardOf("Back counter"), "Back counter");
+    expect(menuItem()).toBeNull();
+    unmount();
+
+    offlineView = {
+      ...noOffline,
+      delegations: [
+        {
+          delegationId: "d1",
+          tenantId: "t",
+          branchId: "branch-1",
+          managerUserId: "me",
+          delegatedByOwnerUserId: "owner-1",
+          createdAt: 0,
+          revokedAt: null,
+        },
+      ],
+    };
+    render(<CountersSettingsPage />);
+    openMenu(await cardOf("Back counter"), "Back counter");
+    expect(await screen.findByRole("menuitem", { name: /^Make this the offline counter/ })).toBeEnabled();
+  });
+
+  it("still lists the counters when the offline counter can't be read", async () => {
+    offlineView = new Error("Forbidden");
+    render(<CountersSettingsPage />);
+    expect(await cardOf("Back counter")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Couldn't check which counter sells offline/),
+    ).toBeInTheDocument();
   });
 });
