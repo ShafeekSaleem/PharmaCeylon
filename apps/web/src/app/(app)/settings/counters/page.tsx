@@ -195,12 +195,18 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
   }, [load]);
 
   // W6 #68 Phase B: "Last heard from" and the quiet warning are only as fresh as the last read,
-  // so re-read the counters at the pace they check in while the page is in view. Quietly: a
-  // missed refresh leaves the last answer up.
+  // so re-read the counters at the pace they check in while the page is in view. Phase C: the
+  // offline counter too, because activation happens on the computer, not here — without this,
+  // "Waiting for activation" would stay up after someone activated it. Quietly: a missed refresh
+  // leaves the last answer up rather than turning the panel into an error.
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       countersApi.counters(showInactive).then(setCounters, () => undefined);
+      offlineCounterApi.view().then((view) => {
+        setOffline(view);
+        setOfflineFailed(false);
+      }, () => undefined);
     }, TERMINAL_CHECK_IN_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [showInactive]);

@@ -44,7 +44,10 @@ export const waitingAuthorization = (
 
 /**
  * Whether this person may authorize or revoke here: an owner, or a manager the owner delegated at
- * this branch. UX only — the API rechecks live authority (and the delegate's branch management).
+ * this branch. UX only — the API rechecks live authority. The server's rule also needs the
+ * delegate to hold `tenant.management` at the branch; nobody without it reaches this page (the
+ * counters list and the assignment view both refuse them), so a live delegation row is the only
+ * thing left to check here.
  */
 export function mayAuthorize(
   view: OfflineAssignmentView,

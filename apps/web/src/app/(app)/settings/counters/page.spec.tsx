@@ -841,6 +841,40 @@ describe("choosing the offline counter (W6 #68 Phase C, revised D13)", () => {
     expect(await screen.findByRole("menuitem", { name: /^Make this the offline counter/ })).toBeEnabled();
   });
 
+  it("clears the waiting state once someone activates it at the counter", async () => {
+    mockRoles = ownerRoles;
+    offlineView = { ...noOffline, authorizations: [authorization()] };
+    jest.useFakeTimers();
+    try {
+      render(<CountersSettingsPage />);
+      const back = await cardOf("Back counter");
+      expect(
+        await within(back).findByText("Waiting for activation at the counter"),
+      ).toBeInTheDocument();
+      // Activated on the computer: the authorization is consumed and the nomination written.
+      offlineView = {
+        ...nominated,
+        authorizations: [authorization({ status: "consumed", consumedAt: noon.getTime() })],
+      };
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(await within(back).findByText("Offline counter")).toBeInTheDocument();
+      expect(within(back).queryByText("Waiting for activation at the counter")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Revoke authorization" })).toBeNull();
+
+      // A failed refresh keeps the last answer on screen.
+      offlineView = new Error("offline");
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(within(back).getByText("Offline counter")).toBeInTheDocument();
+      expect(screen.queryByText(/Couldn't check which counter sells offline/)).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("still lists the counters when the offline counter can't be read", async () => {
     offlineView = new Error("Forbidden");
     render(<CountersSettingsPage />);
