@@ -22,6 +22,7 @@ export * from "./terminal-enrollment";
 export * from "./offline-journal-recovery";
 export * from "./offline-counter-restore";
 export * from "./counter-work";
+export * from "./stocktake-count";
 export * from "./supplier-cash-payout";
 export * from "./pharmacy-appearance";
 export * from "./display-format";
