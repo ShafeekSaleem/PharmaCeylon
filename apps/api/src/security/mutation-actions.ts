@@ -59,6 +59,7 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/inventory/batches/:id/quarantine": "stock",
   "POST /api/v1/inventory/batches/:id/release-quarantine": "stock",
   "POST /api/v1/inventory/held-adjustments/:id/accept": "management",
+  "PATCH /api/v1/inventory/held-adjustments/:id": "management",
   "POST /api/v1/inventory/held-adjustments/:id/post": "stock",
   "POST /api/v1/inventory/held-adjustments/:id/reject": "management",
   "POST /api/v1/inventory/quarantine-expired": "stock",

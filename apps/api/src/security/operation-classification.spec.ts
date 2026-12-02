@@ -55,6 +55,11 @@ describe("P1 server action classification", () => {
     expect(route(path).requiresLocalTerminal).toBe(false);
   });
 
+  it("keeps held write-off corrections remote and posting at the counter", () => {
+    expect(route("inventory/held-adjustments/:id", "PATCH").requiresLocalTerminal).toBe(false);
+    expect(route("inventory/held-adjustments/:id/post").requiresLocalTerminal).toBe(true);
+  });
+
   it("keeps stocktake posting physical after approval is separated", () => {
     expect(route("stocktakes/:id/post")).toMatchObject({ effects: ["physical_stock"], requiresLocalTerminal: true, needsApprovalExecutionSplit: false });
   });
