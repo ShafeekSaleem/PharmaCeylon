@@ -12,7 +12,8 @@ import {
 } from "react";
 import { Alert } from "@/components/alert";
 import { IconCheck, IconClipboard, IconLock } from "@/components/icons";
-import { ActionButton, ActiveFilterBanner } from "@/components/ui";
+import { ActionButton, ActiveFilterBanner, CounterHandoff } from "@/components/ui";
+import { useBranchRollout } from "@/lib/branch-rollout";
 import { apiJson } from "@/lib/auth-client";
 import { usePageChrome } from "@/lib/page-chrome-context";
 import { LINE_FILTER_OPTIONS } from "../constants";
@@ -140,6 +141,11 @@ export default function StocktakeDetailPage() {
   const [saving, setSaving] = useState(false);
   const [lastSavedLabel, setLastSavedLabel] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const { rollout } = useBranchRollout();
+  // W5 #67 (D-W3): opening, submitting, posting and closing a count are counter work. The web
+  // does them only where it is still the branch's system: before go-live and during an owner's
+  // fallback. Live, and not-yet-known, branches get the counter hand-off; count entry stays here.
+  const webMayCount = rollout?.state === "not_live" || rollout?.state === "fallback";
   const [editOpen, setEditOpen] = useState(false);
   const [approveOpen, setApproveOpen] = useState(false);
   const [postOpen, setPostOpen] = useState(false);
@@ -568,7 +574,7 @@ export default function StocktakeDetailPage() {
     }
   }
 
-  if (canWrite && canStart(row.status)) {
+  if (canWrite && canStart(row.status) && webMayCount) {
     primaryActions.push(
       <ActionButton
         key="start"
@@ -580,7 +586,7 @@ export default function StocktakeDetailPage() {
     );
   }
 
-  if (row.status === "counting" && canWrite) {
+  if (row.status === "counting" && canWrite && webMayCount) {
     primaryActions.push(
       <ActionButton
         key="submit"
@@ -645,7 +651,7 @@ export default function StocktakeDetailPage() {
     );
   }
 
-  if (canPostPerm && canPost(row.status) && row.executionApprovalId) {
+  if (canPostPerm && canPost(row.status) && row.executionApprovalId && webMayCount) {
     primaryActions.push(
       <ActionButton
         key="post"
@@ -658,7 +664,7 @@ export default function StocktakeDetailPage() {
     );
   }
 
-  if (canApprovePerm && canComplete(row.status)) {
+  if (canApprovePerm && canComplete(row.status) && webMayCount) {
     primaryActions.push(
       <ActionButton
         key="complete"
@@ -685,6 +691,28 @@ export default function StocktakeDetailPage() {
     label: "Export CSV",
     onClick: () => exportStocktakeCsv(row),
   });
+  if (row.lines.length > 0 && !["completed", "cancelled"].includes(row.status)) {
+    moreActions.push({
+      id: "print-sheet",
+      label: "Print count sheet",
+      onClick: () => window.open(`/stocktakes/${row.id}/sheet`, "_blank", "noopener"),
+    });
+  }
+
+  // What waits at the counter for this count, when the web may not do it here.
+  const counterStep = webMayCount
+    ? null
+    : canStart(row.status) && canWrite
+      ? { action: "Open the count", variant: "counter_only" as const,
+          note: "Once it's open, count on the counter, on phones or here: each entry is recorded as counted by whoever entered it." }
+      : row.status === "counting" && canWrite
+        ? { action: "Send the count for review", variant: "counter_only" as const,
+            note: "You can still enter counts here; each is recorded as yours." }
+        : canPost(row.status) && row.executionApprovalId && canPostPerm
+          ? { action: "Post the count", variant: "approved" as const, note: null }
+          : canComplete(row.status) && canApprovePerm
+            ? { action: "Close the count", variant: "counter_only" as const, note: null }
+            : null;
 
   const reviewLocked = row.blindCount && !showExpected;
   const notesCount = row.lines.filter(
@@ -777,6 +805,12 @@ export default function StocktakeDetailPage() {
       </div>
 
       {actionError ? <Alert variant="error">{actionError}</Alert> : null}
+      {counterStep ? (
+        <div>
+          <CounterHandoff branchName="this branch" action={counterStep.action} variant={counterStep.variant} />
+          {counterStep.note ? <p className={scss.handoffNote}>{counterStep.note}</p> : null}
+        </div>
+      ) : null}
       {blockers.length > 0 && row.status === "counting" ? (
         <Alert variant="warning">Submit blocked: {blockers.join("; ")}</Alert>
       ) : null}

@@ -268,6 +268,8 @@ export class StocktakesController {
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
+    // Posting is the stock step: at a live branch only the counter's signed command posts.
+    await this.stocktakes.assertBrowserMayCount(user.tenantId, branchId);
     return this.stocktakes.post(user, branchId, id);
   }
 
