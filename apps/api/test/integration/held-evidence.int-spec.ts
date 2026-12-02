@@ -337,7 +337,15 @@ describe("mandatory windows are never overridden", () => {
 
   beforeAll(async () => {
     const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-    await setHours(days.map((day) => ({ day, opens: "06:00", closes: "23:00" })));
+    // Three limits a day, so a 24-hour grant issued at any minute holds at least one real close
+    // with room after it. With one 06:00–23:00 limit, a grant issued in the two minutes before
+    // 23:00 had no close inside its lifetime: tomorrow's window was clipped by the grant's own
+    // expiry, which is not a limit at all, and the window test failed by the clock.
+    await setHours(days.flatMap((day) => [
+      { day, opens: "06:00", closes: "11:00" },
+      { day, opens: "12:00", closes: "17:00" },
+      { day, opens: "18:00", closes: "23:00" },
+    ]));
     try {
       c = await grantedCounter();
     } finally {
@@ -346,8 +354,13 @@ describe("mandatory windows are never overridden", () => {
     expect(c.grant.mandatoryOperatingWindows?.length).toBeGreaterThan(0);
   });
 
-  /** The first mandatory window still open at, or after, issuance. */
-  const firstMandatory = () => c.grant.mandatoryOperatingWindows!.find((w) => w.endsAt > c.grant.issuedAt + 120_000)!;
+  /**
+   * The first mandatory window still open at, or after, issuance whose end is a real limit: one
+   * closing well before the grant expires. A window cut short by the grant's own expiry is not a
+   * limit, and leaves no room to reach past it.
+   */
+  const firstMandatory = () => c.grant.mandatoryOperatingWindows!.find((w) =>
+    w.endsAt > c.grant.issuedAt + 120_000 && w.endsAt <= c.grant.expiresAt - 1_000_000)!;
 
   it("accepts after-hours time inside the mandatory limit", async () => {
     const w = firstMandatory();
