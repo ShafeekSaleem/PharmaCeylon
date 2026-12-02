@@ -662,7 +662,7 @@ transaction. Nothing here nominates an offline terminal, issues a grant or opens
 
 | Route | Permission | Body / result |
 | --- | --- | --- |
-| `GET /terminals/counters[?includeInactive=true]` | `tenant.management` | `TerminalCounterView[]` — registers, tills and the terminal on each. Counters in use only unless `includeInactive`; `hasHistory` / `hasOpenShift` say whether it can be deleted / stopped |
+| `GET /terminals/counters[?includeInactive=true]` | `tenant.management` | `TerminalCounterView[]` — registers, tills and the terminal on each. Counters in use only unless `includeInactive`; `hasHistory` / `hasOpenShift` say whether it can be deleted / stopped; `openShift` names the open shift (`shiftNumber`, `openedAt`, `staffUserId`, `staffName`); `terminal.lastSeenAt` / `terminal.appVersion` are the current key's last check-in (null until it has checked in); `terminal.hasOpenSession` says someone's staff session is open on that key, i.e. it should be checking in |
 | `POST /terminals/counters` | `tenant.management` | `{ label }` → `TerminalCounterView` |
 | `PATCH /terminals/counters/:registerId` | `tenant.management` | `{ label?, isActive? }` (at least one) → `TerminalCounterView`. Rename or stop/resume using a counter; audited (`terminal.counter_renamed` / `_deactivated` / `_reactivated`). 409 `COUNTER_LABEL_TAKEN` (name used by another counter at the branch, trimmed, case-insensitive, retired counters included), `COUNTER_IN_USE` (a computer is still set up on it) or `COUNTER_SHIFT_OPEN` when stopping; stopping revokes its unused enrollment codes; enrolling onto a stopped counter is refused |
 | `DELETE /terminals/counters/:registerId` | `tenant.management` | 204; audited (`terminal.counter_deleted`). Only a counter with no computers, sign-ins, shifts, enrollment codes or attendance proofs, else 409 `COUNTER_HAS_HISTORY` (stop using it instead) |
@@ -679,6 +679,7 @@ transaction. Nothing here nominates an offline terminal, issues a grant or opens
 | `POST /terminals/sessions/challenge` | `terminal.execute` | `{ identity }` → `TerminalSessionCommand` |
 | `POST /terminals/sessions` | `terminal.execute` | `{ envelope, attendanceProofId }` → `WorkSessionIdentity` |
 | `POST /terminals/sessions/:workSessionId/end` | `terminal.execute` | 204; deauthorizes the binding, not a cash close |
+| `POST /terminals/sessions/:workSessionId/check-in` | `terminal.execute` | `{ appVersion }` → 204; W6 #68 Phase B. The desktop sends it when a session opens and every `TERMINAL_CHECK_IN_INTERVAL_MS` (60 s) while someone is signed in online; overwrites the enrollment's one `terminal_check_in` row. Telemetry only, not audited, never evidence |
 | `POST /terminals/sessions/:workSessionId/test-receipt` | `terminal.execute` | `{ printerName }` → `{ testReceiptId, confirmedAt }`; go-live evidence that a test receipt printed here |
 | `GET /terminals/sessions/:workSessionId/credential` | `terminal.execute` | `TerminalStaffCredentialView` for the caller's own open session |
 | `POST /terminals/sessions/:workSessionId/pin` | `terminal.execute` | `{ pin, password }` → `TerminalStaffCredentialView`; sets/changes the caller's PIN |

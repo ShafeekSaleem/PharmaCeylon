@@ -47,11 +47,15 @@ const counter: TerminalCounterView = {
   isActive: true,
   hasHistory: true,
   hasOpenShift: false,
+  openShift: null,
   terminal: {
     terminalId: "t1",
     label: "FRONT-PC",
     enrollmentId: "e1",
     enrolledAt: 0,
+    lastSeenAt: null,
+    appVersion: null,
+    hasOpenSession: false,
   },
 };
 

@@ -253,6 +253,9 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/terminals/pin-sessions": "identity",
   "POST /api/v1/terminals/pin-sessions/challenge": "identity",
   "POST /api/v1/terminals/sessions": "identity",
+  // W6 #68 Phase B: the counter's once-a-minute check-in (last seen, app version) on its own
+  // open session. Telemetry: no stock, money, grant or evidence.
+  "POST /api/v1/terminals/sessions/:workSessionId/check-in": "local_record",
   "POST /api/v1/terminals/sessions/:workSessionId/end": "identity",
   "POST /api/v1/terminals/sessions/:workSessionId/pin": "identity",
   "POST /api/v1/terminals/sessions/:workSessionId/prepare": "identity",

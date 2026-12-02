@@ -8,7 +8,7 @@ import type {
   TerminalEnrollmentCodeIssued,
   TerminalEnrollmentCodeView,
 } from "@pharmaceylon/shared";
-import { formatDisplayDateTime } from "@pharmaceylon/shared";
+import { formatDisplayDateTime, TERMINAL_CHECK_IN_INTERVAL_MS } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import { IconPlus } from "@/components/icons";
 import {
@@ -28,6 +28,10 @@ import { CounterCard, type CounterCardAction } from "./counter-card";
 import { countersApi } from "./counters-api";
 import { CounterDefaultsCard } from "./counter-defaults-card";
 import { nearDuplicateOf } from "./counter-names";
+import { newestVersion } from "./counter-status";
+
+/** `Tenant.timezone`'s default, used only if neither the branch list nor the journal says. */
+const DEFAULT_TIME_ZONE = "Asia/Colombo";
 
 const CODE_LIFETIMES = [
   { minutes: 30, label: "30 minutes" },
@@ -160,6 +164,35 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
     void load();
   }, [load]);
 
+  // W6 #68 Phase B: "Last heard from" and the quiet warning are only as fresh as the last read,
+  // so re-read the counters at the pace they check in while the page is in view. Quietly: a
+  // missed refresh leaves the last answer up.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      countersApi.counters(showInactive).then(setCounters, () => undefined);
+    }, TERMINAL_CHECK_IN_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [showInactive]);
+
+  // Every time on the cards is the branch's own clock. The branch list says which zone; the
+  // journal status carries it too, as a second source. The tenant default is the last resort.
+  const { branchId } = useAuth();
+  const [branchZone, setBranchZone] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchTenantBranches().then(
+      (list) => {
+        if (!cancelled) setBranchZone(list.find((b) => b.id === branchId)?.timezone ?? null);
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [branchId]);
+  const timeZone = branchZone ?? journal?.timezone ?? DEFAULT_TIME_ZONE;
+
   async function reactivate(counter: TerminalCounterView) {
     setError(null);
     try {
@@ -211,6 +244,8 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
           active.filter((c) => c.registerId !== counter.registerId),
         )?.label ?? null)
       : null;
+  // Flags a counter running an older app than another one here (W6 #68 Phase B).
+  const newest = newestVersion(active);
 
   return (
     <>
@@ -228,6 +263,8 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
             journal={journal}
             journalFailed={journalFailed}
             similarTo={similarTo(counter)}
+            newestVersion={newest}
+            timeZone={timeZone}
             revokingCode={revoking !== null}
             onAction={(action) => act(counter, action)}
             onRevokeCode={(codeId) => void revokeCode(codeId)}

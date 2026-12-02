@@ -165,7 +165,9 @@ attendance proofs, staff-session challenge/finish/end, the caller's own PIN set/
 sign-in's challenge and finish (`POST /terminals/pin-sessions/challenge`, `POST /terminals/pin-sessions`,
 D-W5).
 `POST /terminals/sessions/:workSessionId/test-receipt` is `local_record` (go-live evidence recorded
-at the counter). `POST /sales/checkout/resolve` is `local_record`: someone at the counter looks up
+at the counter). `POST /terminals/sessions/:workSessionId/check-in` (W6 #68 Phase B) is
+`local_record` too: the counter's once-a-minute last-seen and app version on its own open session,
+telemetry that moves no stock, money or grant and is never evidence. `POST /sales/checkout/resolve` is `local_record`: someone at the counter looks up
 an earlier checkout from it and, when nothing landed, seals that key; it posts no sale. They
 bind or remove a device or staff identity and move no stock, cash or grant. Contract:
 [API_CONTRACT.md](API_CONTRACT.md#desktop-enrollment-and-staff-sessions-p2).
