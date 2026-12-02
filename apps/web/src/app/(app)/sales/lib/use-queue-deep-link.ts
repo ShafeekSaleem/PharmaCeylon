@@ -79,17 +79,21 @@ export function useQueueDeepLink<T>({
       pursuitId.current = null;
       return;
     }
-    const lastPage = Math.max(1, Math.ceil(total / pageSize));
-    if (page < lastPage) {
-      setPage(page + 1);
-      return;
-    }
 
     const finishNotFound = () => {
       setNotice(QUEUE_DEEP_LINK_NOT_FOUND);
       clearIds();
       pursuitId.current = null;
     };
+
+    const lastPage = Math.max(1, Math.ceil(total / pageSize));
+    const shouldTryById = fetchById && page === 1;
+    const exhaustedList = page >= lastPage;
+
+    if (!shouldTryById && !exhaustedList) {
+      setPage(page + 1);
+      return;
+    }
 
     if (!fetchById) {
       finishNotFound();
@@ -121,7 +125,7 @@ export function useQueueDeepLink<T>({
         ) {
           return;
         }
-        if (err instanceof ApiError && err.status === 404) {
+        if (err instanceof ApiError && (err.status === 404 || err.status === 400)) {
           finishNotFound();
           return;
         }
@@ -131,9 +135,7 @@ export function useQueueDeepLink<T>({
           pursuitId.current = null;
           return;
         }
-        onFetchError?.(
-          err instanceof Error ? err.message : "Couldn't load that item",
-        );
+        onFetchError?.("Couldn't load that item");
         clearIds();
         pursuitId.current = null;
       }
