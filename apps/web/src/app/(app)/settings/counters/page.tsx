@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   CounterJournalSyncStatus,
+  OfflineAssignmentView,
   TerminalCounterView,
   TerminalEnrollmentCodeIssued,
   TerminalEnrollmentCodeView,
@@ -21,6 +22,7 @@ import {
   SelectField,
 } from "@/components/ui";
 import { fetchTenantBranches, type TenantBranch } from "@/lib/auth-client";
+import { collectUserRoles } from "@/lib/role-access";
 import { useAuth } from "@/lib/use-auth";
 import css from "../settings.module.css";
 import cardCss from "./counters.module.css";
@@ -29,6 +31,18 @@ import { countersApi } from "./counters-api";
 import { CounterDefaultsCard } from "./counter-defaults-card";
 import { nearDuplicateOf } from "./counter-names";
 import { newestVersion } from "./counter-status";
+import {
+  chooseBlocker,
+  mayAuthorize,
+  offlineCounterApi,
+  offlineRole,
+  type Authorization,
+} from "./offline-counter";
+import {
+  AuthorizeOfflineModal,
+  OfflineCounterPanel,
+  RevokeOfflineModal,
+} from "./offline-counter-panel";
 
 /** `Tenant.timezone`'s default, used only if neither the branch list nor the journal says. */
 const DEFAULT_TIME_ZONE = "Asia/Colombo";
@@ -138,6 +152,22 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
   const [journalFailed, setJournalFailed] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
   const [edit, setEdit] = useState<CounterEdit | null>(null);
+  // W6 #68 Phase C: the branch's offline counter and any authorization waiting at a counter.
+  const [offline, setOffline] = useState<OfflineAssignmentView | null>(null);
+  const [offlineFailed, setOfflineFailed] = useState(false);
+  const [choosing, setChoosing] = useState<TerminalCounterView | null>(null);
+  const [revokingAuth, setRevokingAuth] = useState<Authorization | null>(null);
+  const readOffline = useCallback(
+    () =>
+      offlineCounterApi.view().then(
+        (view) => {
+          setOffline(view);
+          setOfflineFailed(false);
+        },
+        () => setOfflineFailed(true),
+      ),
+    [],
+  );
 
   const load = useCallback(async () => {
     // The sync status is extra: if it can't be read, the counters still can.
@@ -158,26 +188,32 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
     } catch (err) {
       setError(message(err, "Couldn't load the counters."));
     }
-    await journalRead;
-  }, [showInactive]);
+    await Promise.all([journalRead, readOffline()]);
+  }, [showInactive, readOffline]);
   useEffect(() => {
     void load();
   }, [load]);
 
   // W6 #68 Phase B: "Last heard from" and the quiet warning are only as fresh as the last read,
-  // so re-read the counters at the pace they check in while the page is in view. Quietly: a
-  // missed refresh leaves the last answer up.
+  // so re-read the counters at the pace they check in while the page is in view. Phase C: the
+  // offline counter too, because activation happens on the computer, not here — without this,
+  // "Waiting for activation" would stay up after someone activated it. Quietly: a missed refresh
+  // leaves the last answer up rather than turning the panel into an error.
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       countersApi.counters(showInactive).then(setCounters, () => undefined);
+      offlineCounterApi.view().then((view) => {
+        setOffline(view);
+        setOfflineFailed(false);
+      }, () => undefined);
     }, TERMINAL_CHECK_IN_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [showInactive]);
 
   // Every time on the cards is the branch's own clock. The branch list says which zone; the
   // journal status carries it too, as a second source. The tenant default is the last resort.
-  const { branchId } = useAuth();
+  const { branchId, user } = useAuth();
   const [branchZone, setBranchZone] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -231,6 +267,8 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
         return setPending({ kind: "revoke", counter });
       case "retire":
         return setPending({ kind: "retire", counter });
+      case "make-offline":
+        return setChoosing(counter);
     }
   }
 
@@ -246,12 +284,26 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
       : null;
   // Flags a counter running an older app than another one here (W6 #68 Phase B).
   const newest = newestVersion(active);
+  const canAuthorize =
+    offline !== null &&
+    mayAuthorize(offline, user?.id, collectUserRoles(user, branchId).includes("owner"));
 
   return (
     <>
       <section className={cardCss.list} aria-label="Counters at this branch">
         {error ? <Alert variant="error">{error}</Alert> : null}
         {counters === null && !error ? <p className={css.rowHint}>Loading…</p> : null}
+        {counters ? (
+          <OfflineCounterPanel
+            view={offline}
+            failed={offlineFailed}
+            counters={counters}
+            canAuthorize={canAuthorize}
+            timeZone={timeZone}
+            onRetry={() => void readOffline()}
+            onRevoke={setRevokingAuth}
+          />
+        ) : null}
         {counters && counters.length === 0 ? (
           <p className={cardCss.empty}>No counters here yet. Add the first one with Add counter.</p>
         ) : null}
@@ -265,6 +317,15 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
             similarTo={similarTo(counter)}
             newestVersion={newest}
             timeZone={timeZone}
+            offline={
+              offline
+                ? {
+                    role: offlineRole(counter, offline),
+                    canChoose: canAuthorize,
+                    blocker: chooseBlocker(counter, offline),
+                  }
+                : null
+            }
             revokingCode={revoking !== null}
             onAction={(action) => act(counter, action)}
             onRevokeCode={(codeId) => void revokeCode(codeId)}
@@ -313,6 +374,26 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
         onDone={() => {
           setEdit(null);
           void load();
+        }}
+      />
+      <AuthorizeOfflineModal
+        counter={choosing}
+        view={offline}
+        counters={counters ?? []}
+        onClose={() => setChoosing(null)}
+        onDone={(view) => {
+          setChoosing(null);
+          setOffline(view);
+        }}
+        onStale={() => void readOffline()}
+      />
+      <RevokeOfflineModal
+        authorization={revokingAuth}
+        counters={counters ?? []}
+        onClose={() => setRevokingAuth(null)}
+        onDone={(view) => {
+          setRevokingAuth(null);
+          setOffline(view);
         }}
       />
       <ReasonModal

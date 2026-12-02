@@ -20,7 +20,8 @@ export type CounterCardAction =
   | "reactivate"
   | "delete"
   | "report-lost"
-  | "retire";
+  | "retire"
+  | "make-offline";
 
 /** Why a counter cannot be stopped yet, in words for staff; null when it can. */
 export function stopBlocker(counter: TerminalCounterView): string | null {
@@ -58,6 +59,7 @@ export function CounterCard({
   similarTo,
   newestVersion = null,
   timeZone,
+  offline = null,
   revokingCode,
   onAction,
   onRevokeCode,
@@ -73,6 +75,15 @@ export function CounterCard({
   newestVersion?: string | null;
   /** The branch's own timezone, which every time on the card is read in. */
   timeZone: string;
+  /**
+   * W6 #68 Phase C: its part in offline selling, and whether this person may choose it as the
+   * offline counter (`blocker` says why not, when the menu item is shown disabled).
+   */
+  offline?: {
+    role: "offline_counter" | "waiting" | null;
+    canChoose: boolean;
+    blocker: string | null;
+  } | null;
   revokingCode: boolean;
   onAction: (action: CounterCardAction) => void;
   onRevokeCode: (codeId: string) => void;
@@ -102,6 +113,13 @@ export function CounterCard({
       hint: stop ?? undefined,
       onClick: () => onAction("stop"),
     });
+  if (offline?.canChoose && counter.isActive && offline.role !== "offline_counter")
+    menu.push({
+      label: "Make this the offline counter",
+      disabled: offline.blocker !== null,
+      hint: offline.blocker ?? undefined,
+      onClick: () => onAction("make-offline"),
+    });
   menu.push({
     label: "Delete",
     danger: true,
@@ -125,6 +143,15 @@ export function CounterCard({
               {name}
             </h3>
             <StatusBadge status={state.status} label={state.label} variant={state.variant} />
+            {offline?.role === "offline_counter" ? (
+              <StatusBadge status="offline_counter" label="Offline counter" variant="info" />
+            ) : offline?.role === "waiting" ? (
+              <StatusBadge
+                status="waiting"
+                label="Waiting for activation at the counter"
+                variant="warning"
+              />
+            ) : null}
           </div>
           <p className={css.computer}>
             {terminal

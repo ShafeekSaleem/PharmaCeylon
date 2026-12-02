@@ -24,6 +24,8 @@ export type OfflineAssignmentView = Readonly<{
     OfflineTerminalAssignmentAuthorization &
       Readonly<{
         authority: "owner" | "delegated_manager";
+        /** W6 #68 Phase C: the authorizer's name, so a delegated manager needn't read the staff list. */
+        authorizedByFullName: string | null;
         delegationId: string | null;
         revokedAt: number | null;
         revocationReason: string | null;
