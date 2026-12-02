@@ -39,6 +39,9 @@ const TASK_ICONS: Record<ReadinessTaskKey, ReactNode> = {
   opening_inventory: <IconUpload size={21} />,
   sales_settings: <IconSettings size={21} />,
   checkout: <IconShoppingCart size={21} />,
+  enroll_counter: <IconShoppingCart size={21} />,
+  prepare_staff: <IconUserPlus size={21} />,
+  choose_offline_counter: <IconGrid size={21} />,
 };
 
 export default function GetStartedPage() {

@@ -28,3 +28,4 @@ export * from "./display-format";
 export * from "./sale-channel";
 export * from "./offline-sale-sync";
 export * from "./sales-recovery-queues";
+export * from "./setup-readiness";

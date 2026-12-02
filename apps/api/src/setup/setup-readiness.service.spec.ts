@@ -64,6 +64,9 @@ describe("SetupReadinessService", () => {
       terminalStaffPreparation: { findMany: jest.fn().mockResolvedValue([]) },
       terminalTestReceipt: { count: jest.fn().mockResolvedValue(0) },
       appUser: { findMany: jest.fn().mockResolvedValue([]) },
+      offlineTerminalNomination: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
     };
     const audit = { log: jest.fn().mockResolvedValue(undefined) };
     // Catalog coverage sits in the optional block and never gates readiness — stubbed so
@@ -130,7 +133,7 @@ describe("SetupReadinessService", () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
   it.each([false, true])(
-    "completes the live checkout step by enrolling a counter, never by an old web confirmation (fallback=%s)",
+    "derives live desktop steps from enrollment and staff records, never web checkout (fallback=%s)",
     async (fallback) => {
       const { service, prisma } = setup({
         desktopPosRollout: "live",
@@ -142,10 +145,17 @@ describe("SetupReadinessService", () => {
       });
       let data = await service.get(tenantId, branchId);
       expect(data.readyForSales).toBe(false);
-      expect(data.tasks.find((task) => task.key === "checkout")).toMatchObject({
+      expect(data.tasks.find((task) => task.key === "checkout")).toBeUndefined();
+      expect(
+        data.tasks.find((task) => task.key === "enroll_counter"),
+      ).toMatchObject({
         complete: false,
         title: "Install PharmaCeylon POS and enroll your first counter",
+        href: "/settings/counters",
       });
+      expect(
+        data.tasks.find((task) => task.key === "choose_offline_counter"),
+      ).toMatchObject({ optional: true, complete: false });
       await expect(service.assertCanSell(tenantId, branchId)).rejects.toBeInstanceOf(
         ConflictException,
       );
@@ -156,13 +166,29 @@ describe("SetupReadinessService", () => {
         enrolledCounters: 1,
         staffPrepared: false,
         testReceipt: false,
+        offlineCounterChosen: false,
       });
       expect(data.branch.plannedCounterCount).toBe(8);
-      expect(data.tasks.find((task) => task.key === "checkout")).toMatchObject({
-        complete: true,
-      });
+      expect(
+        data.tasks.find((task) => task.key === "enroll_counter"),
+      ).toMatchObject({ complete: true });
+      expect(
+        data.tasks.find((task) => task.key === "prepare_staff"),
+      ).toMatchObject({ complete: false, available: true });
+      expect(data.readyForSales).toBe(false);
+
+      prisma.terminalStaffPreparation.findMany.mockResolvedValue([
+        { staffUserId: "staff-1", pinVersion: 2 },
+      ]);
+      prisma.appUser.findMany.mockResolvedValue([
+        { id: "staff-1", posPinVersion: 2 },
+      ]);
+      data = await service.get(tenantId, branchId);
+      expect(data.desktopSetup?.staffPrepared).toBe(true);
+      expect(
+        data.tasks.find((task) => task.key === "prepare_staff"),
+      ).toMatchObject({ complete: true });
       expect(data.readyForSales).toBe(true);
-      // A branch that went live mid-setup can still sell, web fallback included.
       await expect(service.assertCanSell(tenantId, branchId)).resolves.toBeUndefined();
       expect(prisma.terminalEnrollment.count).toHaveBeenCalledWith({
         where: {
@@ -174,10 +200,51 @@ describe("SetupReadinessService", () => {
       });
       await expect(
         service.confirm(tenantId, branchId, "owner-1", "checkout"),
-      ).rejects.toThrow(/completes when a counter is enrolled/);
+      ).rejects.toThrow(/cannot be confirmed on the web/);
       expect(prisma.branch.updateMany).not.toHaveBeenCalled();
     },
   );
+
+  it("never marks choose_offline_counter incomplete as blocking readyForSales", async () => {
+    const { service, prisma } = setup({
+      desktopPosRollout: "live",
+      salesSettingsReviewedAt: new Date(),
+      openingStockConfirmedAt: new Date(),
+    });
+    prisma.terminalEnrollment.count.mockResolvedValue(1);
+    prisma.terminalStaffPreparation.findMany.mockResolvedValue([
+      { staffUserId: "staff-1", pinVersion: 1 },
+    ]);
+    prisma.appUser.findMany.mockResolvedValue([
+      { id: "staff-1", posPinVersion: 1 },
+    ]);
+    prisma.offlineTerminalNomination.findFirst.mockResolvedValue(null);
+
+    const data = await service.get(tenantId, branchId);
+    expect(
+      data.tasks.find((task) => task.key === "choose_offline_counter"),
+    ).toMatchObject({ complete: false, optional: true });
+    expect(data.readyForSales).toBe(true);
+    expect(data.totalCount).toBe(6);
+    expect(data.tasks).toHaveLength(7);
+  });
+
+  it("marks offline counter step complete when a nomination exists", async () => {
+    const { service, prisma } = setup({
+      desktopPosRollout: "live",
+      salesSettingsReviewedAt: new Date(),
+    });
+    prisma.offlineTerminalNomination.findFirst.mockResolvedValue({
+      id: "nomination-1",
+      terminalId: "terminal-1",
+      activatedAt: new Date(),
+    });
+    const data = await service.get(tenantId, branchId);
+    expect(
+      data.tasks.find((task) => task.key === "choose_offline_counter"),
+    ).toMatchObject({ complete: true });
+    expect(data.desktopSetup?.offlineCounterChosen).toBe(true);
+  });
   it("does not count a counter plan as enrollment and directs live opening-stock work to staging", async () => {
     const { service, prisma } = setup({
       desktopPosRollout: "live",
