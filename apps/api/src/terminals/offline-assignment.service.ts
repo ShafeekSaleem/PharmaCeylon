@@ -437,6 +437,15 @@ export class OfflineAssignmentService {
       take: 20,
     });
     const ms = (d: Date | null) => (d ? d.getTime() : null);
+    // W6 #68 Phase C: who authorized each, by name, for a manager who may not read the staff list.
+    const authorizerIds = [...new Set(authorizations.map((a) => a.authorizedByUserId))];
+    const authorizers = authorizerIds.length
+      ? await tx.appUser.findMany({
+          where: { tenantId, id: { in: authorizerIds } },
+          select: { id: true, fullName: true },
+        })
+      : [];
+    const authorizerName = new Map(authorizers.map((u) => [u.id, u.fullName]));
     const activatedBy = nomination
       ? await tx.appUser.findFirst({
           where: { tenantId, id: nomination.activatedByUserId },
@@ -477,6 +486,7 @@ export class OfflineAssignmentService {
           expectedNominationVersion: a.expectedNominationVersion,
           reason: a.reason,
           authorizedByUserId: a.authorizedByUserId,
+          authorizedByFullName: authorizerName.get(a.authorizedByUserId) ?? null,
           authorizedAt: a.authorizedAt.getTime(),
           status: a.status as OfflineTerminalAssignmentAuthorization["status"],
           authority: a.authority as "owner" | "delegated_manager",

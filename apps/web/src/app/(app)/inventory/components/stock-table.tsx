@@ -8,6 +8,7 @@ import { PRODUCT_PLACEHOLDER_SRC } from "@/lib/product-placeholder";
 import { ProductStockBadge } from "../../products/components/product-stock-badge";
 import { PAGE_SIZE } from "../constants";
 import css from "../inventory.module.css";
+import { PendingOfflineNote } from "./pending-offline";
 import type { StockRow } from "../types";
 import { formatRelativeTime } from "../utils";
 import { HeldChips } from "./batches-table";
@@ -111,6 +112,7 @@ export function StockTable({
         render: (row) => (
           <span className={css.qtyStack}>
             <span className={css.qtyPrimary}>{row.qtyOnHand.toLocaleString(DISPLAY_LOCALE)}</span>
+            <PendingOfflineNote qty={row.pendingOfflineQty} />
           </span>
         ),
       },

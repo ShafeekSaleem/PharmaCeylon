@@ -23,6 +23,7 @@ import {
   type SortDir,
 } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
+import { usePermissions } from "@/lib/permissions";
 import { useProductMeta } from "../products/hooks/use-product-meta";
 import { AdjustmentModal } from "./components/adjustment-modal";
 import { WriteOffPanel } from "./components/write-off-panel";
@@ -34,6 +35,7 @@ import {
   type InventoryCatalogFilters,
 } from "./components/inventory-filter-panel";
 import { InventorySubnav } from "./components/inventory-subnav";
+import { PendingOfflineSummary } from "./components/pending-offline";
 import { ProductStockSheet } from "./components/product-stock-sheet";
 import { StockTable, type StockSortKey } from "./components/stock-table";
 import { PAGE_SIZE } from "./constants";
@@ -71,6 +73,8 @@ function StockOverviewContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const access = useInventoryAccess();
+  const { permissionKeys } = usePermissions();
+  const canResolveStockCases = permissionKeys.includes("inventory.resolve_stock_cases");
   const canAdjust = access.canAdjustIn || access.canWriteOff;
   const productMeta = useProductMeta();
 
@@ -333,6 +337,10 @@ function StockOverviewContent() {
           <Link href="/inventory/batches?expired=1">Review expired batches</Link>
         </Alert>
       )}
+      {stock.hasBranch && summary ? (
+        <PendingOfflineSummary units={summary.pendingOfflineUnits} sales={summary.pendingOfflineSales}
+          canReview={canResolveStockCases} />
+      ) : null}
       {stock.hasBranch && summary && summary.expiryReview > 0 && (
         <Alert variant="info">
           <strong>{summary.expiryReview}</strong> imported{" "}

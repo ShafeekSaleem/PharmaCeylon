@@ -59,6 +59,7 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/inventory/batches/:id/quarantine": "stock",
   "POST /api/v1/inventory/batches/:id/release-quarantine": "stock",
   "POST /api/v1/inventory/held-adjustments/:id/accept": "management",
+  "PATCH /api/v1/inventory/held-adjustments/:id": "management",
   "POST /api/v1/inventory/held-adjustments/:id/post": "stock",
   "POST /api/v1/inventory/held-adjustments/:id/reject": "management",
   "POST /api/v1/inventory/quarantine-expired": "stock",
@@ -252,6 +253,9 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/terminals/pin-sessions": "identity",
   "POST /api/v1/terminals/pin-sessions/challenge": "identity",
   "POST /api/v1/terminals/sessions": "identity",
+  // W6 #68 Phase B: the counter's once-a-minute check-in (last seen, app version) on its own
+  // open session. Telemetry: no stock, money, grant or evidence.
+  "POST /api/v1/terminals/sessions/:workSessionId/check-in": "local_record",
   "POST /api/v1/terminals/sessions/:workSessionId/end": "identity",
   "POST /api/v1/terminals/sessions/:workSessionId/pin": "identity",
   "POST /api/v1/terminals/sessions/:workSessionId/prepare": "identity",

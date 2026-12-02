@@ -88,6 +88,7 @@ describe("routes a PIN-opened counter login may call", () => {
         "recordAttendance",
         "endSession",
         "testReceipt",
+        "checkIn",
         "credential",
         "setPin",
         "prepare",

@@ -86,6 +86,14 @@ export class ConfirmTestReceiptDto {
   printerName!: string;
 }
 
+/** POST /terminals/sessions/:workSessionId/check-in (W6 #68 Phase B) */
+export class TerminalCheckInDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  appVersion!: string;
+}
+
 /** POST /terminals/enrollment-codes */
 export class IssueEnrollmentCodeDto {
   @IsUUID()

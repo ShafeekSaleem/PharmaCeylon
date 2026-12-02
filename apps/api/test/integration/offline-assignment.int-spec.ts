@@ -135,6 +135,9 @@ describe("assignment authorization", () => {
       expectedNominationVersion: 0,
       authorizedByUserId: fx.ownerId,
     });
+    // W6 #68 Phase C: named, so a delegated manager's page needn't read the staff list.
+    const owner = await prisma.appUser.findUniqueOrThrow({ where: { id: fx.ownerId } });
+    expect(view.authorizations[0]!.authorizedByFullName).toBe(owner.fullName);
     await assignments.authorize(user(fx.ownerId), fx.mainBranchId, body);
     expect((await rows()).filter((r) => r.id === body.authorizationId)).toHaveLength(1);
     expect(

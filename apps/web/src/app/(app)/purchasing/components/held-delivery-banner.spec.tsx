@@ -20,3 +20,17 @@ it("keeps approval and posting distinct for an authorized reviewer", () => {
   expect(screen.getByRole("button", { name: "Review delivery" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Post receipt" })).not.toBeInTheDocument();
 });
+
+it("says a delivery corrected after approval needs a fresh approval, and what changed", () => {
+  render(<HeldDeliveryBanner held={{ ...held, status: "awaiting_approval", lastApproval: { state: "changed", approvedVersion: 1,
+    approvedAt: "2026-10-26T01:00:00Z", changes: ["the delivery lines: 1 line changed"] } }} order={order} canDecide busy={false}
+    onReview={jest.fn()} onReject={jest.fn()} />);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Changed since approval — needs fresh approval. What changed: the delivery lines: 1 line changed.");
+});
+
+it("shows no warning while the approval still covers the delivery", () => {
+  render(<HeldDeliveryBanner held={{ ...held, lastApproval: { state: "current", approvedVersion: 1, approvedAt: null, changes: [] } }}
+    order={order} canDecide busy={false} onReview={jest.fn()} onReject={jest.fn()} />);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});

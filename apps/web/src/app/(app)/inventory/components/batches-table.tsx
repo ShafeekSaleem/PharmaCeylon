@@ -18,6 +18,7 @@ import { PRODUCT_PLACEHOLDER_SRC } from "@/lib/product-placeholder";
 import { PAGE_SIZE } from "../constants";
 import type { InventoryAccess } from "../hooks/use-inventory-access";
 import css from "../inventory.module.css";
+import { PendingOfflineNote } from "./pending-offline";
 import type { BatchRow } from "../types";
 import { daysLabel, formatExpiry, formatMoney, formatUnits } from "../utils";
 import {
@@ -265,6 +266,7 @@ export function BatchesTable({
           <span className={css.qtyStack}>
             <span className={css.qtyPrimary}>{row.availableQty.toLocaleString(DISPLAY_LOCALE)}</span>
             <span className={css.qtySecondary}>of {formatUnits(row.qtyOnHand)} on hand</span>
+            <PendingOfflineNote qty={row.pendingOfflineQty} />
           </span>
         ),
       },

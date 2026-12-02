@@ -24,7 +24,9 @@ import { IDEMPOTENCY_SCOPE } from "../common/idempotency.constants";
 import { isPrismaUniqueFieldError, normalizeIdempotencyKey } from "../common/idempotency.util";
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
-import { AccessService, type ActorAccess } from "../security/access.service";
+import { AccessService, assertMayApprove, type ActorAccess } from "../security/access.service";
+import { CorrectHeldAdjustmentDto } from "./dto/correct-held-adjustment.dto";
+import { lastApprovals } from "../security/last-approval";
 import {
   ADJUSTMENT_KIND_LABELS,
   ADJUSTMENT_KINDS,
@@ -322,7 +324,83 @@ export class AdjustmentService {
       include: HELD_INCLUDE,
       orderBy: { requestedAt: "desc" },
     });
-    return rows.map((row) => this.map(row, canViewCost));
+    // Each write-off's last approval, so the web can say "changed since approval" (W5 #67).
+    const last = await lastApprovals(this.prisma, tenantId, "held_adjustment", rows.map((row) => ({
+      id: row.id, approvalVersion: row.approvalVersion, executionApprovalId: row.executionApprovalId,
+      material: () => heldAdjustmentMaterial(row),
+    })));
+    return rows.map((row) => ({ ...this.map(row, canViewCost), lastApproval: last.get(row.id)! }));
+  }
+
+  /**
+   * An approver corrects a held write-off before deciding it, pinned to the preview they saw.
+   * Quantity, kind and "from quarantine" are what gets written off: changing any of them rewrites
+   * the saved adjustment, and the revision trigger bumps the approval version, clears the approval
+   * and returns an approved write-off to awaiting approval. The note is not material — editing it
+   * alone keeps the approval, except on a correction, whose note is the reason it posts with.
+   * Moves no stock.
+   */
+  async correct(user: RequestUser, branchId: string, id: string, dto: CorrectHeldAdjustmentDto) {
+    const result = await this.prisma.$transaction(async tx => {
+      const row = await this.lock(tx, user.tenantId, branchId, id);
+      const actor = await this.access.resolveLive(user, branchId, tx);
+      if (!actor.has("inventory.write_off")) throw new ForbiddenException("Your role can't correct write-offs");
+      assertMayApprove(actor, [row.requestedBy], "write-off");
+      if (!["awaiting_approval", "approved"].includes(row.status)) {
+        throw new ConflictException("This write-off has already been decided — refresh to see it");
+      }
+      const review = heldReview("held_adjustment", row.approvalVersion, heldAdjustmentMaterial(row));
+      if (review.expectedVersion !== dto.expectedVersion || review.expectedDigest !== dto.expectedDigest) {
+        throw new ConflictException("This write-off changed; refresh before saving corrections");
+      }
+
+      const entered = row.payload as unknown as StockAdjustmentDto;
+      const kind = (dto.kind ?? row.kind) as AdjustmentKind;
+      const qty = dto.qty ?? row.qty;
+      const fromQuarantine = dto.fromQuarantine ?? entered.fromQuarantine === true;
+      const note = dto.note === undefined ? row.note : dto.note.trim() || null;
+      // For a correction the note is the reason the ledger records, so editing it rewrites
+      // `payload.reason` (material: the approval is withdrawn), and a reason left blank takes it.
+      const reason = kind === "correction" && (note !== row.note || !entered.reason)
+        ? note ?? undefined : entered.reason;
+      if (kind === "correction" && !reason?.trim()) throw new BadRequestException("Say what the correction is for");
+
+      // Only what changed is rewritten, so a payload saved without `kind` (legacy) or with an
+      // explicit `fromQuarantine: false` doesn't read as a material change when nothing moved.
+      const changes: Partial<StockAdjustmentDto> = {};
+      if (kind !== row.kind) changes.kind = kind;
+      if (qty !== row.qty) changes.qty = qty;
+      if (fromQuarantine !== (entered.fromQuarantine === true)) changes.fromQuarantine = fromQuarantine || undefined;
+      if (reason !== entered.reason) changes.reason = reason;
+      const payload = asEntered({ ...entered, ...changes, movementType: "adjustment_out" });
+      const material = !sameRequest(row.payload, payload);
+      const noteChanged = note !== row.note;
+      if (!material && !noteChanged) return { actor, row, material, noteChanged };
+
+      const batch = await this.writeOffBatch(tx, user.tenantId, branchId, { ...entered, batchId: row.batchId });
+      await tx.heldAdjustment.update({
+        where: { id, tenantId: user.tenantId, branchId },
+        data: { note, ...(material ? { qty, kind, payload, value: batch.costPrice.mul(qty) } : {}) },
+      });
+      await this.audit.log({ tenantId: user.tenantId, branchId, actorUserId: user.userId,
+        eventName: "inventory.write_off_corrected", entityName: "held_adjustment", entityId: id,
+        payload: {
+          requestedByUserId: row.requestedBy, needsFreshApproval: material, stockPosted: false,
+          ...(row.executionApprovalId && material ? { replacedApprovalId: row.executionApprovalId } : {}),
+          before: { qty: row.qty, kind: row.kind, fromQuarantine: entered.fromQuarantine === true, note: row.note },
+          after: { qty, kind, fromQuarantine, note },
+        } }, tx);
+      return { actor, row: await this.load(user.tenantId, branchId, id, tx), material, noteChanged };
+    });
+
+    if (result.material && result.row.requestedBy !== user.userId) {
+      await this.notifications.notifyUser(user.tenantId, result.row.requestedBy, NotificationCategory.inventory, {
+        severity: NotificationSeverity.info, title: `Write-off corrected · ${result.row.product.name}`,
+        message: `Now ${ADJUSTMENT_KIND_LABELS[result.row.kind as AdjustmentKind] ?? result.row.kind} · ${result.row.qty} unit${result.row.qty === 1 ? "" : "s"}. It needs approval again before it can be posted.`,
+        actionLabel: "Open request", actionHref: `/inventory?heldAdjustment=${id}`, entityType: "held_adjustment", entityId: id,
+      }, { branchId });
+    }
+    return { ...this.map(result.row, result.actor.has("costs.view")), needsFreshApproval: result.material };
   }
 
   async accept(user: RequestUser, branchId: string, id: string, input: ApproveHeldDto) {

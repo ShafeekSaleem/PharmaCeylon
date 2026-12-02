@@ -71,18 +71,69 @@ export class TerminalEnrollmentService {
                   where: { revokedAt: null },
                   orderBy: { createdAt: "desc" },
                   take: 1,
+                  include: {
+                    checkIn: { select: { lastSeenAt: true, appVersion: true } },
+                  },
                 },
               },
             },
           },
         });
-        const openShifts = new Set(
-          (
-            await tx.tillShift.findMany({
-              where: { tenantId: user.tenantId, branchId, closedAt: null },
-              select: { registerId: true },
+        // One open shift per till at most (partial unique index), so keying by counter is safe.
+        const shifts = await tx.tillShift.findMany({
+          where: { tenantId: user.tenantId, branchId, closedAt: null },
+          select: {
+            id: true,
+            registerId: true,
+            shiftNumber: true,
+            openedAt: true,
+            staffUserId: true,
+          },
+        });
+        const staffIds = [...new Set(shifts.map((shift) => shift.staffUserId))];
+        // tenant-scope: verified-parent — the membership filter scopes the accounts to this tenant.
+        const staff = staffIds.length
+          ? await tx.appUser.findMany({
+              where: {
+                id: { in: staffIds },
+                tenantMemberships: { some: { tenantId: user.tenantId } },
+              },
+              select: { id: true, fullName: true },
             })
-          ).map((shift) => shift.registerId),
+          : [];
+        const names = new Map(staff.map((person) => [person.id, person.fullName]));
+        // Current keys with someone's staff session still open on them: only then is a silent
+        // computer worth a warning, because a check-in needs a signed-in session to carry it.
+        const currentKeys = counters.flatMap((counter) =>
+          counter.terminals.flatMap((terminal) => terminal.enrollments.map((e) => e.id)),
+        );
+        const signedIn = new Set(
+          currentKeys.length
+            ? (
+                await tx.terminalStaffSession.findMany({
+                  where: {
+                    tenantId: user.tenantId,
+                    branchId,
+                    enrollmentId: { in: currentKeys },
+                    closedAt: null,
+                  },
+                  select: { enrollmentId: true },
+                  distinct: ["enrollmentId"],
+                })
+              ).map((session) => session.enrollmentId)
+            : [],
+        );
+        const openShifts = new Map(
+          shifts.map((shift) => [
+            shift.registerId,
+            {
+              shiftId: shift.id,
+              shiftNumber: shift.shiftNumber,
+              openedAt: shift.openedAt.getTime(),
+              staffUserId: shift.staffUserId,
+              staffName: names.get(shift.staffUserId) ?? null,
+            },
+          ]),
         );
         return counters.map((counter) => {
           const terminal = counter.terminals[0] ?? null;
@@ -94,12 +145,16 @@ export class TerminalEnrollmentService {
             isActive: counter.isActive,
             hasHistory: Object.values(counter._count).some((n) => n > 0),
             hasOpenShift: openShifts.has(counter.id),
+            openShift: openShifts.get(counter.id) ?? null,
             terminal: terminal
               ? {
                   terminalId: terminal.id,
                   label: terminal.label,
                   enrollmentId: enrollment?.id ?? null,
                   enrolledAt: enrollment?.createdAt.getTime() ?? null,
+                  lastSeenAt: enrollment?.checkIn?.lastSeenAt.getTime() ?? null,
+                  appVersion: enrollment?.checkIn?.appVersion ?? null,
+                  hasOpenSession: enrollment ? signedIn.has(enrollment.id) : false,
                 }
               : null,
           };
@@ -123,6 +178,7 @@ export class TerminalEnrollmentService {
       isActive: counter.isActive,
       hasHistory: false,
       hasOpenShift: false,
+      openShift: null,
       terminal: null,
     };
   }
@@ -392,6 +448,47 @@ export class TerminalEnrollmentService {
         tx,
       );
       return { testReceiptId: row.id, confirmedAt: row.confirmedAt.getTime() };
+    });
+  }
+
+  /**
+   * W6 #68 Phase B: the computer behind this open staff session is up and online. Overwrites the
+   * enrollment's one check-in row. Telemetry only: no audit row, and nothing reads it as evidence.
+   */
+  async checkIn(
+    user: RequestUser,
+    branchId: string,
+    workSessionId: string,
+    appVersion: string,
+  ): Promise<void> {
+    const version = text(appVersion, 64);
+    await this.prisma.$transaction(async (tx) => {
+      const { identity } = await this.trust.requireOpenSession(
+        tx,
+        user,
+        branchId,
+        workSessionId,
+      );
+      const lastSeenAt = new Date();
+      await tx.terminalCheckIn.upsert({
+        where: {
+          tenantId_enrollmentId: {
+            tenantId: user.tenantId,
+            enrollmentId: identity.enrollmentId,
+          },
+        },
+        create: {
+          tenantId: user.tenantId,
+          branchId,
+          terminalId: identity.terminalId,
+          enrollmentId: identity.enrollmentId,
+          keyId: identity.keyId,
+          lastSeenAt,
+          appVersion: version,
+          staffUserId: user.userId,
+        },
+        update: { lastSeenAt, appVersion: version, staffUserId: user.userId },
+      });
     });
   }
 

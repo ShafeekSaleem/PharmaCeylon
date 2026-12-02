@@ -26,6 +26,7 @@ import { RequestUser } from "../security/interfaces/authenticated-request.interf
 import {
   BeginTerminalEnrollmentDto,
   ConfirmTestReceiptDto,
+  TerminalCheckInDto,
   CreateTerminalCounterDto,
   PrepareCounterPinDto,
   SetCounterPinDto,
@@ -231,6 +232,20 @@ export class TerminalEnrollmentController {
       workSessionId,
       dto.printerName,
     );
+  }
+
+  /** W6 #68 Phase B: the desktop's once-a-minute "still here", with its app version. */
+  @CounterRoute()
+  @RequirePermission(COUNTER)
+  @Post("sessions/:workSessionId/check-in")
+  @HttpCode(204)
+  checkIn(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("workSessionId", ParseUUIDPipe) workSessionId: string,
+    @Body() dto: TerminalCheckInDto,
+  ) {
+    return this.enrollment.checkIn(user, branchId, workSessionId, dto.appVersion);
   }
 
   @CounterRoute()

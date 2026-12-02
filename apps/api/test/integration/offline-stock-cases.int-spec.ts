@@ -8,6 +8,9 @@ import { OperationAuthorizationService } from "../../src/security/operation-auth
 import { AccessService } from "../../src/security/access.service";
 import { PermissionsService } from "../../src/security/permissions.service";
 import type { RequestUser } from "../../src/security/interfaces/authenticated-request.interface";
+import { InventoryService } from "../../src/inventory/inventory.service";
+import { StockReadService } from "../../src/inventory/stock/stock-read.service";
+import { pendingOfflineTotals } from "../../src/inventory/stock/offline-pending";
 import { StockCasesController } from "../../src/stock-cases/stock-cases.controller";
 import { StockCasesService } from "../../src/stock-cases/stock-cases.service";
 import { CounterWorkService } from "../../src/terminal-commands/counter-work.service";
@@ -193,6 +196,8 @@ describe("offline stock case resolution (P5 #51)", () => {
     expect(await prisma.sale.findUniqueOrThrow({ where: { id: ack.saleId } })).toMatchObject({ stockPosting: "posted" });
     expect(await prisma.offlineStockDiscrepancy.findUniqueOrThrow({ where: { id: caseId } })).toMatchObject({ status: "resolved" });
     expect(await prisma.batchSaleBlock.count({ where: { caseId, releasedAt: null } })).toBe(0);
+    // Posted now: Inventory no longer shows it as pending (W5 #67).
+    expect(await pendingOfflineTotals(prisma as never, c.fx.tenantId, branch(c))).toEqual({ units: 0, sales: 0 });
     expect(await prisma.offlineStockSettlement.findFirstOrThrow({ where: { caseId } })).toMatchObject({
       method: "counted", soldQuantity: 5, onHandBefore: 3, pendingOnBatch: 5, countedQuantity: 0, countedBy: c.manager.userId,
       correctionQuantity: 2, postedQuantity: 5, approvalId: approved.executionApprovalId, executionCommandId: receipt.commandId,
@@ -521,5 +526,35 @@ describe("offline stock case resolution (P5 #51)", () => {
     expect(await onHand(c.batches.main)).toBe(1);
     // A cashier cannot review or plan either.
     await expect(cases.prepare(c.cashier, branch(c), ack.reconciliationCaseId!, { kind: "post_now" })).rejects.toThrow();
+  });
+});
+
+describe("Inventory shows offline sales pending posting apart from posted stock (W5 #67)", () => {
+  const inventory = new InventoryService(prisma as never, audit, stock, new StockReadService(prisma as never));
+
+  it("reports pending units per batch, per product and for the branch, without touching posted quantities", async () => {
+    const c = await counter({ partition: 10, other: 20 });
+    await onlineSale(c, c.batches.partition, 7);
+    const before = await inventory.summary(c.fx.tenantId, branch(c));
+    expect(before).toMatchObject({ pendingOfflineUnits: 0, pendingOfflineSales: 0 });
+
+    const { ack } = await offlineSale(c, [[c.batches.partition, 5]]);
+    expect(ack.reconciliationCaseId).toBeTruthy();
+
+    const batches = await inventory.listBatches(c.fx.tenantId, branch(c), { productId: c.fx.productId });
+    const partition = batches.find((b) => b.id === c.batches.partition)!;
+    const other = batches.find((b) => b.id === c.batches.other)!;
+    // Posted stock is what the ledger holds: the offline sale is not in it.
+    expect(partition).toMatchObject({ qtyOnHand: 3, pendingOfflineQty: 5 });
+    expect(other.pendingOfflineQty).toBe(0);
+
+    const { items } = await inventory.stockByProduct(c.fx.tenantId, branch(c), { productId: c.fx.productId } as never);
+    const row = items.find((item) => item.productId === c.fx.productId)!;
+    expect(row.pendingOfflineQty).toBe(5);
+    expect(row.qtyOnHand).toBe(23);
+
+    const after = await inventory.summary(c.fx.tenantId, branch(c));
+    expect(after).toMatchObject({ pendingOfflineUnits: 5, pendingOfflineSales: 1,
+      totalUnits: before.totalUnits, availableUnits: before.availableUnits });
   });
 });

@@ -254,3 +254,93 @@ it.each([false, true])("preserves costs, supplier note and supplier-price choice
     await prisma.userBranchRole.updateMany({ where: { tenantId: fx.tenantId, userId: fx.managerId }, data: { roleId: null } });
   }
 });
+
+describe("correcting a held write-off on the web", () => {
+  const review = async (id: string) => (await adjustments.listHeld(fx.tenantId, branch(), true)).find(row => row.id === id)!;
+
+  it("a material correction replaces the approval; only a fresh one posts the corrected quantity", async () => {
+    const c = await fixture("adjustment");
+    const first = await accept("adjustment", c.id);
+    const corrected = await adjustments.correct(user(fx.managerId), branch(), c.id,
+      { ...(await review(c.id)).approvalReview, qty: 1, kind: "damaged" });
+    expect(corrected).toMatchObject({ needsFreshApproval: true, status: "awaiting_approval", qty: 1, kind: "damaged",
+      executionApprovalId: null, value: "10.00" });
+    expect(corrected.approvalReview.expectedVersion).toBe(first.approvalReview.expectedVersion + 1);
+    // The old approval no longer posts, at the counter or anywhere else.
+    await expect(adjustments.post(user(fx.ownerId), branch(), c.id, { approvalId: first.executionApprovalId! }))
+      .rejects.toThrow(/Approval changed/);
+    expect((await batchTotals(prisma, c.batchId)).onHand).toBe(20);
+    await accept("adjustment", c.id);
+    await post("adjustment", c.id);
+    expect((await batchTotals(prisma, c.batchId)).onHand).toBe(19);
+    expect(await prisma.auditEvent.count({ where: { tenantId: fx.tenantId, entityId: c.id,
+      eventName: "inventory.write_off_corrected" } })).toBe(1);
+  });
+
+  it("a note edit keeps the approval, and a stale preview is refused", async () => {
+    const c = await fixture("adjustment");
+    const approved = await accept("adjustment", c.id);
+    const before = await review(c.id);
+    const noted = await adjustments.correct(user(fx.managerId), branch(), c.id,
+      { ...before.approvalReview, note: "Found broken on shelf 4" });
+    expect(noted).toMatchObject({ needsFreshApproval: false, status: "approved", note: "Found broken on shelf 4",
+      executionApprovalId: approved.executionApprovalId });
+    expect(noted.approvalReview).toEqual(before.approvalReview);
+    await adjustments.correct(user(fx.managerId), branch(), c.id, { ...before.approvalReview, qty: 3 });
+    await expect(adjustments.correct(user(fx.managerId), branch(), c.id, { ...before.approvalReview, qty: 1 }))
+      .rejects.toThrow(/changed; refresh/);
+    expect((await prisma.heldAdjustment.findFirstOrThrow({ where: { tenantId: fx.tenantId, id: c.id } })).qty).toBe(3);
+  });
+
+  it("a note edit on a correction rewrites the reason it posts with and withdraws the approval", async () => {
+    const batchId = await createStockedBatch(prisma, stock, fx, { qty: 20 });
+    const { heldAdjustment } = await adjustments.request(user(fx.clerkId), branch(), {
+      productId: fx.productId, batchId, qty: 2, kind: "correction", movementType: "adjustment_out", reason: "Count off",
+    });
+    const approved = await accept("adjustment", heldAdjustment.id);
+    const corrected = await adjustments.correct(user(fx.managerId), branch(), heldAdjustment.id,
+      { ...(await review(heldAdjustment.id)).approvalReview, note: "Counted 2 short on shelf 4" });
+    expect(corrected).toMatchObject({ needsFreshApproval: true, status: "awaiting_approval", executionApprovalId: null,
+      requestReason: "Counted 2 short on shelf 4" });
+    await expect(adjustments.post(user(fx.ownerId), branch(), heldAdjustment.id, { approvalId: approved.executionApprovalId! }))
+      .rejects.toThrow(/Approval changed/);
+    await accept("adjustment", heldAdjustment.id);
+    await post("adjustment", heldAdjustment.id);
+    const ledger = await prisma.stockLedger.findFirstOrThrow({ where: { tenantId: fx.tenantId, batchId,
+      movementType: "adjustment_out" }, orderBy: { occurredAt: "desc" } });
+    expect(JSON.stringify(ledger)).toContain("Counted 2 short on shelf 4");
+  });
+});
+
+describe("last approval on the web's lists (needs fresh approval)", () => {
+  const heldRow = async (id: string) => (await adjustments.listHeld(fx.tenantId, branch(), true)).find(row => row.id === id)!;
+  const deliveryRow = async (id: string) => (await deliveries.list(fx.tenantId, branch(), { canViewCost: true })).find(row => row.id === id)!;
+
+  it("a write-off goes none → current → changed on a material correction, and stays current on a note", async () => {
+    const c = await fixture("adjustment");
+    expect((await heldRow(c.id)).lastApproval).toMatchObject({ state: "none", approvedVersion: null });
+    await accept("adjustment", c.id);
+    expect((await heldRow(c.id)).lastApproval).toMatchObject({ state: "current", approvedVersion: 1 });
+    await adjustments.correct(user(fx.managerId), branch(), c.id, { ...(await heldRow(c.id)).approvalReview, note: "Shelf 4" });
+    expect((await heldRow(c.id)).lastApproval.state).toBe("current");
+    await adjustments.correct(user(fx.managerId), branch(), c.id, { ...(await heldRow(c.id)).approvalReview, qty: 1 });
+    const changed = await heldRow(c.id);
+    expect(changed.status).toBe("awaiting_approval");
+    expect(changed.lastApproval).toMatchObject({ state: "changed", approvedVersion: 1 });
+    expect(changed.lastApproval.changes).toEqual(expect.arrayContaining(["quantity"]));
+    await accept("adjustment", c.id);
+    expect((await heldRow(c.id)).lastApproval).toMatchObject({ state: "current", approvedVersion: 2 });
+  });
+
+  it("a delivery corrected after approval reads as changed", async () => {
+    const c = await fixture("delivery");
+    await accept("delivery", c.id);
+    const row = await deliveryRow(c.id);
+    expect(row.lastApproval).toMatchObject({ state: "current" });
+    await deliveries.prepare(user(fx.managerId), branch(), c.id, { ...row.approvalReview,
+      delivery: { ...row.delivery, lines: row.delivery.lines.map(line => ({ ...line, receivedQty: 1 })) } });
+    const changed = await deliveryRow(c.id);
+    expect(changed.status).toBe("awaiting_approval");
+    expect(changed.lastApproval).toMatchObject({ state: "changed", changes: expect.arrayContaining(["the delivery lines: 1 line changed"]) });
+  });
+});

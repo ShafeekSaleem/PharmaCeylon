@@ -9,7 +9,8 @@ import { formatDisplayDate, formatDisplayTime } from "@pharmaceylon/shared";
 import { IconAlertTriangle, IconMonitor } from "@/components/icons";
 import { ModalButton, StatusBadge } from "@/components/ui";
 import { RowMenu, type RowMenuAction } from "@/components/ui/row-menu";
-import { CounterOfflineSales, syncTime } from "./offline-sync";
+import { CounterOfflineSales } from "./offline-sync";
+import { compareVersions, lastHeardText, openShiftText, quietWarning } from "./counter-status";
 import css from "./counters.module.css";
 
 export type CounterCardAction =
@@ -19,7 +20,8 @@ export type CounterCardAction =
   | "reactivate"
   | "delete"
   | "report-lost"
-  | "retire";
+  | "retire"
+  | "make-offline";
 
 /** Why a counter cannot be stopped yet, in words for staff; null when it can. */
 export function stopBlocker(counter: TerminalCounterView): string | null {
@@ -55,6 +57,9 @@ export function CounterCard({
   journal,
   journalFailed,
   similarTo,
+  newestVersion = null,
+  timeZone,
+  offline = null,
   revokingCode,
   onAction,
   onRevokeCode,
@@ -66,6 +71,19 @@ export function CounterCard({
   journalFailed: boolean;
   /** Another counter whose name staff could mistake for this one's. */
   similarTo: string | null;
+  /** The newest app version any counter in use at the branch reports, to flag an older one. */
+  newestVersion?: string | null;
+  /** The branch's own timezone, which every time on the card is read in. */
+  timeZone: string;
+  /**
+   * W6 #68 Phase C: its part in offline selling, and whether this person may choose it as the
+   * offline counter (`blocker` says why not, when the menu item is shown disabled).
+   */
+  offline?: {
+    role: "offline_counter" | "waiting" | null;
+    canChoose: boolean;
+    blocker: string | null;
+  } | null;
   revokingCode: boolean;
   onAction: (action: CounterCardAction) => void;
   onRevokeCode: (codeId: string) => void;
@@ -75,6 +93,7 @@ export function CounterCard({
   const titleId = `counter-${counter.registerId}-title`;
   const terminal = counter.terminal;
   const needsComputer = counter.isActive && !terminal;
+  const quiet = counter.isActive ? quietWarning(counter) : null;
 
   const primary = !counter.isActive
     ? { label: "Use again", action: "reactivate" as const }
@@ -93,6 +112,13 @@ export function CounterCard({
       disabled: stop !== null,
       hint: stop ?? undefined,
       onClick: () => onAction("stop"),
+    });
+  if (offline?.canChoose && counter.isActive && offline.role !== "offline_counter")
+    menu.push({
+      label: "Make this the offline counter",
+      disabled: offline.blocker !== null,
+      hint: offline.blocker ?? undefined,
+      onClick: () => onAction("make-offline"),
     });
   menu.push({
     label: "Delete",
@@ -117,6 +143,15 @@ export function CounterCard({
               {name}
             </h3>
             <StatusBadge status={state.status} label={state.label} variant={state.variant} />
+            {offline?.role === "offline_counter" ? (
+              <StatusBadge status="offline_counter" label="Offline counter" variant="info" />
+            ) : offline?.role === "waiting" ? (
+              <StatusBadge
+                status="waiting"
+                label="Waiting for activation at the counter"
+                variant="warning"
+              />
+            ) : null}
           </div>
           <p className={css.computer}>
             {terminal
@@ -143,6 +178,13 @@ export function CounterCard({
         <p className={css.similar} role="note">
           <IconAlertTriangle size={14} aria-hidden="true" />
           The name is close to &ldquo;{similarTo}&rdquo;. Rename it so staff can tell them apart.
+        </p>
+      ) : null}
+
+      {quiet ? (
+        <p className={css.similar} role="note">
+          <IconAlertTriangle size={14} aria-hidden="true" />
+          {quiet}
         </p>
       ) : null}
 
@@ -173,9 +215,15 @@ export function CounterCard({
       ) : (
         <dl className={css.facts}>
           <div className={css.fact}>
-            <dt>Last offline upload</dt>
+            <dt>Last heard from</dt>
             <dd>
-              <LastUpload counter={counter} journal={journal} failed={journalFailed} />
+              <LastHeard counter={counter} timeZone={timeZone} />
+            </dd>
+          </div>
+          <div className={css.fact}>
+            <dt>App version</dt>
+            <dd>
+              <AppVersion counter={counter} newest={newestVersion} />
             </dd>
           </div>
           <div className={css.fact}>
@@ -184,7 +232,7 @@ export function CounterCard({
               <CounterOfflineSales
                 counter={counter}
                 journal={journal?.enrollments ?? null}
-                timeZone={journal?.timezone ?? "Asia/Colombo"}
+                timeZone={timeZone}
                 failed={journalFailed}
                 brief
               />
@@ -192,7 +240,7 @@ export function CounterCard({
           </div>
           <div className={css.fact}>
             <dt>Open shift</dt>
-            <dd>{counter.hasOpenShift ? "A shift is open" : "None"}</dd>
+            <dd>{openShiftText(counter, timeZone) ?? "None"}</dd>
           </div>
         </dl>
       )}
@@ -221,24 +269,37 @@ export function CounterCard({
 }
 
 /**
- * When the counter's current key last sent the server offline sales. Counters don't report in
- * otherwise, so this is the closest the page can honestly come to "last heard from".
+ * W6 #68 Phase B: when the computer last checked in. It does so about once a minute while
+ * someone is signed in there online, so an older time can simply mean nobody is signed in.
  */
-function LastUpload({
+function LastHeard({ counter, timeZone }: { counter: TerminalCounterView; timeZone: string }) {
+  const terminal = counter.terminal;
+  if (!terminal?.enrollmentId) return <span className={css.muted}>—</span>;
+  if (terminal.lastSeenAt === null)
+    return (
+      <span className={css.muted} title="It checks in while someone is signed in there.">
+        Not yet
+      </span>
+    );
+  return <>{lastHeardText(terminal.lastSeenAt, timeZone)}</>;
+}
+
+/** The PharmaCeylon POS version it last reported, flagged when another counter here is newer. */
+function AppVersion({
   counter,
-  journal,
-  failed,
+  newest,
 }: {
   counter: TerminalCounterView;
-  journal: CounterJournalSyncStatus | null;
-  failed: boolean;
+  newest: string | null;
 }) {
-  const enrollmentId = counter.terminal?.enrollmentId ?? null;
-  if (!enrollmentId) return <span className={css.muted}>—</span>;
-  if (failed) return <span className={css.muted}>Couldn&apos;t check</span>;
-  if (journal === null) return <span className={css.muted}>Checking…</span>;
-  const view = journal.enrollments.find((v) => v.enrollmentId === enrollmentId);
-  const last = view?.lastReceivedAt ?? view?.head?.acceptedAt ?? null;
-  if (last === null) return <span className={css.muted}>Nothing sent yet</span>;
-  return <>{syncTime(last, journal.timezone)}</>;
+  const version = counter.terminal?.appVersion ?? null;
+  if (!counter.terminal?.enrollmentId || version === null)
+    return <span className={css.muted}>—</span>;
+  const behind = newest !== null && compareVersions(version, newest) < 0;
+  return (
+    <>
+      {version}
+      {behind ? <span className={css.muted}> · older than {newest}</span> : null}
+    </>
+  );
 }

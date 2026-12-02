@@ -36,6 +36,8 @@ export type StockRow = {
   reservedQty: number;
   /** Sellable units still sitting in expired batches. */
   expiredQty: number;
+  /** Sold at an offline counter, synced, not yet posted — not part of the quantities above. */
+  pendingOfflineQty?: number;
   stockStatus: StockStatus;
   reorderGap: number;
   batchCount: number;
@@ -67,6 +69,8 @@ export type BatchRow = {
   quarantinedQty: number;
   reservedQty: number;
   availableQty: number;
+  /** Sold at an offline counter, synced, not yet posted — not part of the quantities above. */
+  pendingOfflineQty?: number;
   daysToExpiry: number;
   expired: boolean;
   nearExpiry: boolean;
@@ -125,6 +129,10 @@ export type InventorySummary = {
   quarantinedProducts: number;
   reservedUnits: number;
   openReservations: number;
+  /** Units sold at an offline counter whose stock isn't posted yet; not in totalUnits/availableUnits. */
+  pendingOfflineUnits?: number;
+  /** Offline sales (open stock cases) holding those units. */
+  pendingOfflineSales?: number;
   /** Batches whose imported expiry date still needs confirming. */
   expiryReview: number;
   incomingTransfers: number;

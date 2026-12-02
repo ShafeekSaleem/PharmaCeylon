@@ -722,6 +722,7 @@ model TerminalEnrollment {
   offlineStockDiscrepancies       OfflineStockDiscrepancy[]
   offlineJournalRecoveries        OfflineJournalRecovery[]
   offlineCounterRestores          OfflineCounterRestore[]
+  checkIn                         TerminalCheckIn?
 
   @@unique([tenantId, keyId])
   @@unique([tenantId, branchId, terminalId, id, keyId])
@@ -729,6 +730,29 @@ model TerminalEnrollment {
   @@unique([tenantId, branchId, id], map: "terminal_enrollment_tenant_branch_id_key")
   @@index([tenantId, branchId, terminalId])
   @@map("terminal_enrollment")
+}
+
+/// W6 #68 Phase B: the last time the computer on this key checked in, and the app version it
+/// reported. The desktop sends one through a signed-in person's open staff session about once a
+/// minute, so a computer nobody is signed in to goes quiet. One row per enrollment, overwritten
+/// each time: telemetry for Settings → Counters, never evidence (that is `TerminalEnrollment`,
+/// which is immutable and so cannot carry it).
+model TerminalCheckIn {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  enrollmentId String   @map("enrollment_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  terminalId   String   @map("terminal_id") @db.Uuid
+  keyId        String   @map("key_id") @db.VarChar(128)
+  lastSeenAt   DateTime @map("last_seen_at")
+  appVersion   String   @map("app_version") @db.VarChar(64)
+  /// Whose open session carried the latest check-in.
+  staffUserId  String   @map("staff_user_id") @db.Uuid
+  enrollment   TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, enrollmentId])
+  @@unique([tenantId, branchId, terminalId, enrollmentId, keyId])
+  @@index([tenantId, branchId])
+  @@map("terminal_check_in")
 }
 
 /// Backend counter/drawer identity; not a cash balance or an open financial shift.

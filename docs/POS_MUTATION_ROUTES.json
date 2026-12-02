@@ -240,6 +240,11 @@
     "source": "apps/api/src/inventory/inventory.controller.ts"
   },
   {
+    "method": "PATCH",
+    "path": "/api/v1/inventory/held-adjustments/:id",
+    "source": "apps/api/src/inventory/inventory.controller.ts"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/inventory/held-adjustments/:id/accept",
     "source": "apps/api/src/inventory/inventory.controller.ts"
@@ -1202,6 +1207,11 @@
   {
     "method": "POST",
     "path": "/api/v1/terminals/sessions",
+    "source": "apps/api/src/terminals/terminal-enrollment.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/terminals/sessions/:workSessionId/check-in",
     "source": "apps/api/src/terminals/terminal-enrollment.controller.ts"
   },
   {
