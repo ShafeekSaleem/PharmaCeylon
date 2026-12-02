@@ -6,6 +6,7 @@ import {
   Headers,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from "@nestjs/common";
@@ -20,6 +21,7 @@ import { ConfirmBatchExpiryDto } from "./dto/confirm-batch-expiry.dto";
 import { QuarantineBatchDto, ReleaseQuarantineDto } from "./dto/quarantine-batch.dto";
 import { denied } from "../terminals/terminal-wire";
 import { StockAdjustmentDto } from "./dto/stock-adjustment.dto";
+import { CorrectHeldAdjustmentDto } from "./dto/correct-held-adjustment.dto";
 import { AdjustmentService } from "./adjustment.service";
 import {
   InventoryService,
@@ -342,6 +344,19 @@ export class InventoryController {
     @Body() dto: ApproveHeldDto,
   ) {
     return this.adjustments.accept(user, branchId, id, dto);
+  }
+
+  /** Remote: an approver corrects quantity, kind, "from quarantine" or the note before deciding.
+   * Material changes need a fresh approval; a note alone keeps it. Moves no stock. */
+  @RequirePermission("inventory.write_off")
+  @Patch("held-adjustments/:id")
+  async correctHeldAdjustment(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: CorrectHeldAdjustmentDto,
+  ) {
+    return this.adjustments.correct(user, branchId, id, dto);
   }
 
   @RequirePermission("inventory.write_off")

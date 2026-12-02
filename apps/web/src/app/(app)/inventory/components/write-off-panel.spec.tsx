@@ -1,18 +1,32 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { WriteOffPanel } from "./write-off-panel";
 import { apiJson } from "@/lib/auth-client";
+import { useBranchRollout } from "@/lib/branch-rollout";
 
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId: "branch", user: { id: "cashier" } }) }));
 jest.mock("../hooks/use-inventory-access", () => ({ useInventoryAccess: () => ({ canWriteOff: true }) }));
 jest.mock("@/lib/permissions", () => ({ usePermissions: () => ({ canSelfApprove: false }) }));
-const base = { id: "held", status: "awaiting_approval", executionApprovalId: null, qty: 2, kindLabel: "Lost",
+jest.mock("@/lib/branch-rollout", () => ({ useBranchRollout: jest.fn() }));
+const base = { id: "held", status: "awaiting_approval", executionApprovalId: null, qty: 2, kind: "lost", kindLabel: "Lost",
+  note: "Missing", requestReason: "Missing", fromQuarantine: false,
   product: { name: "Test tablets" }, batch: { batchNo: "B-1" }, requester: { id: "other", fullName: "Colleague" },
   approvalReview: { expectedVersion: 1, expectedDigest: "a".repeat(64) } };
 
+function rollout(state: "not_live" | "live" | "fallback" | null) {
+  jest.mocked(useBranchRollout).mockReturnValue({
+    rollout: state ? { state, liveSince: null, fallback: null } : null,
+    loading: false, resolved: state !== null, failed: false,
+  } as never);
+}
+beforeEach(() => {
+  jest.mocked(apiJson).mockReset();
+  rollout("not_live");
+});
+
 it("approval does not post stock until the separate Post write-off action is selected", async () => {
   let row = { ...base, executionApprovalId: null as string | null };
-  jest.mocked(apiJson).mockImplementation(async (path, options) => {
+  jest.mocked(apiJson).mockImplementation(async (path) => {
     if (path === "/inventory/held-adjustments") return [row] as never;
     if (path === "/inventory/write-offs/summary") return { rows: [] } as never;
     if (String(path).endsWith("/accept")) row = { ...row, status: "approved", executionApprovalId: "approval-id" };
@@ -36,4 +50,53 @@ it("allows posting someone else's approval even when the requester cannot self-a
   render(<WriteOffPanel onChanged={jest.fn()} onError={jest.fn()} />);
   expect(await screen.findByRole("button", { name: "Post write-off" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Review approval" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Correct" })).not.toBeInTheDocument();
+});
+
+it.each(["live", "fallback", "unknown"] as const)("hands an approved write-off to the counter when the branch is %s", async (state) => {
+  rollout(state === "unknown" ? null : state);
+  jest.mocked(apiJson).mockImplementation(async path => String(path).endsWith("/summary") ? { rows: [] } as never
+    : [{ ...base, status: "approved", executionApprovalId: "approval-id" }] as never);
+  render(<WriteOffPanel onChanged={jest.fn()} onError={jest.fn()} />);
+  expect(await screen.findByText("Approved — waiting at the counter")).toBeInTheDocument();
+  expect(screen.getByText(/Post the write-off in PharmaCeylon POS at/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Post write-off" })).not.toBeInTheDocument();
+  // Approving, correcting and rejecting stay on the web.
+  expect(screen.getByRole("button", { name: "Review approval" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Correct" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+});
+
+it("corrects the quantity against the displayed preview and says it needs approving again", async () => {
+  rollout("live");
+  const onChanged = jest.fn();
+  jest.mocked(apiJson).mockImplementation(async (path, options) => {
+    if (String(path).endsWith("/summary")) return { rows: [] } as never;
+    if (options?.method === "PATCH") return { ...base, qty: 1, needsFreshApproval: true } as never;
+    return [{ ...base, status: "approved", executionApprovalId: "approval-id" }] as never;
+  });
+  render(<WriteOffPanel onChanged={onChanged} onError={jest.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Correct" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: "Save note" })).toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText("Units to write off"), { target: { value: "1" } });
+  expect(within(dialog).getByText(/its approval is withdrawn/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save correction" }));
+  await waitFor(() => expect(apiJson).toHaveBeenCalledWith("/inventory/held-adjustments/held", expect.objectContaining({
+    method: "PATCH",
+    body: JSON.stringify({ ...base.approvalReview, qty: 1, kind: "lost", fromQuarantine: false, note: "Missing" }),
+  })));
+  await waitFor(() => expect(onChanged).toHaveBeenCalledWith(expect.stringMatching(/approve it again/)));
+});
+
+it("needs a note before correcting to a correction with no reason on file", async () => {
+  jest.mocked(apiJson).mockImplementation(async path => String(path).endsWith("/summary") ? { rows: [] } as never
+    : [{ ...base, note: null, requestReason: null }] as never);
+  render(<WriteOffPanel onChanged={jest.fn()} onError={jest.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Correct" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("What happened"), { target: { value: "correction" } });
+  expect(within(dialog).getByRole("button", { name: "Save correction" })).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText("Note"), { target: { value: "Count was short" } });
+  expect(within(dialog).getByRole("button", { name: "Save correction" })).toBeEnabled();
 });

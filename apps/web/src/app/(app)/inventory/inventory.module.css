@@ -1966,6 +1966,27 @@
   gap: 0.5rem;
 }
 
+.writeOffHandoff {
+  flex-basis: 100%;
+}
+
+.writeOffCorrection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.writeOffCorrection p {
+  margin: 0;
+}
+
+.checkboxRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
 .writeOffSummary {
   margin: 0;
   font-size: 0.82rem;

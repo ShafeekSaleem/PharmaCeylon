@@ -254,3 +254,41 @@ it.each([false, true])("preserves costs, supplier note and supplier-price choice
     await prisma.userBranchRole.updateMany({ where: { tenantId: fx.tenantId, userId: fx.managerId }, data: { roleId: null } });
   }
 });
+
+describe("correcting a held write-off on the web", () => {
+  const review = async (id: string) => (await adjustments.listHeld(fx.tenantId, branch(), true)).find(row => row.id === id)!;
+
+  it("a material correction replaces the approval; only a fresh one posts the corrected quantity", async () => {
+    const c = await fixture("adjustment");
+    const first = await accept("adjustment", c.id);
+    const corrected = await adjustments.correct(user(fx.managerId), branch(), c.id,
+      { ...(await review(c.id)).approvalReview, qty: 1, kind: "damaged" });
+    expect(corrected).toMatchObject({ needsFreshApproval: true, status: "awaiting_approval", qty: 1, kind: "damaged",
+      executionApprovalId: null, value: "10.00" });
+    expect(corrected.approvalReview.expectedVersion).toBe(first.approvalReview.expectedVersion + 1);
+    // The old approval no longer posts, at the counter or anywhere else.
+    await expect(adjustments.post(user(fx.ownerId), branch(), c.id, { approvalId: first.executionApprovalId! }))
+      .rejects.toThrow(/Approval changed/);
+    expect((await batchTotals(prisma, c.batchId)).onHand).toBe(20);
+    await accept("adjustment", c.id);
+    await post("adjustment", c.id);
+    expect((await batchTotals(prisma, c.batchId)).onHand).toBe(19);
+    expect(await prisma.auditEvent.count({ where: { tenantId: fx.tenantId, entityId: c.id,
+      eventName: "inventory.write_off_corrected" } })).toBe(1);
+  });
+
+  it("a note edit keeps the approval, and a stale preview is refused", async () => {
+    const c = await fixture("adjustment");
+    const approved = await accept("adjustment", c.id);
+    const before = await review(c.id);
+    const noted = await adjustments.correct(user(fx.managerId), branch(), c.id,
+      { ...before.approvalReview, note: "Found broken on shelf 4" });
+    expect(noted).toMatchObject({ needsFreshApproval: false, status: "approved", note: "Found broken on shelf 4",
+      executionApprovalId: approved.executionApprovalId });
+    expect(noted.approvalReview).toEqual(before.approvalReview);
+    await adjustments.correct(user(fx.managerId), branch(), c.id, { ...before.approvalReview, qty: 3 });
+    await expect(adjustments.correct(user(fx.managerId), branch(), c.id, { ...before.approvalReview, qty: 1 }))
+      .rejects.toThrow(/changed; refresh/);
+    expect((await prisma.heldAdjustment.findFirstOrThrow({ where: { tenantId: fx.tenantId, id: c.id } })).qty).toBe(3);
+  });
+});
