@@ -154,6 +154,9 @@ describe("SetupReadinessService", () => {
         href: "/settings/counters",
       });
       expect(
+        data.tasks.find((task) => task.key === "prepare_staff"),
+      ).toMatchObject({ optional: true, complete: false });
+      expect(
         data.tasks.find((task) => task.key === "choose_offline_counter"),
       ).toMatchObject({ optional: true, complete: false });
       await expect(service.assertCanSell(tenantId, branchId)).rejects.toBeInstanceOf(
@@ -174,8 +177,12 @@ describe("SetupReadinessService", () => {
       ).toMatchObject({ complete: true });
       expect(
         data.tasks.find((task) => task.key === "prepare_staff"),
-      ).toMatchObject({ complete: false, available: true });
-      expect(data.readyForSales).toBe(false);
+      ).toMatchObject({ complete: false, available: true, optional: true });
+      expect(data.readyForSales).toBe(true);
+      expect(data.completedCount).toBe(5);
+      expect(data.totalCount).toBe(5);
+      expect(data.percent).toBe(100);
+      expect(data.nextTask).toBeNull();
 
       prisma.terminalStaffPreparation.findMany.mockResolvedValue([
         { staffUserId: "staff-1", pinVersion: 2 },
@@ -187,7 +194,7 @@ describe("SetupReadinessService", () => {
       expect(data.desktopSetup?.staffPrepared).toBe(true);
       expect(
         data.tasks.find((task) => task.key === "prepare_staff"),
-      ).toMatchObject({ complete: true });
+      ).toMatchObject({ complete: true, optional: true });
       expect(data.readyForSales).toBe(true);
       await expect(service.assertCanSell(tenantId, branchId)).resolves.toBeUndefined();
       expect(prisma.terminalEnrollment.count).toHaveBeenCalledWith({
@@ -205,28 +212,46 @@ describe("SetupReadinessService", () => {
     },
   );
 
-  it("never marks choose_offline_counter incomplete as blocking readyForSales", async () => {
+  it("optional prepare_staff and choose_offline_counter never block readyForSales", async () => {
     const { service, prisma } = setup({
       desktopPosRollout: "live",
       salesSettingsReviewedAt: new Date(),
       openingStockConfirmedAt: new Date(),
     });
     prisma.terminalEnrollment.count.mockResolvedValue(1);
-    prisma.terminalStaffPreparation.findMany.mockResolvedValue([
-      { staffUserId: "staff-1", pinVersion: 1 },
-    ]);
-    prisma.appUser.findMany.mockResolvedValue([
-      { id: "staff-1", posPinVersion: 1 },
-    ]);
     prisma.offlineTerminalNomination.findFirst.mockResolvedValue(null);
 
     const data = await service.get(tenantId, branchId);
     expect(
+      data.tasks.find((task) => task.key === "prepare_staff"),
+    ).toMatchObject({ complete: false, optional: true });
+    expect(
       data.tasks.find((task) => task.key === "choose_offline_counter"),
     ).toMatchObject({ complete: false, optional: true });
     expect(data.readyForSales).toBe(true);
-    expect(data.totalCount).toBe(6);
+    expect(data.completedCount).toBe(5);
+    expect(data.totalCount).toBe(5);
+    expect(data.percent).toBe(100);
+    expect(data.nextTask).toBeNull();
     expect(data.tasks).toHaveLength(7);
+  });
+
+  it("live readyForSales stays false with zero enrolled counters even when earlier steps are done", async () => {
+    const { service, prisma } = setup({
+      desktopPosRollout: "live",
+      salesSettingsReviewedAt: new Date(),
+      openingStockConfirmedAt: new Date(),
+    });
+    prisma.terminalEnrollment.count.mockResolvedValue(0);
+    const data = await service.get(tenantId, branchId);
+    expect(
+      data.tasks.find((task) => task.key === "enroll_counter"),
+    ).toMatchObject({ complete: false });
+    expect(data.readyForSales).toBe(false);
+    expect(data.completedCount).toBe(4);
+    expect(data.totalCount).toBe(5);
+    expect(data.percent).toBe(80);
+    expect(data.nextTask).toBe("enroll_counter");
   });
 
   it("marks offline counter step complete when a nomination exists", async () => {

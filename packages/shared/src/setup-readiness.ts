@@ -8,7 +8,7 @@ export type ReadinessTaskKey =
   | "checkout"
   /** Desktop live: enrolled register with an active device key. */
   | "enroll_counter"
-  /** Desktop live: at least one active staff member prepared at current PIN on a counter. */
+  /** Desktop live checklist: staff preparation at the counter (`optional: true`, does not gate sales). */
   | "prepare_staff"
   /** Desktop live optional: branch offline-terminal nomination chosen. */
   | "choose_offline_counter";
@@ -80,6 +80,7 @@ export const SETUP_READINESS_DESKTOP_TASKS = {
     description:
       "Each seller signs in on an enrolled counter while online and enters their PIN there.",
     href: "/users",
+    optional: true as const,
   },
   choose_offline_counter: {
     title: "Choose an offline counter — optional",

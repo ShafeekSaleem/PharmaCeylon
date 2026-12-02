@@ -1,10 +1,10 @@
 {
   "route": "GET /api/v1/setup/readiness",
   "journeyEnabled": true,
-  "readyForSales": false,
+  "readyForSales": true,
   "completedCount": 5,
-  "totalCount": 6,
-  "percent": 83,
+  "totalCount": 5,
+  "percent": 100,
   "branch": {
     "desktopPosLive": true,
     "plannedCounterCount": 2
@@ -15,6 +15,8 @@
     "testReceipt": false,
     "offlineCounterChosen": false
   },
+  "progressRule": "completedCount/totalCount/percent count required tasks only (optional tasks excluded)",
+  "nextTaskRule": "first incomplete required task that is available; optional tasks are never nextTask",
   "tasks": [
     { "key": "business_branch", "optional": false, "complete": true, "href": "/settings/tenant-profile" },
     { "key": "products", "optional": false, "complete": true, "href": "/products?scope=reference" },
@@ -30,7 +32,7 @@
     {
       "key": "prepare_staff",
       "title": "Prepare staff for the counter",
-      "optional": false,
+      "optional": true,
       "complete": false,
       "href": "/users"
     },
@@ -42,5 +44,5 @@
       "href": "/settings/offline-selling"
     }
   ],
-  "nextTask": "prepare_staff"
+  "nextTask": null
 }

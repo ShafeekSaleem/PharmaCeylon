@@ -15,6 +15,7 @@ test("desktop setup tasks pin stable keys for W8 onboarding", () => {
     SETUP_READINESS_DESKTOP_TASKS.prepare_staff.href,
     "/users",
   );
+  assert.equal(SETUP_READINESS_DESKTOP_TASKS.prepare_staff.optional, true);
   assert.equal(
     SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.optional,
     true,

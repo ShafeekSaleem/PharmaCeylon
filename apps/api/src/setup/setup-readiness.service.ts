@@ -331,6 +331,7 @@ export class SetupReadinessService {
               complete: staffPrepared,
               available: enrolledCounters > 0,
               href: SETUP_READINESS_DESKTOP_TASKS.prepare_staff.href,
+              optional: true,
               facts: [
                 {
                   label: "Staff prepared at a counter",
