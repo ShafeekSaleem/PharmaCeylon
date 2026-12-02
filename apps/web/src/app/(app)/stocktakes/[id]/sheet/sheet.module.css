@@ -88,7 +88,9 @@
 
 /* Print only the sheet: black on white, no app chrome. */
 @media print {
-  :global(body *) {
+  /* Everything on a page that holds a sheet is hidden, except the sheet. The selector names the
+     sheet's own class, so it stays a pure module selector. */
+  :global(body):has(.sheet) * {
     visibility: hidden;
   }
   .sheet,
