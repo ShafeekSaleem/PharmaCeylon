@@ -36,6 +36,7 @@ import {
   QUARANTINE_REASON_LABELS,
   TRANSFER_RESERVATION_SOURCE,
 } from "./stock/stock-reasons";
+import { pendingOfflineTotals, pendingOfflineUnits } from "./stock/offline-pending";
 
 export type StockListQuery = {
   q?: string;
@@ -334,6 +335,9 @@ export class InventoryService {
     });
 
     const windowDays = nearWindowDays ?? expiryWarningDays;
+    // Offline sales still pending posting, shown apart from posted stock (W5 #67).
+    const pendingOffline = await pendingOfflineUnits(this.prisma, tenantId, branchId, "batchId",
+      batches.map((b) => b.id));
     return batches.map((b) => {
       const balance = toBalance(
         b.stock
@@ -367,6 +371,8 @@ export class InventoryService {
         reservedQty: balance.reserved,
         /** Can be sold or transferred right now: in date, confirmed expiry, not held or promised. */
         availableQty: sellableNow ? Math.max(0, balance.available) : 0,
+        /** Sold at an offline counter, synced, not yet posted; not part of the quantities above. */
+        pendingOfflineQty: pendingOffline.get(b.id) ?? 0,
         daysToExpiry,
         expired,
         nearExpiry,
@@ -796,7 +802,7 @@ export class InventoryService {
     const page = matched.slice(skip, skip + take);
     const pageIds = page.map((row) => row.product.id);
 
-    const [lastMoves, pageRelations, nextExpiries] = await Promise.all([
+    const [lastMoves, pageRelations, nextExpiries, pendingOffline] = await Promise.all([
       pageIds.length === 0
         ? Promise.resolve([])
         : this.prisma.stockLedger.findMany({
@@ -839,6 +845,8 @@ export class InventoryService {
             },
             _min: { expiryDate: true },
           }),
+      // Offline sales still pending posting, shown apart from posted stock (W5 #67).
+      pendingOfflineUnits(this.prisma, tenantId, branchId, "productId", pageIds),
     ]);
     const nextExpiryByProduct = new Map(
       nextExpiries.map((row) => [
@@ -870,6 +878,8 @@ export class InventoryService {
         quarantinedQty: row.totals.quarantined,
         reservedQty: row.totals.reserved,
         expiredQty: row.totals.expiredSellable,
+        /** Sold at an offline counter, synced, not yet posted; not part of the quantities above. */
+        pendingOfflineQty: pendingOffline.get(row.product.id) ?? 0,
         stockStatus: row.stockStatus,
         reorderGap: reorderGap(row.totals.available, row.product.reorderLevel),
         batchCount: row.totals.batchCount,
@@ -894,7 +904,7 @@ export class InventoryService {
     opts: { canViewCost: boolean } = { canViewCost: false },
   ) {
     const { today, expiryWarningDays } = await this.clock(tenantId);
-    const [totals, activeProducts, stockValue, incomingTransfers, openReservations] =
+    const [totals, activeProducts, stockValue, incomingTransfers, openReservations, pendingOffline] =
       await Promise.all([
         this.stockRead.productTotals({
           tenantId,
@@ -920,6 +930,7 @@ export class InventoryService {
         this.prisma.stockReservation.count({
           where: { tenantId, branchId, status: "active" },
         }),
+        pendingOfflineTotals(this.prisma, tenantId, branchId),
       ]);
 
     let skuCount = 0;
@@ -1013,6 +1024,9 @@ export class InventoryService {
       quarantinedProducts,
       reservedUnits,
       openReservations,
+      // Offline sales still pending posting: not in totalUnits or availableUnits (W5 #67).
+      pendingOfflineUnits: pendingOffline.units,
+      pendingOfflineSales: pendingOffline.sales,
       expiryReview,
       incomingTransfers,
       healthy: Math.max(0, skuCount - lowStock - outOfStock),

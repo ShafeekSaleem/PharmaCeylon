@@ -135,3 +135,15 @@ it("separates available from on hand and shows held units", () => {
   expect(screen.getByText("2 quarantined")).toBeInTheDocument();
   expect(screen.getByText("3 reserved")).toBeInTheDocument();
 });
+
+it("shows offline sales pending posting beside posted stock, not inside it", () => {
+  renderTable([batch({ qtyOnHand: 3, availableQty: 3, pendingOfflineQty: 5 })]);
+  expect(screen.getByText(/^of 3\b.*on hand$/)).toBeInTheDocument();
+  expect(screen.getByText("5 sold offline, pending posting")).toBeInTheDocument();
+  expect(screen.queryByText(/reserved/i)).not.toBeInTheDocument();
+});
+
+it("says nothing about offline sales when none are pending", () => {
+  renderTable([batch({ pendingOfflineQty: 0 })]);
+  expect(screen.queryByText(/pending posting/)).not.toBeInTheDocument();
+});
