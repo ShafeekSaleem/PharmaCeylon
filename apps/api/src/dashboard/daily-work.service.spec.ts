@@ -36,7 +36,12 @@ function setup(
       }),
     },
     $queryRaw: jest.fn().mockResolvedValue([
-      { items: [], total: 0, counts: { all: 0, mine: 0, approvals: 0, overdue: 0, counter: 0 }, categories: {} },
+      {
+        items: [],
+        total: 0,
+        counts: { all: 0, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 },
+        categories: {},
+      },
     ]),
   };
   const access = {
@@ -127,6 +132,28 @@ describe("DailyWorkService", () => {
     expect(sql().sql).not.toMatch(/strpos\(lower\(title\)/);
     expect(sql().sql).not.toMatch(/LIKE/i);
     expect(sql().values).toContain("Approve");
+  });
+
+  it("adds blocked filtering and blocked counts alongside approvals guard", async () => {
+    const blockedView = setup("live");
+    await blockedView.service.get(user, branchId, { filter: "blocked", page: 1 });
+    expect(blockedView.sql().sql).toMatch(/filtered AS \(SELECT \* FROM scoped WHERE blocked\)/);
+
+    const approvalsView = setup("live");
+    await approvalsView.service.get(user, branchId, { filter: "approvals", page: 1 });
+    expect(approvalsView.sql().sql).toContain("approval AND NOT blocked");
+
+    const { service, prisma } = setup("live");
+    prisma.$queryRaw.mockResolvedValueOnce([
+      {
+        items: [],
+        total: 0,
+        counts: { all: 3, mine: 0, approvals: 1, overdue: 0, counter: 0, blocked: 2 },
+        categories: {},
+      },
+    ]);
+    const result = await service.get(user, branchId, { filter: "all", page: 1 });
+    expect(result.counts).toMatchObject({ all: 3, blocked: 2 });
   });
 
   it("returns an empty queue with the counter count when the caller sees no sources", async () => {
