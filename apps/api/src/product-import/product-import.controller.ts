@@ -186,8 +186,9 @@ export class ProductImportController {
     @CurrentUser() user: RequestUser,
     @RequireBranchId() branchId: string,
     @Body() body: unknown,
+    @Headers("idempotency-key") idempotencyKey?: string,
   ) {
-    return this.stockDrafts.createManual(user, branchId, body);
+    return this.stockDrafts.createManual(user, branchId, body, idempotencyKey);
   }
 
   @RequirePermission("products.import")

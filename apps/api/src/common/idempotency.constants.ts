@@ -14,6 +14,8 @@ export const IDEMPOTENCY_SCOPE = {
   stockAdjustment: "stock_adjustment",
   offlineJournalSettlementPrepare: "offline_journal_settlement_prepare",
   counterMismatchReport: "counter_mismatch_report",
+  /** W5 #67: opening stock entered by hand (`POST /products/import/manual`). */
+  manualStockDraft: "manual_stock_draft",
 } as const;
 
 export type IdempotencyScope =

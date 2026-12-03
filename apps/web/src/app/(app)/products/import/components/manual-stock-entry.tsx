@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
 import { ActionButton } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
+import { randomUuid } from "@/lib/idempotency";
 import type { Product, ProductList } from "../../types";
 import type { StockDraftView } from "./stock-draft-editor";
 import css from "./stock-draft.module.css";
@@ -71,6 +72,9 @@ export function ManualStockEntry({
   const [found, setFound] = useState<Product[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // One Idempotency-Key per draft as entered: saving it again after a lost reply returns the
+  // first draft instead of staging a second; changing the rows starts a new key.
+  const keyFor = useRef<{ body: string; key: string } | null>(null);
 
   useEffect(() => {
     const term = q.trim();
@@ -133,10 +137,12 @@ export function ManualStockEntry({
     setBusy(true);
     setError(null);
     try {
+      const body = JSON.stringify({ label: label.trim() || undefined, rows: toStagedRows(rows) });
+      if (keyFor.current?.body !== body) keyFor.current = { body, key: `manual-stock-${randomUuid()}` };
       const view = await apiJson<StockDraftView>("/products/import/manual", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-branch-id": branchId },
-        body: JSON.stringify({ label: label.trim() || undefined, rows: toStagedRows(rows) }),
+        headers: { "Content-Type": "application/json", "x-branch-id": branchId, "Idempotency-Key": keyFor.current.key },
+        body,
       });
       onCreated(view.importId);
     } catch (cause) {

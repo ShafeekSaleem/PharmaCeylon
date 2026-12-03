@@ -32,5 +32,7 @@ export function dispensedLabel(count: number, latest: PrescriptionDispensing | u
   const by = latest.dispensedBy
     ? `${latest.dispensedBy.fullName}${latest.dispensedBy.slmcNumber ? ` · SLMC ${latest.dispensedBy.slmcNumber}` : " · no registration recorded"}`
     : "Dispenser not recorded";
-  return { main: `${count} time${count === 1 ? "" : "s"}`, detail: `Last ${latest.invoiceNo} · ${by}` };
+  // Voided sales are left out by the server; a refund is said, since the goods came back.
+  const refund = latest.status === "refunded" ? " · refunded" : latest.status === "partially_refunded" ? " · partly refunded" : "";
+  return { main: `${count} time${count === 1 ? "" : "s"}`, detail: `Last ${latest.invoiceNo}${refund} · ${by}` };
 }

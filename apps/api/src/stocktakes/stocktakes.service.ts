@@ -976,12 +976,14 @@ export class StocktakesService {
     if (!roleFlags(access).canWrite) {
       throw new ForbiddenException("You do not have permission to count stocktake lines");
     }
-    const row = await this.loadOneRow(tenantId, branchId, id);
-    this.assertLineEditable(row.status);
-
-    const lineByBatchId = new Map(row.lines.map((line) => [line.batchId, line]));
-
     await this.prisma.$transaction(async (tx) => {
+      // Lock the count and read it under the lock (review on #283): the counter, phones and the
+      // web all enter lines now, and a submit takes the same lock, so no line lands after it.
+      await this.lockStocktake(tx, tenantId, branchId, id);
+      const row = await this.loadOneRow(tenantId, branchId, id, tx);
+      this.assertLineEditable(row.status);
+      const lineByBatchId = new Map(row.lines.map((line) => [line.batchId, line]));
+
       // Stamp the count with the database clock, the same one that stamps stock movements
       // (occurred_at defaults to now()), so "before/after the count" never depends on app clock skew.
       // The DB clock, as UTC wall time: the columns are `timestamp` (no zone) holding UTC, and the
@@ -1082,8 +1084,8 @@ export class StocktakesService {
    * them as signed commands, which call the `*InTransaction` cores directly. Before go-live, and
    * during an owner's fallback when the web is the branch's system, the browser still may.
    */
-  async assertBrowserMayCount(tenantId: string, branchId: string) {
-    const branch = await this.prisma.branch.findFirst({
+  async assertBrowserMayCount(tenantId: string, branchId: string, db: Prisma.TransactionClient = this.prisma) {
+    const branch = await db.branch.findFirst({
       where: { id: branchId, tenantId },
       select: POS_ROLLOUT_SELECT,
     });
@@ -1098,7 +1100,11 @@ export class StocktakesService {
     id: string,
     access: ActorAccess,
   ) {
-    await this.prisma.$transaction((tx) => this.startInTransaction(tx, tenantId, branchId, userId, id, access));
+    // The browser route: refused at a live branch, checked in the same transaction as the start.
+    await this.prisma.$transaction(async (tx) => {
+      await this.assertBrowserMayCount(tenantId, branchId, tx);
+      return this.startInTransaction(tx, tenantId, branchId, userId, id, access);
+    });
     return this.getOne(tenantId, branchId, id, access);
   }
 
@@ -1213,7 +1219,10 @@ export class StocktakesService {
     id: string,
     access: ActorAccess,
   ) {
-    await this.prisma.$transaction((tx) => this.submitInTransaction(tx, tenantId, branchId, userId, id, access));
+    await this.prisma.$transaction(async (tx) => {
+      await this.assertBrowserMayCount(tenantId, branchId, tx);
+      return this.submitInTransaction(tx, tenantId, branchId, userId, id, access);
+    });
     return this.getOne(tenantId, branchId, id, access);
   }
 
@@ -1436,7 +1445,10 @@ export class StocktakesService {
    * existing stock routes. This split does not enable the production terminal cutover.
    */
   async post(user: RequestUser, branchId: string, id: string) {
-    const { actor } = await this.prisma.$transaction((tx) => this.postInTransaction(tx, user, branchId, id));
+    const { actor } = await this.prisma.$transaction(async (tx) => {
+      await this.assertBrowserMayCount(user.tenantId, branchId, tx);
+      return this.postInTransaction(tx, user, branchId, id);
+    });
     return this.getOne(user.tenantId, branchId, id, actor);
   }
 
@@ -1633,7 +1645,10 @@ export class StocktakesService {
     access: ActorAccess,
     id: string,
   ) {
-    await this.prisma.$transaction((tx) => this.completeInTransaction(tx, tenantId, branchId, userId, access, id));
+    await this.prisma.$transaction(async (tx) => {
+      await this.assertBrowserMayCount(tenantId, branchId, tx);
+      return this.completeInTransaction(tx, tenantId, branchId, userId, access, id);
+    });
     return this.getOne(tenantId, branchId, id, access);
   }
 

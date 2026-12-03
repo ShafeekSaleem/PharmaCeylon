@@ -7,6 +7,9 @@ import {
 } from "@nestjs/common";
 import { Prisma, ProductImport, StockMovementType } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { isDeepStrictEqual } from "node:util";
+import { IDEMPOTENCY_SCOPE } from "../common/idempotency.constants";
+import { isPrismaUniqueFieldError, normalizeIdempotencyKey } from "../common/idempotency.util";
 import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../inventory/stock/stock.service";
@@ -26,6 +29,9 @@ export type StagedStockRow = {
   expiryDate: string | null;
   postedBatchId?: string;
 };
+
+/** Thrown inside a keyed manual-draft transaction when its key committed while it waited. */
+class ManualKeyCommitted extends Error {}
 
 /** Draft management and physical posting are separate transactional operations. The stock
  * route's local policy is enforced at the coordinated P1/P2 cutover, like held-stock posting.
@@ -82,7 +88,7 @@ export class ImportStockService {
    * posted at the counter (one action or by category) through the same signed command. No stock
    * moves here. Products must already exist: a new product is created in the catalog first.
    */
-  async createManual(user: RequestUser, branchId: string, input: unknown) {
+  async createManual(user: RequestUser, branchId: string, input: unknown, idempotencyKeyRaw?: string) {
     const body = this.body(input, ["label", "rows"]);
     if (body.label !== undefined && body.label !== null
       && (typeof body.label !== "string" || body.label.trim().length > 120))
@@ -92,8 +98,51 @@ export class ImportStockService {
     const label = typeof body.label === "string" && body.label.trim()
       ? body.label.trim()
       : "Opening stock entered by hand";
+    // Optional Idempotency-Key (scope `manual_stock_draft`): a retried save returns the draft the
+    // first one created instead of staging a second (review on #287). The body is kept with the
+    // key; the key with any other body is refused.
+    const key = normalizeIdempotencyKey(idempotencyKeyRaw);
+    const requestBody = JSON.parse(JSON.stringify(input)) as Prisma.InputJsonObject;
+    const keyWhere = key ? { tenantId_userId_scope_idempotencyKey: { tenantId: user.tenantId, userId: user.userId,
+      scope: IDEMPOTENCY_SCOPE.manualStockDraft, idempotencyKey: key } } : null;
+    const replay = async () => {
+      if (!keyWhere) return null;
+      const record = await this.prisma.idempotencyRecord.findUnique({ where: keyWhere });
+      if (!record) return null;
+      if (!isDeepStrictEqual(record.requestBody, requestBody))
+        throw new BadRequestException("Idempotency-Key already used for a different opening-stock draft");
+      return this.read(user, branchId, record.resourceId);
+    };
+    const first = await replay();
+    if (first) return first;
+    try {
+      return await this.stageManual(user, branchId, rows, label, keyWhere, requestBody);
+    } catch (error) {
+      if (keyWhere && (error instanceof ManualKeyCommitted || isPrismaUniqueFieldError(error, "idempotency"))) {
+        const again = await replay();
+        if (again) return again;
+      }
+      throw error;
+    }
+  }
+
+  private async stageManual(
+    user: RequestUser,
+    branchId: string,
+    rows: StagedStockRow[],
+    label: string,
+    keyWhere: { tenantId_userId_scope_idempotencyKey: { tenantId: string; userId: string; scope: string; idempotencyKey: string } } | null,
+    requestBody: Prisma.InputJsonObject,
+  ) {
     return this.prisma.$transaction(async (tx) =>
       tenantTransactionStorage.run({ tenantId: user.tenantId, branchId, client: tx }, async () => {
+        if (keyWhere) {
+          // Identical saves sent together wait here; the later one finds the key and replays.
+          const k = keyWhere.tenantId_userId_scope_idempotencyKey;
+          const lock = `${k.scope}:${k.tenantId}:${k.userId}:${k.idempotencyKey}`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+          if (await tx.idempotencyRecord.findUnique({ where: keyWhere })) throw new ManualKeyCommitted();
+        }
         await this.requireAccess(user, branchId, tx);
         if (!(await this.access.resolveLive(user, branchId, tx)).has("costs.view"))
           throw new ForbiddenException("Cost access is required to stage stock costs.");
@@ -122,6 +171,10 @@ export class ImportStockService {
             completedAt: now,
           },
         });
+        if (keyWhere)
+          await tx.idempotencyRecord.create({
+            data: { ...keyWhere.tenantId_userId_scope_idempotencyKey, resourceId: record.id, requestBody },
+          });
         await this.audit.log({
           tenantId: user.tenantId,
           branchId,

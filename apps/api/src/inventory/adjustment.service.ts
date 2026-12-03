@@ -91,8 +91,8 @@ export class AdjustmentService {
    * sends a write-off for approval with `adjustment-requests`. Before go-live, and during an
    * owner's fallback when the web is the branch's system, the browser still may.
    */
-  async assertBrowserMayAdjust(tenantId: string, branchId: string) {
-    const branch = await this.prisma.branch.findFirst({ where: { id: branchId, tenantId }, select: POS_ROLLOUT_SELECT });
+  async assertBrowserMayAdjust(tenantId: string, branchId: string, db: Prisma.TransactionClient = this.prisma) {
+    const branch = await db.branch.findFirst({ where: { id: branchId, tenantId }, select: POS_ROLLOUT_SELECT });
     if (!branch) throw new NotFoundException("Branch not found");
     if (resolvePosRollout(branch).state === "live") denied("TERMINAL_REQUIRED");
   }
@@ -107,7 +107,11 @@ export class AdjustmentService {
   async postDirect(user: RequestUser, branchId: string, dto: StockAdjustmentDto, idempotencyKeyRaw?: string) {
     const idemKey = normalizeIdempotencyKey(idempotencyKeyRaw);
     if (!idemKey) {
-      const posted = await this.prisma.$transaction(tx => this.postDirectInTransaction(tx, user, branchId, dto));
+      const posted = await this.prisma.$transaction(async tx => {
+        // Refused at a live branch, in the same transaction as the post (review on #288).
+        await this.assertBrowserMayAdjust(user.tenantId, branchId, tx);
+        return this.postDirectInTransaction(tx, user, branchId, dto);
+      });
       return { held: false as const, ...posted };
     }
     // Kept with the key; what a resend under the same key must match.
@@ -117,6 +121,8 @@ export class AdjustmentService {
     try {
       const posted = await this.prisma.$transaction(async tx => {
         await this.lockKey(tx, user, IDEMPOTENCY_SCOPE.stockAdjustment, idemKey);
+        // A refusal throws before the key is recorded, so a refused attempt leaves it unused.
+        await this.assertBrowserMayAdjust(user.tenantId, branchId, tx);
         const posted = await this.postDirectInTransaction(tx, user, branchId, dto);
         await tx.idempotencyRecord.create({
           data: {

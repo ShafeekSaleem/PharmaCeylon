@@ -155,9 +155,13 @@ describe("the dispensing register (W5 #67)", () => {
     };
     const service = new PrescriptionsService(prisma as never, { log: jest.fn() } as never);
     const { items } = await service.list("t1", "b1", {});
-    expect(prisma.prescription.findMany.mock.calls[0][0].select.sales).toMatchObject({
-      where: { tenantId: "t1" }, orderBy: { soldAt: "desc" }, take: 5,
-    });
+    const select = prisma.prescription.findMany.mock.calls[0][0].select;
+    const here = { tenantId: "t1", branchId: "b1", status: { not: "voided" } };
+    expect(select.sales).toMatchObject({ where: here, orderBy: { soldAt: "desc" }, take: 5 });
+    expect(select._count).toEqual({ select: { sales: { where: here } } });
+    // Only these dispenser fields: never contact details.
+    expect(select.sales.select.dispenser).toEqual({ select: { id: true, fullName: true } });
+    expect(select.sales.select.dispenserRegistration).toEqual({ select: { slmcNumber: true } });
     expect(items[0]).toMatchObject({
       recordedBy: { id: "u1", fullName: "Cashier" },
       _count: { sales: 2 },
