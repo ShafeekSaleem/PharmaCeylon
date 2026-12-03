@@ -117,6 +117,8 @@ export type StockCaseDetail = {
     sequence: number | null;
     occurredAt: string;
     signIn: { signInId: string; staff: Person; authenticatedAt: string } | null;
+    /** The signed offline command's digest: what the counter recorded, byte for byte. */
+    commandDigest: string | null;
     syncedAt: string;
     uploadedBy: Person;
   };
