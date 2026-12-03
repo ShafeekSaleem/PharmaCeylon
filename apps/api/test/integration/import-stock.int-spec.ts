@@ -690,3 +690,34 @@ it.each([false, true])(
     }
   },
 );
+
+describe("opening stock entered by hand (W5 #67, D-W2)", () => {
+  it("stages a draft with no file and no stock effect, which posts like an imported one", async () => {
+    const before = await prisma.batch.count({ where: { tenantId: fx.tenantId } });
+    const rows = [row({ rowNumber: 1, categoryName: "Medicines" }), row({ rowNumber: 2, categoryName: "Baby care", qty: 4 })];
+    const view = await drafts.createManual(user(), fx.mainBranchId, { label: "Shelf 3 by hand", rows });
+    expect(view).toMatchObject({ version: 1, rows: [{ qty: 12 }, { qty: 4 }] });
+    const record = await prisma.productImport.findFirstOrThrow({ where: { tenantId: fx.tenantId, id: view.importId } });
+    expect(record).toMatchObject({ filename: "Shelf 3 by hand", status: "completed", stockStaged: true,
+      branchId: fx.mainBranchId, stockStagedBy: fx.ownerId, stockPostedAt: null, initiatedVia: "request" });
+    expect(await prisma.batch.count({ where: { tenantId: fx.tenantId } })).toBe(before);
+    expect(await prisma.auditEvent.count({ where: { tenantId: fx.tenantId, entityId: view.importId,
+      eventName: "products.import_stock_entered" } })).toBe(1);
+
+    // Corrected like any staged draft, then posted at the counter by category.
+    const replaced = await drafts.replace(user(), fx.mainBranchId, view.importId, { version: 1, rows: [rows[0], { ...rows[1], qty: 5 }] });
+    expect(replaced.version).toBe(2);
+    await post(view.importId, 2, "Baby care");
+    expect(await prisma.batch.count({ where: { tenantId: fx.tenantId } })).toBe(before + 1);
+  });
+
+  it("names an unnamed draft, and refuses an empty draft or a product from another tenant", async () => {
+    const view = await drafts.createManual(user(), fx.mainBranchId, { rows: [row({ rowNumber: 1 })] });
+    expect((await prisma.productImport.findFirstOrThrow({ where: { id: view.importId } })).filename).toBe("Opening stock entered by hand");
+    await expect(drafts.createManual(user(), fx.mainBranchId, { rows: [] })).rejects.toThrow(/at least one stock row/);
+    await expect(drafts.createManual(user(), fx.mainBranchId, { rows: [row({ rowNumber: 1, productId: randomUUID() })] }))
+      .rejects.toThrow(/unavailable in this tenant/);
+    await expect(drafts.createManual(user(), fx.mainBranchId, { rows: [row({ rowNumber: 1 })], extra: 1 }))
+      .rejects.toThrow(/Invalid staged stock request/);
+  });
+});

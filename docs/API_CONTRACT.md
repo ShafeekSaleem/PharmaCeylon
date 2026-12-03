@@ -6,6 +6,13 @@
   Idempotency-Key as `/confirm`, with no physical stock effect. `/confirm` retains legacy
   not-live behavior but auto-stages at desktop-live branches, including checkout fallback. Its
   classification is resolved, not mixed: physical only for that legacy not-live stock posting.
+- `POST /products/import/manual` (W5 #67, D-W2 "by entry"): `{ label?, rows }`, the same rows as
+  `stock/replace` (at least one), typed in on the web with no file. Requires `products.import` and
+  `costs.view` at the selected branch; every product must already exist in the tenant (a product the
+  pharmacy doesn't sell yet is added to its products first). Creates a completed, staged import
+  (`label` or "Opening stock entered by hand") with no stock effect and returns the draft view
+  (`importId`, `version: 1`, rows). It is then replaced, listed in Counter work and posted at the
+  counter exactly like a staged import file. `management`; audited `products.import_stock_entered`.
 - `GET /products/import/:importId/stock`: selected-branch draft, version, rows, staging actor
   and first posting time. Requires current `products.import`; saved `costPrice` is null without
   `costs.view`. Row `postedBatchId` is the durable posting result.
@@ -1524,7 +1531,7 @@ Two read paths per entity, deliberately different, because a counter picker and 
 | `GET /customers/:id/profile` | Profile plus purchase and prescription history, and lifetime-value stats. |
 | `PATCH /customers/:id` | Partial update; `customers.manage`. |
 | `GET /prescriptions?q=` | POS picker, branch-scoped, capped at 50. |
-| `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. |
+| `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. Each row carries `_count.sales` and `dispensings`: the latest five sales dispensed against it, newest first, as `{ saleId, invoiceNo, status, dispensedAt, dispensedBy: { id, fullName, slmcNumber } \| null }` (`slmcNumber` null when no registration was checked; W5 #67). |
 | `POST /prescriptions` | Record one presented at the counter; `prescriptions.create`. Classified `clinical`. Also a signed terminal command, which additionally needs the session's pharmacist to hold a current SLMC registration (see "Signed terminal commands"); the desktop uses only that. Unsigned, it is refused with 403 `PRESCRIPTION_AT_COUNTER` at a branch live on PharmaCeylon POS outside a fallback ("Unsigned prescription recording"). Both paths write a `prescription.recorded` audit. A number already used at the branch is 400. |
 
 **Semantics**
