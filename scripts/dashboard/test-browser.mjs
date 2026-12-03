@@ -14,19 +14,18 @@ import { StockService } from "../../apps/api/dist/src/inventory/stock/stock.serv
 // Owner/manager queue (UI1 #205) and the other roles' daily-work card.
 const QUEUE_HEADING = /^(To do at this branch|Today’s priorities)$/;
 
-/** Phase-2 non-v6 queue: table rows inside #daily-work-title's section. */
-async function waitForDailyWorkRowCount(page, count) {
-  await page.waitForFunction(
-    (expected) => {
-      const section = document
-        .getElementById("daily-work-title")
-        ?.closest("section");
-      return (
-        section?.querySelectorAll('[data-testid="daily-work-item-row"]')
-          .length === expected
-      );
-    },
+/** Phase-2 non-v6 queue: table rows in [data-testid=daily-work-queue]. */
+async function waitForDailyWorkRowCount(workQueue, count) {
+  const rows = workQueue.locator('[data-testid="daily-work-item-row"]');
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    if ((await rows.count()) === count) return;
+    await delay(100);
+  }
+  assert.equal(
+    await rows.count(),
     count,
+    "daily work row count in phase-2 queue",
   );
 }
 
@@ -380,6 +379,7 @@ try {
         has: page.getByRole("heading", { name: QUEUE_HEADING }),
       })
       .first();
+    const workQueue = v6Queue ? null : page.getByTestId("daily-work-queue");
     const workPageSize = v6Queue ? 8 : 6;
     const data = await queueData(
       page,
@@ -430,7 +430,7 @@ try {
         const r = await response;
         assert.equal(r.status(), 200);
         d = await r.json();
-        await waitForDailyWorkRowCount(page, d.items.length);
+        await waitForDailyWorkRowCount(workQueue, d.items.length);
       }
       assert.equal(d.total, d.counts[filter], role + " " + filter);
     }
@@ -500,38 +500,30 @@ try {
       );
       await queue.getByRole("button", { name: /Previous/ }).click();
       if (!v6Queue) {
-        await waitForDailyWorkRowCount(page, paginated.items.length);
+        await waitForDailyWorkRowCount(workQueue, paginated.items.length);
       }
     }
     if (!v6Queue) {
       const baseline = await queueData(page, "all", "", workPageSize);
-      await queue.getByRole("button", { name: "Filters", exact: true }).click();
-      const panel = page.getByRole("dialog", { name: "Filters" });
+      await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
+      let panel = page.getByRole("dialog", { name: "Filters" });
       const moduleSelect = panel
         .getByRole("group", { name: "Module" })
         .locator("select");
-      await moduleSelect.selectOption(["counter"]);
+      await moduleSelect.selectOption({ value: "counter" });
       await panel.getByRole("button", { name: "Apply", exact: true }).click();
       const counterOnPage = baseline.items.filter((i) => i.category === "counter");
-      await waitForDailyWorkRowCount(page, counterOnPage.length);
+      await waitForDailyWorkRowCount(workQueue, counterOnPage.length);
       assert.ok(
         counterOnPage.every((i) => i.category === "counter"),
         role + " counter module filter",
       );
-      if (await queue.getByRole("button", { name: "Clear all" }).count()) {
-        await queue.getByRole("button", { name: "Clear all" }).click();
-      } else {
-        await queue.getByRole("button", { name: "Filters", exact: true }).click();
-        await page
-          .getByRole("dialog", { name: "Filters" })
-          .getByRole("button", { name: "Clear", exact: true })
-          .click();
-        await page
-          .getByRole("dialog", { name: "Filters" })
-          .getByRole("button", { name: "Apply", exact: true })
-          .click();
-      }
-      await waitForDailyWorkRowCount(page, baseline.items.length);
+      await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
+      panel = page.getByRole("dialog", { name: "Filters" });
+      await panel.getByRole("button", { name: "Clear", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply", exact: true }).click();
+      const restored = await queueData(page, "all", "", workPageSize);
+      await waitForDailyWorkRowCount(workQueue, restored.items.length);
       categoryTested = true;
     }
     if (v6Queue) {

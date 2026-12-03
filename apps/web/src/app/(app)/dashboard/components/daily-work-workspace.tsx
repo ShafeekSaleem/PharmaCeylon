@@ -455,7 +455,11 @@ export function DailyWorkWorkspace({
   const first = regularItems[0];
 
   return (
-    <section className={css.workspace} aria-labelledby="daily-work-title">
+    <section
+      className={css.workspace}
+      aria-labelledby="daily-work-title"
+      data-testid={overview ? undefined : "daily-work-queue"}
+    >
       <header className={css.intro}>
         <div>
           <div className={css.eyebrow}>
