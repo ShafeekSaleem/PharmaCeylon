@@ -582,6 +582,9 @@ try {
       await page
         .getByRole("button", { name: "Kandy Central", exact: true })
         .click();
+      await page.waitForURL((url) => !url.search.includes("work=branches"), {
+        timeout: 15000,
+      });
       assert.ok(
         !page.url().includes("work=branches"),
         "branch pick returns to active-branch daily work",

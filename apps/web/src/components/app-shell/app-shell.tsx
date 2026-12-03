@@ -392,6 +392,7 @@ export function buildBreadcrumbs(
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { user, ready, isAuthenticated, branchId, setBranchId, logout } = useAuth();
   const {
     permissionKeys,
@@ -653,10 +654,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setBranchId(id);
       setBranchOpen(false);
       if (pathname === "/dashboard") {
-        router.replace("/dashboard");
+        const params = new URLSearchParams(searchParams.toString());
+        params.delete("work");
+        const q = params.toString();
+        router.replace(`/dashboard${q ? `?${q}` : ""}`, { scroll: false });
       }
     },
-    [pathname, router, setBranchId],
+    [pathname, router, searchParams, setBranchId],
   );
 
   if (!ready || !isAuthenticated) {
