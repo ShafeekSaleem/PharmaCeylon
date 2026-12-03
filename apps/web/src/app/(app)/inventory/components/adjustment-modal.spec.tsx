@@ -53,10 +53,21 @@ it.each(["live", null] as const)("sends a write-off for approval, never a direct
   expect(apiJson).not.toHaveBeenCalledWith("/inventory/adjustments", expect.anything());
 });
 
-it("still posts directly before go-live", async () => {
-  rollout("not_live");
+it.each(["not_live", "fallback"] as const)("still posts directly when the branch is %s", async (state) => {
+  rollout(state);
   open();
   fireEvent.click(screen.getByRole("radio", { name: /Found extra stock/ }));
   expect(screen.queryByText(/Add stock at/)).toBeNull();
   expect(screen.getByRole("button", { name: "Add stock" })).toBeInTheDocument();
+});
+
+it("posts a write-off directly during an owner's fallback (review on #288)", async () => {
+  rollout("fallback");
+  jest.mocked(apiJson).mockImplementation(async (path: string) =>
+    path.startsWith("/inventory/write-offs/policy") ? { threshold: null } : { held: false });
+  open();
+  fireEvent.click(screen.getByRole("radio", { name: /Lost or missing/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Write off" }));
+  await waitFor(() => expect(apiJson).toHaveBeenCalledWith("/inventory/adjustments", expect.objectContaining({ method: "POST" })));
+  expect(apiJson).not.toHaveBeenCalledWith("/inventory/adjustment-requests", expect.anything());
 });

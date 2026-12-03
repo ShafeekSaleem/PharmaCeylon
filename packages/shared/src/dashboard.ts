@@ -5,7 +5,13 @@ export type WorkCategory =
   | "stocktakes"
   | "counter"
   | "inventory";
-export type WorkFilter = "all" | "mine" | "approvals" | "overdue" | "counter";
+export type WorkFilter =
+  | "all"
+  | "mine"
+  | "approvals"
+  | "overdue"
+  | "counter"
+  | "blocked";
 
 /** Where a work item is done (W9 #71). `counter`: in PharmaCeylon POS at the branch, because
  * the branch is live on desktop POS and the step moves stock or cash. Not-live branches: `web`. */
@@ -82,6 +88,10 @@ export type DailyWorkCounterExecution = Readonly<{
 
 export type DailyWorkItem = {
   id: string;
+  /** Present on cross-branch overview rows (`scope=branches`). */
+  branchId?: string;
+  /** Present on cross-branch overview rows (`scope=branches`). */
+  branchName?: string;
   kind: DailyWorkKind;
   /** `counter` items are approved or ready, and wait for someone at the branch's counter. */
   where: WorkPlace;
@@ -104,8 +114,15 @@ export type DailyWorkItem = {
   counterExecution?: DailyWorkCounterExecution;
 };
 
+/** Maximum `branchIds` accepted on `GET /dashboard/work?scope=branches`. */
+export const DAILY_WORK_SCOPE_BRANCH_IDS_MAX = 50;
+
+/** Per-branch row cap when merging overview snapshots (override in tests via service opts). */
+export const DEFAULT_DAILY_WORK_SNAPSHOT_CAP = 10_000;
+
 export type DailyWorkResponse = {
   items: DailyWorkItem[];
+  /** Full merged rows loaded for this request; when `truncated` is true this is a lower bound, not the DB total. */
   total: number;
   page: number;
   pageSize: number;
@@ -116,7 +133,41 @@ export type DailyWorkResponse = {
   branchName: string;
   /** The branch is live on desktop POS (fallback included), so physical steps are counter work. */
   counterLive: boolean;
+  /** Set when `GET /dashboard/work?scope=branches` returns the multi-branch overview. */
+  scope?: "branches";
+  /** Per-branch table counts and load status in overview mode. */
+  branches?: DailyWorkBranchSummary[];
+  /** Branches where the user has a role that is too low to include in the overview. */
+  notIncluded?: DailyWorkNotIncludedBranch[];
+  /**
+   * True when the per-branch snapshot cap left fewer rows than `counts[filter]`.
+   * Failed branches use `branches[].status: "error"` and are omitted from totals —
+   * that is not truncation. When true, treat `total` as a lower bound.
+   */
+  truncated?: boolean;
 };
+
+export type DailyWorkBranchSummary = {
+  branchId: string;
+  branchName: string;
+  timezone: string | null;
+  counterLive: boolean;
+  counts: Record<WorkFilter, number>;
+  earliestDueAt: string | null;
+  asOf: string;
+  status: "ok" | "error";
+  /** True when this branch's snapshot cap left fewer rows than `counts[filter]` (not `status: "error"`). */
+  truncated: boolean;
+};
+
+export type DailyWorkNotIncludedBranch = {
+  branchId: string;
+  branchName: string;
+  role: string;
+  reason: string;
+};
+
+export type DailyWorkScope = "branches";
 
 export type DashboardSalesMetrics = {
   scope: "personal" | "branch";

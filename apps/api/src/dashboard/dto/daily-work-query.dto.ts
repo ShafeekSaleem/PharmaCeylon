@@ -1,8 +1,43 @@
-import { Type } from "class-transformer";
-import { IsIn, IsInt, IsOptional, IsString, MaxLength, Max, Min } from "class-validator";
-import { DAILY_WORK_KINDS, type DailyWorkKind, type WorkCategory, type WorkFilter } from "@pharmaceylon/shared";
+import { Transform, Type } from "class-transformer";
+import {
+  ArrayMaxSize,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Max,
+  Min,
+} from "class-validator";
+import {
+  DAILY_WORK_KINDS,
+  DAILY_WORK_SCOPE_BRANCH_IDS_MAX,
+  type DailyWorkKind,
+  type WorkCategory,
+  type WorkFilter,
+} from "@pharmaceylon/shared";
+
+function parseBranchIds(value: unknown): string[] | undefined {
+  if (value == null || value === "") return undefined;
+  if (Array.isArray(value)) return value.map(String);
+  return String(value)
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
 
 export class DailyWorkQueryDto {
+  @IsOptional()
+  @IsIn(["branches"])
+  scope?: "branches";
+
+  @IsOptional()
+  @Transform(({ value }) => parseBranchIds(value))
+  @IsUUID("4", { each: true })
+  @ArrayMaxSize(DAILY_WORK_SCOPE_BRANCH_IDS_MAX)
+  branchIds?: string[];
+
   /** Module pending views narrow the same projection used by the dashboard. */
   @IsOptional()
   @IsIn(DAILY_WORK_KINDS)
@@ -21,7 +56,7 @@ export class DailyWorkQueryDto {
   pageSize?: number;
 
   @IsOptional()
-  @IsIn(["all", "mine", "approvals", "overdue", "counter"])
+  @IsIn(["all", "mine", "approvals", "overdue", "counter", "blocked"])
   filter: WorkFilter = "all";
 
   @IsOptional()

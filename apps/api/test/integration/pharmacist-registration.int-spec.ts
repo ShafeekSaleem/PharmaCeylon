@@ -579,6 +579,32 @@ describe("controlled checkout co-sign (P1 #47 with P2 #93)", () => {
     expect((await prisma.sale.findUniqueOrThrow({ where: { id: sale!.id } })).dispenserRegistrationId).toBe(mine.id);
   });
 
+  it("the register lists what was dispensed here, by whom and under which registration (review on #285)", async () => {
+    await clear();
+    const row = await record(pharmacistId, "PH-REG-1");
+    const sold: Array<{ id: string }> = [];
+    for (let i = 0; i < 6; i++) sold.push((await sell())!);
+    // Copies of a real sale: one voided, one at another branch. The register counts neither.
+    const copy = (fields: Record<string, string>) => prisma.$executeRawUnsafe(
+      `INSERT INTO sale SELECT (jsonb_populate_record(NULL::sale, to_jsonb(s) || $2::jsonb)).* FROM sale s WHERE s.id = $1::uuid`,
+      sold[0]!.id, JSON.stringify({ id: randomUUID(), invoice_no: `INV-COPY-${randomUUID().slice(0, 8)}`, ...fields }));
+    await copy({ status: "voided", sold_at: new Date(Date.now() + 60_000).toISOString() });
+    await copy({ branch_id: fx.otherBranchId, sold_at: new Date(Date.now() + 120_000).toISOString() });
+    const register = await new PrescriptionsService(proxy as never, audit).list(fx.tenantId, fx.mainBranchId, {});
+    const rx = register.items.find((item) => item.id === prescriptionId)!;
+    const here = await prisma.sale.count({ where: { tenantId: fx.tenantId, branchId: fx.mainBranchId, prescriptionId, status: { not: "voided" } } });
+    expect(rx._count.sales).toBe(here);
+    expect(rx.dispensings).toHaveLength(5);
+    expect(rx.dispensings[0]).toMatchObject({ saleId: sold[5]!.id, status: "posted",
+      dispensedBy: { id: pharmacistId, slmcNumber: "PH-REG-1" } });
+    expect(Object.keys(rx.dispensings[0]!.dispensedBy!).sort()).toEqual(["fullName", "id", "slmcNumber"]);
+    expect(rx.dispensings.map((d) => d.dispensedAt)).toEqual([...rx.dispensings.map((d) => d.dispensedAt)].sort().reverse());
+    expect(row.slmcNumber).toBe("PH-REG-1");
+    // Another tenant's register never sees it.
+    const foreign = await createTenant(prisma, "rx-register-foreign");
+    expect((await new PrescriptionsService(proxy as never, audit).list(foreign.tenantId, foreign.mainBranchId, {})).items).toEqual([]);
+  });
+
   describe("a seller dispensing alone on the web, with no co-sign or counter session", () => {
     const sellAlone = () =>
       sales.checkout(

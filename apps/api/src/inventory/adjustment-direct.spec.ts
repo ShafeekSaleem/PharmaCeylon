@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { AdjustmentService } from "./adjustment.service";
@@ -31,6 +31,9 @@ function setup() {
   let posted = 0;
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(1),
+    // The branch's POS rollout, read in the posting transaction (W5 #67): not live by default.
+    branch: { findFirst: jest.fn().mockResolvedValue({ desktopPosRollout: "not_live", desktopPosLiveAt: null,
+      posFallbackStartedAt: null, posFallbackEndsAt: null }) },
     idempotencyRecord: {
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({}),
@@ -232,5 +235,33 @@ describe("direct stock adjustments and Idempotency-Key", () => {
     await expect(service.postDirect(user, BRANCH, dto(), "k".repeat(129))).rejects.toThrow(BadRequestException);
     expect(prisma.idempotencyRecord.findUnique).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("the browser route at a live branch (review on #288)", () => {
+  const live = { desktopPosRollout: "live", desktopPosLiveAt: new Date(), posFallbackStartedAt: null, posFallbackEndsAt: null };
+
+  it("refuses inside the posting transaction and moves nothing, with or without a key", async () => {
+    for (const key of [undefined, KEY]) {
+      const { service, tx, inventory } = setup();
+      tx.branch.findFirst.mockResolvedValue(live);
+      await expect(service.postDirect(user, BRANCH, dto(), key))
+        .rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      expect(inventory.adjustment).not.toHaveBeenCalled();
+      expect(tx.idempotencyRecord.create).not.toHaveBeenCalled();
+      expect(tx.branch.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: BRANCH, tenantId: user.tenantId } }));
+    }
+  });
+
+  it("allows an owner's active fallback, and refuses an unknown branch", async () => {
+    const fallback = setup();
+    fallback.tx.branch.findFirst.mockResolvedValue({ ...live, posFallbackStartedAt: new Date(),
+      posFallbackEndsAt: new Date(Date.now() + 3_600_000) });
+    await expect(fallback.service.postDirect(user, BRANCH, dto())).resolves.toMatchObject({ held: false });
+    const unknown = setup();
+    unknown.tx.branch.findFirst.mockResolvedValue(null);
+    await expect(unknown.service.postDirect(user, BRANCH, dto())).rejects.toBeInstanceOf(NotFoundException);
+    expect(unknown.inventory.adjustment).not.toHaveBeenCalled();
   });
 });

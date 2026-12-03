@@ -13,6 +13,10 @@
   (`label` or "Opening stock entered by hand") with no stock effect and returns the draft view
   (`importId`, `version: 1`, rows). It is then replaced, listed in Counter work and posted at the
   counter exactly like a staged import file. `management`; audited `products.import_stock_entered`.
+  Accepts an optional `Idempotency-Key` (scope `manual_stock_draft`): a resend of the same body
+  returns the first draft and stages nothing, the key with any other body is **400**, and identical
+  saves sent together serialize on the key, so one draft is staged. The web sends one key per draft
+  as entered.
 - `GET /products/import/:importId/stock`: selected-branch draft, version, rows, staging actor
   and first posting time. Requires current `products.import`; saved `costPrice` is null without
   `costs.view`. Row `postedBatchId` is the durable posting result.
@@ -112,6 +116,7 @@ Send optional header **`Idempotency-Key`** (max 128 characters, trimmed). Keys a
 | Supplier payment | `supplier_payment` | `POST /api/v1/purchasing/payments`                |
 | Write-off request | `held_adjustment_request` | `POST /api/v1/inventory/adjustment-requests` |
 | Stock adjustment | `stock_adjustment` | `POST /api/v1/inventory/adjustments`              |
+| Opening stock by hand | `manual_stock_draft` | `POST /api/v1/products/import/manual` (optional) |
 | Refused-entry decision | `offline_journal_settlement_prepare` | `POST /api/v1/offline-journal-reviews/:id/settlements` |
 
 **Semantics**
@@ -1391,7 +1396,7 @@ submit (self-approval) records the same exact evidence.
 
 **Stocktake approval and posting are separate.** Approval binds the displayed material revision/digest to immutable evidence and leaves stock unchanged in `approved`. `POST /stocktakes/:id/post` applies stock/quarantine and completes the count with live approval checks and atomic audit. Legacy `/complete` closes already-posted records only; see the [P1 stocktake integration guide](POS_P1_IMPLEMENTATION.md) for inputs and recovery.
 
-**Counting at the counter (W5 #67, D-W3).** Opening a count (`start`), closing it for review (`submit`) and the legacy `complete` are counter work. The counter sends each as a signed command (table above): no approval, no stock effect, and a second start or submit of a count already open or submitted returns `effect: "already_applied"` and changes nothing. At a branch whose POS rollout is `live`, the browser routes `POST /stocktakes/:id/start`, `/submit`, `/complete` and `/post` refuse with **403 `TERMINAL_REQUIRED`**; before go-live and during an owner's fallback the browser still may. `PATCH /stocktakes/:id/lines` is an attributed draft entry (`count_entry`): while a count is open the counter, phones and the web all enter lines, each recorded as a `StocktakeCountEntry` with who entered it and when, and blind counts stay blind. A PIN-opened counter login may call `GET /stocktakes`, `GET /stocktakes/:id` and `PATCH /stocktakes/:id/lines`.
+**Counting at the counter (W5 #67, D-W3).** Opening a count (`start`), closing it for review (`submit`) and the legacy `complete` are counter work. The counter sends each as a signed command (table above): no approval, no stock effect, and a second start or submit of a count already open or submitted returns `effect: "already_applied"` and changes nothing. At a branch whose POS rollout is `live`, the browser routes `POST /stocktakes/:id/start`, `/submit`, `/complete` and `/post` refuse with **403 `TERMINAL_REQUIRED`**; before go-live and during an owner's fallback the browser still may. `PATCH /stocktakes/:id/lines` locks the count and checks it is still open under that lock, the lock a submit takes, so no line lands after a submit. It is an attributed draft entry (`count_entry`): while a count is open the counter, phones and the web all enter lines, each recorded as a `StocktakeCountEntry` with who entered it and when, and blind counts stay blind. A PIN-opened counter login may call `GET /stocktakes`, `GET /stocktakes/:id` and `PATCH /stocktakes/:id/lines`.
 
 Approving your own request without the setting returns **403** ("You raised this …"). Approving someone else's needs only the approve permission. Self-approvals are marked `selfApproved: true` in the audit payload.
 
@@ -1538,7 +1543,7 @@ Two read paths per entity, deliberately different, because a counter picker and 
 | `GET /customers/:id/profile` | Profile plus purchase and prescription history, and lifetime-value stats. |
 | `PATCH /customers/:id` | Partial update; `customers.manage`. |
 | `GET /prescriptions?q=` | POS picker, branch-scoped, capped at 50. |
-| `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. Each row carries `_count.sales` and `dispensings`: the latest five sales dispensed against it, newest first, as `{ saleId, invoiceNo, status, dispensedAt, dispensedBy: { id, fullName, slmcNumber } \| null }` (`slmcNumber` null when no registration was checked; W5 #67). |
+| `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. Each row carries `_count.sales` and `dispensings`, both counting only this branch's sales that are not voided: the latest five dispensed against it, newest first, as `{ saleId, invoiceNo, status, dispensedAt, dispensedBy: { id, fullName, slmcNumber } \| null }` (`slmcNumber` null when no registration was checked; W5 #67). |
 | `POST /prescriptions` | Record one presented at the counter; `prescriptions.create`. Classified `clinical`. Also a signed terminal command, which additionally needs the session's pharmacist to hold a current SLMC registration (see "Signed terminal commands"); the desktop uses only that. Unsigned, it is refused with 403 `PRESCRIPTION_AT_COUNTER` at a branch live on PharmaCeylon POS outside a fallback ("Unsigned prescription recording"). Both paths write a `prescription.recorded` audit. A number already used at the branch is 400. |
 
 **Semantics**

@@ -169,8 +169,7 @@ export class StocktakesController {
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
-    // Counter work at a live branch: the counter sends this as a signed command.
-    await this.stocktakes.assertBrowserMayCount(user.tenantId, branchId);
+    // Refused at a live branch inside the service (the counter sends a signed command there).
     return this.stocktakes.start(
       user.tenantId,
       branchId,
@@ -187,8 +186,7 @@ export class StocktakesController {
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
-    // Counter work at a live branch: the counter sends this as a signed command.
-    await this.stocktakes.assertBrowserMayCount(user.tenantId, branchId);
+    // Refused at a live branch inside the service (the counter sends a signed command there).
     return this.stocktakes.submit(
       user.tenantId,
       branchId,
@@ -268,8 +266,8 @@ export class StocktakesController {
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
-    // Posting is the stock step: at a live branch only the counter's signed command posts.
-    await this.stocktakes.assertBrowserMayCount(user.tenantId, branchId);
+    // Posting is the stock step: at a live branch only the counter's signed command posts
+    // (refused inside the service).
     return this.stocktakes.post(user, branchId, id);
   }
 
@@ -280,8 +278,7 @@ export class StocktakesController {
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
-    // Counter work at a live branch: the counter sends this as a signed command.
-    await this.stocktakes.assertBrowserMayCount(user.tenantId, branchId);
+    // Refused at a live branch inside the service (the counter sends a signed command there).
     return this.stocktakes.complete(
       user.tenantId,
       branchId,

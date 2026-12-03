@@ -49,7 +49,9 @@ it("stages typed rows as a draft with no file, then opens it for review", async 
   fireEvent.change(within(form).getByLabelText(/Draft name/), { target: { value: "Shelf 3" } });
   fireEvent.click(within(form).getByRole("button", { name: "Save draft (1 row)" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/products/import/manual", expect.objectContaining({ method: "POST" })));
-  const body = JSON.parse(api.mock.calls.find(([p]) => p === "/products/import/manual")![1].body);
+  const call = api.mock.calls.find(([p]) => p === "/products/import/manual")![1];
+  expect(call.headers["Idempotency-Key"]).toMatch(/^manual-stock-/);
+  const body = JSON.parse(call.body);
   expect(body).toEqual({ label: "Shelf 3", rows: [{ rowNumber: 1, productId: "p-1", name: "Paracetamol 500mg",
     categoryName: "Medicines", qty: 24, costPrice: 2.5, sellingPrice: 4, batchNo: "B-77", expiryDate: "2028-03-31T00:00:00.000Z" }] });
   // Opens the saved draft in the review editor.

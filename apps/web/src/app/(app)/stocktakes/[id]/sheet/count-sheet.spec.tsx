@@ -23,3 +23,9 @@ it("prints no expected quantities for a blind count", () => {
   expect(screen.queryByRole("columnheader", { name: "Expected" })).toBeNull();
   expect(screen.getByText("Blind count: expected quantities are not printed.")).toBeInTheDocument();
 });
+
+it("prints no expected quantities for a blind count even if a figure reaches the page (review on #283)", () => {
+  render(<CountSheet stocktake={sheet(true, 24)} />);
+  expect(screen.queryByRole("columnheader", { name: "Expected" })).toBeNull();
+  expect(screen.queryByText("24")).toBeNull();
+});

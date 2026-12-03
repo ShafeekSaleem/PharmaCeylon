@@ -170,6 +170,15 @@ describe("OperatingHoursEvidence", () => {
     }
   });
 
+  it("treats opening, closing and completing a stock count as back-room stock work (W5 #67)", async () => {
+    for (const operation of ["POST /api/v1/stocktakes/:id/start", "POST /api/v1/stocktakes/:id/submit",
+      "POST /api/v1/stocktakes/:id/complete", "POST /api/v1/stocktakes/:id/post"]) {
+      expect(OPERATIONS_WITHOUT_SELLING_HOURS.has(operation)).toBe(true);
+      await expect(code(provider.assertForCommand(tx({ operatingHours: hours(), timezone: COLOMBO }),
+        command({ operation }), at("2026-10-26T23:00")))).resolves.toBe("allowed");
+    }
+  });
+
   it("keeps refund execution within selling hours: money leaves the drawer", async () => {
     const operation = "POST /api/v1/sales/refund-requests/:id/execute";
     expect(OPERATIONS_WITHOUT_SELLING_HOURS.has(operation)).toBe(false);
