@@ -38,6 +38,8 @@ export function adjustmentKeys(newKey: () => string = randomUuid) {
 export async function submitAdjustment(
   body: Record<string, unknown>,
   keys: AdjustmentKeys,
+  /** W5 #67: at a branch live on PharmaCeylon POS the web never posts; a write-off is a request. */
+  opts: { requestOnly?: boolean } = {},
 ): Promise<{ held: boolean }> {
   const send = (path: string, idempotencyKey: string) =>
     apiJson<{ held: boolean }>(path, {
@@ -45,6 +47,7 @@ export async function submitAdjustment(
       headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(body),
     });
+  if (opts.requestOnly) return send("/inventory/adjustment-requests", keys.request);
   try {
     return await send("/inventory/adjustments", keys.post);
   } catch (err) {

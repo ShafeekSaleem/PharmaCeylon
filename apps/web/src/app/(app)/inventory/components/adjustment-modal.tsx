@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/alert";
 import { RoleAccessDenied } from "@/components/role-access";
-import { DatePicker, Modal, ModalButton, ModalFooter } from "@/components/ui";
+import { CounterHandoff, DatePicker, Modal, ModalButton, ModalFooter } from "@/components/ui";
+import { useBranchRollout } from "@/lib/branch-rollout";
 import { apiJson } from "@/lib/auth-client";
 import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
@@ -174,8 +175,14 @@ function AdjustmentModalContent({
   // limit waits unless the person's role may approve its own requests.
   const overLimit =
     direction === "out" && writeOffLimit != null && value != null && Math.abs(value) >= writeOffLimit;
+  // W5 #67: adjusting stock is counter work. The web posts only where it is still the branch's
+  // system (before go-live, or an owner's fallback); elsewhere a write-off is sent for approval
+  // and added stock is handed to the counter.
+  const { rollout } = useBranchRollout();
+  const webMayPost = rollout?.state === "not_live" || rollout?.state === "fallback";
   const goesForApproval =
-    direction === "out" && (!access.canWriteOff || (overLimit && !canSelfApprove));
+    direction === "out" && (!webMayPost || !access.canWriteOff || (overLimit && !canSelfApprove));
+  const addAtCounter = direction === "in" && !webMayPost;
 
   const newBatchValid =
     !!newBatch.batchNo.trim() &&
@@ -216,7 +223,7 @@ function AdjustmentModalContent({
             }
           : { batchId }),
       };
-      const result = await submitAdjustment(body, keysFor(body));
+      const result = await submitAdjustment(body, keysFor(body), { requestOnly: !webMayPost });
       const units = `${qty} unit${qty === 1 ? "" : "s"}`;
       onSuccess?.(
         result.held
@@ -263,7 +270,7 @@ function AdjustmentModalContent({
             variant={direction === "out" && !goesForApproval ? "danger" : "primary"}
             onClick={() => void submit()}
             loading={saving}
-            disabled={!ready}
+            disabled={!ready || addAtCounter}
           >
             {goesForApproval
               ? "Send for approval"
@@ -280,6 +287,10 @@ function AdjustmentModalContent({
         <div className={css.branchNotice}>Select a branch in the header before adjusting stock.</div>
       )}
       {error && <Alert variant="error">{error}</Alert>}
+      {addAtCounter && (
+        <CounterHandoff variant="counter_only" branchName="this branch" action="Add stock"
+          whoCan={["Inventory clerk", "Pharmacist", "Manager"]} />
+      )}
 
       <section className={css.adjSection}>
         <h3 className={css.adjStepTitle}>What happened?</h3>

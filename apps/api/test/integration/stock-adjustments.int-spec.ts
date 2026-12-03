@@ -167,3 +167,20 @@ describe("direct stock adjustments with an Idempotency-Key", () => {
     expect(await movements(batchId)).toHaveLength(4);
   });
 });
+
+describe("W5 #67: the browser posts adjustments only where the web is the branch's system", () => {
+  it("refuses at a live branch, and allows before go-live and during an owner's fallback", async () => {
+    const setRollout = (data: Record<string, unknown>) =>
+      prisma.branch.update({ where: { id: fx.mainBranchId }, data });
+    try {
+      await setRollout({ desktopPosRollout: "live", desktopPosLiveAt: new Date(), posFallbackStartedAt: null, posFallbackEndsAt: null });
+      await expect(adjustments.assertBrowserMayAdjust(fx.tenantId, fx.mainBranchId))
+        .rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      await setRollout({ posFallbackStartedAt: new Date(), posFallbackEndsAt: new Date(Date.now() + 3_600_000) });
+      await expect(adjustments.assertBrowserMayAdjust(fx.tenantId, fx.mainBranchId)).resolves.toBeUndefined();
+    } finally {
+      await setRollout({ desktopPosRollout: "not_live", desktopPosLiveAt: null, posFallbackStartedAt: null, posFallbackEndsAt: null });
+    }
+    await expect(adjustments.assertBrowserMayAdjust(fx.tenantId, fx.mainBranchId)).resolves.toBeUndefined();
+  });
+});
