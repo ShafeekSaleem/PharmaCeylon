@@ -310,7 +310,7 @@ function BatchEvidence({ batch }: { batch: CaseBatch }) {
           <thead>
             <tr>
               <th>Stocktake</th>
-              <th>Counted</th>
+              <th>Counted at</th>
               <th>By</th>
               <th className={css.num}>Expected</th>
               <th className={css.num}>Counted</th>
@@ -327,9 +327,11 @@ function BatchEvidence({ batch }: { batch: CaseBatch }) {
                 </td>
                 <td>{when(s.countedAt)}</td>
                 <td>{name(s.countedBy)}</td>
-                <td className={css.num}>{s.systemQty}</td>
+                {/* Expected and difference only once the count has posted: until then it may be a
+                    blind count in progress, and the expected quantity is exactly what it hides. */}
+                <td className={css.num}>{s.postedAt ? s.systemQty : "—"}</td>
                 <td className={css.num}>{s.countedQty ?? "—"}</td>
-                <td className={css.num}>{s.varianceQty == null ? "—" : signed(s.varianceQty)}</td>
+                <td className={css.num}>{s.postedAt && s.varianceQty != null ? signed(s.varianceQty) : "—"}</td>
                 <td>{s.postedAt ? when(s.postedAt) : "Not posted"}</td>
               </tr>
             ))}

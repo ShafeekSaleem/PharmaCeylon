@@ -215,12 +215,45 @@ describe("W5 #67: the evidence a manager decides on", () => {
       reservations: [{ qty: 2, sourceType: "transfer", sourceId: "t", createdAt: "2026-11-06T02:00:00.000Z" }] };
     render(<CaseDetail detail={{ ...base, batches: [batch] }} {...props} />);
     const counts = screen.getByRole("table", { name: "Count evidence: batch PCM-7" });
-    const row = within(counts).getAllByRole("row")[1]!;
-    expect(row).toHaveTextContent("ST-0009");
-    expect(row).toHaveTextContent("counted after the sale");
-    expect(row).toHaveTextContent("Nimal Manager");
-    expect(row).toHaveTextContent("-7");
+    const cells = within(within(counts).getAllByRole("row")[1]!).getAllByRole("cell").map((c) => c.textContent);
+    expect(within(counts).getAllByRole("columnheader").map((h) => h.textContent))
+      .toEqual(["Stocktake", "Counted at", "By", "Expected", "Counted", "Difference", "Posted"]);
+    expect(cells[0]).toContain("ST-0009");
+    expect(cells[0]).toContain("counted after the sale");
+    expect(cells[2]).toBe("Nimal Manager");
+    expect(cells.slice(3, 6)).toEqual(["10", "3", "-7"]);
+    expect(cells[6]).not.toBe("Not posted");
     expect(screen.getByText(/Promised: 2 to a transfer since/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Batches paused for sale" })).toHaveTextContent("None of this sale's batches is paused");
+  });
+});
+
+describe("count evidence never shows what a blind count hides (review on #284)", () => {
+  const props = { busy: false, userId: "u-manager", canSelfApprove: false,
+    onPrepare: jest.fn(), onApprove: jest.fn(), onCancel: jest.fn() };
+  const withCount = (count: Record<string, unknown>, status: "open" | "resolved" = "open") => {
+    const base = detail();
+    return { ...base, status, batches: [{ ...base.batches[0]!, stocktakes: [{ stocktakeId: "st", stocktakeNumber: "ST-0010",
+      status: "counting", lineId: "ln2", systemQty: 10, countedQty: 12, varianceQty: 2, countedAt: "2026-11-06T06:00:00.000Z",
+      postedAt: null, countedBy: manager, settlesThisSale: false, ...count }] }] };
+  };
+
+  it("shows a dash for expected and difference until the count has posted", () => {
+    render(<CaseDetail detail={withCount({})} {...props} />);
+    const cells = within(within(screen.getByRole("table", { name: "Count evidence: batch PCM-7" })).getAllByRole("row")[1]!)
+      .getAllByRole("cell").map((c) => c.textContent);
+    expect(cells.slice(3, 7)).toEqual(["—", "12", "—", "Not posted"]);
+  });
+
+  it("signs a positive difference once posted", () => {
+    render(<CaseDetail detail={withCount({ status: "completed", postedAt: "2026-11-06T07:00:00.000Z" })} {...props} />);
+    const cells = within(within(screen.getByRole("table", { name: "Count evidence: batch PCM-7" })).getAllByRole("row")[1]!)
+      .getAllByRole("cell").map((c) => c.textContent);
+    expect(cells.slice(3, 6)).toEqual(["10", "12", "+2"]);
+  });
+
+  it("lists paused batches only while the case is open", () => {
+    render(<CaseDetail detail={withCount({}, "resolved")} {...props} />);
+    expect(screen.queryByRole("region", { name: "Batches paused for sale" })).toBeNull();
   });
 });
