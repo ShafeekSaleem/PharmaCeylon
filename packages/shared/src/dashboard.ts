@@ -114,8 +114,15 @@ export type DailyWorkItem = {
   counterExecution?: DailyWorkCounterExecution;
 };
 
+/** Maximum `branchIds` accepted on `GET /dashboard/work?scope=branches`. */
+export const DAILY_WORK_SCOPE_BRANCH_IDS_MAX = 50;
+
+/** Per-branch row cap when merging overview snapshots (override in tests via service opts). */
+export const DEFAULT_DAILY_WORK_SNAPSHOT_CAP = 10_000;
+
 export type DailyWorkResponse = {
   items: DailyWorkItem[];
+  /** Full merged rows loaded for this request; when `truncated` is true this is a lower bound, not the DB total. */
   total: number;
   page: number;
   pageSize: number;
@@ -132,17 +139,24 @@ export type DailyWorkResponse = {
   branches?: DailyWorkBranchSummary[];
   /** Branches where the user has a role that is too low to include in the overview. */
   notIncluded?: DailyWorkNotIncludedBranch[];
+  /**
+   * True when the snapshot cap or an incomplete branch load left fewer rows than
+   * `counts[filter]` — treat `total` as a lower bound until a follow-up page exists.
+   */
+  truncated?: boolean;
 };
 
 export type DailyWorkBranchSummary = {
   branchId: string;
   branchName: string;
-  timezone: string;
+  timezone: string | null;
   counterLive: boolean;
   counts: Record<WorkFilter, number>;
   earliestDueAt: string | null;
   asOf: string;
   status: "ok" | "error";
+  /** True when this branch's loaded rows are fewer than `counts[filter]` at request time. */
+  truncated: boolean;
 };
 
 export type DailyWorkNotIncludedBranch = {

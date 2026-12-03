@@ -2,7 +2,7 @@ import { RoleName } from "@prisma/client";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import {
   assertDailyWorkBranchesScopeEligible,
-  branchTooLowForDailyWorkOverview,
+  branchRoleIncludedInOverview,
   resolveBranchScope,
 } from "./daily-work-branches-scope";
 
@@ -23,9 +23,12 @@ function user(branchRoles: RequestUser["branchRoles"]): RequestUser {
 }
 
 describe("daily work branches scope", () => {
-  it("treats cashier assignments as too low for overview merge", () => {
-    expect(branchTooLowForDailyWorkOverview(RoleName.cashier)).toBe(true);
-    expect(branchTooLowForDailyWorkOverview(RoleName.manager)).toBe(false);
+  it("includes only owner and manager roles in the overview merge", () => {
+    expect(branchRoleIncludedInOverview(RoleName.owner)).toBe(true);
+    expect(branchRoleIncludedInOverview(RoleName.manager)).toBe(true);
+    expect(branchRoleIncludedInOverview(RoleName.pharmacist)).toBe(false);
+    expect(branchRoleIncludedInOverview(RoleName.cashier)).toBe(false);
+    expect(branchRoleIncludedInOverview(RoleName.custom)).toBe(false);
   });
 
   it("rejects pharmacists and single-branch managers", () => {
@@ -41,7 +44,7 @@ describe("daily work branches scope", () => {
     ).toThrow();
   });
 
-  it("admits owners and managers on two readable branches", () => {
+  it("admits owners and managers on two overview branches", () => {
     expect(() =>
       assertDailyWorkBranchesScopeEligible(
         user([
@@ -60,12 +63,12 @@ describe("daily work branches scope", () => {
     ).not.toThrow();
   });
 
-  it("rejects eligible roles with only one readable branch", () => {
+  it("rejects eligible roles with only one overview branch", () => {
     expect(() =>
       assertDailyWorkBranchesScopeEligible(
         user([
           { branchId: branchA, role: RoleName.owner },
-          { branchId: branchB, role: RoleName.cashier },
+          { branchId: branchB, role: RoleName.pharmacist },
         ]),
       ),
     ).toThrow();

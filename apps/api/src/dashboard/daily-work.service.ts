@@ -1,11 +1,12 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import type {
-  DailyWorkBranchSummary,
-  DailyWorkKind,
-  DailyWorkResponse,
-  WorkCategory,
-  WorkFilter,
+import {
+  DEFAULT_DAILY_WORK_SNAPSHOT_CAP,
+  type DailyWorkBranchSummary,
+  type DailyWorkKind,
+  type DailyWorkResponse,
+  type WorkCategory,
+  type WorkFilter,
 } from "@pharmaceylon/shared";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
 import { PrismaService } from "../prisma/prisma.service";
@@ -15,11 +16,12 @@ import { stuckJournalWorkSource } from "../terminals/journal/counter-journal-sta
 import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import {
   assertDailyWorkBranchesScopeEligible,
-  branchTooLowForDailyWorkOverview,
+  branchRoleIncludedInOverview,
   notIncludedBranch,
   resolveBranchScope,
   roleOnBranch,
 } from "./daily-work-branches-scope";
+import { isWorkScopeTruncated, matchesWorkFilter } from "./daily-work-filter";
 import { counterKinds } from "./daily-work-kinds";
 import { sortDailyWorkItems } from "./daily-work-sort";
 import { DailyWorkQueryDto } from "./dto/daily-work-query.dto";
@@ -31,7 +33,6 @@ import {
 } from "../sales/sales-recovery-work-sources";
 
 const PAGE_SIZE = 6;
-const SNAPSHOT_CAP = 10_000;
 
 function emptyWorkCounts(): Record<WorkFilter, number> {
   return { all: 0, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 };
@@ -64,6 +65,8 @@ function earliestDueAt(items: DailyWorkResponse["items"]): string | null {
 /** A read model of real workflows. No independent task-completion state to drift from stock/money. */
 @Injectable()
 export class DailyWorkService {
+  private readonly logger = new Logger(DailyWorkService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
@@ -79,10 +82,12 @@ export class DailyWorkService {
       kinds?: readonly DailyWorkKind[];
       /** Return every row matching the active list filter (for cross-branch merge). */
       snapshot?: boolean;
+      snapshotCap?: number;
     } = {},
   ): Promise<DailyWorkResponse> {
     const pageSize = opts.pageSize ?? query.pageSize ?? PAGE_SIZE;
     const snapshot = opts.snapshot === true;
+    const snapshotCap = opts.snapshotCap ?? DEFAULT_DAILY_WORK_SNAPSHOT_CAP;
     const actor = await this.access.resolve(user, branchId);
     const branch = await this.prisma.branch.findFirst({
       where: { tenantId: user.tenantId, id: branchId },
@@ -418,7 +423,7 @@ export class DailyWorkService {
       filtered AS (SELECT * FROM scoped WHERE ${filter}),
       page AS (SELECT * FROM filtered ORDER BY blocked ASC, overdue DESC, priority, (approval AND NOT blocked) DESC,
         mine DESC NULLS LAST, due_at ASC NULLS LAST, created_at, id
-        LIMIT ${snapshot ? SNAPSHOT_CAP : pageSize} OFFSET ${snapshot ? 0 : (query.page - 1) * pageSize})
+        LIMIT ${snapshot ? snapshotCap : pageSize} OFFSET ${snapshot ? 0 : (query.page - 1) * pageSize})
       SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'id', id, 'kind', kind, 'where', place, 'category', category, 'title', title, 'detail', detail, 'reference', reference, 'status', status,
         'href', href, 'action', CASE WHEN blocked THEN 'View request' WHEN place = 'counter' THEN 'View details' ELSE action END,
@@ -434,6 +439,14 @@ export class DailyWorkService {
         'blocked', count(*) FILTER (WHERE blocked)) FROM scoped) AS counts,
       COALESCE((SELECT jsonb_object_agg(category, n) FROM (SELECT category, count(*)::int n FROM source_scope GROUP BY category) c), '{}'::jsonb) AS categories`);
     const items = result.items.map((item) => enrichCounterExecution(item));
+    const truncated =
+      snapshot &&
+      isWorkScopeTruncated(
+        items.length,
+        result.counts[query.filter],
+        items.length,
+        result.total,
+      );
     return {
       ...result,
       items,
@@ -443,6 +456,7 @@ export class DailyWorkService {
       timezone,
       branchName: branch.name,
       counterLive,
+      ...(truncated ? { truncated: true } : {}),
     };
   }
 
@@ -450,14 +464,17 @@ export class DailyWorkService {
     user: RequestUser,
     activeBranchId: string,
     query: DailyWorkQueryDto,
+    opts: { snapshotCap?: number } = {},
   ): Promise<DailyWorkResponse> {
     assertDailyWorkBranchesScopeEligible(user);
     const pageSize = query.pageSize ?? PAGE_SIZE;
+    const snapshotCap = opts.snapshotCap ?? DEFAULT_DAILY_WORK_SNAPSHOT_CAP;
     const branches = await this.prisma.branch.findMany({
       where: { tenantId: user.tenantId, isActive: true },
-      select: { id: true, name: true },
+      select: { id: true, name: true, timezone: true },
     });
     const branchNames = new Map(branches.map((row) => [row.id, row.name]));
+    const branchTimezones = new Map(branches.map((row) => [row.id, row.timezone]));
     const tenantBranchIds = new Set(branches.map((row) => row.id));
     const { included: scopedIds } = resolveBranchScope(
       user,
@@ -467,7 +484,7 @@ export class DailyWorkService {
 
     const notIncluded = user.branchRoles
       .filter((entry) => tenantBranchIds.has(entry.branchId))
-      .filter((entry) => branchTooLowForDailyWorkOverview(entry.role))
+      .filter((entry) => !branchRoleIncludedInOverview(entry.role))
       .map((entry) =>
         notIncludedBranch(
           entry.branchId,
@@ -481,31 +498,42 @@ export class DailyWorkService {
     let mergedCounts = emptyWorkCounts();
     const mergedCategories: Partial<Record<WorkCategory, number>> = {};
     let latestAsOf = new Date(0).toISOString();
+    const listFilter = query.filter;
 
     for (const branchId of scopedIds) {
       const assignment = roleOnBranch(user, branchId);
-      if (!assignment || branchTooLowForDailyWorkOverview(assignment.role)) {
+      if (!assignment || !branchRoleIncludedInOverview(assignment.role)) {
         continue;
       }
       try {
-        const snapshot = await this.get(user, branchId, query, { snapshot: true });
-        const tagged = snapshot.items.map((item) => ({
+        const snapshot = await this.get(
+          user,
+          branchId,
+          { ...query, filter: "all", page: 1 },
+          { snapshot: true, snapshotCap },
+        );
+        const filtered = snapshot.items.filter((item) => matchesWorkFilter(item, listFilter));
+        const tagged = filtered.map((item) => ({
           ...item,
           branchId,
           branchName: snapshot.branchName,
         }));
-        const dueRows = await this.get(user, branchId, { ...query, filter: "all", page: 1 }, {
-          snapshot: true,
-        });
+        const branchTruncated = isWorkScopeTruncated(
+          filtered.length,
+          snapshot.counts[listFilter],
+          snapshot.items.length,
+          snapshot.counts.all,
+        );
         summaries.push({
           branchId,
           branchName: snapshot.branchName,
           timezone: snapshot.timezone,
           counterLive: snapshot.counterLive,
           counts: snapshot.counts,
-          earliestDueAt: earliestDueAt(dueRows.items),
+          earliestDueAt: earliestDueAt(snapshot.items),
           asOf: snapshot.asOf,
           status: "ok",
+          truncated: branchTruncated,
         });
         mergedItems.push(...tagged);
         mergedCounts = addWorkCounts(mergedCounts, snapshot.counts);
@@ -515,15 +543,20 @@ export class DailyWorkService {
         }
         if (snapshot.asOf > latestAsOf) latestAsOf = snapshot.asOf;
       } catch {
+        this.logger.warn(
+          `Daily work branch snapshot failed tenantId=${user.tenantId} branchId=${branchId}`,
+        );
+        const rawTz = branchTimezones.get(branchId);
         summaries.push({
           branchId,
           branchName: branchNames.get(branchId) ?? "Branch",
-          timezone: "Asia/Colombo",
+          timezone: rawTz ? safeTimeZone(rawTz) : null,
           counterLive: false,
           counts: emptyWorkCounts(),
           earliestDueAt: null,
           asOf: new Date().toISOString(),
           status: "error",
+          truncated: false,
         });
       }
     }
@@ -531,6 +564,9 @@ export class DailyWorkService {
     const sorted = sortDailyWorkItems(mergedItems);
     const offset = (query.page - 1) * pageSize;
     const pageItems = sorted.slice(offset, offset + pageSize);
+    const scopeTruncated =
+      sorted.length < mergedCounts[listFilter] ||
+      summaries.some((row) => row.status === "ok" && row.truncated);
 
     const active = await this.prisma.branch.findFirst({
       where: { tenantId: user.tenantId, id: activeBranchId },
@@ -554,6 +590,7 @@ export class DailyWorkService {
       scope: "branches",
       branches: summaries,
       notIncluded,
+      truncated: scopeTruncated,
     };
   }
 }

@@ -36,7 +36,7 @@ describe("Daily work cross-branch scope", () => {
   async function assignRoles(
     fx: TenantFixture,
     userId: string,
-    assignments: Array<{ branchId: string; role: RoleName }>,
+    assignments: Array<{ branchId: string; role: RoleName; roleId?: string | null }>,
   ) {
     await prisma.userBranchRole.deleteMany({ where: { tenantId: fx.tenantId, userId } });
     await prisma.userBranchRole.createMany({
@@ -45,6 +45,7 @@ describe("Daily work cross-branch scope", () => {
         branchId: row.branchId,
         userId,
         role: row.role,
+        roleId: row.roleId ?? null,
       })),
     });
   }
@@ -83,9 +84,46 @@ describe("Daily work cross-branch scope", () => {
     expect(result.scope).toBe("branches");
     expect(result.counts.all).toBe(2);
     expect(result.items).toHaveLength(2);
+    expect(result.truncated).toBe(false);
     expect(result.items.every((row) => row.branchId && row.branchName)).toBe(true);
     const summaryTotal = result.branches?.reduce((sum, row) => sum + row.counts.all, 0) ?? 0;
     expect(summaryTotal).toBe(2);
+  });
+
+  it("flags truncation when the snapshot cap is below scoped counts", async () => {
+    const fx = await createTenant(prisma, "dw-trunc");
+    await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    await Promise.all([
+      pendingPo(fx, fx.mainBranchId, "CAP-1"),
+      pendingPo(fx, fx.mainBranchId, "CAP-2"),
+      pendingPo(fx, fx.mainBranchId, "CAP-3"),
+    ]);
+    const second = await prisma.branch.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: "CAP2",
+        name: "Cap Two",
+        timezone: "Asia/Colombo",
+      },
+    });
+    await assignRoles(fx, fx.ownerId, [
+      { branchId: fx.mainBranchId, role: RoleName.owner },
+      { branchId: second.id, role: RoleName.owner },
+    ]);
+
+    const result = await workService().getBranchesScope(
+      requestUser(fx, fx.ownerId, [
+        { branchId: fx.mainBranchId, role: RoleName.owner },
+        { branchId: second.id, role: RoleName.owner },
+      ]),
+      fx.mainBranchId,
+      { filter: "all", page: 1, pageSize: 25 },
+      { snapshotCap: 2 },
+    );
+    expect(result.counts.all).toBe(3);
+    expect(result.items).toHaveLength(2);
+    expect(result.truncated).toBe(true);
+    expect(result.branches?.find((b) => b.branchId === fx.mainBranchId)?.truncated).toBe(true);
   });
 
   it("allows a manager on two branches and rejects one-branch managers", async () => {
@@ -115,8 +153,8 @@ describe("Daily work cross-branch scope", () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("rejects pharmacists and lists cashier branches under notIncluded", async () => {
-    const fx = await createTenant(prisma, "dw-pharmacist");
+  it("puts pharmacist and custom roles in notIncluded without their counts", async () => {
+    const fx = await createTenant(prisma, "dw-mix");
     const third = await prisma.branch.create({
       data: {
         tenantId: fx.tenantId,
@@ -125,15 +163,31 @@ describe("Daily work cross-branch scope", () => {
         timezone: "Asia/Colombo",
       },
     });
-    await assignRoles(fx, fx.ownerId, [
-      { branchId: fx.mainBranchId, role: RoleName.owner },
-      { branchId: fx.otherBranchId, role: RoleName.owner },
-      { branchId: third.id, role: RoleName.cashier },
+    const customRole = await prisma.role.create({
+      data: {
+        tenantId: fx.tenantId,
+        name: "Floor lead",
+        key: "floor_lead",
+        isLocked: false,
+      },
+    });
+    const fourth = await prisma.branch.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: "FLOOR",
+        name: "Floor",
+        timezone: "Asia/Colombo",
+      },
+    });
+    await assignRoles(fx, fx.managerId, [
+      { branchId: fx.mainBranchId, role: RoleName.manager },
+      { branchId: third.id, role: RoleName.manager },
+      { branchId: fx.otherBranchId, role: RoleName.pharmacist },
+      { branchId: fourth.id, role: RoleName.custom, roleId: customRole.id },
     ]);
     await pendingPo(fx, fx.mainBranchId, "MAIN-PO");
-    await pendingPo(fx, fx.otherBranchId, "GALLE-PO");
 
-    const pharmacist = await prisma.appUser.create({
+    const pharmacistUser = await prisma.appUser.create({
       data: {
         tenantId: fx.tenantId,
         email: `ph-${fx.tenantId.slice(0, 6)}@it.test`,
@@ -142,34 +196,36 @@ describe("Daily work cross-branch scope", () => {
       },
     });
     await prisma.tenantMembership.create({
-      data: { tenantId: fx.tenantId, userId: pharmacist.id },
+      data: { tenantId: fx.tenantId, userId: pharmacistUser.id },
     });
-    await assignRoles(fx, pharmacist.id, [{ branchId: fx.mainBranchId, role: RoleName.pharmacist }]);
+    await assignRoles(fx, pharmacistUser.id, [{ branchId: fx.mainBranchId, role: RoleName.pharmacist }]);
     await expect(
       workService().getBranchesScope(
-        requestUser(fx, pharmacist.id, [{ branchId: fx.mainBranchId, role: RoleName.pharmacist }]),
+        requestUser(fx, pharmacistUser.id, [{ branchId: fx.mainBranchId, role: RoleName.pharmacist }]),
         fx.mainBranchId,
         { filter: "all", page: 1 },
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
 
-    const ownerView = await workService().getBranchesScope(
-      requestUser(fx, fx.ownerId, [
-        { branchId: fx.mainBranchId, role: RoleName.owner },
-        { branchId: fx.otherBranchId, role: RoleName.owner },
-        { branchId: third.id, role: RoleName.cashier },
+    const managerView = await workService().getBranchesScope(
+      requestUser(fx, fx.managerId, [
+        { branchId: fx.mainBranchId, role: RoleName.manager },
+        { branchId: fx.otherBranchId, role: RoleName.pharmacist },
+        { branchId: third.id, role: RoleName.manager },
+        { branchId: fourth.id, role: RoleName.custom },
       ]),
       fx.mainBranchId,
-      { filter: "all", page: 1 },
+      {
+        filter: "all",
+        page: 1,
+        branchIds: [fx.mainBranchId, fx.otherBranchId, third.id, fourth.id],
+      },
     );
-    expect(ownerView.notIncluded).toEqual([
-      expect.objectContaining({
-        branchId: third.id,
-        role: RoleName.cashier,
-      }),
-    ]);
-    expect(ownerView.items.every((row) => row.branchId !== third.id)).toBe(true);
-    expect(ownerView.counts.all).toBe(2);
+    expect(managerView.notIncluded?.map((row) => row.branchId).sort()).toEqual(
+      [fx.otherBranchId, fourth.id].sort(),
+    );
+    expect(managerView.items.every((row) => row.branchId !== fx.otherBranchId)).toBe(true);
+    expect(managerView.counts.all).toBe(1);
   });
 
   it("ignores foreign branch ids and keeps overdue ordering across branches", async () => {
@@ -197,5 +253,68 @@ describe("Daily work cross-branch scope", () => {
     );
     expect(result.items[0]?.reference).toBe("DUE-FIRST");
     expect(result.items.some((row) => row.branchId === otherTenant.mainBranchId)).toBe(false);
+  });
+
+  it("excludes inactive branches from the active-branch list", async () => {
+    const fx = await createTenant(prisma, "dw-inactive");
+    await assignRoles(fx, fx.ownerId, [
+      { branchId: fx.mainBranchId, role: RoleName.owner },
+      { branchId: fx.otherBranchId, role: RoleName.owner },
+    ]);
+    await pendingPo(fx, fx.mainBranchId, "ACTIVE");
+    await pendingPo(fx, fx.otherBranchId, "INACTIVE");
+    await prisma.branch.update({
+      where: { id: fx.otherBranchId },
+      data: { isActive: false },
+    });
+
+    const result = await workService().getBranchesScope(
+      requestUser(fx, fx.ownerId, [
+        { branchId: fx.mainBranchId, role: RoleName.owner },
+        { branchId: fx.otherBranchId, role: RoleName.owner },
+      ]),
+      fx.mainBranchId,
+      { filter: "all", page: 1 },
+    );
+    expect(result.branches?.map((b) => b.branchId)).toEqual([fx.mainBranchId]);
+    expect(result.counts.all).toBe(1);
+  });
+
+  it("drops a failing branch from totals and marks it error", async () => {
+    const fx = await createTenant(prisma, "dw-fail");
+    await assignRoles(fx, fx.ownerId, [
+      { branchId: fx.mainBranchId, role: RoleName.owner },
+      { branchId: fx.otherBranchId, role: RoleName.owner },
+    ]);
+    await pendingPo(fx, fx.mainBranchId, "MAIN-OK");
+    await pendingPo(fx, fx.otherBranchId, "OTHER-HIDDEN");
+
+    const service = workService();
+    const original = service.get.bind(service);
+    jest.spyOn(service, "get").mockImplementation((user, branchId, query, opts) => {
+      if (branchId === fx.otherBranchId) {
+        return Promise.reject(new Error("simulated branch failure"));
+      }
+      return original(user, branchId, query, opts);
+    });
+
+    const result = await service.getBranchesScope(
+      requestUser(fx, fx.ownerId, [
+        { branchId: fx.mainBranchId, role: RoleName.owner },
+        { branchId: fx.otherBranchId, role: RoleName.owner },
+      ]),
+      fx.mainBranchId,
+      { filter: "all", page: 1 },
+    );
+    jest.restoreAllMocks();
+
+    expect(result.branches).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ branchId: fx.mainBranchId, status: "ok" }),
+        expect.objectContaining({ branchId: fx.otherBranchId, status: "error" }),
+      ]),
+    );
+    expect(result.counts.all).toBe(1);
+    expect(result.items.every((row) => row.branchId !== fx.otherBranchId)).toBe(true);
   });
 });

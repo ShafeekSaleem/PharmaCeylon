@@ -3,9 +3,13 @@ import { RoleName } from "@prisma/client";
 import type { DailyWorkNotIncludedBranch } from "@pharmaceylon/shared";
 import type { BranchRole, RequestUser } from "../security/interfaces/authenticated-request.interface";
 
-/** Branches merged into overview rows and summary totals (spec: e.g. cashier is too low). */
-export function branchTooLowForDailyWorkOverview(role: RoleName): boolean {
-  return role === RoleName.cashier;
+/**
+ * Cross-branch overview merge includes only branches where the user holds owner or manager.
+ * Built-in pharmacist/cashier/inventory_clerk and tenant `custom` roles stay in notIncluded:
+ * they may still use single-branch Daily work, but their queue is not merged here.
+ */
+export function branchRoleIncludedInOverview(role: RoleName): boolean {
+  return role === RoleName.owner || role === RoleName.manager;
 }
 
 export function roleOnBranch(user: RequestUser, branchId: string): BranchRole | undefined {
@@ -20,10 +24,10 @@ export function assertDailyWorkBranchesScopeEligible(user: RequestUser): void {
   if (!isOwner && managerBranches.size < 2) {
     throw new ForbiddenException("Cross-branch daily work is not available for your role");
   }
-  const readable = user.branchRoles.filter(
-    (entry) => !branchTooLowForDailyWorkOverview(entry.role),
+  const overviewBranches = user.branchRoles.filter((entry) =>
+    branchRoleIncludedInOverview(entry.role),
   );
-  if (readable.length < 2) {
+  if (overviewBranches.length < 2) {
     throw new ForbiddenException(
       "Cross-branch daily work needs at least two branches you can read",
     );
@@ -33,16 +37,17 @@ export function assertDailyWorkBranchesScopeEligible(user: RequestUser): void {
 export function notIncludedBranch(
   branchId: string,
   branchName: string,
-  role: RoleName,
+  role: RoleName | string,
 ): DailyWorkNotIncludedBranch {
+  const label = role === RoleName.custom ? "custom" : role;
   return {
     branchId,
     branchName,
-    role,
+    role: label,
     reason:
       role === RoleName.cashier
         ? "Cashiers can use Daily work at one branch; the overview is for owners and managers."
-        : "Your role on this branch cannot read the Daily work overview.",
+        : "Daily work overview includes only branches where you are an owner or manager.",
   };
 }
 
