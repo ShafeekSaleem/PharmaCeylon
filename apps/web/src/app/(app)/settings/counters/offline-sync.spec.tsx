@@ -56,6 +56,8 @@ const counter: TerminalCounterView = {
     lastSeenAt: null,
     appVersion: null,
     hasOpenSession: false,
+    offlineGrantExpiresAt: null,
+    revokedKey: null,
   },
 };
 

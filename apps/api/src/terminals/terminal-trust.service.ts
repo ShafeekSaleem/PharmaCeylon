@@ -1388,7 +1388,7 @@ export class TerminalTrustService {
     branchId: string,
     enrollmentId: string,
     reason: string,
-  ) {
+  ): Promise<boolean> {
     await this.actor(tx, user, branchId, "tenant.management");
     text(reason, 500);
     uuid(enrollmentId);
@@ -1399,7 +1399,8 @@ export class TerminalTrustService {
       where: { tenantId: user.tenantId, branchId, id: enrollmentId },
     });
     if (!enrollment) denied("IDENTITY_MISMATCH");
-    if (enrollment.revokedAt) return;
+    // Already revoked: a resend, nothing new to record or announce.
+    if (enrollment.revokedAt) return false;
     const revoked = await tx.terminalEnrollment.updateMany({
       where: {
         tenantId: user.tenantId,
@@ -1419,6 +1420,23 @@ export class TerminalTrustService {
       },
       data: { closedAt: new Date() },
     });
+    // W6 #68: an offline-counter authorization waiting on this key can never be activated now
+    // (activation needs the exact, active enrollment), so it is withdrawn rather than left showing
+    // "Waiting for activation" for a computer that is gone.
+    const withdrawn = await tx.offlineTerminalAssignmentAuthorization.updateMany({
+      where: {
+        tenantId: user.tenantId,
+        branchId,
+        targetEnrollmentId: enrollmentId,
+        status: "authorized",
+      },
+      data: {
+        status: "revoked",
+        revokedAt: new Date(),
+        revokedByUserId: user.userId,
+        revocationReason: "Target key revoked",
+      },
+    });
     await this.audit.log(
       {
         tenantId: user.tenantId,
@@ -1427,10 +1445,15 @@ export class TerminalTrustService {
         eventName: "terminal.revoked",
         entityName: "terminal_enrollment",
         entityId: enrollmentId,
-        payload: { terminalId: enrollment.terminalId, reason },
+        payload: {
+          terminalId: enrollment.terminalId,
+          reason,
+          ...(withdrawn.count ? { offlineAuthorizationsWithdrawn: withdrawn.count } : {}),
+        },
       },
       tx,
     );
+    return true;
   }
 
   /** Releases the online counter identity for replacement; confers no offline grant/D11 clearance. */

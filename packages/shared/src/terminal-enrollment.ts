@@ -48,6 +48,43 @@ export type TerminalCounterView = Readonly<{
      * the counter couldn't end while offline also counts until it is replaced.
      */
     hasOpenSession: boolean;
+    /**
+     * W6 #68: when the newest offline permission issued to its current key runs out (epoch ms),
+     * past or future; null when it has never been given one.
+     */
+    offlineGrantExpiresAt: number | null;
+    /**
+     * W6 #68 lost-device reporting: the key that was reported lost or revoked, while the computer
+     * has no working key (`enrollmentId` null). Null otherwise.
+     */
+    revokedKey: Readonly<{
+      enrollmentId: string;
+      revokedAt: number;
+      reason: string | null;
+      revokedByName: string | null;
+      /**
+       * Its newest offline permission's end, if that is still ahead: the server can't reach a lost
+       * computer, so it may keep selling offline until then.
+       */
+      offlineGrantExpiresAt: number | null;
+    }> | null;
+  }> | null;
+}>;
+
+/**
+ * W6 #68: GET `/terminals/desktop-release`, the PharmaCeylon POS installer P7 publishes, read from
+ * the server's configuration. `release` is null until one is configured: the web never makes up a
+ * download link.
+ */
+export type DesktopReleaseView = Readonly<{
+  release: Readonly<{
+    version: string;
+    /** HTTPS link to the signed Windows installer. */
+    downloadUrl: string;
+    /** SHA-256 of the installer, lowercase hex, for checking a copy passed around by USB. */
+    sha256: string | null;
+    releaseNotesUrl: string | null;
+    publishedAt: number | null;
   }> | null;
 }>;
 

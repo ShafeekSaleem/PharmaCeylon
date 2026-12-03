@@ -31,6 +31,8 @@ const counter = (
       lastSeenAt: null,
       appVersion: null,
       hasOpenSession: false,
+      offlineGrantExpiresAt: null,
+      revokedKey: null,
     },
     ...over,
   }) as TerminalCounterView;
