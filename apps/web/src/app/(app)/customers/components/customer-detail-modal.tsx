@@ -167,7 +167,7 @@ export function CustomerDetailModal({
                           Recorded by {rx.recordedBy.fullName} · Pharmacist checked by{" "}
                           {rx.checkedBy
                             ? `${rx.checkedBy.fullName} (SLMC ${rx.checkedBy.slmcNumber})`
-                            : "nobody: recorded on the web, with no registration check"}
+                            : "nobody: recorded on the web before registrations were checked there"}
                         </span>
                       </div>
                       <div className={css.historyRight}>

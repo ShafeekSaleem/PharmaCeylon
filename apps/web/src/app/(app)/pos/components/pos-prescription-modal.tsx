@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { DatePicker, Modal, ModalButton, ModalFooter } from "@/components/ui";
 import { IconPlus, IconSearch, IconStethoscope } from "@/components/icons";
-import { createPrescription, searchPrescriptions } from "../services/pos-api";
+import { ApiError } from "@/lib/api-error";
+import { createPrescription, listPrescriptionCosigners, searchPrescriptions } from "../services/pos-api";
+import { PosPharmacistPinModal } from "./pos-pharmacist-pin-modal";
 import type { Customer, Prescription } from "../types";
 import { formatDate } from "../utils";
 import css from "../pos.module.css";
@@ -36,6 +38,8 @@ export function PosPrescriptionModal({
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
+  // #295: the recorder holds no SLMC registration, so a registered pharmacist co-signs.
+  const [cosigning, setCosigning] = useState(false);
   const [form, setForm] = useState({
     patientName: "",
     doctorName: "",
@@ -54,6 +58,7 @@ export function PosPrescriptionModal({
     }
     setQuery("");
     setCreating(false);
+    setCosigning(false);
     setForm({
       patientName: "",
       doctorName: "",
@@ -87,6 +92,20 @@ export function PosPrescriptionModal({
     };
   }, [open, query, onError]);
 
+  async function record(pharmacistApproval?: { approverUserId: string; pin: string }) {
+    const rx = await createPrescription({
+      patientName: form.patientName.trim(),
+      doctorName: form.doctorName.trim(),
+      doctorRegNo: form.doctorRegNo.trim() || undefined,
+      issuedOn: form.issuedOn,
+      validUntil: form.validUntil || undefined,
+      customerId: customer?.id,
+      ...(pharmacistApproval ? { pharmacistApproval } : {}),
+    });
+    onSelect(rx);
+    onClose();
+  }
+
   async function save() {
     if (
       form.patientName.trim().length < 2 ||
@@ -97,26 +116,27 @@ export function PosPrescriptionModal({
     }
     setSaving(true);
     try {
-      const rx = await createPrescription({
-        patientName: form.patientName.trim(),
-        doctorName: form.doctorName.trim(),
-        doctorRegNo: form.doctorRegNo.trim() || undefined,
-        issuedOn: form.issuedOn,
-        validUntil: form.validUntil || undefined,
-        customerId: customer?.id,
-      });
-      onSelect(rx);
-      onClose();
+      await record();
     } catch (e) {
-      onError(
-        e instanceof Error ? e.message : "Could not record the prescription",
-      );
+      if (e instanceof ApiError && e.code === "RECORDER_NOT_QUALIFIED") setCosigning(true);
+      else onError(e instanceof Error ? e.message : "Could not record the prescription");
     } finally {
       setSaving(false);
     }
   }
 
+  async function recordCosigned(approval: { approverUserId: string; pin: string }) {
+    try {
+      await record(approval);
+      setCosigning(false);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Could not record the prescription");
+      throw e; // keeps the PIN dialog open to try again
+    }
+  }
+
   return (
+    <>
     <Modal
       open={open}
       onClose={onClose}
@@ -207,7 +227,8 @@ export function PosPrescriptionModal({
           </label>
           <p className={`${css.fieldHint} ${css.formFull}`}>
             The Rx number is allocated automatically and linked to{" "}
-            {customer ? customer.fullName : "this walk-in sale"}.
+            {customer ? customer.fullName : "this walk-in sale"}. It&apos;s checked against your SLMC
+            registration, or a registered pharmacist&apos;s PIN.
           </p>
         </div>
       ) : (
@@ -286,5 +307,17 @@ export function PosPrescriptionModal({
         </>
       )}
     </Modal>
+    <PosPharmacistPinModal
+      open={open && cosigning}
+      onClose={() => setCosigning(false)}
+      onApprove={recordCosigned}
+      onError={onError}
+      loadApprovers={listPrescriptionCosigners}
+      title="Pharmacist check"
+      description="You have no current SLMC registration here, so a registered pharmacist checks this prescription with their PIN. They're recorded as having checked it."
+      confirmLabel="Check & record"
+      emptyText="No pharmacist at this branch has a current SLMC registration, so nobody can check this prescription. Ask the owner to record or renew registrations."
+    />
+    </>
   );
 }
