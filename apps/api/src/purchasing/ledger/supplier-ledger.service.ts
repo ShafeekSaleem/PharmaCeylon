@@ -19,8 +19,7 @@ import {
   normalizeIdempotencyKey,
 } from "../../common/idempotency.util";
 import { PrismaService } from "../../prisma/prisma.service";
-import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../../tenant/pos-rollout";
-import { denied } from "../../terminals/terminal-wire";
+import { assertLegacyPaymentAllowed } from "./legacy-payment-cutover";
 import {
   AllocationDto,
   ApplyDebitNoteDto,
@@ -940,13 +939,6 @@ export class SupplierLedgerService {
     const paidOn = parseDate(dto.paidOn, "Payment date");
     if (paidOn > new Date())
       throw new BadRequestException("A payment can't be dated in the future");
-    if (dto.method === "cash") {
-      const branch = await this.prisma.branch.findFirst({
-        where: { id: branchId, tenantId },
-        select: POS_ROLLOUT_SELECT,
-      });
-      if (branch && resolvePosRollout(branch).state === "live") denied("TERMINAL_REQUIRED");
-    }
 
     const idemKey = normalizeIdempotencyKey(idempotencyKeyRaw);
     if (idemKey) {
@@ -965,6 +957,9 @@ export class SupplierLedgerService {
 
     try {
       const paymentId = await this.prisma.$transaction(async (tx) => {
+        // #294: at a live branch this route records nothing; cash goes to the counter's cash
+        // payouts and bank, cheque and card to the evidenced route.
+        await assertLegacyPaymentAllowed(tx, tenantId, branchId, dto.method);
         const paymentId = await this.recordPaymentInTransaction(
           tx,
           tenantId,

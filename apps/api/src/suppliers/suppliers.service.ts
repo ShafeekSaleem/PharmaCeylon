@@ -20,6 +20,7 @@ import { refreshInvoiceSettlement } from "../purchasing/ledger/supplier-ledger.s
 import { CreateSupplierDto } from "./dto/create-supplier.dto";
 import { UpdateSupplierDto } from "./dto/update-supplier.dto";
 import { RecordSupplierPaymentDto } from "./dto/record-supplier-payment.dto";
+import { assertLegacyPaymentAllowed } from "../purchasing/ledger/legacy-payment-cutover";
 import { UpsertSupplierPriceDto } from "./dto/supplier-product-price.dto";
 import {
   normalizeUnitsPerPack,
@@ -787,6 +788,8 @@ export class SuppliersService {
           "This invoice changed while you were paying it — refresh to see the new balance",
         );
       }
+      // #294: recorded as "other", so at a live branch it belongs to the counter's cash payouts.
+      await assertLegacyPaymentAllowed(tx, tenantId, locked.branchId, SupplierPaymentMethod.other);
       const balance = locked.totalAmount.minus(locked.paidAmount);
       if (amount.gt(balance)) {
         throw new BadRequestException(`Payment exceeds outstanding balance (${money(balance)})`);
