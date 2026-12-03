@@ -15,3 +15,22 @@ export function checkedByLabel(checkedBy: PrescriptionPeople["checkedBy"]) {
     ? { name: checkedBy.fullName, detail: `SLMC ${checkedBy.slmcNumber}` }
     : { name: "Not checked", detail: "Recorded on the web, with no registration check" };
 }
+
+/** One sale dispensed against a prescription (W5 #67). */
+export type PrescriptionDispensing = {
+  saleId: string;
+  invoiceNo: string;
+  status: string;
+  dispensedAt: string;
+  /** Null for a sale from before dispensers were recorded. */
+  dispensedBy: { id: string; fullName: string; slmcNumber: string | null } | null;
+};
+
+/** The "Dispensed" cell: how many times, and the latest — by whom, under which registration. */
+export function dispensedLabel(count: number, latest: PrescriptionDispensing | undefined) {
+  if (count === 0 || !latest) return { main: "Not yet", detail: null };
+  const by = latest.dispensedBy
+    ? `${latest.dispensedBy.fullName}${latest.dispensedBy.slmcNumber ? ` · SLMC ${latest.dispensedBy.slmcNumber}` : " · no registration recorded"}`
+    : "Dispenser not recorded";
+  return { main: `${count} time${count === 1 ? "" : "s"}`, detail: `Last ${latest.invoiceNo} · ${by}` };
+}

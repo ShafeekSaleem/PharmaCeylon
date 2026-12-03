@@ -1,0 +1,48 @@
+{
+  "route": "GET /api/v1/setup/readiness",
+  "journeyEnabled": true,
+  "readyForSales": true,
+  "completedCount": 5,
+  "totalCount": 5,
+  "percent": 100,
+  "branch": {
+    "desktopPosLive": true,
+    "plannedCounterCount": 2
+  },
+  "desktopSetup": {
+    "enrolledCounters": 1,
+    "staffPrepared": false,
+    "testReceipt": false,
+    "offlineCounterChosen": false
+  },
+  "progressRule": "completedCount/totalCount/percent count required tasks only (optional tasks excluded)",
+  "nextTaskRule": "first incomplete required task that is available; optional tasks are never nextTask",
+  "tasks": [
+    { "key": "business_branch", "optional": false, "complete": true, "href": "/settings/tenant-profile" },
+    { "key": "products", "optional": false, "complete": true, "href": "/products?scope=reference" },
+    { "key": "opening_inventory", "optional": false, "complete": true, "href": "/products/import?mode=stage" },
+    { "key": "sales_settings", "optional": false, "complete": true, "href": "/settings/main?from=get-started" },
+    {
+      "key": "enroll_counter",
+      "title": "Install PharmaCeylon POS and enroll your first counter",
+      "optional": false,
+      "complete": true,
+      "href": "/settings/counters"
+    },
+    {
+      "key": "prepare_staff",
+      "title": "Prepare staff for the counter",
+      "optional": true,
+      "complete": false,
+      "href": "/users"
+    },
+    {
+      "key": "choose_offline_counter",
+      "title": "Choose an offline counter — optional",
+      "optional": true,
+      "complete": false,
+      "href": "/settings/offline-selling"
+    }
+  ],
+  "nextTask": null
+}

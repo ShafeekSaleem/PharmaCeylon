@@ -28,6 +28,11 @@ beforeEach(() => {
           rxNumber: "RX-00041",
           recordedBy: { id: "u-cashier", fullName: "Sachini Rathnayake" },
           checkedBy: { id: "u-pharm", fullName: "Dilshan Wickramasinghe", slmcNumber: "PH-1234" },
+          _count: { sales: 2 },
+          dispensings: [
+            { saleId: "sale-9", invoiceNo: "INV-0009", status: "posted", dispensedAt: "2026-11-05T10:00:00.000Z",
+              dispensedBy: { id: "u-pharm", fullName: "Dilshan Wickramasinghe", slmcNumber: "PH-1234" } },
+          ],
         },
         {
           ...base,
@@ -61,5 +66,24 @@ describe("the prescription register", () => {
     expect(within(web).getByText("Kamal Fernando")).toBeTruthy();
     expect(within(web).getByText("Not checked")).toBeTruthy();
     expect(within(web).getByText(/no registration check/)).toBeTruthy();
+  });
+});
+
+describe("what was dispensed, and where it happens (W5 #67)", () => {
+  it("shows how often each prescription was dispensed, and the latest dispenser with their SLMC number", async () => {
+    render(<PrescriptionsPage />);
+    const row = (await screen.findByText("RX-00041")).closest("tr")!;
+    expect(within(row).getByText("2 times")).toBeInTheDocument();
+    const latest = within(row).getByRole("link", { name: "Last INV-0009 · Dilshan Wickramasinghe · SLMC PH-1234" });
+    expect(latest).toHaveAttribute("href", "/sales/sale-9");
+    const other = screen.getByText("RX-00042").closest("tr")!;
+    expect(within(other).getByText("Not yet")).toBeInTheDocument();
+  });
+
+  it("is read-only, and says recording, checking and dispensing are done at the counter", async () => {
+    render(<PrescriptionsPage />);
+    await screen.findByText("RX-00041");
+    expect(screen.getByText(/Prescriptions are recorded, checked by a registered pharmacist and dispensed at the counter/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /record|add|new|dispense/i })).toBeNull();
   });
 });
