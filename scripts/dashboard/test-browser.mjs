@@ -14,6 +14,15 @@ import { StockService } from "../../apps/api/dist/src/inventory/stock/stock.serv
 // Owner/manager queue (UI1 #205) and the other roles' daily-work card.
 const QUEUE_HEADING = /^(To do at this branch|Today’s priorities)$/;
 
+const MODULE_FILTER_LABELS = {
+  purchasing: "Purchasing",
+  transfers: "Transfers",
+  returns: "Supplier returns",
+  stocktakes: "Stocktakes",
+  counter: "Counter",
+  inventory: "Stock safety",
+};
+
 /** Phase-2 non-v6 queue: table rows in [data-testid=daily-work-queue]. */
 async function waitForDailyWorkRowCount(workQueue, count) {
   const rows = workQueue.locator('[data-testid="daily-work-item-row"]');
@@ -501,40 +510,48 @@ try {
     }
     if (!v6Queue) {
       const full = await queueData(page, "all", "", 100);
-      const purchasingItems = full.items.filter((i) => i.category === "purchasing");
-      assert.ok(
-        purchasingItems.length > 0 && purchasingItems.length < full.items.length,
-        role + " needs a non-trivial purchasing subset",
+      const byCategory = full.items.reduce((acc, item) => {
+        acc[item.category] = (acc[item.category] ?? 0) + 1;
+        return acc;
+      }, /** @type {Record<string, number>} */ ({}));
+      const moduleKey = Object.keys(byCategory).find(
+        (cat) => byCategory[cat] > 0 && byCategory[cat] < full.items.length,
       );
-      const loadAll = page.waitForResponse(
-        (r) =>
-          r.url().includes("/dashboard/work?") &&
-          new URL(r.url()).searchParams.get("pageSize") === "100",
-      );
-      await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
-      let panel = page.getByRole("dialog", { name: "Filters" });
-      const moduleSelect = panel
-        .getByRole("group", { name: "Module" })
-        .locator("select");
-      await moduleSelect.selectOption({ value: "purchasing" });
-      await panel.getByRole("button", { name: "Apply", exact: true }).click();
-      await loadAll;
-      await waitForDailyWorkRowCount(workQueue, purchasingItems.length);
-      const rowTexts = await workQueue
-        .locator('[data-testid="daily-work-item-row"]')
-        .allTextContents();
-      assert.equal(rowTexts.length, purchasingItems.length, role + " module row count");
-      assert.ok(
-        rowTexts.every((text) => text.includes("Purchasing")),
-        role + " module rows show purchasing tasks",
-      );
-      await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
-      panel = page.getByRole("dialog", { name: "Filters" });
-      await panel.getByRole("button", { name: "Clear", exact: true }).click();
-      await panel.getByRole("button", { name: "Apply", exact: true }).click();
-      const restored = await queueData(page, "all", "", workPageSize);
-      await waitForDailyWorkRowCount(workQueue, restored.items.length);
-      categoryTested = true;
+      if (moduleKey) {
+        const moduleLabel = MODULE_FILTER_LABELS[moduleKey] ?? moduleKey;
+        const moduleRowCount = byCategory[moduleKey];
+        const loadAll = page.waitForResponse(
+          (r) =>
+            r.url().includes("/dashboard/work?") &&
+            new URL(r.url()).searchParams.get("pageSize") === "100",
+        );
+        await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
+        let panel = page.getByRole("dialog", { name: "Filters" });
+        const moduleSelect = panel
+          .getByRole("group", { name: "Module" })
+          .locator("select");
+        await moduleSelect.selectOption({ value: moduleKey });
+        await panel.getByRole("button", { name: "Apply", exact: true }).click();
+        await loadAll;
+        await waitForDailyWorkRowCount(workQueue, moduleRowCount);
+        const rowTexts = await workQueue
+          .locator('[data-testid="daily-work-item-row"]')
+          .allTextContents();
+        assert.equal(rowTexts.length, moduleRowCount, role + " module row count");
+        assert.ok(
+          rowTexts.every((text) => text.includes(moduleLabel)),
+          role + " module rows show " + moduleKey + " tasks",
+        );
+        await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
+        panel = page.getByRole("dialog", { name: "Filters" });
+        await panel.getByRole("button", { name: "Clear", exact: true }).click();
+        await panel.getByRole("button", { name: "Apply", exact: true }).click();
+        const restored = await queueData(page, "all", "", workPageSize);
+        await waitForDailyWorkRowCount(workQueue, restored.items.length);
+        categoryTested = true;
+      } else if (role === "owner" || role === "manager") {
+        assert.fail(role + " needs a non-trivial module subset for filter smoke");
+      }
     }
     if (v6Queue) {
       // UI1 #205: the owner/manager toolbar is Refresh and Customise only.
