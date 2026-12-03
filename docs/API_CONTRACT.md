@@ -1570,29 +1570,35 @@ Two read paths per entity, deliberately different, because a counter picker and 
 `DailyWorkItem` from `@pharmaceylon/shared` (`kind`, `where: "web" | "counter"`, `category`,
 `approval`, `blocked`, `overdue`, deep links, optional `counterExecution`). Sources enforce their
 own permissions in the service; the route carries no extra `@RequirePermission`. **`x-branch-id` is
-required** and selects the active branch snapshot (timezone, `branchName`, `counterLive`).
+required** (missing header → **400** `x-branch-id header is required`) and selects the active
+branch snapshot (`timezone`, `branchName`, `counterLive`).
 
 Query: `filter` (`all` | `mine` | `approvals` | `overdue` | `counter` | `blocked`, default `all`),
-optional `kind` (shared `DAILY_WORK_KINDS`), `category`, `q` (≤100 chars; reference and detail
-only), `page` (1–10000, default 1), `pageSize` (1–100, default **6**). Module pending lists narrow
-the same projection — see Sales lifecycle for refund and sales-recovery kinds.
+optional `kind` (shared `DAILY_WORK_KINDS`), `category` (`purchasing` | `transfers` | `returns` |
+`stocktakes` | `counter` | `inventory`), `q` (≤100 chars; reference and detail only), `page` (1–10000,
+default 1), `pageSize` (1–100, default **6**). Module pending lists narrow the same projection — see
+Sales lifecycle for refund and sales-recovery kinds. Sales-recovery kinds
+(`sale_incident.review`, `payment_recovery.review`, `collected_money.review`) are included only
+when the caller has **`tenant.management`** on that branch; `payment_recovery.review` is capped at
+**500** held attempts per branch in the work SQL (same cap as `GET /sales/payment-recovery`).
 
 **Filter facets and `counts`.** Facets are computed on the same snapshot as `items` before paging.
 `counts.all` counts every row in scope; **`counts.blocked`** counts rows the caller cannot approve
 because they raised the document and self-approval is off; **`counts.approvals`** counts rows where
 `approval` is true **and** the row is **not** `blocked` (blocked approval rows stay in `all` and
 `blocked`, not in `approvals`). Other keys: `mine`, `overdue`, `counter` (`where = counter`).
-`filter=blocked` returns only blocked rows. Sales recovery and similar read-only kinds appear
-when the caller holds the underlying permission on the branch.
+`filter=blocked` returns only blocked rows.
 
-**Cross-branch overview (W11 #145 phase 2, PR #290).** `GET /dashboard/work?scope=branches`
-merges owner/manager-visible work across branches. Optional `branchIds`: comma-separated UUID v4
-values, at most **`DAILY_WORK_SCOPE_BRANCH_IDS_MAX` (50)** from `@pharmaceylon/shared`; malformed
-UUIDs or more than 50 ids → **400**. Ids outside the tenant or branches the user has no role on are
-**ignored** (not an error). Omitted `branchIds` means every branch the user may access.
-**`x-branch-id` is still required** — it supplies the response's active-branch `timezone`,
-`branchName` and `counterLive`, not the merge scope. Only **`isActive: true`** tenant branches are
-considered.
+**Cross-branch overview (W11 #145 phase 2, PR #290,
+[merge commit `3afd1aad`](https://github.com/ShafeekSaleem/PharmaCeylon/commit/3afd1aad1216c799484f52bb8895057354b287fe)).**
+`GET /dashboard/work?scope=branches` merges owner/manager-visible work across branches. Only
+`scope=branches` is accepted; any other `scope` value → **400**. Optional `branchIds`:
+comma-separated UUID v4 values (repeated ids in the list are accepted), at most
+**`DAILY_WORK_SCOPE_BRANCH_IDS_MAX` (50)** from `@pharmaceylon/shared`; malformed UUIDs or more than
+50 ids → **400**. Ids outside the tenant or branches the user has no role on are **ignored** (not an
+error). Omitted `branchIds` means every branch the user may access. **`x-branch-id` is still
+required** — it supplies the response's active-branch `timezone`, `branchName` and `counterLive`, not
+the merge scope. Only **`isActive: true`** tenant branches are considered.
 
 | Eligibility | **403** when |
 | --- | --- |
@@ -1600,31 +1606,40 @@ considered.
 | Manager | Fewer than **2 distinct** branches with a **manager** assignment (duplicate manager rows on one branch do not count as two). |
 | Any | Fewer than **two** distinct overview-eligible branches overall. |
 
+Users whose roles are **only** pharmacist, cashier, inventory_clerk, or custom (no owner/manager row
+on **≥ 2** overview-eligible branches) receive **403** — they use single-branch Daily work instead.
+
 **Merge vs `notIncluded`.** Assignments are grouped **per branch**. If the user has **any** owner or
 manager `UserBranchRole` on a branch, that branch is merged (per-branch snapshot, summary row, and
 counts). Otherwise the branch appears **once** in `notIncluded[]`: `{ branchId, branchName, role,
 reason }` with a stable role label (sorted built-in names, or `custom`; multiple low roles collapse
 to one label, e.g. `cashier, pharmacist`). A branch never appears in both `branches[]` and
-`notIncluded`.
+`notIncluded`. **`notIncluded` is not narrowed by `branchIds`** — it lists every low-role branch the
+user can see in the tenant.
 
 **Response (`scope=branches`).** Extends `DailyWorkResponse` with `scope: "branches"`,
-`branches[]`, `notIncluded[]`, optional top-level `truncated`. Merged `items[]` carry **`branchId`**
-and **`branchName`**; paging applies after the cross-branch sort. Top-level `counts` and `categories`
-sum successful branch snapshots. Each **`branches[]`** row: `branchId`, `branchName`, `timezone`,
-`counterLive`, `counts`, `earliestDueAt`, `asOf`, `status: "ok" | "error"`, and per-branch
-`truncated`.
+`branches[]`, `notIncluded[]`, and top-level **`truncated`** (always present, `false` when nothing
+was capped). Merged `items[]` carry **`branchId`** and **`branchName`**. **`total`** is the count of
+merged rows **after** the active `filter` and **before** paging (`page` / `pageSize` slice the sorted
+list). Top-level `counts` and `categories` sum successful branch snapshots. Each **`branches[]`** row:
+`branchId`, `branchName`, `timezone`, `counterLive`, `counts`, `earliestDueAt`, `asOf`,
+`status: "ok" | "error"`, and per-branch `truncated` (`false` when not capped).
 
-**`truncated` vs load errors.** Top-level and per-branch `truncated` are set only when the
-per-branch snapshot cap (`DEFAULT_DAILY_WORK_SNAPSHOT_CAP`, overridable in tests) leaves fewer rows
-loaded than `counts[filter]` for that scope — then **`total` and `items` are a lower bound**, not
-the database total. A branch with **`status: "error"`** (snapshot load failed) is logged with
-`tenantId`, `branchId`, and error **name/stack** (no PII), omitted from merged `items` and merged
-totals, and is **not** truncation. Failed branches still appear in `branches[]` with empty counts.
+**`truncated` vs load errors.** Each branch snapshot loads up to **`DEFAULT_DAILY_WORK_SNAPSHOT_CAP`
+(10,000)** rows on the **unfiltered** branch snapshot (`filter=all`) **before** the overview applies
+the request `filter`. Top-level and per-branch `truncated` become `true` when that cap leaves fewer
+rows loaded than the scope's counts for the active filter — then **`total` can be a lower bound** vs
+`counts[filter]`. A branch with **`status: "error"`** (snapshot load failed) is logged server-side
+(`tenantId`, `branchId`, error name and stack), **never returned** to clients, omitted from merged
+`items` and merged totals, and is **not** truncation. Failed rows still appear in `branches[]` with
+empty counts, **`earliestDueAt: null`**, and **`timezone: null`** when the branch row could not be
+loaded.
 
-**Sort.** Cross-branch `items` use the shared merge ordering: **blocked** first, then **overdue**,
-then `priority`, then approval rows the caller may act on, then `mine`, `dueAt`, `createdAt`, `id`.
-The overview is **read-only** — it deep-links into module screens; it never approves, posts, or
-executes.
+**Sort.** Cross-branch `items` use the shared merge ordering (same tie-breaks as single-branch
+`ORDER BY blocked ASC, overdue DESC, priority, (approval AND NOT blocked) DESC, mine DESC, due_at
+ASC, created_at, id`): **non-blocked first, blocked last**, then **overdue**, then `priority`, then
+approval rows the caller may act on, then `mine`, `dueAt`, `createdAt`, `id`. The overview is
+**read-only** — it deep-links into module screens; it never approves, posts, or executes.
 
 ## Global search
 

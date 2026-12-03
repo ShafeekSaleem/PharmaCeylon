@@ -46,9 +46,27 @@ describe("daily work merge sort", () => {
     expect(sorted[0].id).toBe("po:b");
   });
 
-  it("keeps blocked rows ahead of unblocked rows at the same overdue tier", () => {
-    const blocked = item({ id: "po:1", blocked: true, overdue: true });
-    const overdue = item({ id: "po:2", blocked: false, overdue: true });
-    expect(compareDailyWorkItems(blocked, overdue)).toBeLessThan(0);
+  it("sorts blocked rows after all non-blocked rows across branches", () => {
+    const blockedB = item({ id: "po:blocked-b", branchId: "branch-b", blocked: true, overdue: true });
+    const overdueA = item({
+      id: "po:overdue-a",
+      branchId: "branch-a",
+      blocked: false,
+      overdue: true,
+      dueAt: "2026-12-01T12:00:00.000Z",
+      priority: 0,
+    });
+    const calmB = item({
+      id: "po:calm-b",
+      branchId: "branch-b",
+      blocked: false,
+      overdue: false,
+      dueAt: "2026-12-10T12:00:00.000Z",
+      priority: 2,
+    });
+    const blockedA = item({ id: "po:blocked-a", branchId: "branch-a", blocked: true, overdue: false });
+    const sorted = sortDailyWorkItems([blockedB, calmB, blockedA, overdueA]);
+    expect(sorted.map((row) => row.id)).toEqual(["po:overdue-a", "po:calm-b", "po:blocked-b", "po:blocked-a"]);
+    expect(compareDailyWorkItems(blockedB, overdueA)).toBeGreaterThan(0);
   });
 });
