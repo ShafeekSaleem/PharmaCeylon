@@ -5,11 +5,18 @@ const branchId = "00000000-0000-4000-8000-000000000002";
 const enrollmentId = "00000000-0000-4000-8000-000000000003";
 const now = new Date(Date.UTC(2026, 11, 2, 6, 0));
 
+/** Raw statements the alert ran, in order: the savepoint and how it ended. */
+const savepoints = (tx: ReturnType<typeof setup>["tx"]) =>
+  tx.$executeRaw.mock.calls.map((call: unknown[]) =>
+    (call[0] as string[]).join("?").trim(),
+  );
+
 function setup(
   expiresAt: number | null,
   counter: string | null = "Front counter",
 ) {
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     terminalEnrollment: {
       findFirst: jest.fn().mockResolvedValue({
         terminal: {
@@ -31,34 +38,42 @@ function setup(
       findFirst: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo" }),
     },
   };
-  const prisma = {
-    $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
-  };
   const notifications = { notifyCounterAlert: jest.fn().mockResolvedValue(1) };
   return {
+    tx,
     notifications,
-    alerts: new LostDeviceAlerts(prisma as never, notifications as never),
+    alerts: new LostDeviceAlerts(notifications as never),
   };
 }
 
+const report = (s: ReturnType<typeof setup>, reason = "Lost") =>
+  s.alerts.reported(
+    s.tx as never,
+    tenantId,
+    branchId,
+    enrollmentId,
+    reason,
+    "actor",
+    now,
+  );
+
 describe("LostDeviceAlerts (W6 #68)", () => {
-  it("names the counter and computer, gives the reason, and skips the person who reported it", async () => {
+  it("writes the alert in the revocation's own transaction, behind a savepoint", async () => {
     const s = setup(null);
-    await s.alerts.reported(
-      tenantId,
-      branchId,
-      enrollmentId,
-      "Stolen overnight",
-      "actor",
-      now,
-    );
-    const [t, b, type, input, exclude] =
+    await report(s, "Stolen overnight");
+    const [t, b, type, input, exclude, client] =
       s.notifications.notifyCounterAlert.mock.calls[0];
     expect([t, b, type, exclude]).toEqual([
       tenantId,
       branchId,
       "device_lost",
       "actor",
+    ]);
+    // The same transaction client: it commits with the revocation or not at all.
+    expect(client).toBe(s.tx);
+    expect(savepoints(s.tx)).toEqual([
+      "SAVEPOINT lost_device_alert",
+      "RELEASE SAVEPOINT lost_device_alert",
     ]);
     expect(input).toMatchObject({
       title: "Key revoked on Front counter (FRONT-PC) (reported lost)",
@@ -72,16 +87,9 @@ describe("LostDeviceAlerts (W6 #68)", () => {
   });
 
   it("warns how long a lost offline counter may keep selling, in the branch's time", async () => {
-    // 18:00 Colombo, eight hours after `now` (11:30 Colombo).
+    // 18:00 Colombo, six and a half hours after `now` (11:30 Colombo).
     const s = setup(now.getTime() + 6.5 * 3_600_000);
-    await s.alerts.reported(
-      tenantId,
-      branchId,
-      enrollmentId,
-      "Lost",
-      "actor",
-      now,
-    );
+    await report(s);
     expect(
       s.notifications.notifyCounterAlert.mock.calls[0][3].message,
     ).toContain(
@@ -91,24 +99,19 @@ describe("LostDeviceAlerts (W6 #68)", () => {
 
   it("says nothing about a permission that has already run out", async () => {
     const s = setup(now.getTime() - 1);
-    await s.alerts.reported(
-      tenantId,
-      branchId,
-      enrollmentId,
-      "Lost",
-      "actor",
-      now,
-    );
+    await report(s);
     expect(
       s.notifications.notifyCounterAlert.mock.calls[0][3].message,
     ).not.toMatch(/offline permission/);
   });
 
-  it("never throws: a failed alert leaves the revocation standing", async () => {
+  it("never throws: a failed alert rolls back to its savepoint and the revocation stands", async () => {
     const s = setup(null);
     s.notifications.notifyCounterAlert.mockRejectedValue(new Error("down"));
-    await expect(
-      s.alerts.reported(tenantId, branchId, enrollmentId, "Lost", "actor", now),
-    ).resolves.toBeUndefined();
+    await expect(report(s)).resolves.toBeUndefined();
+    expect(savepoints(s.tx)).toEqual([
+      "SAVEPOINT lost_device_alert",
+      "ROLLBACK TO SAVEPOINT lost_device_alert",
+    ]);
   });
 });

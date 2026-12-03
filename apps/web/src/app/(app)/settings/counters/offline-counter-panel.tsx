@@ -59,12 +59,15 @@ export function OfflineCounterPanel({
   canAuthorize,
   timeZone,
   card = null,
+  cardStaleSince = null,
   onRetry,
   onRevoke,
 }: {
   view: OfflineAssignmentView | null;
   /** W6 #68 Phase C: the nominated counter's state; null while unread or with none nominated. */
   card?: OfflineCounterCardView | null;
+  /** The last good read's time when a later read failed; null while the card is current. */
+  cardStaleSince?: number | null;
   failed: boolean;
   counters: readonly TerminalCounterView[];
   canAuthorize: boolean;
@@ -117,7 +120,11 @@ export function OfflineCounterPanel({
       )}
 
       {nomination && card?.counter?.enrollmentId === nomination.enrollmentId ? (
-        <OfflineCounterDetails card={card.counter} timeZone={timeZone} />
+        <OfflineCounterDetails
+          card={card.counter}
+          timeZone={timeZone}
+          staleSince={cardStaleSince}
+        />
       ) : null}
 
       {waiting ? (
@@ -394,9 +401,11 @@ type CardCounter = NonNullable<OfflineCounterCardView["counter"]>;
 function OfflineCounterDetails({
   card,
   timeZone,
+  staleSince = null,
 }: {
   card: CardCounter;
   timeZone: string;
+  staleSince?: number | null;
 }) {
   const counterName = card.counterLabel ?? card.computerLabel;
   const rows = offlineCounterFacts(card, timeZone);
@@ -439,6 +448,13 @@ function OfflineCounterDetails({
         ))}
       </dl>
       <p className={css.muted}>{healthSource(card, timeZone)}</p>
+      {staleSince !== null ? (
+        // W6 #68 follow-up: a later read failed, so this is older than it looks.
+        <p className={css.muted} role="status">
+          Couldn&apos;t refresh this just now; it shows what was read at{" "}
+          {branchTime(staleSince, timeZone)}. It tries again within a minute.
+        </p>
+      ) : null}
 
       {changed.map((s) => (
         <p key={s.staffUserId} className={css.lostWarning} role="note">

@@ -520,12 +520,26 @@ export class TerminalEnrollmentService {
   ) {
     // Stored, audited and announced as the person wrote it, without stray spaces.
     const why = reason.trim();
-    const revoked = await this.prisma.$transaction((tx) =>
-      this.trust.revokeEnrollment(tx, user, branchId, enrollmentId, why),
-    );
-    // W6 #68: after the commit, and only the first time; never fails the revocation.
-    if (revoked && this.lostAlerts)
-      await this.lostAlerts.reported(user.tenantId, branchId, enrollmentId, why, user.userId);
+    await this.prisma.$transaction(async (tx) => {
+      const revoked = await this.trust.revokeEnrollment(
+        tx,
+        user,
+        branchId,
+        enrollmentId,
+        why,
+      );
+      // W6 #68: the first time only, in the same transaction so it can't be lost; its own
+      // savepoint means a failed alert never fails the revocation.
+      if (revoked && this.lostAlerts)
+        await this.lostAlerts.reported(
+          tx,
+          user.tenantId,
+          branchId,
+          enrollmentId,
+          why,
+          user.userId,
+        );
+    });
   }
 
   async retireTerminal(

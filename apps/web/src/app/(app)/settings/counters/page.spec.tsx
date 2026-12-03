@@ -535,6 +535,40 @@ describe("the offline counter's card (W6 #68 Phase C)", () => {
     expect(screen.queryByLabelText("Offline counter readiness")).toBeNull();
   });
 
+  it("says when a refresh failed and the card shows an earlier read, until one succeeds", async () => {
+    offlineView = nominatedHere;
+    cardView = counterCard();
+    jest.useFakeTimers();
+    try {
+      render(<CountersSettingsPage />);
+      await screen.findByLabelText("Offline counter readiness");
+      expect(screen.queryByText(/Couldn't refresh this just now/)).toBeNull();
+
+      const card = (apiJson as jest.Mock).getMockImplementation()!;
+      (apiJson as jest.Mock).mockImplementation((path: string, init?: RequestInit) =>
+        path === "/terminals/offline-counter" ? Promise.reject(new Error("down")) : card(path, init),
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      // The last good card stays, marked as such.
+      expect(screen.getByLabelText("Offline counter readiness")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /^Couldn't refresh this just now; it shows what was read at \d{2}:\d{2}\. It tries again within a minute\.$/,
+        ),
+      ).toBeInTheDocument();
+
+      (apiJson as jest.Mock).mockImplementation(card);
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(screen.queryByText(/Couldn't refresh this just now/)).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("leaves the details out when the card can't be read, keeping who holds the role", async () => {
     offlineView = nominatedHere;
     (apiJson as jest.Mock).mockImplementation((path: string) => {

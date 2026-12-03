@@ -124,6 +124,11 @@
   "backgroundWorkers": [],
   "rawSqlReview": [
     {
+      "path": "src/terminals/lost-device-alerts.service.ts",
+      "mode": "tenant-filtered-locks-and-savepoints",
+      "reason": "W6 #68: a savepoint around the device_lost alert inside the caller's revocation transaction, so a failed alert rolls back only itself. No data is read or written by the raw statements."
+    },
+    {
       "path": "src/terminals/offline-counter-card.service.ts",
       "mode": "tenant-filtered-read-model",
       "reason": "W6 #68 Phase C offline-counter card: reads the newest offline_authority_issuance grant (ordered by its grant version) for the branch's nominated enrollment, filtered by bound tenant_id, branch_id and enrollment_id, after resolveLive and tenant.management."
