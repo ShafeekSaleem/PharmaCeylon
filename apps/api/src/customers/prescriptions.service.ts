@@ -54,6 +54,9 @@ const PRESCRIPTION_SELECT = {
   ...PRESCRIPTION_PEOPLE_SELECT,
 } satisfies Prisma.PrescriptionSelect;
 
+/** How many of a prescription's dispensings the register lists; `_count.sales` has them all. */
+export const DISPENSINGS_SHOWN = 5;
+
 /** Midnight UTC today — the boundary a prescription lapses on. */
 function startOfUtcToday(): Date {
   const now = new Date();
@@ -162,6 +165,18 @@ export class PrescriptionsService {
         select: {
           ...PRESCRIPTION_SELECT,
           _count: { select: { sales: true } },
+          // W5 #67: a dispensing register says what was dispensed against each prescription, by
+          // whom, and under which SLMC registration. The latest few; the count says how many.
+          sales: {
+            where: { tenantId },
+            select: {
+              id: true, invoiceNo: true, status: true, soldAt: true,
+              dispenser: { select: { id: true, fullName: true } },
+              dispenserRegistration: { select: { slmcNumber: true } },
+            },
+            orderBy: { soldAt: "desc" },
+            take: DISPENSINGS_SHOWN,
+          },
         },
         orderBy: { issuedOn: "desc" },
         skip: (page - 1) * pageSize,
@@ -170,7 +185,25 @@ export class PrescriptionsService {
       this.prisma.prescription.count({ where }),
     ]);
 
-    return { items: items.map(withPrescriptionPeople), total, page, pageSize };
+    return {
+      items: items.map(({ sales, ...row }) => ({
+        ...withPrescriptionPeople(row),
+        dispensings: sales.map((sale) => ({
+          saleId: sale.id,
+          invoiceNo: sale.invoiceNo,
+          status: sale.status,
+          dispensedAt: sale.soldAt.toISOString(),
+          // Null when no one was recorded as dispensing (a sale from before dispensers were kept).
+          dispensedBy: sale.dispenser
+            ? { id: sale.dispenser.id, fullName: sale.dispenser.fullName,
+                slmcNumber: sale.dispenserRegistration?.slmcNumber ?? null }
+            : null,
+        })),
+      })),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async getOne(tenantId: string, branchId: string, id: string) {

@@ -1522,7 +1522,7 @@ Two read paths per entity, deliberately different, because a counter picker and 
 | `GET /customers/:id/profile` | Profile plus purchase and prescription history, and lifetime-value stats. |
 | `PATCH /customers/:id` | Partial update; `customers.manage`. |
 | `GET /prescriptions?q=` | POS picker, branch-scoped, capped at 50. |
-| `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. |
+| `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. Each row carries `_count.sales` and `dispensings`: the latest five sales dispensed against it, newest first, as `{ saleId, invoiceNo, status, dispensedAt, dispensedBy: { id, fullName, slmcNumber } \| null }` (`slmcNumber` null when no registration was checked; W5 #67). |
 | `POST /prescriptions` | Record one presented at the counter; `prescriptions.create`. Classified `clinical`. Also a signed terminal command, which additionally needs the session's pharmacist to hold a current SLMC registration (see "Signed terminal commands"); the desktop uses only that. Unsigned, it is refused with 403 `PRESCRIPTION_AT_COUNTER` at a branch live on PharmaCeylon POS outside a fallback ("Unsigned prescription recording"). Both paths write a `prescription.recorded` audit. A number already used at the branch is 400. |
 
 **Semantics**
