@@ -17,15 +17,22 @@ import {
   applyClientFilters,
   clientFiltersActive,
   EMPTY_CLIENT_FILTERS,
+  pageClientFilteredItems,
   pillToneClass,
   STAGE_LABELS,
   type DailyWorkClientFilters,
   type DailyWorkUrgency,
   URGENCY_LABELS,
 } from "../lib/daily-work-client-filters";
-import { formatWorkDeadline, updatedLabel } from "../lib/daily-work-deadline";
+import {
+  formatInstantInTimezone,
+  formatWorkDeadline,
+  updatedLabel,
+} from "../lib/daily-work-deadline";
 import {
   approvalPermissionKey,
+  BLOCKED_REASON_LABEL,
+  blockedUnblockLabel,
   priorityReason,
   taskStage,
   TASK_STAGE_LABELS,
@@ -137,20 +144,36 @@ export function DailyWorkWorkspace({
     session.clientFilters,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [clientPage, setClientPage] = useState(1);
   const [summaryTableOpen, setSummaryTableOpen] = useState(overview);
   const [drawerItem, setDrawerItem] = useState<DailyWorkItem | null>(null);
   const { setBranchId } = useAuth();
   const posHidden = usePosHidden();
   const { permissionKeys, hasLoadedOnce } = usePermissions();
   const mayManage = permissionKeys.includes("tenant.management");
+  const clientFilterMode = clientFiltersActive(clientFilters);
 
   const work = useDailyWork(
     branchId,
     refreshKey,
     session.filter,
     WORK_PAGE_SIZE,
-    overview ? { scope: "branches", branchIds: clientFilters.branchIds.length ? clientFilters.branchIds : undefined } : undefined,
+    overview
+      ? {
+          scope: "branches",
+          branchIds: clientFilters.branchIds.length
+            ? clientFilters.branchIds
+            : undefined,
+          loadFullPage: clientFilterMode,
+        }
+      : clientFilterMode
+        ? { loadFullPage: clientFilterMode }
+        : undefined,
   );
+
+  useEffect(() => {
+    setClientPage(1);
+  }, [clientFilters, work.filter]);
 
   const data = useMemo(
     () =>
@@ -168,9 +191,8 @@ export function DailyWorkWorkspace({
     writeDailyWorkSession({
       filter: work.filter,
       clientFilters,
-      overview,
     });
-  }, [clientFilters, overview, work.filter]);
+  }, [clientFilters, work.filter]);
 
   const copy = ROLE_COPY[role];
   const headerHref = dashboardHref(copy.href, posHidden);
@@ -181,22 +203,31 @@ export function DailyWorkWorkspace({
     return VIEW_CHIPS.filter((c) => c.key !== "counter");
   }, [data, work.filter]);
 
-  const filteredItems = useMemo(() => {
+  const clientFilteredAll = useMemo(() => {
     if (!data) return [];
     return applyClientFilters(data.items, clientFilters, asOf, timezone);
   }, [asOf, clientFilters, data, timezone]);
 
+  const listItems = useMemo(() => {
+    if (!clientFilterMode) return clientFilteredAll;
+    return pageClientFilteredItems(clientFilteredAll, clientPage, WORK_PAGE_SIZE);
+  }, [clientFilterMode, clientFilteredAll, clientPage]);
+
+  const listTotal = clientFilterMode ? clientFilteredAll.length : (data?.total ?? 0);
+  const listPage = clientFilterMode ? clientPage : work.page;
+  const listPageSize = clientFilterMode ? WORK_PAGE_SIZE : (data?.pageSize ?? WORK_PAGE_SIZE);
+
   const { regularItems, blockedItems } = useMemo(() => {
     if (work.filter === "blocked") {
-      return { regularItems: filteredItems, blockedItems: [] as DailyWorkItem[] };
+      return { regularItems: listItems, blockedItems: [] as DailyWorkItem[] };
     }
     if (work.filter !== "all") {
-      return { regularItems: filteredItems, blockedItems: [] as DailyWorkItem[] };
+      return { regularItems: listItems, blockedItems: [] as DailyWorkItem[] };
     }
-    const blocked = filteredItems.filter((i) => i.blocked);
-    const rest = filteredItems.filter((i) => !i.blocked);
+    const blocked = listItems.filter((i) => i.blocked);
+    const rest = listItems.filter((i) => !i.blocked);
     return { regularItems: rest, blockedItems: blocked };
-  }, [filteredItems, work.filter]);
+  }, [listItems, work.filter]);
 
   const dateLabel = new Date(asOf).toLocaleDateString(DISPLAY_LOCALE, {
     weekday: "short",
@@ -271,11 +302,15 @@ export function DailyWorkWorkspace({
               <strong>{item.branchName}</strong>
             </td>
           ) : null}
-          <td>Your request needs another approver.</td>
-          <td>Another user · returns.approve at {item.branchName ?? activeBranchName}</td>
+          <td>{BLOCKED_REASON_LABEL}</td>
           <td>
-            {formatWorkDeadline(item, timezone, asOf).primary}
-            <span className={css.deadlineSecondary}>Sri Lanka time</span>
+            {blockedUnblockLabel(item, item.branchName ?? activeBranchName)}
+          </td>
+          <td>
+            {formatInstantInTimezone(item.createdAt, timezone).primary}
+            <span className={css.deadlineSecondary}>
+              {formatInstantInTimezone(item.createdAt, timezone).secondary}
+            </span>
           </td>
           <td>{renderAction(item)}</td>
         </>
@@ -545,6 +580,57 @@ export function DailyWorkWorkspace({
 
           {clientFiltersActive(clientFilters) ? (
             <div className={css.filterRow}>
+              {clientFilters.modules.map((m) => (
+                <span key={m} className={css.filterPill}>
+                  Module: {workCategoryLabel(m)}
+                  <button
+                    type="button"
+                    aria-label={`Remove module ${workCategoryLabel(m)}`}
+                    onClick={() =>
+                      setClientFilters((f) => ({
+                        ...f,
+                        modules: f.modules.filter((x) => x !== m),
+                      }))
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {clientFilters.stages.map((stage) => (
+                <span key={stage} className={css.filterPill}>
+                  Stage: {STAGE_LABELS[stage]}
+                  <button
+                    type="button"
+                    aria-label={`Remove stage ${STAGE_LABELS[stage]}`}
+                    onClick={() =>
+                      setClientFilters((f) => ({
+                        ...f,
+                        stages: f.stages.filter((x) => x !== stage),
+                      }))
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {clientFilters.urgencies.map((u) => (
+                <span key={u} className={css.filterPill}>
+                  Urgency: {URGENCY_LABELS[u]}
+                  <button
+                    type="button"
+                    aria-label={`Remove urgency ${URGENCY_LABELS[u]}`}
+                    onClick={() =>
+                      setClientFilters((f) => ({
+                        ...f,
+                        urgencies: f.urgencies.filter((x) => x !== u),
+                      }))
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
               {clientFilters.branchIds.map((id) => {
                 const name =
                   branchSummaries.find((b) => b.branchId === id)?.branchName ?? id;
@@ -689,7 +775,9 @@ export function DailyWorkWorkspace({
                               ? "counter"
                               : work.filter === "approvals"
                                 ? "decision"
-                                : "default",
+                                : work.filter === "blocked"
+                                  ? "blocked"
+                                  : "default",
                           )}
                         </tr>
                       ))}
@@ -710,7 +798,7 @@ export function DailyWorkWorkspace({
                             className={css.blockedRow}
                             data-testid="daily-work-item-row"
                           >
-                            {rowCells(item, "default")}
+                            {rowCells(item, "blocked")}
                           </tr>
                         ))}
                       </tbody>
@@ -723,21 +811,29 @@ export function DailyWorkWorkspace({
                   {work.loading
                     ? "Updating…"
                     : overview
-                      ? `${data.total ? (data.page - 1) * data.pageSize + 1 : 0}–${Math.min(data.page * data.pageSize, data.total)} of ${data.total} tasks · merged from ${branchSummaries.length || "all"} branches`
-                      : `${data.total ? (data.page - 1) * data.pageSize + 1 : 0}–${Math.min(data.page * data.pageSize, data.total)} of ${data.total} tasks`}
+                      ? `${listTotal ? (listPage - 1) * listPageSize + 1 : 0}–${Math.min(listPage * listPageSize, listTotal)} of ${listTotal} tasks · merged from ${branchSummaries.length || "all"} branches`
+                      : `${listTotal ? (listPage - 1) * listPageSize + 1 : 0}–${Math.min(listPage * listPageSize, listTotal)} of ${listTotal} tasks`}
                 </span>
                 <div>
                   <button
                     type="button"
-                    disabled={work.loading || data.page <= 1}
-                    onClick={() => work.setPage(data.page - 1)}
+                    disabled={work.loading || listPage <= 1}
+                    onClick={() =>
+                      clientFilterMode
+                        ? setClientPage(listPage - 1)
+                        : work.setPage(listPage - 1)
+                    }
                   >
                     Previous
                   </button>
                   <button
                     type="button"
-                    disabled={work.loading || data.page * data.pageSize >= data.total}
-                    onClick={() => work.setPage(data.page + 1)}
+                    disabled={work.loading || listPage * listPageSize >= listTotal}
+                    onClick={() =>
+                      clientFilterMode
+                        ? setClientPage(listPage + 1)
+                        : work.setPage(listPage + 1)
+                    }
                   >
                     Next
                   </button>
@@ -903,13 +999,12 @@ function FiltersPanel({
           multiple
           value={clientFilters.modules}
           onChange={(e) => {
-            const selected = Array.from(e.target.selectedOptions).map(
-              (o) => o.value as WorkCategory,
-            );
+            const selected = Array.from(e.target.selectedOptions)
+              .map((o) => o.value as WorkCategory)
+              .filter(Boolean);
             onChange({ ...clientFilters, modules: selected });
           }}
         >
-          <option value="">All modules</option>
           {MODULE_OPTIONS.map((m) => (
             <option key={m} value={m}>
               {workCategoryLabel(m)}

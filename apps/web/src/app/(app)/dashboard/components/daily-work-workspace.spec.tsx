@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { DailyWorkItem, DailyWorkResponse } from "@pharmaceylon/shared";
 import { DailyWorkWorkspace } from "./daily-work-workspace";
 import { useDailyWork } from "../hooks/use-daily-work";
@@ -63,6 +63,7 @@ const response: DailyWorkResponse = {
 };
 
 beforeEach(() => {
+  sessionStorage.clear();
   mockedWork.mockReturnValue({
     data: response,
     error: null,
@@ -88,6 +89,32 @@ it("renders six view chips including blocked counts", () => {
   );
   expect(screen.getByRole("button", { name: /Blocked/ })).toHaveTextContent("1");
   expect(screen.getByRole("button", { name: /All work/ })).toHaveTextContent("2");
+});
+
+it("renders blocked filter rows with self-approval copy and permission key", () => {
+  mockedWork.mockReturnValue({
+    data: { ...response, items: [blocked], total: 1 },
+    error: null,
+    loading: false,
+    page: 1,
+    filter: "blocked",
+    category: "",
+    reload: jest.fn(),
+    setPage: jest.fn(),
+    selectFilter: jest.fn(),
+    selectCategory: jest.fn(),
+  });
+  render(
+    <DailyWorkWorkspace
+      role="manager"
+      branchId="b1"
+      refreshKey={null}
+      overview={false}
+    />,
+  );
+  expect(screen.getByText("Your request needs another approver.")).toBeInTheDocument();
+  expect(screen.getByText(/returns\.approve at Kandy/)).toBeInTheDocument();
+  expect(screen.queryByRole("columnheader", { name: "Owner" })).not.toBeInTheDocument();
 });
 
 it("shows blocked work in its own section inside All work", () => {
@@ -127,6 +154,46 @@ it("shows the truncated banner when the overview response is capped", () => {
   expect(
     screen.getByText(/More work exists than this page can list/i),
   ).toBeInTheDocument();
+});
+
+it("client module filter leaves no rows when nothing matches the selection", () => {
+  const mixed: DailyWorkResponse = {
+    ...response,
+    items: [ready],
+    total: 1,
+    counts: { ...response.counts, all: 1, blocked: 0 },
+  };
+  mockedWork.mockReturnValue({
+    data: mixed,
+    error: null,
+    loading: false,
+    page: 1,
+    filter: "all",
+    category: "",
+    reload: jest.fn(),
+    setPage: jest.fn(),
+    selectFilter: jest.fn(),
+    selectCategory: jest.fn(),
+  });
+  render(
+    <DailyWorkWorkspace
+      role="manager"
+      branchId="b1"
+      refreshKey={null}
+      overview={false}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  const panel = screen.getByRole("dialog", { name: "Filters" });
+  const moduleSelect = within(panel)
+    .getByRole("group", { name: "Module" })
+    .querySelector("select")!;
+  for (const option of Array.from(moduleSelect.options)) {
+    option.selected = option.value === "counter";
+  }
+  fireEvent.change(moduleSelect);
+  fireEvent.click(within(panel).getByRole("button", { name: "Apply" }));
+  expect(screen.getByText("No work matches this view")).toBeInTheDocument();
 });
 
 it("offers Switch to branch in overview mode", () => {

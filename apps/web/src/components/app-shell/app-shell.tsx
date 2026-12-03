@@ -835,35 +835,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         Loading...
                       </div>
                     )}
-                    <div className={styles.branchDropSection}>
-                      Active branch · where you act
-                    </div>
                     {branches.map((b) => (
-                      <div
+                      <button
                         key={b.id}
+                        type="button"
                         className={`${styles.branchDropItem}${b.id === branchId ? ` ${styles.branchDropItemActive}` : ""}`}
+                        aria-current={b.id === branchId ? "true" : undefined}
+                        onClick={() => switchActiveBranch(b.id)}
                       >
-                        <span className={styles.branchDropRow}>
-                          <button
-                            type="button"
-                            className={styles.branchDropLabel}
-                            aria-current={b.id === branchId ? "true" : undefined}
-                            onClick={() => switchActiveBranch(b.id)}
-                          >
-                            {b.name}
-                          </button>
-                          {b.id === branchId ? (
-                            <span>Acting here</span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => switchActiveBranch(b.id)}
-                            >
-                              Switch
-                            </button>
-                          )}
-                        </span>
-                      </div>
+                        {b.name}
+                      </button>
                     ))}
                     {branchesOverviewEligible ? (
                       <>
@@ -877,9 +858,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           onClick={() => goToDailyWork("branches")}
                         >
                           My branches
-                          <span className={styles.branchDropHint} style={{ margin: 0 }}>
-                            {branches.length} branches
-                          </span>
                         </button>
                         <p className={styles.branchDropHint}>
                           Read-only overview. You still act at {branchName}. Click a branch to

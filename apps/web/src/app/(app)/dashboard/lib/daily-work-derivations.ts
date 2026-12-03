@@ -168,6 +168,16 @@ export const TASK_STAGE_LABELS: Record<TaskStage, string> = {
 };
 
 /** Permission key shown in Needs my decision view (matches API actor checks). */
+/** Self-approval blocked rows: who may approve at the branch (W11 blocked view). */
+export function blockedUnblockLabel(
+  item: DailyWorkItem,
+  branchLabel: string,
+): string {
+  return `Another user · ${approvalPermissionKey(item.kind)} at ${branchLabel}`;
+}
+
+export const BLOCKED_REASON_LABEL = "Your request needs another approver.";
+
 export function approvalPermissionKey(kind: DailyWorkItem["kind"]): string {
   if (kind.startsWith("purchase") || kind.startsWith("held_delivery") || kind.startsWith("prepared_receipt")) {
     return "purchasing.approve";

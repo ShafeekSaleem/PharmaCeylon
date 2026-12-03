@@ -6,7 +6,6 @@ const KEY = "pharmaceylon-daily-work-session";
 export type DailyWorkSession = {
   filter: WorkFilter;
   clientFilters: DailyWorkClientFilters;
-  overview: boolean;
 };
 
 const DEFAULT: DailyWorkSession = {
@@ -17,7 +16,6 @@ const DEFAULT: DailyWorkSession = {
     stages: [],
     urgencies: [],
   },
-  overview: false,
 };
 
 export function readDailyWorkSession(): DailyWorkSession {
@@ -34,7 +32,6 @@ export function readDailyWorkSession(): DailyWorkSession {
         stages: parsed.clientFilters?.stages ?? [],
         urgencies: parsed.clientFilters?.urgencies ?? [],
       },
-      overview: parsed.overview ?? false,
     };
   } catch {
     return DEFAULT;

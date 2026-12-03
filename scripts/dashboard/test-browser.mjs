@@ -500,19 +500,33 @@ try {
       }
     }
     if (!v6Queue) {
-      const baseline = await queueData(page, "all", "", workPageSize);
+      const full = await queueData(page, "all", "", 100);
+      const purchasingItems = full.items.filter((i) => i.category === "purchasing");
+      assert.ok(
+        purchasingItems.length > 0 && purchasingItems.length < full.items.length,
+        role + " needs a non-trivial purchasing subset",
+      );
+      const loadAll = page.waitForResponse(
+        (r) =>
+          r.url().includes("/dashboard/work?") &&
+          new URL(r.url()).searchParams.get("pageSize") === "100",
+      );
       await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
       let panel = page.getByRole("dialog", { name: "Filters" });
       const moduleSelect = panel
         .getByRole("group", { name: "Module" })
         .locator("select");
-      await moduleSelect.selectOption({ value: "counter" });
+      await moduleSelect.selectOption({ value: "purchasing" });
       await panel.getByRole("button", { name: "Apply", exact: true }).click();
-      const counterOnPage = baseline.items.filter((i) => i.category === "counter");
-      await waitForDailyWorkRowCount(workQueue, counterOnPage.length);
+      await loadAll;
+      await waitForDailyWorkRowCount(workQueue, purchasingItems.length);
+      const rowTexts = await workQueue
+        .locator('[data-testid="daily-work-item-row"]')
+        .allTextContents();
+      assert.equal(rowTexts.length, purchasingItems.length, role + " module row count");
       assert.ok(
-        counterOnPage.every((i) => i.category === "counter"),
-        role + " counter module filter",
+        rowTexts.every((text) => text.includes("Purchasing")),
+        role + " module rows show purchasing tasks",
       );
       await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
       panel = page.getByRole("dialog", { name: "Filters" });
@@ -534,6 +548,24 @@ try {
       );
     }
     if (role === "owner") {
+      await page.goto("http://localhost:3000/dashboard?work=branches");
+      const scopeLoad = page.waitForResponse((r) =>
+        r.url().includes("/dashboard/work?") &&
+        new URL(r.url()).searchParams.get("scope") === "branches",
+      );
+      await page
+        .getByRole("heading", { name: "Keep your business moving" })
+        .waitFor({ timeout: 30000 });
+      assert.equal((await (await scopeLoad).json()).scope, "branches");
+      await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+      await page.waitForURL((url) => !url.search.includes("work=branches"));
+      await page
+        .getByRole("heading", { name: /To do at this branch/ })
+        .waitFor({ timeout: 15000 });
+      await page.goto("http://localhost:3000/dashboard?work=branches");
+      await page
+        .getByRole("heading", { name: "Keep your business moving" })
+        .waitFor({ timeout: 15000 });
       // The top-bar switch (#227) is named "Branch: <name>. Switch branch";
       // its menu items are the bare branch names.
       await page
@@ -550,6 +582,10 @@ try {
       await page
         .getByRole("button", { name: "Kandy Central", exact: true })
         .click();
+      assert.ok(
+        !page.url().includes("work=branches"),
+        "branch pick returns to active-branch daily work",
+      );
       const otherWork = await (await changed).json();
       assert.deepEqual(
         otherWork.items.map((i) => i.reference),

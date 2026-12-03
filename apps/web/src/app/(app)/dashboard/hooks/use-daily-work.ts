@@ -12,6 +12,8 @@ import { WORK_PAGE_SIZE } from "../lib/fixed-layout";
 export type UseDailyWorkOptions = {
   scope?: "branches";
   branchIds?: string[];
+  /** Load one large server page (for client-side filter + paging). */
+  loadFullPage?: boolean;
 };
 
 export function useDailyWork(
@@ -63,10 +65,12 @@ export function useDailyWork(
     }
     setLoading(true);
     setError(null);
+    const requestPage = options?.loadFullPage ? 1 : page;
+    const requestSize = options?.loadFullPage ? Math.max(pageSize, 100) : pageSize;
     const params = new URLSearchParams({
       filter,
-      page: String(page),
-      pageSize: String(pageSize),
+      page: String(requestPage),
+      pageSize: String(requestSize),
     });
     if (category) params.set("category", category);
     if (options?.scope === "branches") {
@@ -111,6 +115,7 @@ export function useDailyWork(
     refreshKey,
     options?.scope,
     options?.branchIds?.join(","),
+    options?.loadFullPage,
   ]);
 
   return {

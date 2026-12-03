@@ -43,6 +43,16 @@ function urgencyForItem(
   return "later";
 }
 
+/** Slice a filtered list for client-side paging. */
+export function pageClientFilteredItems(
+  items: DailyWorkItem[],
+  page: number,
+  pageSize: number,
+): DailyWorkItem[] {
+  const start = Math.max(0, (page - 1) * pageSize);
+  return items.slice(start, start + pageSize);
+}
+
 export function applyClientFilters(
   items: DailyWorkItem[],
   filters: DailyWorkClientFilters,

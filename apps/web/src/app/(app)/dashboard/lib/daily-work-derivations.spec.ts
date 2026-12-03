@@ -1,5 +1,10 @@
 import type { DailyWorkItem } from "@pharmaceylon/shared";
-import { priorityReason, taskStage } from "./daily-work-derivations";
+import {
+  blockedUnblockLabel,
+  BLOCKED_REASON_LABEL,
+  priorityReason,
+  taskStage,
+} from "./daily-work-derivations";
 import { formatWorkDeadline as deadlineFmt } from "./daily-work-deadline";
 
 const base: DailyWorkItem = {
@@ -28,6 +33,22 @@ describe("daily work derivations", () => {
     const formatted = deadlineFmt(base, "Asia/Colombo", "2026-12-02T12:00:00Z");
     expect(formatted.primary).toContain("end of day");
     expect(formatted.secondary).toBe("Sri Lanka time");
+  });
+
+  it("builds who-can-unblock copy from approval permission key", () => {
+    expect(BLOCKED_REASON_LABEL).toBe("Your request needs another approver.");
+    expect(
+      blockedUnblockLabel(
+        { ...base, kind: "goods_return.approve", blocked: true },
+        "Colombo",
+      ),
+    ).toBe("Another user · returns.approve at Colombo");
+    expect(
+      blockedUnblockLabel(
+        { ...base, kind: "purchase_order.approve", blocked: true },
+        "Kandy",
+      ),
+    ).toBe("Another user · purchasing.approve at Kandy");
   });
 
   it("derives approver needed for blocked rows", () => {
