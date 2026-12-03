@@ -431,10 +431,8 @@ export function DailyWorkWorkspace({
 
   const viewBanner = useMemo(() => {
     if (work.filter === "approvals" && overview) {
-      return "5 decisions you can make. You can decide at Kandy now. At the other branches you can read them; switch branch to decide. Self-approval blockers are under Blocked.".replace(
-        "Kandy",
-        activeBranchName,
-      );
+      const n = data?.counts.approvals ?? 0;
+      return `${n} decision${n === 1 ? "" : "s"} you can make. You can decide at ${activeBranchName} now. At the other branches you can read them; switch branch to decide. Self-approval blockers are under Blocked.`;
     }
     if (work.filter === "mine") {
       return "Work you own or drafted. Team assignment comes later, so this view does not list work owned by a team label.";
