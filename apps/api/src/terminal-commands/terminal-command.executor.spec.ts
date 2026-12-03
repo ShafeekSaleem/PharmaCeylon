@@ -393,6 +393,7 @@ describe("SignedOperations body parsers", () => {
   it("lists exactly the v1 physical operations", () => {
     expect(ops.operations().sort()).toEqual([
       "POST /api/v1/inventory/adjustments",
+      "POST /api/v1/inventory/batches/:id/confirm-expiry",
       "POST /api/v1/inventory/batches/:id/quarantine",
       "POST /api/v1/inventory/batches/:id/release-quarantine",
       "POST /api/v1/inventory/held-adjustments/:id/post",

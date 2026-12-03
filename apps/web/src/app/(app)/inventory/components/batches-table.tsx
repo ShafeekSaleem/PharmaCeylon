@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { IconAlertTriangle, IconCalendar, IconPackage } from "@/components/icons";
 import { Alert } from "@/components/alert";
 import {
+  CounterHandoff,
   DataTable,
   FormField,
   Modal,
@@ -14,6 +15,7 @@ import {
   type RowMenuAction,
 } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
+import { useBranchRollout } from "@/lib/branch-rollout";
 import { PRODUCT_PLACEHOLDER_SRC } from "@/lib/product-placeholder";
 import { PAGE_SIZE } from "../constants";
 import type { InventoryAccess } from "../hooks/use-inventory-access";
@@ -103,6 +105,10 @@ export function BatchesTable({
 }: BatchesTableProps) {
   const router = useRouter();
   const [expiryBatch, setExpiryBatch] = useState<BatchRow | null>(null);
+  // W5 #67: confirming an expiry is counter work. The web does it only before go-live and during
+  // an owner's fallback; elsewhere the same entry opens the counter hand-off.
+  const { rollout } = useBranchRollout();
+  const webMayConfirm = rollout?.state === "not_live" || rollout?.state === "fallback";
   const [expiryDate, setExpiryDate] = useState("");
   const [expiryError, setExpiryError] = useState<string | null>(null);
   const [expiryBusy, setExpiryBusy] = useState(false);
@@ -341,6 +347,10 @@ export function BatchesTable({
         size="sm"
         description={`${expiryBatch?.product.name ?? ""} · ${expiryBatch?.batchNo ?? ""}`}
       >
+        {!webMayConfirm ? (
+          <CounterHandoff variant="counter_only" branchName="this branch" action="Confirm the expiry date"
+            whoCan={["Inventory clerk", "Pharmacist", "Manager"]} />
+        ) : (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -364,6 +374,7 @@ export function BatchesTable({
             {expiryBusy ? "Saving…" : "Confirm expiry"}
           </button>
         </form>
+        )}
       </Modal>
       <QuarantineDialog target={quarantineTarget} onClose={() => setQuarantineTarget(null)} />
       <ReleaseDialog target={releaseTarget} onClose={() => setReleaseTarget(null)} />

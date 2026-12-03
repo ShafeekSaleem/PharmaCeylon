@@ -38,6 +38,7 @@ import {
 } from "./stock-model";
 import ui from "./ui.module.css";
 import { cx } from "./useAction";
+import { ConfirmExpirySheet } from "./ConfirmExpirySheet";
 import { StockQuarantineSheet } from "./StockQuarantineSheet";
 import { WriteOffLimitSheet } from "./WriteOffLimitSheet";
 import { P6_EXPIRY_REVIEW_OPENS_QUARANTINE_SHEET } from "./p6-config";
@@ -66,7 +67,8 @@ const SEARCH_DELAY_MS = 200;
 type Dialog =
   | { mode: "write-off" | "adjust"; batch: StockBatch }
   | { mode: "quarantine" | "release"; batch: StockBatch; fromExpiryReview?: boolean }
-  | { mode: "write-off-limit"; batch: StockBatch; qty: number };
+  | { mode: "write-off-limit"; batch: StockBatch; qty: number }
+  | { mode: "confirm-expiry"; batch: StockBatch };
 
 /**
  * The write-off and adjust form, over the page. Both post a direct adjustment through the signed
@@ -1011,6 +1013,19 @@ export function Stock({
                       Release
                     </button>
                   )}
+                {selected && selected.needsExpiryReview && (
+                  <button
+                    type="button"
+                    className={cx(ui.btn, ui.primary, ui.lg)}
+                    onClick={() => {
+                      setNotice(null);
+                      setDialog({ mode: "confirm-expiry", batch: selected });
+                    }}
+                  >
+                    <Icon name="calendar" />
+                    Confirm expiry date
+                  </button>
+                )}
                 {selected && batchStatus(selected, false).action === "quarantine" && (
                   <button
                     type="button"
@@ -1075,6 +1090,21 @@ export function Stock({
           onDone={(message) => {
             setDialog(null);
             setNotice(message);
+            loadProduct(product.product.productId);
+            loadAttention();
+          }}
+        />
+      )}
+      {dialog && product && dialog.mode === "confirm-expiry" && (
+        <ConfirmExpirySheet
+          product={product}
+          batch={dialog.batch}
+          online={online}
+          onClose={() => setDialog(null)}
+          onDone={(message) => {
+            setDialog(null);
+            setNotice(message);
+            onCommandSent?.();
             loadProduct(product.product.productId);
             loadAttention();
           }}

@@ -141,6 +141,13 @@ function quarantineBody(raw: unknown): QuarantineBody {
   if (body.reasonCode === "other" && (body.reason === null || trimmed(body.reason, 512).length === 0)) invalid();
   return body as QuarantineBody;
 }
+type ConfirmExpiryBody = SignedOperationBody["POST /api/v1/inventory/batches/:id/confirm-expiry"];
+function confirmExpiryBody(raw: unknown): ConfirmExpiryBody {
+  const body = object(raw, ["batchId", "expiryDate"]);
+  uuid(body.batchId);
+  if (typeof body.expiryDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.expiryDate)) invalid();
+  return body as ConfirmExpiryBody;
+}
 function releaseBody(raw: unknown): ReleaseBody {
   const body = object(raw, ["batchId", "qty", "reason"]);
   uuid(body.batchId);
@@ -415,6 +422,30 @@ export class SignedOperations {
               productId: released.productId,
               qty: released.qty,
               stockReferenceId: released.referenceId,
+            },
+          };
+        },
+      },
+      // W5 #67: confirming an imported batch's real expiry date is counter work, like the other
+      // batch changes here. No approval; the same date again is `already_applied`.
+      "POST /api/v1/inventory/batches/:id/confirm-expiry": {
+        descriptor: {
+          method: "POST",
+          routeTemplate: "/api/v1/inventory/batches/:id/confirm-expiry",
+          permission: "inventory.manage",
+          parseBody: confirmExpiryBody,
+        },
+        async execute(tx, user, branchId, body, context) {
+          const confirmed = await inventory.confirmBatchExpiryInTransaction(
+            tx, user.tenantId, branchId, user.userId, body.batchId, body.expiryDate, context.command,
+          );
+          return {
+            result: {
+              type: "batch.expiry_confirmed",
+              batchId: body.batchId,
+              productId: confirmed.productId,
+              expiryDate: body.expiryDate,
+              effect: confirmed.applied ? "applied" : "already_applied",
             },
           };
         },

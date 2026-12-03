@@ -407,3 +407,29 @@ describe("stock actions", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+describe("confirming an imported batch's expiry date (W5 #67)", () => {
+  const placeholder = batch("8001", { expiryDate: "2099-12-31", daysToExpiry: 26000, needsExpiryReview: true, onHand: 20, available: 0 });
+
+  it("offers it on a batch awaiting review, and sends the batch and the date as one signed command", async () => {
+    pos.productStock!.mockImplementation(async () => ({ ok: true, value: { ...augmentin, batches: [...augmentin.batches, placeholder] } }));
+    pos.confirmBatchExpiry = jest.fn(async () => ({ ok: true, value: { expiryDate: "2027-09-30", alreadyApplied: false } }));
+    const sent = await renderStock();
+    // Not offered on a batch with a real date.
+    fireEvent.click(batchRow("AUG-7520"));
+    expect(screen.queryByRole("button", { name: /Confirm expiry date/ })).toBeNull();
+    fireEvent.click(batchRow("AUG-8001"));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm expiry date/ }));
+    const dialog = screen.getByRole("dialog", { name: "Confirm expiry date" });
+    const confirm = within(dialog).getByRole("button", { name: /Confirm expiry/ }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Expiry date"), { target: { value: "2027-09-30" } });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await settle();
+    expect(pos.confirmBatchExpiry).toHaveBeenCalledWith({ batchId: placeholder.batchId, expiryDate: "2027-09-30" });
+    expect(sent).toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Confirmed expiry 2027-09-30 for batch AUG-8001. It can be sold.")).toBeTruthy();
+  });
+});

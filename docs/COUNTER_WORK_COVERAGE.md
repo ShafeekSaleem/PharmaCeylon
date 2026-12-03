@@ -42,6 +42,7 @@ These use signed commands but are not web-approved queue rows on this endpoint:
 | Import undo | — | `POST …/import/:importId/undo-stock` | `import_undo` | Not a counter-work list kind; listed by `GET /counter-work/imports` (P6 decision 5). Desktop: the Imports filter in Counter work |
 | Open, count and submit a stocktake (W5 #67, D-W3) | — | `POST …/stocktakes/:id/start`, `…/submit`, `…/complete` (legacy) | `stocktake` | Not a counter-work list kind: the counter reads `GET /stocktakes` and enters lines with `PATCH /stocktakes/:id/lines` (attributed draft entry). Desktop: the Counts filter in Counter work |
 | Quarantine / release | `batch.expiry_review` (daily work) | `POST …/batches/:id/quarantine`, `release-quarantine` | `quarantine`, `release_quarantine` | #173 contract; daily work browser route unchanged |
+| Confirm an imported batch's expiry (W5 #67) | — | `POST …/batches/:id/confirm-expiry` | `stock` (confirm expiry) | Desktop: "Confirm expiry date" on the Stock page for a batch awaiting review; the web hands it off at live branches |
 | Direct adjustment / write-off | — | `POST …/inventory/adjustments` | Stock (ad hoc) | Held over-limit uses `held_adjustment` row above |
 
 ## Surfaces
