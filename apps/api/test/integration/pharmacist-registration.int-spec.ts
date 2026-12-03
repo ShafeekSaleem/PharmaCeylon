@@ -683,6 +683,14 @@ describe("the browser prescription route (#295)", () => {
     await rollout("live");
     const before = await recorded();
     await expect(create()).rejects.toMatchObject({ status: 403, response: { code: "PRESCRIPTION_AT_COUNTER" } });
+    // A wrong PIN sent to a live branch is refused before it is tried, so it costs no attempt.
+    const attempts = () =>
+      prisma.appUser.findUniqueOrThrow({ where: { id: pharmacistId }, select: { failedPosPinAttempts: true } });
+    const tries = await attempts();
+    await expect(create(fx.clerkId, { approverUserId: pharmacistId, pin: "0000" })).rejects.toMatchObject({
+      response: { code: "PRESCRIPTION_AT_COUNTER" },
+    });
+    expect(await attempts()).toEqual(tries);
     expect(await recorded()).toBe(before);
   });
 

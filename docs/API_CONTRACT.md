@@ -908,7 +908,11 @@ registration is checked on the recording's transaction, share-locked until it co
 with the prescription as `checkedBy`. Without one the route refuses with 403
 `RECORDER_NOT_QUALIFIED` (ask for a co-sign) or `APPROVER_NOT_QUALIFIED` (the co-signer has
 none). `GET /prescriptions/cosigners` (`prescriptions.create`) lists who may co-sign: people with
-`prescriptions.create` at the branch and a current registration.
+`prescriptions.create` at the branch and a current registration. A live branch is refused before
+any PIN is tried, so a co-sign sent there costs the pharmacist no attempt. **Upgrading:** nothing is
+backfilled; prescriptions recorded on the web before #295 keep `checkedBy: null` and read "Not
+checked". A branch not live yet needs at least one pharmacist with a current registration
+(`POST /admin/pharmacist-registrations`) before staff without one can record prescriptions there.
 
 ## Till shifts (P2b #103)
 

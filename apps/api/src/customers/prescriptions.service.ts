@@ -264,8 +264,11 @@ export class PrescriptionsService {
   ) {
     const { approvals, registrations } = this.clinical();
     const { pharmacistApproval, ...dto } = input;
-    // The PIN is checked first, outside the transaction, so a wrong one is counted even though
-    // nothing is recorded (as at checkout).
+    // A live branch is refused before any PIN is tried, so a co-sign sent there can't use up the
+    // pharmacist's attempts (review on #299). Read again inside the transaction below.
+    await this.assertWebMayRecord(this.prisma, tenantId, branchId);
+    // The PIN is checked outside the transaction, so a wrong one is counted even though nothing is
+    // recorded (as at checkout).
     const cosigner = pharmacistApproval
       ? await approvals.verifyApproverPin(
           tenantId,
@@ -277,16 +280,7 @@ export class PrescriptionsService {
         )
       : null;
     return this.prisma.$transaction(async (tx) => {
-      const branch = await tx.branch.findFirst({
-        where: { id: branchId, tenantId },
-        select: POS_ROLLOUT_SELECT,
-      });
-      if (branch && resolvePosRollout(branch).state === "live")
-        throw new ForbiddenException({
-          code: "PRESCRIPTION_AT_COUNTER",
-          message:
-            "This branch uses PharmaCeylon POS: record the prescription at a counter, where the pharmacist's registration is checked.",
-        });
+      await this.assertWebMayRecord(tx, tenantId, branchId);
       const pharmacistUserId = cosigner?.approverUserId ?? userId;
       let evidence: ClinicalEvidence;
       try {
@@ -316,6 +310,24 @@ export class PrescriptionsService {
         via: cosigner ? "co_sign" : "self",
       });
     });
+  }
+
+  /** At a branch live on PharmaCeylon POS, prescriptions are recorded at a counter. */
+  private async assertWebMayRecord(
+    db: Pick<Prisma.TransactionClient, "branch">,
+    tenantId: string,
+    branchId: string,
+  ) {
+    const branch = await db.branch.findFirst({
+      where: { id: branchId, tenantId },
+      select: POS_ROLLOUT_SELECT,
+    });
+    if (branch && resolvePosRollout(branch).state === "live")
+      throw new ForbiddenException({
+        code: "PRESCRIPTION_AT_COUNTER",
+        message:
+          "This branch uses PharmaCeylon POS: record the prescription at a counter, where the pharmacist's registration is checked.",
+      });
   }
 
   /**

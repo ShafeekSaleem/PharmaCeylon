@@ -103,7 +103,7 @@ describe("PrescriptionsService.create (the browser route)", () => {
 
   beforeEach(() => {
     tx = { branch: { findFirst: jest.fn().mockResolvedValue(rollout("not_live")) } };
-    const prisma = { $transaction: jest.fn(async (run: (c: unknown) => unknown) => run(tx)) };
+    const prisma = { branch: tx.branch, $transaction: jest.fn(async (run: (c: unknown) => unknown) => run(tx)) };
     approvals = {
       verifyApproverPin: jest.fn().mockResolvedValue({ approverUserId: "ph-1", approverName: "Dilini" }),
       listApprovers: jest.fn().mockResolvedValue([]),
@@ -128,6 +128,14 @@ describe("PrescriptionsService.create (the browser route)", () => {
       expect.objectContaining({ where: { id: "b1", tenantId: "t1" } }),
     );
     expect(core).not.toHaveBeenCalled();
+  });
+
+  it("refuses a live branch before trying a co-signer's PIN, so no attempt is used up", async () => {
+    tx.branch.findFirst.mockResolvedValue(rollout("live"));
+    await expect(
+      service.create("t1", "b1", "u1", { ...dto, pharmacistApproval: { approverUserId: "ph-1", pin: "0000" } }),
+    ).rejects.toMatchObject({ response: { code: "PRESCRIPTION_AT_COUNTER" } });
+    expect(approvals.verifyApproverPin).not.toHaveBeenCalled();
   });
 
   it("records before go-live and during a fallback, checked against the recorder's registration (#295)", async () => {
