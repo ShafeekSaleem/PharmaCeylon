@@ -121,14 +121,16 @@ export function DailyWorkWorkspace({
   role,
   branchId,
   refreshKey,
-  overview,
+  overview = false,
   onOverviewChange,
+  embedded = false,
 }: {
   role: DashboardRole;
   branchId: string | null;
   refreshKey: string | null;
-  overview: boolean;
+  overview?: boolean;
   onOverviewChange?: (next: boolean) => void;
+  embedded?: boolean;
 }) {
   const session = useMemo(() => readDailyWorkSession(), []);
   const [clientFilters, setClientFilters] = useState<DailyWorkClientFilters>(
@@ -485,7 +487,7 @@ export function DailyWorkWorkspace({
         ) : null}
       </header>
 
-      <div className={css.body}>
+      <div className={`${css.body}${embedded ? ` ${css.bodyEmbedded}` : ""}`}>
         <div className={css.queue}>
           <div className={css.queueHeader}>
             <div>
@@ -576,7 +578,8 @@ export function DailyWorkWorkspace({
 
           {data?.truncated ? (
             <div className={css.bannerWarn} role="status">
-              Showing capped results. Totals may be higher than listed rows.
+              More work exists than this page can list. Counts and filters apply to
+              the loaded page only until server-side filters ship.
             </div>
           ) : null}
           {overview && loadedBranchCount < branchSummaries.length ? (

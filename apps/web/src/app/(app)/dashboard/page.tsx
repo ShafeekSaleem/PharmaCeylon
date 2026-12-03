@@ -8,7 +8,6 @@ import { StatusStrip } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
 import { useBranchRollout } from "@/lib/branch-rollout";
 import { DailyWorkQueue } from "./components/daily-work-queue";
-import { useDailyWorkOverview } from "./hooks/use-daily-work-overview";
 import { isV6DashboardRole } from "./components/dashboard-fixed-grid";
 import { useRoleAccess } from "@/lib/use-role-access";
 import { AddWidgetDrawer } from "./components/add-widget-drawer";
@@ -89,8 +88,6 @@ function DashboardWorkspace() {
     viewRole,
     data,
   );
-  const { overview, setOverviewMode } = useDailyWorkOverview();
-
   return (
     <PosHiddenContext.Provider value={posHidden}>
       <div className={css.page}>
@@ -206,15 +203,15 @@ function DashboardWorkspace() {
           </p>
         ) : null}
 
-        <DailyWorkQueue
-          role={viewRole}
-          branchId={data.branchId}
-          refreshKey={data.lastUpdatedAt}
-          overview={overview}
-          onOverviewChange={setOverviewMode}
-        />
+        {isV6DashboardRole(viewRole) ? null : (
+          <DailyWorkQueue
+            role={viewRole}
+            branchId={data.branchId}
+            refreshKey={data.lastUpdatedAt}
+          />
+        )}
 
-        {!overview && viewRole === "owner" ? (
+        {viewRole === "owner" ? (
           <OwnerDashboard
             data={data}
             catalog={catalog}
@@ -223,7 +220,7 @@ function DashboardWorkspace() {
             counterLive={counterLive}
           />
         ) : null}
-        {!overview && viewRole === "manager" ? (
+        {viewRole === "manager" ? (
           <ManagerDashboard
             data={data}
             catalog={catalog}
@@ -232,13 +229,13 @@ function DashboardWorkspace() {
             counterLive={counterLive}
           />
         ) : null}
-        {!overview && viewRole === "pharmacist" ? (
+        {viewRole === "pharmacist" ? (
           <PharmacistDashboard data={data} catalog={catalog} layout={layout} />
         ) : null}
-        {!overview && viewRole === "cashier" ? (
+        {viewRole === "cashier" ? (
           <CashierDashboard data={data} catalog={catalog} layout={layout} />
         ) : null}
-        {!overview && viewRole === "inventory_clerk" ? (
+        {viewRole === "inventory_clerk" ? (
           <InventoryClerkDashboard
             data={data}
             catalog={catalog}

@@ -103,6 +103,32 @@ it("shows blocked work in its own section inside All work", () => {
   expect(screen.getByText("Review supplier return")).toBeInTheDocument();
 });
 
+it("shows the truncated banner when the overview response is capped", () => {
+  mockedWork.mockReturnValue({
+    data: { ...response, truncated: true, scope: "branches" },
+    error: null,
+    loading: false,
+    page: 1,
+    filter: "all",
+    category: "",
+    reload: jest.fn(),
+    setPage: jest.fn(),
+    selectFilter: jest.fn(),
+    selectCategory: jest.fn(),
+  });
+  render(
+    <DailyWorkWorkspace
+      role="manager"
+      branchId="b1"
+      refreshKey={null}
+      overview
+    />,
+  );
+  expect(
+    screen.getByText(/More work exists than this page can list/i),
+  ).toBeInTheDocument();
+});
+
 it("offers Switch to branch in overview mode", () => {
   mockedWork.mockReturnValue({
     data: {

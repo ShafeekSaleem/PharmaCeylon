@@ -52,6 +52,9 @@
   gap: 1rem;
   align-items: start;
 }
+.bodyEmbedded {
+  grid-template-columns: minmax(0, 1fr);
+}
 .queue,
 .summary,
 .next {

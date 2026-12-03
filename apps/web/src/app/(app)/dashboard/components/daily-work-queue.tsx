@@ -35,12 +35,15 @@ export function DailyWorkQueue({
   refreshKey,
   overview = false,
   onOverviewChange,
+  embedded = false,
 }: {
   role: DashboardRole;
   branchId: string | null;
   refreshKey: string | null;
   overview?: boolean;
   onOverviewChange?: (next: boolean) => void;
+  /** Renders inside the v6 grid queue slot (My branches overview). */
+  embedded?: boolean;
 }) {
   return (
     <DailyWorkWorkspace
@@ -49,6 +52,7 @@ export function DailyWorkQueue({
       refreshKey={refreshKey}
       overview={overview}
       onOverviewChange={onOverviewChange}
+      embedded={embedded}
     />
   );
 }
