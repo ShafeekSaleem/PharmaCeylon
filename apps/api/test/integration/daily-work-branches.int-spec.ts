@@ -317,4 +317,112 @@ describe("Daily work cross-branch scope", () => {
     expect(result.counts.all).toBe(1);
     expect(result.items.every((row) => row.branchId !== fx.otherBranchId)).toBe(true);
   });
+
+  it("includes a branch when manager and cashier rows exist, regardless of row order", async () => {
+    const fx = await createTenant(prisma, "dw-dual-role");
+    const third = await prisma.branch.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: "DUAL",
+        name: "Dual role",
+        timezone: "America/New_York",
+      },
+    });
+    await prisma.userBranchRole.deleteMany({ where: { tenantId: fx.tenantId, userId: fx.managerId } });
+    await prisma.userBranchRole.createMany({
+      data: [
+        {
+          tenantId: fx.tenantId,
+          branchId: fx.mainBranchId,
+          userId: fx.managerId,
+          role: RoleName.manager,
+        },
+        {
+          tenantId: fx.tenantId,
+          branchId: fx.otherBranchId,
+          userId: fx.managerId,
+          role: RoleName.manager,
+        },
+        {
+          tenantId: fx.tenantId,
+          branchId: third.id,
+          userId: fx.managerId,
+          role: RoleName.cashier,
+        },
+        {
+          tenantId: fx.tenantId,
+          branchId: third.id,
+          userId: fx.managerId,
+          role: RoleName.manager,
+        },
+      ],
+    });
+    await pendingPo(fx, third.id, "DUAL-PO");
+    await pendingPo(fx, fx.mainBranchId, "M1");
+
+    const cashierFirst = requestUser(fx, fx.managerId, [
+      { branchId: fx.mainBranchId, role: RoleName.manager },
+      { branchId: fx.otherBranchId, role: RoleName.manager },
+      { branchId: third.id, role: RoleName.cashier },
+      { branchId: third.id, role: RoleName.manager },
+    ]);
+    const managerFirst = requestUser(fx, fx.managerId, [
+      { branchId: third.id, role: RoleName.manager },
+      { branchId: third.id, role: RoleName.cashier },
+      { branchId: fx.mainBranchId, role: RoleName.manager },
+      { branchId: fx.otherBranchId, role: RoleName.manager },
+    ]);
+
+    for (const request of [cashierFirst, managerFirst]) {
+      const result = await workService().getBranchesScope(request, fx.mainBranchId, {
+        filter: "all",
+        page: 1,
+      });
+      expect(result.notIncluded?.some((row) => row.branchId === third.id)).toBe(false);
+      expect(result.branches?.some((row) => row.branchId === third.id && row.status === "ok")).toBe(
+        true,
+      );
+      expect(result.items.some((row) => row.branchId === third.id)).toBe(true);
+    }
+  });
+
+  it("rejects a manager with duplicate rows on only one overview branch", async () => {
+    const fx = await createTenant(prisma, "dw-dup-manager");
+    await assignRoles(fx, fx.managerId, [{ branchId: fx.mainBranchId, role: RoleName.manager }]);
+    await expect(
+      workService().getBranchesScope(
+        requestUser(fx, fx.managerId, [
+          { branchId: fx.mainBranchId, role: RoleName.manager },
+          { branchId: fx.mainBranchId, role: RoleName.manager },
+        ]),
+        fx.mainBranchId,
+        { filter: "all", page: 1 },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("surfaces earliest due from scoped items", async () => {
+    const fx = await createTenant(prisma, "dw-earliest");
+    await assignRoles(fx, fx.ownerId, [
+      { branchId: fx.mainBranchId, role: RoleName.owner },
+      { branchId: fx.otherBranchId, role: RoleName.owner },
+    ]);
+    await pendingPo(fx, fx.mainBranchId, "LATE", addDays(businessToday("Asia/Colombo"), 5));
+    await pendingPo(fx, fx.mainBranchId, "EARLY", addDays(businessToday("Asia/Colombo"), 1));
+    await pendingPo(fx, fx.otherBranchId, "NONE");
+
+    const result = await workService().getBranchesScope(
+      requestUser(fx, fx.ownerId, [
+        { branchId: fx.mainBranchId, role: RoleName.owner },
+        { branchId: fx.otherBranchId, role: RoleName.owner },
+      ]),
+      fx.mainBranchId,
+      { filter: "all", page: 1 },
+    );
+    const main = result.branches?.find((b) => b.branchId === fx.mainBranchId);
+    expect(main?.earliestDueAt).not.toBeNull();
+    expect(
+      result.branches?.find((b) => b.branchId === fx.otherBranchId)?.earliestDueAt,
+    ).not.toBeNull();
+  });
 });

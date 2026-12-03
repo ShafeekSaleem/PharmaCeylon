@@ -16,12 +16,11 @@ import { stuckJournalWorkSource } from "../terminals/journal/counter-journal-sta
 import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import {
   assertDailyWorkBranchesScopeEligible,
-  branchRoleIncludedInOverview,
-  notIncludedBranch,
+  branchIncludedInOverview,
+  buildNotIncludedBranches,
   resolveBranchScope,
-  roleOnBranch,
 } from "./daily-work-branches-scope";
-import { isWorkScopeTruncated, matchesWorkFilter } from "./daily-work-filter";
+import { earliestDueAt, isWorkScopeTruncated, matchesWorkFilter } from "./daily-work-filter";
 import { counterKinds } from "./daily-work-kinds";
 import { sortDailyWorkItems } from "./daily-work-sort";
 import { DailyWorkQueryDto } from "./dto/daily-work-query.dto";
@@ -46,20 +45,6 @@ function addWorkCounts(
   return Object.fromEntries(
     keys.map((key) => [key, (left[key] ?? 0) + (right[key] ?? 0)]),
   ) as Record<WorkFilter, number>;
-}
-
-function earliestDueAt(items: DailyWorkResponse["items"]): string | null {
-  let best: string | null = null;
-  let bestMs = Number.POSITIVE_INFINITY;
-  for (const item of items) {
-    if (!item.dueAt) continue;
-    const ms = Date.parse(item.dueAt);
-    if (ms < bestMs) {
-      bestMs = ms;
-      best = item.dueAt;
-    }
-  }
-  return best;
 }
 
 /** A read model of real workflows. No independent task-completion state to drift from stock/money. */
@@ -482,16 +467,7 @@ export class DailyWorkService {
       query.branchIds,
     );
 
-    const notIncluded = user.branchRoles
-      .filter((entry) => tenantBranchIds.has(entry.branchId))
-      .filter((entry) => !branchRoleIncludedInOverview(entry.role))
-      .map((entry) =>
-        notIncludedBranch(
-          entry.branchId,
-          branchNames.get(entry.branchId) ?? "Branch",
-          entry.role,
-        ),
-      );
+    const notIncluded = buildNotIncludedBranches(user, tenantBranchIds, branchNames);
 
     const summaries: DailyWorkBranchSummary[] = [];
     const mergedItems: DailyWorkResponse["items"] = [];
@@ -501,8 +477,7 @@ export class DailyWorkService {
     const listFilter = query.filter;
 
     for (const branchId of scopedIds) {
-      const assignment = roleOnBranch(user, branchId);
-      if (!assignment || !branchRoleIncludedInOverview(assignment.role)) {
+      if (!branchIncludedInOverview(user, branchId)) {
         continue;
       }
       try {
@@ -542,9 +517,11 @@ export class DailyWorkService {
           mergedCategories[cat] = (mergedCategories[cat] ?? 0) + (value ?? 0);
         }
         if (snapshot.asOf > latestAsOf) latestAsOf = snapshot.asOf;
-      } catch {
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error));
         this.logger.warn(
-          `Daily work branch snapshot failed tenantId=${user.tenantId} branchId=${branchId}`,
+          `Daily work branch snapshot failed tenantId=${user.tenantId} branchId=${branchId} error=${err.name}`,
+          err.stack,
         );
         const rawTz = branchTimezones.get(branchId);
         summaries.push({

@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { RoleName } from "@prisma/client";
 import type { DailyWorkResponse } from "@pharmaceylon/shared";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
@@ -101,6 +102,7 @@ describe("DailyWorkService.getBranchesScope", () => {
 
   it("omits a failed branch from totals and marks it error", async () => {
     const { service } = setupService();
+    const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation();
     jest.spyOn(service, "get").mockImplementation(async (_user, branchId) => {
       if (branchId === branchB) throw new Error("db down");
       return {
@@ -132,6 +134,56 @@ describe("DailyWorkService.getBranchesScope", () => {
     );
     expect(result.counts.all).toBe(1);
     expect(result.items.every((row) => row.branchId !== branchB)).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/tenantId=.*branchId=.*error=Error/),
+      expect.stringContaining("db down"),
+    );
+    warn.mockRestore();
+  });
+
+  it("uses branch timezone in summaries including error rows", async () => {
+    const prisma = {
+      branch: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: branchA, name: "A", timezone: "America/New_York" },
+          { id: branchB, name: "B", timezone: "Asia/Kolkata" },
+        ]),
+        findFirst: jest.fn().mockResolvedValue({
+          name: "A",
+          timezone: "America/New_York",
+          desktopPosRollout: "not_live",
+          desktopPosLiveAt: null,
+          posFallbackStartedAt: null,
+          posFallbackEndsAt: null,
+        }),
+      },
+    };
+    const service = new DailyWorkService(prisma as never, {} as never);
+    jest.spyOn(service, "get").mockImplementation(async (_user, branchId) => {
+      if (branchId === branchB) throw new Error("fail");
+      return {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 0,
+        counts: emptyCounts(),
+        categories: {},
+        asOf: "2026-01-01T00:00:00.000Z",
+        timezone: "America/New_York",
+        branchName: "A",
+        counterLive: false,
+      };
+    });
+    const result = await service.getBranchesScope(
+      user([
+        { branchId: branchA, role: RoleName.owner },
+        { branchId: branchB, role: RoleName.owner },
+      ]),
+      branchA,
+      { filter: "all", page: 1 },
+    );
+    expect(result.branches?.find((b) => b.branchId === branchA)?.timezone).toBe("America/New_York");
+    expect(result.branches?.find((b) => b.branchId === branchB)?.timezone).toBe("Asia/Kolkata");
   });
 
   it("interleaves branches with overdue rows first", async () => {

@@ -140,8 +140,9 @@ export type DailyWorkResponse = {
   /** Branches where the user has a role that is too low to include in the overview. */
   notIncluded?: DailyWorkNotIncludedBranch[];
   /**
-   * True when the snapshot cap or an incomplete branch load left fewer rows than
-   * `counts[filter]` — treat `total` as a lower bound until a follow-up page exists.
+   * True when the per-branch snapshot cap left fewer rows than `counts[filter]`.
+   * Failed branches use `branches[].status: "error"` and are omitted from totals —
+   * that is not truncation. When true, treat `total` as a lower bound.
    */
   truncated?: boolean;
 };
@@ -155,7 +156,7 @@ export type DailyWorkBranchSummary = {
   earliestDueAt: string | null;
   asOf: string;
   status: "ok" | "error";
-  /** True when this branch's loaded rows are fewer than `counts[filter]` at request time. */
+  /** True when this branch's snapshot cap left fewer rows than `counts[filter]` (not `status: "error"`). */
   truncated: boolean;
 };
 

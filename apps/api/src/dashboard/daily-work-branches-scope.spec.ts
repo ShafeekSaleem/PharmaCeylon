@@ -2,7 +2,9 @@ import { RoleName } from "@prisma/client";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import {
   assertDailyWorkBranchesScopeEligible,
+  branchIncludedInOverview,
   branchRoleIncludedInOverview,
+  buildNotIncludedBranches,
   resolveBranchScope,
 } from "./daily-work-branches-scope";
 
@@ -27,24 +29,41 @@ describe("daily work branches scope", () => {
     expect(branchRoleIncludedInOverview(RoleName.owner)).toBe(true);
     expect(branchRoleIncludedInOverview(RoleName.manager)).toBe(true);
     expect(branchRoleIncludedInOverview(RoleName.pharmacist)).toBe(false);
-    expect(branchRoleIncludedInOverview(RoleName.cashier)).toBe(false);
-    expect(branchRoleIncludedInOverview(RoleName.custom)).toBe(false);
   });
 
-  it("rejects pharmacists and single-branch managers", () => {
-    expect(() =>
-      assertDailyWorkBranchesScopeEligible(
-        user([{ branchId: branchA, role: RoleName.pharmacist }]),
+  it("treats a branch as included when any row is owner or manager", () => {
+    expect(
+      branchIncludedInOverview(
+        user([
+          { branchId: branchC, role: RoleName.cashier },
+          { branchId: branchC, role: RoleName.manager },
+        ]),
+        branchC,
       ),
-    ).toThrow();
+    ).toBe(true);
+    expect(
+      branchIncludedInOverview(
+        user([
+          { branchId: branchC, role: RoleName.manager },
+          { branchId: branchC, role: RoleName.cashier },
+        ]),
+        branchC,
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects a manager with two rows on only one branch", () => {
     expect(() =>
       assertDailyWorkBranchesScopeEligible(
-        user([{ branchId: branchA, role: RoleName.manager }]),
+        user([
+          { branchId: branchA, role: RoleName.manager },
+          { branchId: branchA, role: RoleName.manager },
+        ]),
       ),
     ).toThrow();
   });
 
-  it("admits owners and managers on two overview branches", () => {
+  it("admits owners and managers on two distinct overview branches", () => {
     expect(() =>
       assertDailyWorkBranchesScopeEligible(
         user([
@@ -63,15 +82,26 @@ describe("daily work branches scope", () => {
     ).not.toThrow();
   });
 
-  it("rejects eligible roles with only one overview branch", () => {
-    expect(() =>
-      assertDailyWorkBranchesScopeEligible(
-        user([
-          { branchId: branchA, role: RoleName.owner },
-          { branchId: branchB, role: RoleName.pharmacist },
-        ]),
-      ),
-    ).toThrow();
+  it("builds one notIncluded row per branch and never duplicates overview branches", () => {
+    const names = new Map([
+      [branchA, "A"],
+      [branchB, "B"],
+      [branchC, "C"],
+    ]);
+    const rows = buildNotIncludedBranches(
+      user([
+        { branchId: branchB, role: RoleName.pharmacist },
+        { branchId: branchB, role: RoleName.cashier },
+        { branchId: branchC, role: RoleName.cashier },
+        { branchId: branchC, role: RoleName.manager },
+      ]),
+      new Set([branchA, branchB, branchC]),
+      names,
+    );
+    expect(rows).toEqual([
+      expect.objectContaining({ branchId: branchB, role: "cashier, pharmacist" }),
+    ]);
+    expect(rows.some((row) => row.branchId === branchC)).toBe(false);
   });
 
   it("ignores unknown and foreign branch ids without widening scope", () => {

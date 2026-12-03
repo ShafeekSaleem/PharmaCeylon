@@ -18,6 +18,20 @@ export function matchesWorkFilter(item: DailyWorkItem, filter: WorkFilter): bool
   }
 }
 
+export function earliestDueAt(items: ReadonlyArray<{ dueAt: string | null }>): string | null {
+  let best: string | null = null;
+  let bestMs = Number.POSITIVE_INFINITY;
+  for (const item of items) {
+    if (!item.dueAt) continue;
+    const ms = Date.parse(item.dueAt);
+    if (ms < bestMs) {
+      bestMs = ms;
+      best = item.dueAt;
+    }
+  }
+  return best;
+}
+
 export function isWorkScopeTruncated(
   loadedItems: number,
   scopeCount: number,

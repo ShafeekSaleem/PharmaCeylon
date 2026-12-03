@@ -1,4 +1,4 @@
-import { isWorkScopeTruncated, matchesWorkFilter } from "./daily-work-filter";
+import { earliestDueAt, isWorkScopeTruncated, matchesWorkFilter } from "./daily-work-filter";
 import type { DailyWorkItem } from "@pharmaceylon/shared";
 
 const base: DailyWorkItem = {
@@ -26,6 +26,17 @@ describe("daily-work-filter", () => {
   it("keeps approvals out of blocked rows", () => {
     expect(matchesWorkFilter({ ...base, approval: true, blocked: true }, "approvals")).toBe(false);
     expect(matchesWorkFilter({ ...base, approval: true, blocked: false }, "approvals")).toBe(true);
+  });
+
+  it("picks the earliest dueAt and ignores rows without one", () => {
+    expect(earliestDueAt([])).toBeNull();
+    expect(
+      earliestDueAt([
+        { dueAt: null },
+        { dueAt: "2026-03-01T00:00:00.000Z" },
+        { dueAt: "2026-02-01T00:00:00.000Z" },
+      ]),
+    ).toBe("2026-02-01T00:00:00.000Z");
   });
 
   it("detects truncation from cap or filter counts", () => {
