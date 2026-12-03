@@ -178,6 +178,18 @@ export class ProductImportController {
     );
   }
 
+  /** W5 #67 / D-W2: opening stock entered by hand on the web, staged with no stock effect.
+   * Posted at the counter like a staged import file. */
+  @RequirePermission("products.import")
+  @Post("manual")
+  stageManual(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Body() body: unknown,
+  ) {
+    return this.stockDrafts.createManual(user, branchId, body);
+  }
+
   @RequirePermission("products.import")
   @Get(":importId/errors")
   async errors(

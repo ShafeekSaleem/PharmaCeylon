@@ -486,6 +486,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/products/import/manual",
+    "source": "apps/api/src/product-import/product-import.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/products/import/preview",
     "source": "apps/api/src/product-import/product-import.controller.ts"
   },

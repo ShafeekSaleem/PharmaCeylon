@@ -110,7 +110,7 @@ it("provisions structured hours and a planning preference atomically without sto
   expect(replay.branchId).toBe(result.branchId);
 });
 
-it("completes live checkout readiness only from an active enrollment, never a plan or an old web confirmation", async () => {
+it("completes live desktop steps from enrollment and staff records, never a plan or web confirmation", async () => {
   const owner = await registration();
   const result = await provisioning.complete(owner);
   await prisma.branch.update({
@@ -139,15 +139,23 @@ it("completes live checkout readiness only from an active enrollment, never a pl
       enrolledByUserId: result.userId,
     },
   });
-  const checkoutTask = (data: Awaited<ReturnType<typeof readiness.get>>) =>
-    data.tasks.find((task) => task.key === "checkout");
+  const enrollTask = (data: Awaited<ReturnType<typeof readiness.get>>) =>
+    data.tasks.find((task) => task.key === "enroll_counter");
   let data = await readiness.get(result.tenantId, result.branchId);
   expect(data.readyForSales).toBe(false);
-  expect(checkoutTask(data)?.complete).toBe(true);
+  expect(data.tasks.find((task) => task.key === "checkout")).toBeUndefined();
+  expect(enrollTask(data)?.complete).toBe(true);
+  expect(
+    data.tasks.find((task) => task.key === "prepare_staff"),
+  ).toMatchObject({ complete: false });
+  expect(
+    data.tasks.find((task) => task.key === "choose_offline_counter"),
+  ).toMatchObject({ optional: true, complete: false });
   expect(data.desktopSetup).toEqual({
     enrolledCounters: 1,
     staffPrepared: false,
     testReceipt: false,
+    offlineCounterChosen: false,
   });
   await expect(
     readiness.confirm(
@@ -163,7 +171,8 @@ it("completes live checkout readiness only from an active enrollment, never a pl
   });
   data = await readiness.get(result.tenantId, result.branchId);
   expect(data.desktopSetup?.enrolledCounters).toBe(0);
-  expect(checkoutTask(data)?.complete).toBe(false);
+  expect(enrollTask(data)?.complete).toBe(false);
+  expect(data.readyForSales).toBe(false);
   expect(data.branch.plannedCounterCount).toBe(3);
 });
 

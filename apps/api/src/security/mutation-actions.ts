@@ -108,6 +108,8 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/products/import/:importId/stock/replace": "management",
   "POST /api/v1/products/import/:importId/stock/post": "stock",
   "POST /api/v1/products/import/stage": "management",
+  // W5 #67 / D-W2: opening stock entered by hand, staged with no stock effect.
+  "POST /api/v1/products/import/manual": "management",
   "POST /api/v1/products/import/analyze": "management",
   "POST /api/v1/products/import/confirm": "product_import",
   "POST /api/v1/products/import/preview": "management",
