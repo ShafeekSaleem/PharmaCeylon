@@ -28,6 +28,7 @@ import { NotificationCenter } from "@/components/notifications/notification-cent
 import { AppearanceEffect } from "./appearance-effect";
 import { PosFallbackBanner } from "./pos-fallback-banner";
 import { PageTitleProvider } from "./page-title-context";
+import { isDailyWorkBranchesOverviewEligible } from "@/app/(app)/dashboard/lib/daily-work-eligibility";
 import { ThemeToggle } from "./theme-toggle";
 import { SettingsMenu } from "./settings-menu";
 import { SETTINGS_ITEMS } from "@/lib/settings-menu";
@@ -630,6 +631,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => observer.disconnect();
   }, [ready, isAuthenticated, pathname, chromeHidden]);
 
+  const currentBranch = branches.find((b) => b.id === branchId);
+  const branchName = currentBranch?.name ?? "Select branch";
+  const branchesOverviewEligible = isDailyWorkBranchesOverviewEligible(
+    user?.branchRoles,
+  );
+
+  const goToDailyWork = useCallback(
+    (mode: "active" | "branches") => {
+      setBranchOpen(false);
+      const params = new URLSearchParams();
+      if (mode === "branches") params.set("work", "branches");
+      const q = params.toString();
+      router.push(`/dashboard${q ? `?${q}` : ""}`);
+    },
+    [router],
+  );
+
+  const switchActiveBranch = useCallback(
+    (id: string) => {
+      setBranchId(id);
+      setBranchOpen(false);
+      if (pathname === "/dashboard") {
+        router.replace("/dashboard");
+      }
+    },
+    [pathname, router, setBranchId],
+  );
+
   if (!ready || !isAuthenticated) {
     return (
       <div className={styles.loadingShell}>
@@ -637,9 +666,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-
-  const currentBranch = branches.find((b) => b.id === branchId);
-  const branchName = currentBranch?.name ?? "Select branch";
   const crumbs = [...buildBreadcrumbs(pathname, lastSegmentLabel), ...extraCrumbs];
   // The page header shows the page's name; the breadcrumb only names the pages above it.
   const pageTitle = crumbs[crumbs.length - 1]?.label ?? "Page";
@@ -809,20 +835,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         Loading...
                       </div>
                     )}
+                    <div className={styles.branchDropSection}>
+                      Active branch · where you act
+                    </div>
                     {branches.map((b) => (
-                      <button
+                      <div
                         key={b.id}
-                        type="button"
                         className={`${styles.branchDropItem}${b.id === branchId ? ` ${styles.branchDropItemActive}` : ""}`}
-                        aria-current={b.id === branchId ? "true" : undefined}
-                        onClick={() => {
-                          setBranchId(b.id);
-                          setBranchOpen(false);
-                        }}
                       >
-                        {b.name}
-                      </button>
+                        <span className={styles.branchDropRow}>
+                          <button
+                            type="button"
+                            className={styles.branchDropLabel}
+                            aria-current={b.id === branchId ? "true" : undefined}
+                            onClick={() => switchActiveBranch(b.id)}
+                          >
+                            {b.name}
+                          </button>
+                          {b.id === branchId ? (
+                            <span>Acting here</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => switchActiveBranch(b.id)}
+                            >
+                              Switch
+                            </button>
+                          )}
+                        </span>
+                      </div>
                     ))}
+                    {branchesOverviewEligible ? (
+                      <>
+                        <div className={styles.branchDropDivider} />
+                        <div className={styles.branchDropSection}>
+                          Overview · read only
+                        </div>
+                        <button
+                          type="button"
+                          className={`${styles.branchDropItem} ${styles.branchDropOverview}`}
+                          onClick={() => goToDailyWork("branches")}
+                        >
+                          My branches
+                          <span className={styles.branchDropHint} style={{ margin: 0 }}>
+                            {branches.length} branches
+                          </span>
+                        </button>
+                        <p className={styles.branchDropHint}>
+                          Read-only overview. You still act at {branchName}. Click a branch to
+                          switch to it and return to that branch&apos;s work.
+                        </p>
+                      </>
+                    ) : null}
                   </div>
                 )}
               </div>

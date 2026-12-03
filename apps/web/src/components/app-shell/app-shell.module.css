@@ -794,6 +794,63 @@
   font-weight: 600;
 }
 
+.branchDropSection {
+  padding: 0.45rem 1rem 0.25rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.branchDropDivider {
+  height: 1px;
+  margin: 0.35rem 0;
+  background: var(--pc-border);
+}
+
+.branchDropRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+}
+
+.branchDropRow button {
+  flex-shrink: 0;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: transparent;
+  color: var(--pc-primary);
+  cursor: pointer;
+}
+
+.branchDropHint {
+  padding: 0.35rem 1rem 0.55rem;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  color: var(--ui-text-muted);
+}
+
+.branchDropOverview {
+  font-weight: 600;
+}
+
+.branchDropLabel {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  flex: 1;
+  text-align: left;
+}
+
 /* ── Content area ── */
 
 .content {

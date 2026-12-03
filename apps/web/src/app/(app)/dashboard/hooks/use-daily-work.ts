@@ -9,11 +9,17 @@ import type {
 import { apiJson } from "@/lib/auth-client";
 import { WORK_PAGE_SIZE } from "../lib/fixed-layout";
 
+export type UseDailyWorkOptions = {
+  scope?: "branches";
+  branchIds?: string[];
+};
+
 export function useDailyWork(
   branchId: string | null,
   refreshKey: string | null,
   initialFilter: WorkFilter = "all",
   pageSize = WORK_PAGE_SIZE,
+  options?: UseDailyWorkOptions,
 ) {
   const [filter, setFilter] = useState<WorkFilter>(initialFilter);
   const [category, setCategory] = useState<WorkCategory | "">("");
@@ -63,6 +69,12 @@ export function useDailyWork(
       pageSize: String(pageSize),
     });
     if (category) params.set("category", category);
+    if (options?.scope === "branches") {
+      params.set("scope", "branches");
+      if (options.branchIds?.length) {
+        params.set("branchIds", options.branchIds.join(","));
+      }
+    }
     void apiJson<DailyWorkResponse>(`/dashboard/work?${params}`, {
       signal: controller.signal,
       headers: { "x-branch-id": branchId },
@@ -89,7 +101,17 @@ export function useDailyWork(
         if (active()) setLoading(false);
       });
     return () => controller.abort();
-  }, [branchId, filter, category, page, pageSize, retry, refreshKey]);
+  }, [
+    branchId,
+    filter,
+    category,
+    page,
+    pageSize,
+    retry,
+    refreshKey,
+    options?.scope,
+    options?.branchIds?.join(","),
+  ]);
 
   return {
     data,

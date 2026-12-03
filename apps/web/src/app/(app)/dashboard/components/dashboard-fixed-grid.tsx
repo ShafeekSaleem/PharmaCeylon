@@ -8,7 +8,6 @@ import { FIXED_WIDGET_KEYS } from "../lib/fixed-layout";
 import { WIDGET_REGISTRY } from "../widgets/registry";
 import { FixedWidgetLoadError } from "./fixed-widget-load-error";
 import { SalesTrendCard } from "./sales-trend-card";
-import { TodaysPriorities } from "./todays-priorities";
 import css from "../dashboard.module.css";
 
 type Props = {
@@ -57,15 +56,6 @@ export function DashboardFixedGrid({
   return (
     <>
       <div className={css.dashGridV6}>
-        <div className={css.dashGridMain}>
-          <TodaysPriorities
-            data={data}
-            refreshKey={refreshKey}
-            counterLive={counterLive}
-            showManagerStockChips={role === "manager"}
-            forceUnavailable={serverUnreachable}
-          />
-        </div>
         <div className={css.dashGridRightStack}>
           {Health ? (
             <div className={css.dashGridPanel}>{renderWidget(healthKey, Health)}</div>

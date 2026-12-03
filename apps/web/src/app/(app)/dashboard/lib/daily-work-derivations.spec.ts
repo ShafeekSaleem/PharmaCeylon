@@ -1,0 +1,46 @@
+import type { DailyWorkItem } from "@pharmaceylon/shared";
+import { priorityReason, taskStage } from "./daily-work-derivations";
+import { formatWorkDeadline as deadlineFmt } from "./daily-work-deadline";
+
+const base: DailyWorkItem = {
+  id: "1",
+  kind: "purchase_order.approve",
+  where: "web",
+  category: "purchasing",
+  title: "Review order",
+  detail: "Supplier",
+  reference: "PO-1",
+  status: "pending_approval",
+  href: "/purchasing",
+  action: "Review order",
+  createdAt: "2026-12-01T10:00:00Z",
+  dueAt: "2026-12-03T18:29:59.999Z",
+  owner: "You",
+  mine: true,
+  approval: true,
+  blocked: false,
+  overdue: false,
+  priority: 2,
+};
+
+describe("daily work derivations", () => {
+  it("labels date-only deadlines as end of day in Sri Lanka time", () => {
+    const formatted = deadlineFmt(base, "Asia/Colombo", "2026-12-02T12:00:00Z");
+    expect(formatted.primary).toContain("end of day");
+    expect(formatted.secondary).toBe("Sri Lanka time");
+  });
+
+  it("derives approver needed for blocked rows", () => {
+    expect(
+      priorityReason(
+        { ...base, blocked: true },
+        "2026-12-02T12:00:00Z",
+        "Asia/Colombo",
+      ).label,
+    ).toBe("Approver needed");
+  });
+
+  it("maps blocked items to blocked task stage", () => {
+    expect(taskStage({ ...base, blocked: true })).toBe("blocked");
+  });
+});
