@@ -1513,7 +1513,7 @@ Two refusals from receiving carry a machine-readable `code` so a client can ask 
 | `POST /purchasing/debit-notes/:id/apply` | `suppliers.pay` | Optional `allocations[]`; otherwise the oldest open invoices first. A remainder stays open. |
 | `POST /purchasing/debit-notes/:id/void` | `purchasing.invoice` | Refused once any of it has been applied. |
 
-`POST /suppliers/invoices/:id/payments` (the supplier page) now records a ledger payment too, so it appears in the payment history and can be voided. It records method `other`, so at a live branch (the invoice's) it is refused with `TERMINAL_REQUIRED` like the route above (#294). Invoice numbers are unique **per supplier**.
+`POST /suppliers/invoices/:id/payments` (the supplier page) now records a ledger payment too, so it appears in the payment history and can be voided. It records method `other`, so at a live branch (the invoice's) it is refused with `TERMINAL_REQUIRED` like the route above (#294); an older invoice with no branch is refused while any of the tenant's branches is live. The web also treats a rollout it couldn't read ("unknown") as live; the API always reads the stored state, so it has no unknown. Invoice numbers are unique **per supplier**.
 
 Delivery lines report `orderedUnitCost` beside `unitCost` and a `variancePercent`, so what the price did between agreeing and being billed is answerable later without reading the order back.
 

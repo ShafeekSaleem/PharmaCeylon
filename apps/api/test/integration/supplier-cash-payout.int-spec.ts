@@ -558,6 +558,33 @@ describe("supplier cash payout contract (#174)", () => {
       expect(await payments()).toBe(before);
     });
 
+    it("records the supplier page's invoice payment before go-live and during a fallback (review on #298)", async () => {
+      const suppliers = new SuppliersService(proxy as never, audit);
+      const first = await invoice("20.00");
+      await suppliers.recordPayment(fx.tenantId, fx.managerId, first, { amount: 20 } as never);
+      const second = await invoice("20.00");
+      await goLive(true);
+      await suppliers.recordPayment(fx.tenantId, fx.managerId, second, { amount: 20 } as never);
+      const paid = await prisma.supplierInvoice.findMany({ where: { id: { in: [first, second] } } });
+      expect(paid.map((i) => i.status)).toEqual(["paid", "paid"]);
+    });
+
+    it("refuses an invoice with no branch while any of the tenant's branches is live (review on #298)", async () => {
+      const invoiceId = await invoice("20.00");
+      await prisma.supplierInvoice.update({ where: { id: invoiceId }, data: { branchId: null } });
+      const suppliers = new SuppliersService(proxy as never, audit);
+      await goLive();
+      const before = await payments();
+      await expect(
+        suppliers.recordPayment(fx.tenantId, fx.managerId, invoiceId, { amount: 20 } as never),
+      ).rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      expect(await payments()).toBe(before);
+      await goLive(true);
+      await expect(
+        suppliers.recordPayment(fx.tenantId, fx.managerId, invoiceId, { amount: 20 } as never),
+      ).resolves.toBeTruthy();
+    });
+
     it("still records on the legacy route before go-live and during an owner's fallback", async () => {
       await invoice("40.00");
       await expect(pay("bank_transfer")).resolves.toMatchObject({ method: "bank_transfer" });

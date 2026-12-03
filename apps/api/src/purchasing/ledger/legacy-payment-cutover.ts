@@ -16,8 +16,9 @@ import { denied } from "../../terminals/terminal-wire";
  *   `POST /purchasing/payments/evidenced`. Refused with `PAYMENT_EVIDENCE_REQUIRED`.
  *
  * Before go-live and during a fallback the legacy routes work as before. Read inside the
- * recording transaction, so a branch going live mid-request can't let one through.
- * A payment with no branch (a tenant-level invoice) has no counter to send it to.
+ * recording transaction. A payment with no branch (an invoice from before invoices carried one)
+ * is refused while any of the tenant's branches is live, so old data can't route around the rule.
+ * "Unknown" is a web-only state (the rollout couldn't be read); the API always reads it.
  */
 export async function assertLegacyPaymentAllowed(
   db: Pick<Prisma.TransactionClient, "branch">,
@@ -25,11 +26,10 @@ export async function assertLegacyPaymentAllowed(
   branchId: string | null | undefined,
   method: SupplierPaymentMethod | `${SupplierPaymentMethod}`,
 ): Promise<void> {
-  if (!branchId) return;
-  const branch = await db.branch.findFirst({
-    where: { id: branchId, tenantId },
+  const branches = await db.branch.findMany({
+    where: branchId ? { id: branchId, tenantId } : { tenantId },
     select: POS_ROLLOUT_SELECT,
   });
-  if (!branch || resolvePosRollout(branch).state !== "live") return;
+  if (!branches.some((branch) => resolvePosRollout(branch).state === "live")) return;
   denied(method === "cash" || method === "other" ? "TERMINAL_REQUIRED" : "PAYMENT_EVIDENCE_REQUIRED");
 }
