@@ -160,7 +160,16 @@ export class SetupReadinessService {
       ? await Promise.all([
           counterEvidence(this.prisma, tenantId, branchId),
           this.prisma.offlineTerminalNomination.findFirst({
-            where: { tenantId, branchId },
+            // A nomination only counts while the counter it names is still usable: a revoked
+            // enrollment or retired terminal leaves the row behind as history.
+            where: {
+              tenantId,
+              branchId,
+              enrollment: {
+                revokedAt: null,
+                terminal: { retiredAt: null },
+              },
+            },
             select: { id: true, terminalId: true, activatedAt: true },
           }),
         ])
