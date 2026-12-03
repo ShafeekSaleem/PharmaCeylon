@@ -385,6 +385,23 @@ export class StockLookupService {
     };
   }
 
+  /**
+   * W5 #67: the real expiry date printed on an imported batch that carried a placeholder, as one
+   * signed command naming only the batch and the date. Confirming makes the batch sellable again;
+   * the same date again is `alreadyApplied`, another date is refused by the server.
+   */
+  async confirmExpiry(input: { batchId: string; expiryDate: string }) {
+    const receipt = await this.deps.commands.execute(
+      "POST /api/v1/inventory/batches/:id/confirm-expiry",
+      { batchId: input.batchId, expiryDate: input.expiryDate },
+      null,
+    );
+    return {
+      expiryDate: receipt.result.expiryDate,
+      alreadyApplied: receipt.result.effect === "already_applied",
+    };
+  }
+
   /** Branch permissions for stock sheets; if the route is unreachable, assume true and let prepare refuse. */
   async permissions(): Promise<{
     quarantine: boolean;

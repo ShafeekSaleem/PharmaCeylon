@@ -14,6 +14,8 @@ describe("confirm imported expiry", () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       auditEvent: { create: jest.fn() },
+      branch: { findFirst: jest.fn().mockResolvedValue({ desktopPosRollout: "not_live", desktopPosLiveAt: null,
+        posFallbackStartedAt: null, posFallbackEndsAt: null }) },
     };
     prisma.$transaction = (fn: any) => fn(prisma);
     return {
@@ -61,6 +63,25 @@ describe("confirm imported expiry", () => {
     await expect(
       service.confirmBatchExpiry("t", "branch", "u", "b", "2026-02-28"),
     ).rejects.toThrow(/already been reviewed/);
+    expect(prisma.auditEvent.create).not.toHaveBeenCalled();
+  });
+  it("refuses the browser at a live branch, changing nothing (W5 #67)", async () => {
+    const { service, prisma } = setup();
+    prisma.branch.findFirst.mockResolvedValue({ desktopPosRollout: "live", desktopPosLiveAt: new Date(),
+      posFallbackStartedAt: null, posFallbackEndsAt: null });
+    await expect(service.confirmBatchExpiry("t", "branch", "u", "b", "2026-02-28"))
+      .rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+    expect(prisma.batch.updateMany).not.toHaveBeenCalled();
+    expect(prisma.branch.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "branch", tenantId: "t" } }));
+  });
+  it("a repeat with the same date is already applied, and writes no second audit", async () => {
+    const { service, prisma } = setup();
+    prisma.batch.updateMany.mockResolvedValue({ count: 0 });
+    prisma.batch.findFirst
+      .mockResolvedValueOnce({ productId: "p", expiryDate: new Date("2099-12-31") })
+      .mockResolvedValueOnce({ expiryDate: new Date("2026-02-28T00:00:00.000Z"), needsExpiryReview: false });
+    await expect(service.confirmBatchExpiryInTransaction(prisma, "t", "branch", "u", "b", "2026-02-28"))
+      .resolves.toEqual({ applied: false, productId: "p" });
     expect(prisma.auditEvent.create).not.toHaveBeenCalled();
   });
 });

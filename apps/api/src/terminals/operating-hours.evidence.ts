@@ -35,6 +35,8 @@ export const OPERATIONS_WITHOUT_SELLING_HOURS: ReadonlySet<string> = new Set<Sig
   "POST /api/v1/stocktakes/:id/submit",
   "POST /api/v1/stocktakes/:id/complete",
   "POST /api/v1/inventory/held-adjustments/:id/post",
+  // W5 #67: confirming an imported batch's expiry date is back-room stock work.
+  "POST /api/v1/inventory/batches/:id/confirm-expiry",
   "POST /api/v1/purchasing/held-deliveries/:id/post",
   "POST /api/v1/products/import/:importId/stock/post",
   "POST /api/v1/products/import/:importId/undo-stock",

@@ -26,6 +26,8 @@ import { expandCommercialCategoryIds } from "../products/product-query.util";
 import { reorderGap, resolveStockStatus } from "../products/stock-qty.util";
 import type { ActorAccess } from "../security/access.service";
 import type { CommandProvenance } from "../terminals/command-provenance";
+import { denied } from "../terminals/terminal-wire";
+import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import { AUTO_QUARANTINE_EXPIRED_REASON } from "./quarantine.constants";
 import { StockAdjustmentDto, ADJUSTMENT_KIND_LABELS } from "./dto/stock-adjustment.dto";
 import { QuarantineBatchDto, ReleaseQuarantineDto } from "./dto/quarantine-batch.dto";
@@ -405,6 +407,34 @@ export class InventoryService {
     batchId: string,
     value: string,
   ) {
+    return this.prisma.$transaction(async (tx) => {
+      // W5 #67: confirming an expiry is counter work. The browser may only where the web is still
+      // the branch's system (before go-live, or an owner's fallback); the counter signs it.
+      const branch = await tx.branch.findFirst({ where: { id: branchId, tenantId }, select: POS_ROLLOUT_SELECT });
+      if (!branch) throw new NotFoundException("Branch not found");
+      if (resolvePosRollout(branch).state === "live") denied("TERMINAL_REQUIRED");
+      const confirmed = await this.confirmBatchExpiryInTransaction(tx, tenantId, branchId, userId, batchId, value);
+      if (!confirmed.applied)
+        throw new BadRequestException("This batch has already been reviewed. Refresh the list.");
+      return { id: batchId, expiryDate: value, needsExpiryReview: false };
+    });
+  }
+
+  /**
+   * Sets the real expiry date printed on an imported batch that carried a placeholder, which makes
+   * it sellable again. Shared by the browser route and the signed counter command, in the caller's
+   * transaction. Confirming the same date again is `applied: false` and changes nothing; a batch
+   * already confirmed with another date is refused.
+   */
+  async confirmBatchExpiryInTransaction(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    batchId: string,
+    value: string,
+    command?: CommandProvenance,
+  ) {
     const date = new Date(`${value}T00:00:00.000Z`);
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
@@ -413,35 +443,39 @@ export class InventoryService {
     ) {
       throw new BadRequestException("Enter the actual expiry date printed on the batch");
     }
-    return this.prisma.$transaction(async (tx) => {
-      const batch = await tx.batch.findFirst({
-        where: { id: batchId, tenantId, branchId },
-      });
-      if (!batch) throw new NotFoundException("Batch not found");
-      const updated = await tx.batch.updateMany({
-        where: { id: batchId, tenantId, branchId, needsExpiryReview: true },
-        data: { expiryDate: date, needsExpiryReview: false },
-      });
-      if (updated.count !== 1)
-        throw new BadRequestException("This batch has already been reviewed. Refresh the list.");
-      await this.audit.log(
-        {
-          tenantId,
-          branchId,
-          actorUserId: userId,
-          eventName: "batch.expiry_confirmed",
-          entityName: "batch",
-          entityId: batchId,
-          payload: {
-            expiryDate: value,
-            previousExpiryDate: batch.expiryDate.toISOString(),
-            productId: batch.productId,
-          },
-        },
-        tx,
-      );
-      return { id: batchId, expiryDate: value, needsExpiryReview: false };
+    const batch = await tx.batch.findFirst({
+      where: { id: batchId, tenantId, branchId },
     });
+    if (!batch) throw new NotFoundException("Batch not found");
+    const updated = await tx.batch.updateMany({
+      where: { id: batchId, tenantId, branchId, needsExpiryReview: true },
+      data: { expiryDate: date, needsExpiryReview: false },
+    });
+    if (updated.count !== 1) {
+      const now = await tx.batch.findFirst({ where: { id: batchId, tenantId, branchId },
+        select: { expiryDate: true, needsExpiryReview: true } });
+      if (now && !now.needsExpiryReview && now.expiryDate.toISOString().slice(0, 10) === value)
+        return { applied: false, productId: batch.productId };
+      throw new BadRequestException("This batch has already been reviewed with another date. Refresh the list.");
+    }
+    await this.audit.log(
+      {
+        tenantId,
+        branchId,
+        actorUserId: userId,
+        eventName: "batch.expiry_confirmed",
+        entityName: "batch",
+        entityId: batchId,
+        payload: {
+          expiryDate: value,
+          previousExpiryDate: batch.expiryDate.toISOString(),
+          productId: batch.productId,
+          ...(command ? { command } : {}),
+        },
+      },
+      tx,
+    );
+    return { applied: true, productId: batch.productId };
   }
 
   async quarantineBatch(

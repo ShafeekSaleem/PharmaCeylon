@@ -24,6 +24,8 @@ export const SIGNED_PHYSICAL_OPERATIONS = [
   "POST /api/v1/inventory/adjustments",
   "POST /api/v1/inventory/batches/:id/quarantine",
   "POST /api/v1/inventory/batches/:id/release-quarantine",
+  // W5 #67: the real expiry date of an imported batch that carried a placeholder.
+  "POST /api/v1/inventory/batches/:id/confirm-expiry",
   "POST /api/v1/prescriptions",
   "POST /api/v1/offline-stock-cases/resolutions/:id/execute",
   "POST /api/v1/purchasing/cash-payouts/:id/execute",
@@ -90,6 +92,8 @@ export type SignedOperationBody = {
   }>;
   /** Return held units to sellable stock after inspection. `qty: null` releases everything held.
    * Refused when the batch is expired. */
+  /** W5 #67: the expiry date printed on the batch, `YYYY-MM-DD`. */
+  "POST /api/v1/inventory/batches/:id/confirm-expiry": Readonly<{ batchId: string; expiryDate: string }>;
   "POST /api/v1/inventory/batches/:id/release-quarantine": Readonly<{
     batchId: string;
     qty: number | null;
@@ -197,6 +201,10 @@ export type SignedOperationResult = {
     reasonCode: QuarantineReasonCode; stockReferenceId: string;
   }>;
   /** Each command is its own release move; a replay returns the original receipt. */
+  /** "already_applied": the batch was already confirmed with this same date. */
+  "POST /api/v1/inventory/batches/:id/confirm-expiry": Readonly<{
+    type: "batch.expiry_confirmed"; batchId: string; productId: string; expiryDate: string; effect: SignedOperationEffect;
+  }>;
   "POST /api/v1/inventory/batches/:id/release-quarantine": Readonly<{
     type: "batch.quarantine_released"; batchId: string; productId: string; qty: number;
     stockReferenceId: string;

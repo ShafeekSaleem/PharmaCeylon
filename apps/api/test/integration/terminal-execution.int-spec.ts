@@ -1335,3 +1335,55 @@ describe("W5 #67 (D-W3): a count is opened and closed at the counter, and lines 
     expect(await status(st.id)).toBe("draft");
   });
 });
+
+describe("W5 #67: confirming an imported batch's expiry at the counter", () => {
+  async function placeholderBatch() {
+    const batchId = await createStockedBatch(prisma, stock, fx, { qty: 12 });
+    await prisma.batch.update({ where: { id: batchId }, data: { needsExpiryReview: true, expiryDate: new Date("2099-12-31T00:00:00Z") } });
+    return batchId;
+  }
+  const confirm = (counter: Counter, batchId: string, expiryDate: string) =>
+    signedCommand(counter, "POST /api/v1/inventory/batches/:id/confirm-expiry", { batchId, expiryDate }, null);
+
+  it("confirms once as a signed command; the same date again is already applied, another date is refused", async () => {
+    const counter = await counterFor(fx.managerId);
+    const batchId = await placeholderBatch();
+    const first = await confirm(counter, batchId, "2027-08-31");
+    expect((await run(counter, first.request)).result).toMatchObject({
+      type: "batch.expiry_confirmed", batchId, expiryDate: "2027-08-31", effect: "applied" });
+    expect(await prisma.batch.findUniqueOrThrow({ where: { id: batchId } })).toMatchObject({
+      needsExpiryReview: false, expiryDate: new Date("2027-08-31T00:00:00Z") });
+    const event = await prisma.auditEvent.findFirstOrThrow({ where: { tenantId: fx.tenantId, eventName: "batch.expiry_confirmed", entityId: batchId } });
+    expect(event.payload).toMatchObject({ expiryDate: "2027-08-31", command: { commandId: first.payload.commandId } });
+
+    expect((await run(counter, (await confirm(counter, batchId, "2027-08-31")).request)).result).toMatchObject({ effect: "already_applied" });
+    await expect(run(counter, (await confirm(counter, batchId, "2028-01-31")).request)).rejects.toThrow(/another date/);
+    expect(await prisma.auditEvent.count({ where: { tenantId: fx.tenantId, eventName: "batch.expiry_confirmed", entityId: batchId } })).toBe(1);
+    // Nothing moved: on hand is unchanged.
+    expect((await batchTotals(prisma, batchId)).onHand).toBe(12);
+  });
+
+  it("refuses a malformed date before anything is signed", async () => {
+    const batchId = await placeholderBatch();
+    const cashierLike = await counterFor(fx.clerkId);
+    // A date that is not YYYY-MM-DD never reaches the service.
+    await expect(confirm(cashierLike, batchId, "31/08/2027")).rejects.toBeDefined();
+    expect((await prisma.batch.findUniqueOrThrow({ where: { id: batchId } })).needsExpiryReview).toBe(true);
+  });
+
+  it("the browser route refuses at a live branch, and still works before go-live", async () => {
+    const batchId = await placeholderBatch();
+    try {
+      await prisma.branch.update({ where: { id: branch() }, data: { desktopPosRollout: "live", desktopPosLiveAt: new Date(),
+        posFallbackStartedAt: null, posFallbackEndsAt: null } });
+      await expect(inventory.confirmBatchExpiry(fx.tenantId, branch(), fx.managerId, batchId, "2027-08-31"))
+        .rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      expect((await prisma.batch.findUniqueOrThrow({ where: { id: batchId } })).needsExpiryReview).toBe(true);
+    } finally {
+      await prisma.branch.update({ where: { id: branch() }, data: { desktopPosRollout: "not_live", desktopPosLiveAt: null,
+        posFallbackStartedAt: null, posFallbackEndsAt: null } });
+    }
+    await expect(inventory.confirmBatchExpiry(fx.tenantId, branch(), fx.managerId, batchId, "2027-08-31"))
+      .resolves.toMatchObject({ needsExpiryReview: false });
+  });
+});

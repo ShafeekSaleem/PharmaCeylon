@@ -1016,6 +1016,15 @@ function registerIpc(
             );
           return stock.quarantine(input);
         }),
+      confirmBatchExpiry: (input) =>
+        act(logger, "confirmBatchExpiry", () => {
+          if (!stock)
+            throw new ActionFailure(
+              "NOT_READY",
+              "The counter is still starting.",
+            );
+          return stock.confirmExpiry(input);
+        }),
       releaseQuarantine: (input) =>
         act(logger, "releaseQuarantine", () => {
           if (!stock)

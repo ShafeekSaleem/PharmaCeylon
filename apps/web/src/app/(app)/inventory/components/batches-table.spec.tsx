@@ -2,9 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { pickDate } from "@/test-utils/pick-date";
 import { BatchesTable } from "./batches-table";
 import { apiJson } from "@/lib/auth-client";
+import { useBranchRollout } from "@/lib/branch-rollout";
 
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("@/lib/branch-rollout", () => ({ useBranchRollout: jest.fn() }));
 
 const everything = {
   canAdjustIn: true,
@@ -65,7 +67,15 @@ function openMenu(batchNo = "B1") {
   return screen.getByRole("menu");
 }
 
+function rollout(state: "not_live" | "live" | "fallback" | null) {
+  jest.mocked(useBranchRollout).mockReturnValue({
+    rollout: state ? { state, liveSince: null, fallback: null } : null,
+    loading: false, resolved: state !== null, failed: false,
+  } as never);
+}
+
 beforeEach(() => {
+  rollout("not_live");
   (apiJson as jest.Mock).mockReset();
   (apiJson as jest.Mock).mockResolvedValue({});
 });
@@ -146,4 +156,22 @@ it("shows offline sales pending posting beside posted stock, not inside it", () 
 it("says nothing about offline sales when none are pending", () => {
   renderTable([batch({ pendingOfflineQty: 0 })]);
   expect(screen.queryByText(/pending posting/)).not.toBeInTheDocument();
+});
+
+it.each(["live", null] as const)("hands confirming an expiry to the counter when the branch is %s (W5 #67)", (state) => {
+  rollout(state);
+  renderTable([batch({ needsExpiryReview: true })]);
+  fireEvent.click(within(openMenu()).getByRole("menuitem", { name: "Confirm expiry date" }));
+  expect(screen.getByText(/Confirm the expiry date at/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirm expiry" })).toBeNull();
+  expect(apiJson).not.toHaveBeenCalledWith(expect.stringMatching(/confirm-expiry$/), expect.anything());
+});
+
+it("still confirms on the web during an owner's fallback", async () => {
+  rollout("fallback");
+  const onChanged = renderTable([batch({ needsExpiryReview: true })]);
+  fireEvent.click(within(openMenu()).getByRole("menuitem", { name: "Confirm expiry date" }));
+  pickDate(/Actual expiry date/, "2027-06-30");
+  fireEvent.click(screen.getByRole("button", { name: "Confirm expiry" }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
 });

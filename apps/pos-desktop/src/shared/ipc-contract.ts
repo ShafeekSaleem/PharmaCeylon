@@ -2161,6 +2161,12 @@ export const ipcContract = {
       }),
     ),
   },
+  /** W5 #67: confirm an imported batch's real expiry date (signed; makes it sellable again). */
+  confirmBatchExpiry: {
+    channel: "pos:stock:confirm-expiry",
+    input: z.object({ batchId: uuid, expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
+    output: result(z.object({ expiryDate: z.string(), alreadyApplied: z.boolean() })),
+  },
   releaseQuarantine: {
     channel: "pos:stock:release-quarantine",
     input: releaseQuarantineSchema,

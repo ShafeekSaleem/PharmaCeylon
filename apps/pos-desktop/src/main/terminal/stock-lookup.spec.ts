@@ -196,6 +196,18 @@ describe("StockLookupService", () => {
     );
   });
 
+  it("confirms an expiry as one signed command with only the batch and the date (W5 #67)", async () => {
+    const { stock, commands } = service(() => null);
+    commands.execute.mockResolvedValueOnce({ result: { expiryDate: "2027-09-30", effect: "already_applied" } } as never);
+    await expect(stock.confirmExpiry({ batchId, expiryDate: "2027-09-30" }))
+      .resolves.toEqual({ expiryDate: "2027-09-30", alreadyApplied: true });
+    expect(commands.execute).toHaveBeenCalledWith(
+      "POST /api/v1/inventory/batches/:id/confirm-expiry",
+      { batchId, expiryDate: "2027-09-30" },
+      null,
+    );
+  });
+
   it("posts a write-off as the exact signed adjustment body", async () => {
     const { stock, commands } = service(() => null);
     await stock.adjust({ productId, batchId, kind: "expired", qty: 4, fromQuarantine: true });
