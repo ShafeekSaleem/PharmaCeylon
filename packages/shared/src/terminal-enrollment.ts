@@ -88,8 +88,87 @@ export type DesktopReleaseView = Readonly<{
   }> | null;
 }>;
 
+/**
+ * W6 #68 Phase C: what the counter can see about itself and the server can't, sent with each
+ * check-in. The counter's own readings, never evidence: the offline-counter card shows them as
+ * "reported by the counter at …".
+ */
+export type TerminalHealthReport = Readonly<{
+  /** Free space on the drive that holds the counter's records; null when Windows couldn't say. */
+  freeDiskBytes: number | null;
+  /** Its trusted time for offline decisions (P4): set from the server's signed time, or why not. */
+  clock:
+    | Readonly<{ trusted: true; anchoredAt: number }>
+    | Readonly<{ trusted: false; reason: "NO_ANCHOR" | "NEW_BOOT" }>;
+  /** Its newest store backup, and backups that failed in a row since. */
+  lastBackupAt: number | null;
+  backupFailures: number;
+  /** Offline support records (sale incidents, card attempts) not on the server yet. */
+  undeliveredSupportRecords: number;
+  /** Offline card payments whose money is not settled. */
+  unresolvedCardPayments: number;
+}>;
+
 /** W6 #68 Phase B: body of `POST /terminals/sessions/:workSessionId/check-in`. */
-export type TerminalCheckInRequest = Readonly<{ appVersion: string }>;
+export type TerminalCheckInRequest = Readonly<{
+  appVersion: string;
+  /** Phase C; absent from older desktops. */
+  health?: TerminalHealthReport;
+}>;
+
+/** Below this much free disk the counter's readiness warns, and below the second it fails (P2). */
+export const DISK_WARNING_BYTES = 1024 ** 3;
+export const DISK_FAILED_BYTES = 200 * 1024 ** 2;
+
+/**
+ * W6 #68 Phase C: GET `/terminals/offline-counter`, the branch's nominated offline counter as the
+ * server knows it, plus what that counter last reported about itself. `counter` is null when the
+ * branch has no offline counter.
+ */
+export type OfflineCounterCardView = Readonly<{
+  counter: Readonly<{
+    registerId: string | null;
+    counterLabel: string | null;
+    terminalId: string;
+    computerLabel: string;
+    enrollmentId: string;
+    /** The key was revoked or the computer retired since it was nominated. */
+    disabled: boolean;
+    /** The newest offline permission issued to it; null when none has been yet. */
+    grant: Readonly<{
+      version: number;
+      issuedAt: number;
+      expiresAt: number;
+      externalCardAllowed: boolean;
+    }> | null;
+    /** When the stock and prices it sells from offline were taken; null when none yet. */
+    snapshotGeneratedAt: number | null;
+    /** A snapshot older than this when an outage starts can't start offline selling (D4). */
+    maxSnapshotAgeAtOutageMs: number;
+    /**
+     * Everyone who has prepared a PIN on this computer (D-W5), and where they stand for offline
+     * sign-in there:
+     * - `ready`: in the newest permission, and still would be.
+     * - `next_renewal`: would be included now, and is once the permission next renews online.
+     * - `pin_changed`: changed or reset their PIN since signing in on this computer, so they can't
+     *   sign in offline there until they sign in on it once online.
+     * - `no_pin`: their PIN is switched off, locked or removed.
+     * - `not_allowed`: their role here no longer lets them sell at a counter, or their account is off.
+     * `offlineManagerActions` are what the newest permission lets them do offline (D8, handover).
+     */
+    staff: ReadonlyArray<
+      Readonly<{
+        staffUserId: string;
+        name: string | null;
+        inGrant: boolean;
+        offlineManagerActions: ReadonlyArray<"acknowledge_business_hours" | "assist_shift_handover">;
+        state: "ready" | "next_renewal" | "pin_changed" | "no_pin" | "not_allowed";
+      }>
+    >;
+    /** The counter's own last report, with when it arrived; null before its first. */
+    health: (TerminalHealthReport & Readonly<{ reportedAt: number }>) | null;
+  }> | null;
+}>;
 
 /** How often the desktop checks in while someone is signed in. */
 export const TERMINAL_CHECK_IN_INTERVAL_MS = 60_000;

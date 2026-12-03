@@ -71,7 +71,8 @@ export class LostDeviceAlerts {
         "device_lost",
         {
           severity: NotificationSeverity.warning,
-          title: `${where} was reported lost`,
+          // Accurate whatever the reason says: the web's only revoke is Report lost.
+          title: `Key revoked on ${where} (reported lost)`,
           message: `Reason: ${reason}. Its key no longer works online.${offline} Retire it to free the counter for a replacement, or enroll it again if it turns up.`,
           actionLabel: "Open counters",
           actionHref: "/settings/counters",

@@ -33,6 +33,7 @@ import {
   TerminalReasonDto,
   UpdateTerminalCounterDto,
 } from "./dto/terminal-enrollment.dto";
+import { OfflineCounterCardService } from "./offline-counter-card.service";
 import { PinSignInService } from "./pin-sign-in.service";
 import { StaffCredentialsService } from "./staff-credentials.service";
 import { TerminalEnrollmentService } from "./terminal-enrollment.service";
@@ -54,6 +55,7 @@ export class TerminalEnrollmentController {
     private readonly enrollment: TerminalEnrollmentService,
     private readonly credentials: StaffCredentialsService,
     private readonly pinSignIn: PinSignInService,
+    private readonly offlineCard: OfflineCounterCardService,
   ) {}
 
   @RequirePermission(MANAGE)
@@ -64,6 +66,13 @@ export class TerminalEnrollmentController {
     @Query("includeInactive") includeInactive?: string,
   ) {
     return this.enrollment.listCounters(user, branchId, includeInactive === "true");
+  }
+
+  /** W6 #68 Phase C: the branch's offline counter on one card (Settings → Counters). */
+  @RequirePermission(MANAGE)
+  @Get("offline-counter")
+  offlineCounter(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
+    return this.offlineCard.view(user, branchId);
   }
 
   @RequirePermission(MANAGE)
@@ -245,7 +254,7 @@ export class TerminalEnrollmentController {
     @Param("workSessionId", ParseUUIDPipe) workSessionId: string,
     @Body() dto: TerminalCheckInDto,
   ) {
-    return this.enrollment.checkIn(user, branchId, workSessionId, dto.appVersion);
+    return this.enrollment.checkIn(user, branchId, workSessionId, dto.appVersion, dto.health);
   }
 
   @CounterRoute()

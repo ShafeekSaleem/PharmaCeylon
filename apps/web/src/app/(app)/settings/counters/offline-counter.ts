@@ -1,6 +1,7 @@
 import type {
   OfflineAssignmentAuthorizeRequest,
   OfflineAssignmentView,
+  OfflineCounterCardView,
   TerminalCounterView,
 } from "@pharmaceylon/shared";
 import { ApiError } from "@/lib/api-error";
@@ -14,6 +15,8 @@ import { apiJson } from "@/lib/auth-client";
  */
 export const offlineCounterApi = {
   view: () => apiJson<OfflineAssignmentView>("/terminals/offline-assignment"),
+  /** W6 #68 Phase C: the nominated counter's readiness, staff and its own last report. */
+  card: () => apiJson<OfflineCounterCardView>("/terminals/offline-counter"),
   authorize: (request: OfflineAssignmentAuthorizeRequest) =>
     apiJson<OfflineAssignmentView>(
       "/terminals/offline-assignment/authorizations",

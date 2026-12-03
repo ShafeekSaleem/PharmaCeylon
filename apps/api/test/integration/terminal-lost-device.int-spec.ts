@@ -144,7 +144,7 @@ describe("reporting a counter lost (W6 #68)", () => {
       "device_lost",
       c.owner.userId,
     ]);
-    expect(input.title).toBe("Front (PC) was reported lost");
+    expect(input.title).toBe("Key revoked on Front (PC) (reported lost)");
     expect(input.message).toMatch(/^Reason: Stolen\. /);
     expect(input.message).toMatch(/may keep selling offline until then/);
 

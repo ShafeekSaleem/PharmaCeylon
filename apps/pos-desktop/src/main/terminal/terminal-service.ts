@@ -8,6 +8,7 @@ import type {
   TerminalEnrollmentCodeChallenge,
   TerminalEnrollmentCommand,
   TerminalEnrollmentOfflineBackup,
+  TerminalHealthReport,
   TerminalTestReceiptFact,
   TerminalEnrollmentStatusView,
   TerminalIdentity,
@@ -50,6 +51,11 @@ export type TerminalServiceDeps = {
   now?: () => Date;
   /** P4: records durable `offline_staff_sign_in` envelopes after server-verified PIN sessions. */
   offlineJournal?: OfflineJournalWriter;
+  /**
+   * W6 #68 Phase C: this computer's own health for the back office's offline-counter card, sent
+   * with each check-in. Absent, or null, or throwing: the check-in goes without it.
+   */
+  health?: (enrollmentId: string) => Promise<TerminalHealthReport | null>;
 };
 
 type StaffSession = {
@@ -1144,13 +1150,17 @@ export class TerminalService {
     const device = this.deps.store.read();
     if (!staff || !device || device.status !== "active" || !this.deps.api.user)
       return false;
+    // Health is a nice-to-have: a failure reading it never costs the check-in itself.
+    const health = await this.deps
+      .health?.(device.identity.enrollmentId)
+      .catch(() => null);
     try {
       await this.deps.api.request<void>(
         "POST",
         `/terminals/sessions/${staff.workSessionId}/check-in`,
         {
           branchId: device.identity.branchId,
-          body: { appVersion: this.deps.appVersion },
+          body: { appVersion: this.deps.appVersion, ...(health ? { health } : {}) },
         },
       );
       if (this.checkInFailing) {

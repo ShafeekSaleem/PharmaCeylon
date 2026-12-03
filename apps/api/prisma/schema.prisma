@@ -747,6 +747,10 @@ model TerminalCheckIn {
   appVersion   String   @map("app_version") @db.VarChar(64)
   /// Whose open session carried the latest check-in.
   staffUserId  String   @map("staff_user_id") @db.Uuid
+  /// W6 #68 Phase C: the counter's own `TerminalHealthReport` with the latest check-in that
+  /// carried one (parsed and bounded by the server), and when it arrived. Null from older desktops.
+  health           Json?     @map("health")
+  healthReportedAt DateTime? @map("health_reported_at")
   enrollment   TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([tenantId, enrollmentId])

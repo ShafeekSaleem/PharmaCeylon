@@ -61,7 +61,7 @@ describe("LostDeviceAlerts (W6 #68)", () => {
       "actor",
     ]);
     expect(input).toMatchObject({
-      title: "Front counter (FRONT-PC) was reported lost",
+      title: "Key revoked on Front counter (FRONT-PC) (reported lost)",
       actionHref: "/settings/counters",
       entityId: "pc-1",
     });

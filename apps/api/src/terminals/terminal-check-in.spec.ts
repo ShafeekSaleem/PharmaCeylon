@@ -167,6 +167,67 @@ describe("TerminalEnrollmentService.listCounters (W6 #68 Phase B)", () => {
     expect(counter!.terminal!.hasOpenSession).toBe(false);
   });
 
+  describe("a revoked key (W6 #68 lost-device reporting)", () => {
+    // The computer has no working key; its newest revoked one was reported lost.
+    function lost(grantExpiresAt: number) {
+      const s = setup({
+        grants: [
+          { enrollment_id: enrollmentId, expires_at: BigInt(grantExpiresAt) },
+        ],
+      });
+      s.tx.terminalCounter.findMany.mockResolvedValue([
+        {
+          id: registerId,
+          tillId: "till",
+          label: "Till 1",
+          isActive: true,
+          _count: { terminals: 1, sessions: 1, shifts: 0, enrollmentCodes: 0 },
+          terminals: [{ id: terminalId, label: "FRONT-PC", enrollments: [] }],
+        },
+      ]);
+      s.tx.terminalEnrollment.findMany.mockResolvedValue([
+        {
+          id: enrollmentId,
+          terminalId,
+          revokedAt: new Date(5_000),
+          revocationReason: "Stolen",
+        },
+      ]);
+      s.tx.auditEvent.findMany.mockResolvedValue([
+        { entityId: enrollmentId, actorUserId: user.userId },
+      ]);
+      s.tx.appUser.findMany.mockResolvedValue([
+        { id: user.userId, fullName: "Owner" },
+      ]);
+      return s;
+    }
+
+    it("names when, why and by whom, with a grant still running", async () => {
+      const ahead = Date.now() + 3_600_000;
+      const [counter] = await lost(ahead).service.listCounters(user, branchId);
+      expect(counter!.terminal).toMatchObject({
+        enrollmentId: null,
+        revokedKey: {
+          enrollmentId,
+          revokedAt: 5_000,
+          reason: "Stolen",
+          revokedByName: "Owner",
+          offlineGrantExpiresAt: ahead,
+        },
+      });
+    });
+
+    it("drops the warning once that grant has ended", async () => {
+      const [counter] = await lost(Date.now() - 3_600_000).service.listCounters(
+        user,
+        branchId,
+      );
+      expect(counter!.terminal!.revokedKey).toMatchObject({
+        offlineGrantExpiresAt: null,
+      });
+    });
+  });
+
   it("reports when the current key's newest offline permission runs out", async () => {
     const s = setup({
       grants: [{ enrollment_id: enrollmentId, expires_at: BigInt(86_400_000) }],

@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -92,6 +93,11 @@ export class TerminalCheckInDto {
   @IsNotEmpty()
   @MaxLength(64)
   appVersion!: string;
+
+  /** W6 #68 Phase C: `TerminalHealthReport`, checked field by field by `parseHealthReport`. */
+  @IsOptional()
+  @IsObject()
+  health?: Record<string, unknown>;
 }
 
 /** POST /terminals/enrollment-codes */

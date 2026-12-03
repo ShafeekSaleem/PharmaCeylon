@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type {
   OfflineAssignmentView,
+  OfflineCounterCardView,
   TerminalCounterView,
 } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
@@ -14,7 +15,15 @@ import {
   ModalFooter,
   StatusBadge,
 } from "@/components/ui";
+import { IconAlertTriangle } from "@/components/icons";
 import { branchTime } from "@/lib/branch-time";
+import {
+  healthSource,
+  managerActionsText,
+  offlineCounterFacts,
+  pinChangedWarning,
+  staffStateText,
+} from "./offline-counter-facts";
 import {
   counterFor,
   offlineCounterApi,
@@ -49,10 +58,13 @@ export function OfflineCounterPanel({
   counters,
   canAuthorize,
   timeZone,
+  card = null,
   onRetry,
   onRevoke,
 }: {
   view: OfflineAssignmentView | null;
+  /** W6 #68 Phase C: the nominated counter's state; null while unread or with none nominated. */
+  card?: OfflineCounterCardView | null;
   failed: boolean;
   counters: readonly TerminalCounterView[];
   canAuthorize: boolean;
@@ -103,6 +115,10 @@ export function OfflineCounterPanel({
             : ""}
         </p>
       )}
+
+      {nomination && card?.counter?.enrollmentId === nomination.enrollmentId ? (
+        <OfflineCounterDetails card={card.counter} timeZone={timeZone} />
+      ) : null}
 
       {waiting ? (
         <div
@@ -365,5 +381,118 @@ export function RevokeOfflineModal({
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
     </Modal>
+  );
+}
+
+type CardCounter = NonNullable<OfflineCounterCardView["counter"]>;
+
+/**
+ * W6 #68 Phase C: the offline counter's readiness — permission, stock snapshot, trusted time, disk,
+ * backups, records not yet sent — and who can sign in there offline, warning about anyone whose
+ * PIN changed since they last signed in on it.
+ */
+function OfflineCounterDetails({
+  card,
+  timeZone,
+}: {
+  card: CardCounter;
+  timeZone: string;
+}) {
+  const counterName = card.counterLabel ?? card.computerLabel;
+  const rows = offlineCounterFacts(card, timeZone);
+  // Signing in there once online fixes a changed PIN, unless the computer's key is gone.
+  const changed = card.disabled
+    ? []
+    : card.staff.filter((s) => s.state === "pin_changed");
+  return (
+    <div className={css.offlineDetails}>
+      {card.disabled ? (
+        <p
+          className={css.lostWarning}
+          role="note"
+          aria-label="Offline counter disabled"
+        >
+          <IconAlertTriangle size={14} aria-hidden="true" />
+          <span>
+            Its key was revoked or the computer retired, so it can&apos;t renew
+            its permission. Choose another offline counter; the switch waits for
+            this one&apos;s permission to run out and its sales to be reviewed.
+          </span>
+        </p>
+      ) : null}
+      <dl className={css.offlineFacts} aria-label="Offline counter readiness">
+        {rows.map((row) => (
+          <div key={row.id} className={css.offlineFact} data-tone={row.tone}>
+            <dt>
+              <span className={css.toneDot} aria-hidden="true" />
+              {row.label}
+            </dt>
+            <dd>
+              {row.tone === "failed" || row.tone === "warning" ? (
+                <span className="pc-sr-only">
+                  {row.tone === "failed" ? "Problem: " : "Check: "}
+                </span>
+              ) : null}
+              {row.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className={css.muted}>{healthSource(card, timeZone)}</p>
+
+      {changed.map((s) => (
+        <p key={s.staffUserId} className={css.lostWarning} role="note">
+          <IconAlertTriangle size={14} aria-hidden="true" />
+          <span>{pinChangedWarning(s.name, counterName)}</span>
+        </p>
+      ))}
+
+      <div>
+        <h4 className={css.offlineSubtitle}>
+          {card.disabled
+            ? "Who could sign in offline there"
+            : "Who can sign in offline there"}
+        </h4>
+        {card.staff.length === 0 ? (
+          <p className={css.muted}>
+            Nobody yet. Each person signs in there once while it is online, with
+            their PIN.
+          </p>
+        ) : (
+          <ul
+            className={css.staffList}
+            aria-label="Staff on the offline counter"
+          >
+            {card.staff.map((s) => (
+              <li key={s.staffUserId}>
+                <span className={css.staffName}>
+                  {s.name ?? "Someone no longer here"}
+                </span>
+                <StatusBadge
+                  status={s.state}
+                  label={staffStateText(s.state, card.disabled)}
+                  variant={
+                    card.disabled
+                      ? "muted"
+                      : s.state === "ready"
+                        ? "success"
+                        : s.state === "next_renewal"
+                          ? "info"
+                          : s.state === "pin_changed"
+                            ? "warning"
+                            : "muted"
+                  }
+                />
+                {managerActionsText(s.offlineManagerActions) ? (
+                  <span className={css.muted}>
+                    {managerActionsText(s.offlineManagerActions)}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }

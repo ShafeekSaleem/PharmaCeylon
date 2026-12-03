@@ -6,6 +6,7 @@ import type {
   CounterJournalSyncStatus,
   DesktopReleaseView,
   OfflineAssignmentView,
+  OfflineCounterCardView,
   TerminalCounterView,
   TerminalEnrollmentCodeIssued,
   TerminalEnrollmentCodeView,
@@ -177,15 +178,21 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
   }, []);
   const [choosing, setChoosing] = useState<TerminalCounterView | null>(null);
   const [revokingAuth, setRevokingAuth] = useState<Authorization | null>(null);
+  // Phase C: the nominated counter's readiness card. Extra: if it can't be read, the panel
+  // still shows who holds the role, just without the details.
+  const [offlineCard, setOfflineCard] = useState<OfflineCounterCardView | null>(null);
   const readOffline = useCallback(
     () =>
-      offlineCounterApi.view().then(
-        (view) => {
-          setOffline(view);
-          setOfflineFailed(false);
-        },
-        () => setOfflineFailed(true),
-      ),
+      Promise.all([
+        offlineCounterApi.view().then(
+          (view) => {
+            setOffline(view);
+            setOfflineFailed(false);
+          },
+          () => setOfflineFailed(true),
+        ),
+        offlineCounterApi.card().then(setOfflineCard, () => undefined),
+      ]),
     [],
   );
 
@@ -227,6 +234,7 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
         setOffline(view);
         setOfflineFailed(false);
       }, () => undefined);
+      offlineCounterApi.card().then(setOfflineCard, () => undefined);
     }, TERMINAL_CHECK_IN_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [showInactive]);
@@ -320,6 +328,7 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
             counters={counters}
             canAuthorize={canAuthorize}
             timeZone={timeZone}
+            card={offlineCard}
             onRetry={() => void readOffline()}
             onRevoke={setRevokingAuth}
           />
