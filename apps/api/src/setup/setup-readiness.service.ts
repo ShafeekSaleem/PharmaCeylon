@@ -3,17 +3,17 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import {
+  SETUP_READINESS_DESKTOP_TASKS,
+  type ReadinessTaskKey,
+  type SetupReadiness,
+} from "@pharmaceylon/shared";
 import { AuditService } from "../audit/audit.service";
 import { ProductOrganizeService } from "../products/product-organize.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { counterEvidence } from "../terminals/counter-evidence";
 
-export type ReadinessTaskKey =
-  | "business_branch"
-  | "products"
-  | "opening_inventory"
-  | "sales_settings"
-  | "checkout";
+export type { ReadinessTaskKey, SetupReadiness };
 
 /** Steps whose completion is an explicit decision by the owner, not something derived. */
 export type ConfirmableTaskKey =
@@ -21,59 +21,11 @@ export type ConfirmableTaskKey =
   | "sales_settings"
   | "checkout";
 
-export type SetupReadiness = {
-  journeyEnabled: boolean;
-  readyForSales: boolean;
-  completedCount: number;
-  totalCount: number;
-  percent: number;
-  tenant: { id: string; name: string; hasLogo: boolean };
-  branch: {
-    id: string;
-    name: string;
-    code: string;
-    setupMode: string;
-    desktopPosLive?: boolean;
-    plannedCounterCount?: number;
-  };
-  /** P2 records: prepared staff at their current PIN and a confirmed test receipt, on active counters. */
-  desktopSetup?: {
-    enrolledCounters: number;
-    staffPrepared: boolean;
-    testReceipt: boolean;
-  };
-  tasks: Array<{
-    key: ReadinessTaskKey;
-    title: string;
-    description: string;
-    complete: boolean;
-    available: boolean;
-    href: string;
-    /**
-     * What the owner is actually being asked to agree to. The three confirm-style steps used
-     * to be a button with nothing behind it — you clicked "Confirm" without ever being shown
-     * the settings you were confirming. These are the real current values, so the decision is
-     * made against something.
-     */
-    facts?: Array<{ label: string; value: string; ok?: boolean }>;
-  }>;
-  optional: {
-    teamInvited: boolean;
-    logoAdded: boolean;
-    /**
-     * Catalog organisation is optional, not a gate: a shop can sell perfectly well with
-     * everything in Unclassified, so blocking "ready for sales" on merchandising taxonomy
-     * would be wrong. It sits here so the coverage figure is at least visible.
-     */
-    catalogOrganized: boolean;
-    catalogCoverage: {
-      ranged: number;
-      categorized: number;
-      unplaced: number;
-      percent: number;
-    };
-  };
-  nextTask: ReadinessTaskKey | null;
+type SetupReadinessTask = SetupReadiness["tasks"][number];
+type MutableSetupTask = SetupReadinessTask & {
+  title: string;
+  description: string;
+  href: string;
 };
 
 export type SetupCompletion = {
@@ -204,15 +156,19 @@ export class SetupReadinessService {
           },
         })
       : 0;
-    const desktopEvidence = desktopPosLive
-      ? await counterEvidence(this.prisma, tenantId, branchId)
-      : { preparedStaff: 0, testReceipts: 0 };
-    // Old web-checkout confirmations and a planning preference never prove desktop readiness.
-    // A live branch completes the step by enrolling a counter: staff preparation and a test
-    // receipt have no server record until P2, and gating on them would make assertCanSell
-    // refuse every sale, web fallback included, on a branch that went live mid-setup.
+    const [desktopEvidence, offlineNomination] = desktopPosLive
+      ? await Promise.all([
+          counterEvidence(this.prisma, tenantId, branchId),
+          this.prisma.offlineTerminalNomination.findFirst({
+            where: { tenantId, branchId },
+            select: { id: true, terminalId: true, activatedAt: true },
+          }),
+        ])
+      : [{ preparedStaff: 0, testReceipts: 0 }, null];
+    const staffPrepared = desktopEvidence.preparedStaff > 0;
+    const offlineCounterChosen = offlineNomination !== null;
     const checkoutComplete = desktopPosLive
-      ? enrolledCounters > 0
+      ? false
       : branch.checkoutPreparedAt !== null;
 
     // Two different things: stock exists, and someone has agreed it is right. Only the
@@ -237,7 +193,7 @@ export class SetupReadinessService {
     const migrating = branch.setupMode === "migrating";
     const hasReferenceCatalog = referenceCount > 0;
 
-    const tasks: SetupReadiness["tasks"] = [
+    const tasks: MutableSetupTask[] = [
       {
         key: "business_branch",
         title: "Business & branch details",
@@ -344,89 +300,137 @@ export class SetupReadinessService {
           },
         ],
       },
-      {
-        key: "checkout",
-        title: "Prepare your checkout",
-        description: "The last things the till needs before a real sale.",
-        complete: checkoutComplete,
-        available: salesSettingsComplete,
-        href: "/pos?setup=checkout",
-        facts: [
-          {
-            label: "Products ready to sell",
-            value: productCount.toLocaleString(),
-            ok: productsComplete,
-          },
-          {
-            label: "Stock on the shelf",
-            value:
-              unitsPosted > 0
-                ? `${unitsPosted.toLocaleString()} units`
-                : "None yet",
-            ok: unitsPosted > 0,
-          },
-          {
-            label: "Staff who can sell here",
-            value: team.length.toLocaleString(),
-            ok: team.length > 0,
-          },
-          {
-            label: "Receipt printing",
-            value: settings?.posAutoPrintReceipt ? "Automatic" : "Manual",
-            ok: true,
-          },
-        ],
-      },
+      ...(desktopPosLive
+        ? ([
+            {
+              key: "enroll_counter" as const,
+              title: SETUP_READINESS_DESKTOP_TASKS.enroll_counter.title,
+              description:
+                SETUP_READINESS_DESKTOP_TASKS.enroll_counter.description,
+              complete: enrolledCounters > 0,
+              available: salesSettingsComplete,
+              href: SETUP_READINESS_DESKTOP_TASKS.enroll_counter.href,
+              facts: [
+                {
+                  label: "Enrolled counters",
+                  value: String(enrolledCounters),
+                  ok: enrolledCounters > 0,
+                },
+                {
+                  label: "Planned counters",
+                  value: String(branch.plannedCounterCount ?? 1),
+                  ok: true,
+                },
+              ],
+            },
+            {
+              key: "prepare_staff" as const,
+              title: SETUP_READINESS_DESKTOP_TASKS.prepare_staff.title,
+              description:
+                SETUP_READINESS_DESKTOP_TASKS.prepare_staff.description,
+              complete: staffPrepared,
+              available: enrolledCounters > 0,
+              href: SETUP_READINESS_DESKTOP_TASKS.prepare_staff.href,
+              optional: true,
+              facts: [
+                {
+                  label: "Staff prepared at a counter",
+                  value: staffPrepared
+                    ? String(desktopEvidence.preparedStaff)
+                    : "Not yet",
+                  ok: staffPrepared,
+                },
+                {
+                  label: "Printed test receipt",
+                  value:
+                    desktopEvidence.testReceipts > 0
+                      ? String(desktopEvidence.testReceipts)
+                      : "Not yet",
+                  ok: desktopEvidence.testReceipts > 0,
+                },
+              ],
+            },
+            {
+              key: "choose_offline_counter" as const,
+              title: SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.title,
+              description:
+                SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.description,
+              complete: offlineCounterChosen,
+              available: enrolledCounters > 0,
+              href: SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.href,
+              optional: true,
+              facts: [
+                {
+                  label: "Offline counter nominated",
+                  value: offlineCounterChosen ? "Yes" : "Not yet",
+                  ok: offlineCounterChosen,
+                },
+              ],
+            },
+          ])
+        : [
+            {
+              key: "checkout" as const,
+              title: "Prepare your checkout",
+              description: "The last things the till needs before a real sale.",
+              complete: checkoutComplete,
+              available: salesSettingsComplete,
+              href: "/pos?setup=checkout",
+              facts: [
+                {
+                  label: "Products ready to sell",
+                  value: productCount.toLocaleString(),
+                  ok: productsComplete,
+                },
+                {
+                  label: "Stock on the shelf",
+                  value:
+                    unitsPosted > 0
+                      ? `${unitsPosted.toLocaleString()} units`
+                      : "None yet",
+                  ok: unitsPosted > 0,
+                },
+                {
+                  label: "Staff who can sell here",
+                  value: team.length.toLocaleString(),
+                  ok: team.length > 0,
+                },
+                {
+                  label: "Receipt printing",
+                  value: settings?.posAutoPrintReceipt ? "Automatic" : "Manual",
+                  ok: true,
+                },
+              ],
+            },
+          ]),
     ];
 
-    if (desktopPosLive) {
-      // Once stock is posted, confirming the figures stays the ordinary web confirmation.
-      if (!stockPosted) {
-        const stockTask = tasks.find(
-          (task) => task.key === "opening_inventory",
-        )!;
-        stockTask.title = "Stage and post opening stock";
-        stockTask.description =
-          "Import or edit a draft on the web without changing stock, then post it at the counter in one action or by category.";
-        stockTask.href = "/products/import?mode=stage";
-      }
-      const checkoutTask = tasks.find((task) => task.key === "checkout")!;
-      checkoutTask.title =
-        "Install PharmaCeylon POS and enroll your first counter";
-      checkoutTask.description =
-        "Enrolling a counter completes this step. Preparing staff and printing a test receipt at the counter will be checked here once desktop support lands; web checkout confirmation does not count.";
-      checkoutTask.href = "/settings/branches";
-      checkoutTask.facts = [
-        {
-          label: "Enrolled counters",
-          value: String(enrolledCounters),
-          ok: enrolledCounters > 0,
-        },
-        {
-          label: "Staff prepared at a counter",
-          value: "Pending desktop support",
-          ok: false,
-        },
-        {
-          label: "Printed test receipt",
-          value: "Pending desktop support",
-          ok: false,
-        },
-      ];
+    if (desktopPosLive && !stockPosted) {
+      const stockTask = tasks.find((task) => task.key === "opening_inventory")!;
+      stockTask.title = "Stage and post opening stock";
+      stockTask.description =
+        "Import or edit a draft on the web without changing stock, then post it at the counter in one action or by category.";
+      stockTask.href = "/products/import?mode=stage";
     }
 
     // Optional, so it is computed after the gating tasks and never affects readyForSales.
     const catalogCoverage = await this.organize.coverage(tenantId);
 
-    const completedCount = tasks.filter((task) => task.complete).length;
-    const readyForSales = completedCount === tasks.length;
+    const required = tasks.filter((task) => !task.optional);
+    const completedCount = required.filter((task) => task.complete).length;
+    const readyForSales =
+      required.every((task) => task.complete) &&
+      (!desktopPosLive || enrolledCounters > 0);
 
     return {
       journeyEnabled: branch.setupRequired,
       readyForSales,
       completedCount,
-      totalCount: tasks.length,
-      percent: Math.round((completedCount / tasks.length) * 100),
+      totalCount: required.length,
+      percent:
+        required.length > 0
+          ? Math.round((completedCount / required.length) * 100)
+          : 0,
       tenant: {
         id: branch.tenant.id,
         name: branch.tenant.displayName,
@@ -444,8 +448,9 @@ export class SetupReadinessService {
         ? {
             desktopSetup: {
               enrolledCounters,
-              staffPrepared: desktopEvidence.preparedStaff > 0,
+              staffPrepared,
               testReceipt: desktopEvidence.testReceipts > 0,
+              offlineCounterChosen,
             },
           }
         : {}),
@@ -457,7 +462,7 @@ export class SetupReadinessService {
         catalogCoverage,
       },
       nextTask:
-        tasks.find((task) => !task.complete && task.available)?.key ?? null,
+        required.find((task) => !task.complete && task.available)?.key ?? null,
     };
   }
 
@@ -487,7 +492,7 @@ export class SetupReadinessService {
 
     if (!readiness.readyForSales) {
       const remaining = readiness.tasks
-        .filter((task) => !task.complete)
+        .filter((task) => !task.complete && !task.optional)
         .map((task) => ({ key: task.key, title: task.title }));
       throw new ConflictException({
         statusCode: 409,
@@ -546,7 +551,7 @@ export class SetupReadinessService {
     }
     if (task === "checkout" && current.branch.desktopPosLive) {
       throw new ConflictException(
-        "This step completes when a counter is enrolled at this branch; it cannot be confirmed on the web.",
+        "Desktop counter steps complete from enrollment and staff preparation records; they cannot be confirmed on the web.",
       );
     }
     if (
@@ -600,7 +605,7 @@ export class SetupReadinessService {
     const readiness = await this.get(tenantId, branchId);
     if (!readiness.readyForSales) {
       const remaining = readiness.tasks
-        .filter((task) => !task.complete)
+        .filter((task) => !task.complete && !task.optional)
         .map((task) => task.title);
       throw new ConflictException({
         statusCode: 409,
