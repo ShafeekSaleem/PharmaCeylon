@@ -71,7 +71,7 @@ const workBase = {
     total: 0,
     page: 1,
     pageSize: WORK_PAGE_SIZE,
-    counts: { all: 0, mine: 0, approvals: 0, overdue: 0, counter: 0 },
+    counts: { all: 0, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 },
     categories: {},
     asOf: "2026-11-16T12:00:00Z",
     timezone: "Asia/Colombo",
@@ -328,7 +328,7 @@ it("renders neutral filter tabs with only the selected one marked", () => {
     ...workBase,
     data: {
       ...workBase.data!,
-      counts: { all: 4, mine: 0, approvals: 1, overdue: 0, counter: 0 },
+      counts: { all: 4, mine: 0, approvals: 1, overdue: 0, counter: 0, blocked: 0 },
     },
   });
   mockedStock.mockReturnValue({
@@ -415,7 +415,7 @@ it("groups the page's work by what you do next and names each document", () => {
     data: {
       ...workBase.data!,
       total: 3,
-      counts: { all: 3, mine: 0, approvals: 1, overdue: 1, counter: 0 },
+      counts: { all: 3, mine: 0, approvals: 1, overdue: 1, counter: 0, blocked: 0 },
       items: [
         workItem({
           reference: "PO-0398",
@@ -475,7 +475,7 @@ it("groups the whole queue before paging, so a decision on the source's page 2 s
       ...workBase.data!,
       total: 10,
       pageSize: WORK_FETCH_SIZE,
-      counts: { all: 10, mine: 0, approvals: 2, overdue: 0, counter: 0 },
+      counts: { all: 10, mine: 0, approvals: 2, overdue: 0, counter: 0, blocked: 0 },
       items: [...receiving, ...approvals],
     },
   });
@@ -501,7 +501,7 @@ it("shows sales recovery work for managers with correct links", () => {
       ...workBase.data!,
       items: recovery,
       total: recovery.length,
-      counts: { all: 3, mine: 0, approvals: 0, overdue: 0, counter: 0 },
+      counts: { all: 3, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 },
       categories: { counter: 3 },
     },
   });
@@ -524,7 +524,7 @@ it("hides sales recovery rows from non-managers", () => {
       ...workBase.data!,
       items: recovery,
       total: recovery.length,
-      counts: { all: 3, mine: 0, approvals: 0, overdue: 0, counter: 0 },
+      counts: { all: 3, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 },
     },
   });
   render(<TodaysPriorities data={dataBase} refreshKey={null} />);
@@ -539,7 +539,7 @@ it("says when the queue holds more than one read could fetch", () => {
       ...workBase.data!,
       total: 140,
       pageSize: WORK_FETCH_SIZE,
-      counts: { all: 140, mine: 0, approvals: 0, overdue: 0, counter: 0 },
+      counts: { all: 140, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 },
       items: Array.from({ length: WORK_FETCH_SIZE }, (_, i) =>
         workItem({ reference: `PO-${1000 + i}` }),
       ),

@@ -5,7 +5,13 @@ export type WorkCategory =
   | "stocktakes"
   | "counter"
   | "inventory";
-export type WorkFilter = "all" | "mine" | "approvals" | "overdue" | "counter";
+export type WorkFilter =
+  | "all"
+  | "mine"
+  | "approvals"
+  | "overdue"
+  | "counter"
+  | "blocked";
 
 /** Where a work item is done (W9 #71). `counter`: in PharmaCeylon POS at the branch, because
  * the branch is live on desktop POS and the step moves stock or cash. Not-live branches: `web`. */
@@ -82,6 +88,10 @@ export type DailyWorkCounterExecution = Readonly<{
 
 export type DailyWorkItem = {
   id: string;
+  /** Present on cross-branch overview rows (`scope=branches`). */
+  branchId?: string;
+  /** Present on cross-branch overview rows (`scope=branches`). */
+  branchName?: string;
   kind: DailyWorkKind;
   /** `counter` items are approved or ready, and wait for someone at the branch's counter. */
   where: WorkPlace;
@@ -116,7 +126,33 @@ export type DailyWorkResponse = {
   branchName: string;
   /** The branch is live on desktop POS (fallback included), so physical steps are counter work. */
   counterLive: boolean;
+  /** Set when `GET /dashboard/work?scope=branches` returns the multi-branch overview. */
+  scope?: "branches";
+  /** Per-branch table counts and load status in overview mode. */
+  branches?: DailyWorkBranchSummary[];
+  /** Branches where the user has a role that is too low to include in the overview. */
+  notIncluded?: DailyWorkNotIncludedBranch[];
 };
+
+export type DailyWorkBranchSummary = {
+  branchId: string;
+  branchName: string;
+  timezone: string;
+  counterLive: boolean;
+  counts: Record<WorkFilter, number>;
+  earliestDueAt: string | null;
+  asOf: string;
+  status: "ok" | "error";
+};
+
+export type DailyWorkNotIncludedBranch = {
+  branchId: string;
+  branchName: string;
+  role: string;
+  reason: string;
+};
+
+export type DailyWorkScope = "branches";
 
 export type DashboardSalesMetrics = {
   scope: "personal" | "branch";

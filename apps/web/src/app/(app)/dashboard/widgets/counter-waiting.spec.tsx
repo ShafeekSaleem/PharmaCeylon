@@ -32,7 +32,7 @@ const response = (overrides: Partial<DailyWorkResponse>): DailyWorkResponse => (
   total: 1,
   page: 1,
   pageSize: 6,
-  counts: { all: 3, mine: 0, approvals: 0, overdue: 0, counter: 1 },
+  counts: { all: 3, mine: 0, approvals: 0, overdue: 0, counter: 1, blocked: 0 },
   categories: { stocktakes: 1 },
   asOf: "2026-10-28T05:12:00.000Z",
   timezone: "Asia/Colombo",
@@ -69,7 +69,7 @@ it("lists approved documents waiting at a live branch's counter, with when it wa
 it("explains that a not-live branch still does this work on the web", () => {
   mockedWork.mockReturnValue({
     ...base,
-    data: response({ items: [], counterLive: false, counts: { all: 1, mine: 0, approvals: 0, overdue: 0, counter: 0 } }),
+    data: response({ items: [], counterLive: false, counts: { all: 1, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 } }),
   });
   render(<CounterWaitingWidget data={data} />);
   expect(screen.getByText(/isn.t live on PharmaCeylon POS yet/)).toBeInTheDocument();

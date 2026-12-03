@@ -30,6 +30,9 @@ export class DashboardController {
     @RequireBranchId() branchId: string,
     @Query() query: DailyWorkQueryDto,
   ) {
+    if (query.scope === "branches") {
+      return this.work.getBranchesScope(user, branchId, query);
+    }
     return this.work.get(user, branchId, query);
   }
 
