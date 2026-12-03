@@ -491,11 +491,7 @@ export function DailyWorkWorkspace({
         <div className={css.queue}>
           <div className={css.queueHeader}>
             <div>
-              {overview ? null : (
-                <>
-                  <h2>Acting at {activeBranchName}</h2>
-                </>
-              )}
+              {!overview ? <h2>Today&apos;s priorities</h2> : null}
               <p>{data ? updatedLabel(data.asOf, timezone) : null}</p>
             </div>
             <button
