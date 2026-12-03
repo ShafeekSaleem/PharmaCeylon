@@ -6,6 +6,13 @@
   Idempotency-Key as `/confirm`, with no physical stock effect. `/confirm` retains legacy
   not-live behavior but auto-stages at desktop-live branches, including checkout fallback. Its
   classification is resolved, not mixed: physical only for that legacy not-live stock posting.
+- `POST /products/import/manual` (W5 #67, D-W2 "by entry"): `{ label?, rows }`, the same rows as
+  `stock/replace` (at least one), typed in on the web with no file. Requires `products.import` and
+  `costs.view` at the selected branch; every product must already exist in the tenant (a product the
+  pharmacy doesn't sell yet is added to its products first). Creates a completed, staged import
+  (`label` or "Opening stock entered by hand") with no stock effect and returns the draft view
+  (`importId`, `version: 1`, rows). It is then replaced, listed in Counter work and posted at the
+  counter exactly like a staged import file. `management`; audited `products.import_stock_entered`.
 - `GET /products/import/:importId/stock`: selected-branch draft, version, rows, staging actor
   and first posting time. Requires current `products.import`; saved `costPrice` is null without
   `costs.view`. Row `postedBatchId` is the durable posting result.
@@ -231,6 +238,9 @@ transaction.
 | `operation` | `body` (exact keys) | `approvalEvidenceId` | Permission |
 | --- | --- | --- | --- |
 | `POST /api/v1/stocktakes/:id/post` | `{ stocktakeId }` | the stocktake's current approval | `stocktakes.review` |
+| `POST /api/v1/stocktakes/:id/start` | `{ stocktakeId }` | `null` | `stocktakes.use` |
+| `POST /api/v1/stocktakes/:id/submit` | `{ stocktakeId }` | `null` | `stocktakes.use` |
+| `POST /api/v1/stocktakes/:id/complete` | `{ stocktakeId }` | `null` | `stocktakes.review` |
 | `POST /api/v1/inventory/held-adjustments/:id/post` | `{ heldAdjustmentId }` | the request's current approval | `inventory.write_off` |
 | `POST /api/v1/purchasing/held-deliveries/:id/post` | `{ heldDeliveryId }` | the delivery's current approval | `purchasing.receive` |
 | `POST /api/v1/products/import/:importId/stock/post` | `{ importId, version, selection, categoryName }` | `null` | `products.import` |
@@ -662,14 +672,15 @@ transaction. Nothing here nominates an offline terminal, issues a grant or opens
 
 | Route | Permission | Body / result |
 | --- | --- | --- |
-| `GET /terminals/counters[?includeInactive=true]` | `tenant.management` | `TerminalCounterView[]` — registers, tills and the terminal on each. Counters in use only unless `includeInactive`; `hasHistory` / `hasOpenShift` say whether it can be deleted / stopped; `openShift` names the open shift (`shiftNumber`, `openedAt`, `staffUserId`, `staffName`); `terminal.lastSeenAt` / `terminal.appVersion` are the current key's last check-in (null until it has checked in); `terminal.hasOpenSession` says someone's staff session is open on that key, i.e. it should be checking in |
+| `GET /terminals/counters[?includeInactive=true]` | `tenant.management` | `TerminalCounterView[]` — registers, tills and the terminal on each. Counters in use only unless `includeInactive`; `hasHistory` / `hasOpenShift` say whether it can be deleted / stopped; `openShift` names the open shift (`shiftNumber`, `openedAt`, `staffUserId`, `staffName`); `terminal.lastSeenAt` / `terminal.appVersion` are the current key's last check-in (null until it has checked in); `terminal.hasOpenSession` says someone's staff session is open on that key, i.e. it should be checking in; `terminal.offlineGrantExpiresAt` is when the newest offline grant issued to the current key ends; `terminal.revokedKey` (only while the computer has no working key) is the newest revoked key: `revokedAt`, `reason`, `revokedByName` and, if still ahead, its grant's `offlineGrantExpiresAt` |
 | `POST /terminals/counters` | `tenant.management` | `{ label }` → `TerminalCounterView` |
 | `PATCH /terminals/counters/:registerId` | `tenant.management` | `{ label?, isActive? }` (at least one) → `TerminalCounterView`. Rename or stop/resume using a counter; audited (`terminal.counter_renamed` / `_deactivated` / `_reactivated`). 409 `COUNTER_LABEL_TAKEN` (name used by another counter at the branch, trimmed, case-insensitive, retired counters included), `COUNTER_IN_USE` (a computer is still set up on it) or `COUNTER_SHIFT_OPEN` when stopping; stopping revokes its unused enrollment codes; enrolling onto a stopped counter is refused |
 | `DELETE /terminals/counters/:registerId` | `tenant.management` | 204; audited (`terminal.counter_deleted`). Only a counter with no computers, sign-ins, shifts, enrollment codes or attendance proofs, else 409 `COUNTER_HAS_HISTORY` (stop using it instead) |
 | `POST /terminals/enrollments/challenge` | `tenant.management` | `TerminalEnrollmentChallengeRequest` → `TerminalEnrollmentCommand` (two-minute challenge) |
 | `POST /terminals/enrollments` | `terminal.execute`; `tenant.management` too unless the challenge came from a code | `{ envelope, attendanceProofId }` → `TerminalIdentity`; 409 `COUNTER_OCCUPIED` if a computer enrolled there first |
 | `GET /terminals/enrollments/:enrollmentId` | `terminal.execute` | `TerminalEnrollmentStatusView`: `label` = device name; `counterLabel` = human till name (`TerminalCounter.label`); `offlineBackup` = epoch-ms authorization/activation timestamps and actor ids plus `authorizedByFullName` / `activatedByFullName` when this enrollment is nominated (activation) or has an **outstanding** `status: authorized` assignment authorization (otherwise each field null; revoked unconsumed authorizations are omitted; consumed authorization linked to the active nomination still surfaces). **Counter-role callers** deliberately receive authorizer/activator user ids and display names here (approved This counter mockup). |
-| `POST /terminals/enrollments/:enrollmentId/revoke` | `tenant.management` | `{ reason }` → 204; closes its staff sessions |
+| `POST /terminals/enrollments/:enrollmentId/revoke` | `tenant.management` | `{ reason }` (trimmed) → 204; closes its staff sessions and withdraws any outstanding offline-counter assignment authorization targeting the key (`status: revoked`, "Target key revoked"; retiring the computer does the same through it). The first revoke raises the `device_lost` counter alert, naming how long an offline grant it holds still runs; a resend is a no-op |
+| `GET /terminals/desktop-release` | any signed-in user | `DesktopReleaseView`: the PharmaCeylon POS installer P7 publishes, from `DESKTOP_RELEASE_*` server configuration (`.env.example`). `release` is null until a valid version and https download link are set; an invalid optional field is dropped and logged |
 | `POST /terminals/devices/:terminalId/retire` | `tenant.management` | `{ reason }` → 204; frees the counter for a replacement |
 | `GET /terminals/enrollment-codes` | `tenant.management` | `TerminalEnrollmentCodeView[]` (newest 50; never the codes) |
 | `POST /terminals/enrollment-codes` | `tenant.management` | `{ registerId, expiresInMinutes? }` → `TerminalEnrollmentCodeIssued` (code shown once) |
@@ -1378,6 +1389,8 @@ submit (self-approval) records the same exact evidence.
 
 **Stocktake approval and posting are separate.** Approval binds the displayed material revision/digest to immutable evidence and leaves stock unchanged in `approved`. `POST /stocktakes/:id/post` applies stock/quarantine and completes the count with live approval checks and atomic audit. Legacy `/complete` closes already-posted records only; see the [P1 stocktake integration guide](POS_P1_IMPLEMENTATION.md) for inputs and recovery.
 
+**Counting at the counter (W5 #67, D-W3).** Opening a count (`start`), closing it for review (`submit`) and the legacy `complete` are counter work. The counter sends each as a signed command (table above): no approval, no stock effect, and a second start or submit of a count already open or submitted returns `effect: "already_applied"` and changes nothing. At a branch whose POS rollout is `live`, the browser routes `POST /stocktakes/:id/start`, `/submit`, `/complete` and `/post` refuse with **403 `TERMINAL_REQUIRED`**; before go-live and during an owner's fallback the browser still may. `PATCH /stocktakes/:id/lines` is an attributed draft entry (`count_entry`): while a count is open the counter, phones and the web all enter lines, each recorded as a `StocktakeCountEntry` with who entered it and when, and blind counts stay blind. A PIN-opened counter login may call `GET /stocktakes`, `GET /stocktakes/:id` and `PATCH /stocktakes/:id/lines`.
+
 Approving your own request without the setting returns **403** ("You raised this …"). Approving someone else's needs only the approve permission. Self-approvals are marked `selfApproved: true` in the audit payload.
 
 ## Inventory and stock quantities
@@ -1522,7 +1535,7 @@ Two read paths per entity, deliberately different, because a counter picker and 
 | `GET /customers/:id/profile` | Profile plus purchase and prescription history, and lifetime-value stats. |
 | `PATCH /customers/:id` | Partial update; `customers.manage`. |
 | `GET /prescriptions?q=` | POS picker, branch-scoped, capped at 50. |
-| `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. |
+| `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. Each row carries `_count.sales` and `dispensings`: the latest five sales dispensed against it, newest first, as `{ saleId, invoiceNo, status, dispensedAt, dispensedBy: { id, fullName, slmcNumber } \| null }` (`slmcNumber` null when no registration was checked; W5 #67). |
 | `POST /prescriptions` | Record one presented at the counter; `prescriptions.create`. Classified `clinical`. Also a signed terminal command, which additionally needs the session's pharmacist to hold a current SLMC registration (see "Signed terminal commands"); the desktop uses only that. Unsigned, it is refused with 403 `PRESCRIPTION_AT_COUNTER` at a branch live on PharmaCeylon POS outside a fallback ("Unsigned prescription recording"). Both paths write a `prescription.recorded` audit. A number already used at the branch is 400. |
 
 **Semantics**

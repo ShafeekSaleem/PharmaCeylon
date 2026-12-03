@@ -11,6 +11,10 @@ import type {
   StockCaseAtCounter,
   StockCaseResolved,
 } from "../../shared/ipc-contract";
+import {
+  counterCountStep,
+  type CounterCount,
+} from "@pharmaceylon/shared";
 import type {
   CounterMismatchReport,
   CounterWorkDetail,
@@ -453,6 +457,90 @@ export class CounterWorkService {
     if (approval.state !== "matches" || !approval.evidenceId)
       throw new ActionFailure("APPROVAL_REQUIRED", `Approve this return on the web before ${before}.`);
     return { detail, evidenceId: approval.evidenceId };
+  }
+
+  /**
+   * W5 #67 (D-W3): the counts this counter can open, count or close. They aren't web-approved
+   * work, so they come from the stocktake list rather than Counter work. Someone without
+   * `stocktakes.use` here has none.
+   */
+  async openCounts(): Promise<CounterCount[]> {
+    try {
+      const rows = await this.deps.api.request<CounterCount[]>("GET", "/stocktakes", {
+        branchId: this.branchId(),
+      });
+      return rows.filter((row) => counterCountStep(row.status) !== null);
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return [];
+      throw error;
+    }
+  }
+
+  /** One count as the server has it now: blind counts arrive without expected quantities. */
+  async count(id: string): Promise<CounterCount> {
+    try {
+      return await this.deps.api.request<CounterCount>("GET", `/stocktakes/${id}`, {
+        branchId: this.branchId(),
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404)
+        throw new ActionFailure("NOT_WAITING", "That count isn't at this branch any more.");
+      throw error;
+    }
+  }
+
+  /**
+   * Save counted lines while the count is open. Each entry is recorded as counted by whoever is
+   * signed in here, when the server received it; phones and the web add theirs the same way.
+   * Nothing moves until the approved count is posted.
+   */
+  async saveCounts(id: string, lines: ReadonlyArray<{ batchId: string; countedQty: number }>) {
+    if (!lines.length) throw new ActionFailure("NOTHING_TO_SAVE", "Enter at least one count.");
+    try {
+      return await this.deps.api.request<CounterCount>("PATCH", `/stocktakes/${id}/lines`, {
+        branchId: this.branchId(),
+        body: { lines: lines.map((l) => ({ batchId: l.batchId, countedQty: l.countedQty })) },
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 400)
+        throw new ActionFailure("COUNT_CLOSED", error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * Open a count (freezes what the system expects), close it for review, or close a legacy count
+   * posted before posting completed it — each one signed command naming only the count. The
+   * count is read again first, so a step it is no longer ready for stops here unsigned.
+   */
+  async countStep(id: string, step: "start" | "submit" | "complete") {
+    const count = await this.count(id);
+    const ready = counterCountStep(count.status);
+    const expected = step === "submit" ? "count" : step;
+    if (ready !== expected)
+      throw new ActionFailure(
+        "CHANGED_SINCE_OPENED",
+        step === "start"
+          ? "This count is already open or closed. Open it again."
+          : step === "submit"
+            ? "This count isn't open for counting any more."
+            : "This count can't be closed here.",
+      );
+    if (step === "submit" && count.lines.some((line) => line.countedQty == null))
+      throw new ActionFailure("NOT_ALL_COUNTED", "Count every line before sending it for review.");
+    const operation =
+      step === "start"
+        ? "POST /api/v1/stocktakes/:id/start"
+        : step === "submit"
+          ? "POST /api/v1/stocktakes/:id/submit"
+          : "POST /api/v1/stocktakes/:id/complete";
+    const receipt = await this.deps.commands.execute(operation, { stocktakeId: id }, null);
+    return {
+      reference: count.stocktakeNumber,
+      step,
+      alreadyApplied: receipt.result.effect === "already_applied",
+      at: new Date(receipt.recordedAt).toISOString(),
+    };
   }
 
   /** All held write-off rows the counter may read (for detail panes and post pin). */

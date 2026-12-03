@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/use-auth";
 import { usePermissions } from "@/lib/permissions";
 import { Alert } from "@/components/alert";
 import type { ImportSummary } from "../types";
+import { ManualStockEntry } from "./manual-stock-entry";
 import { StockDraftEditor } from "./stock-draft-editor";
 import css from "./stock-draft.module.css";
 
@@ -33,6 +34,7 @@ function DraftList({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
+  const [entering, setEntering] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -71,13 +73,29 @@ function DraftList({
     <section className={css.panel} aria-label="Recent opening-stock drafts">
       <h2>Opening-stock drafts</h2>
       <p>
-        Import a file to stage quantities, batches, prices and expiry dates.
-        Review or edit the saved draft before posting at the counter. Staging
-        does not make the branch ready for sales.
+        Import a file, or enter rows by hand, to stage quantities, batches,
+        prices and expiry dates. Review or edit the saved draft before posting
+        at the counter. Staging does not make the branch ready for sales.
       </p>
       <Link href="/products/import?mode=stage">
         Import an opening-stock draft
-      </Link>
+      </Link>{" "}
+      {canEditCosts && !entering ? (
+        <button type="button" onClick={() => setEntering(true)}>
+          Enter opening stock by hand
+        </button>
+      ) : null}
+      {entering ? (
+        <ManualStockEntry
+          branchId={branchId}
+          onCancel={() => setEntering(false)}
+          onCreated={(importId) => {
+            setEntering(false);
+            setSelected(importId);
+            setRevision((value) => value + 1);
+          }}
+        />
+      ) : null}
       {error ? <Alert variant="error">{error}</Alert> : null}
       <ul>
         {imports.map((row) => (

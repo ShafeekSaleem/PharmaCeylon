@@ -8,6 +8,7 @@ import {
   Post,
 } from "@nestjs/common";
 import { AccessService } from "../security/access.service";
+import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
@@ -31,13 +32,17 @@ export class StocktakesController {
     private readonly access: AccessService,
   ) {}
 
+  /** The counter reads the counts it starts, enters and submits (W5 #67). Blind counts stay
+   * blind and costs follow `costs.view`, as on the web. */
   @RequirePermission("stocktakes.use")
+  @CounterRoute()
   @Get()
   async list(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
     return this.stocktakes.list(user.tenantId, branchId, await this.access.resolve(user, branchId));
   }
 
   @RequirePermission("stocktakes.use")
+  @CounterRoute()
   @Get(":id")
   async getOne(
     @CurrentUser() user: RequestUser,
@@ -81,7 +86,13 @@ export class StocktakesController {
     );
   }
 
+  /**
+   * D-W3: while a count is open, the counter, phones and the web all enter count lines; each
+   * entry is attributed to whoever entered it and when (`StocktakeCountEntry`). An attributed
+   * draft entry (`count_entry`), not a physical step: nothing moves until the count is posted.
+   */
   @RequirePermission("stocktakes.use")
+  @CounterRoute()
   @Patch(":id/lines")
   async upsertLines(
     @CurrentUser() user: RequestUser,
@@ -158,6 +169,8 @@ export class StocktakesController {
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
+    // Counter work at a live branch: the counter sends this as a signed command.
+    await this.stocktakes.assertBrowserMayCount(user.tenantId, branchId);
     return this.stocktakes.start(
       user.tenantId,
       branchId,
@@ -174,6 +187,8 @@ export class StocktakesController {
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
+    // Counter work at a live branch: the counter sends this as a signed command.
+    await this.stocktakes.assertBrowserMayCount(user.tenantId, branchId);
     return this.stocktakes.submit(
       user.tenantId,
       branchId,
@@ -253,6 +268,8 @@ export class StocktakesController {
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
+    // Posting is the stock step: at a live branch only the counter's signed command posts.
+    await this.stocktakes.assertBrowserMayCount(user.tenantId, branchId);
     return this.stocktakes.post(user, branchId, id);
   }
 
@@ -263,6 +280,8 @@ export class StocktakesController {
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
+    // Counter work at a live branch: the counter sends this as a signed command.
+    await this.stocktakes.assertBrowserMayCount(user.tenantId, branchId);
     return this.stocktakes.complete(
       user.tenantId,
       branchId,

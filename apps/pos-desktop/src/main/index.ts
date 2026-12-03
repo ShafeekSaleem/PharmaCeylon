@@ -1077,6 +1077,30 @@ function registerIpc(
             throw new ActionFailure("NOT_READY", "The counter is still starting.");
           return counterWork.undoableImports();
         }),
+      counterCounts: () =>
+        act(logger, "counterCounts", () => {
+          if (!counterWork)
+            throw new ActionFailure("NOT_READY", "The counter is still starting.");
+          return counterWork.openCounts();
+        }),
+      counterCount: ({ id }) =>
+        act(logger, "counterCount", () => {
+          if (!counterWork)
+            throw new ActionFailure("NOT_READY", "The counter is still starting.");
+          return counterWork.count(id);
+        }),
+      saveCounterCounts: ({ id, lines }) =>
+        act(logger, "saveCounterCounts", () => {
+          if (!counterWork)
+            throw new ActionFailure("NOT_READY", "The counter is still starting.");
+          return counterWork.saveCounts(id, lines);
+        }),
+      counterCountStep: ({ id, step }) =>
+        act(logger, "counterCountStep", () => {
+          if (!counterWork)
+            throw new ActionFailure("NOT_READY", "The counter is still starting.");
+          return counterWork.countStep(id, step);
+        }),
       undoCounterImport: ({ importId }) =>
         act(logger, "undoCounterImport", () => {
           if (!counterWork)

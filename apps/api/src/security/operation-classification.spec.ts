@@ -55,6 +55,13 @@ describe("P1 server action classification", () => {
     expect(route(path).requiresLocalTerminal).toBe(false);
   });
 
+  it("D-W3: count lines are attributed draft entry; opening, closing and posting a count stay at the counter", () => {
+    expect(route("stocktakes/:id/lines", "PATCH")).toMatchObject({ effects: ["management_record"], requiresLocalTerminal: false });
+    for (const path of ["stocktakes/:id/start", "stocktakes/:id/submit", "stocktakes/:id/complete"])
+      expect(route(path).requiresLocalTerminal).toBe(true);
+    expect(route("stocktakes/:id/post")).toMatchObject({ effects: ["physical_stock"], requiresLocalTerminal: true });
+  });
+
   it("keeps held write-off corrections remote and posting at the counter", () => {
     expect(route("inventory/held-adjustments/:id", "PATCH").requiresLocalTerminal).toBe(false);
     expect(route("inventory/held-adjustments/:id/post").requiresLocalTerminal).toBe(true);

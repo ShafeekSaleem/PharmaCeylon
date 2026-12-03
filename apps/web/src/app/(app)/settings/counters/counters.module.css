@@ -266,3 +266,62 @@
   line-height: 1.45;
   color: var(--pc-muted-fg);
 }
+
+/* W6 #68 lost-device reporting. */
+.lostKey {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  background: var(--pc-alert-warning-bg);
+  border: 1px solid var(--pc-alert-warning-border);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--pc-foreground);
+}
+
+.lostKey p {
+  margin: 0;
+}
+
+.lostWarning {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.lostWarning svg {
+  flex: 0 0 auto;
+  margin-top: 0.15rem;
+  color: var(--pc-alert-warning-icon);
+}
+
+/* W6 #68: the installer panel. */
+.releaseLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.downloadLink {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  background: var(--pc-primary);
+  color: var(--pc-btn-primary-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.downloadLink:hover {
+  background: var(--pc-primary-hover);
+}
+
+.checksum {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}

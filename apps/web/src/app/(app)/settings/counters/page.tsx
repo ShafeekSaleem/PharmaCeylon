@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   CounterJournalSyncStatus,
+  DesktopReleaseView,
   OfflineAssignmentView,
   TerminalCounterView,
   TerminalEnrollmentCodeIssued,
@@ -23,6 +24,7 @@ import {
 } from "@/components/ui";
 import { fetchTenantBranches, type TenantBranch } from "@/lib/auth-client";
 import { collectUserRoles } from "@/lib/role-access";
+import { branchTime } from "@/lib/branch-time";
 import { useAuth } from "@/lib/use-auth";
 import css from "../settings.module.css";
 import cardCss from "./counters.module.css";
@@ -31,6 +33,7 @@ import { countersApi } from "./counters-api";
 import { CounterDefaultsCard } from "./counter-defaults-card";
 import { nearDuplicateOf } from "./counter-names";
 import { newestVersion } from "./counter-status";
+import { DesktopReleasePanel } from "./desktop-release-panel";
 import {
   chooseBlocker,
   mayAuthorize,
@@ -155,6 +158,23 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
   // W6 #68 Phase C: the branch's offline counter and any authorization waiting at a counter.
   const [offline, setOffline] = useState<OfflineAssignmentView | null>(null);
   const [offlineFailed, setOfflineFailed] = useState(false);
+  // W6 #68: the installer to point new counters at; read once, quietly.
+  const [release, setRelease] = useState<DesktopReleaseView | null>(null);
+  const [releaseFailed, setReleaseFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    countersApi.desktopRelease().then(
+      (view) => {
+        if (!cancelled) setRelease(view);
+      },
+      () => {
+        if (!cancelled) setReleaseFailed(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [choosing, setChoosing] = useState<TerminalCounterView | null>(null);
   const [revokingAuth, setRevokingAuth] = useState<Authorization | null>(null);
   const readOffline = useCallback(
@@ -331,6 +351,9 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
             onRevokeCode={(codeId) => void revokeCode(codeId)}
           />
         ))}
+        {counters ? (
+          <DesktopReleasePanel view={release} failed={releaseFailed} counters={counters} />
+        ) : null}
         <div className={cardCss.footer}>
           <label>
             <input
@@ -398,6 +421,7 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
       />
       <ReasonModal
         action={pending}
+        timeZone={timeZone}
         onClose={() => setPending(null)}
         onDone={() => {
           setPending(null);
@@ -706,10 +730,12 @@ function IssuedCodeModal({
 
 function ReasonModal({
   action,
+  timeZone,
   onClose,
   onDone,
 }: {
   action: PendingAction | null;
+  timeZone: string;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -771,6 +797,19 @@ function ReasonModal({
         </ModalFooter>
       }
     >
+      {!retire && terminal?.offlineGrantExpiresAt && terminal.offlineGrantExpiresAt > Date.now() ? (
+        // W6 #68: the one thing revoking can't do. The server can't reach a lost computer.
+        <Alert variant="warning">
+          It holds offline permission until {branchTime(terminal.offlineGrantExpiresAt, timeZone)}.
+          If it is still running somewhere, it may keep selling offline until then: revoking stops
+          it online, not offline.
+        </Alert>
+      ) : null}
+      {!retire ? (
+        <p className={cardCss.modalNote}>
+          The branch&apos;s counter-alert recipients are told it was reported lost.
+        </p>
+      ) : null}
       <FormField
         as="textarea"
         label="Reason"

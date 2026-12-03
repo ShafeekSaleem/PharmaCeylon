@@ -1,0 +1,118 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.toolbar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sheet {
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md);
+  padding: 1.25rem;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.header p {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+}
+
+.blind {
+  font-size: 0.8rem;
+  color: var(--pc-muted-fg);
+  max-width: 22rem;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.table th,
+.table td {
+  border: 1px solid var(--pc-border);
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.num {
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+.box {
+  width: 6.5rem;
+}
+
+.sku {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--pc-muted-fg);
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 640px) {
+  .sheet {
+    padding: 0.75rem;
+    overflow-x: auto;
+  }
+}
+
+/* Print only the sheet: black on white, no app chrome. */
+@media print {
+  /* Everything on a page that holds a sheet is hidden, except the sheet. The selector names the
+     sheet's own class, so it stays a pure module selector. */
+  :global(body):has(.sheet) * {
+    visibility: hidden;
+  }
+  .sheet,
+  .sheet * {
+    visibility: visible;
+    color: #000 !important;
+  }
+  .sheet {
+    position: absolute;
+    inset: 0;
+    border: none;
+    background: #fff;
+    padding: 0;
+  }
+  .table th,
+  .table td {
+    border-color: #000;
+  }
+  .table tr {
+    break-inside: avoid;
+  }
+  .box {
+    height: 1.6rem;
+  }
+}

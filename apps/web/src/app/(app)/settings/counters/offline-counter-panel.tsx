@@ -75,6 +75,8 @@ export function OfflineCounterPanel({
 
   const nomination = view.nomination;
   const waiting = waitingAuthorization(view);
+  const stranded =
+    waiting !== null && !counterFor(counters, waiting.targetEnrollmentId);
   return (
     <section
       className={css.offlinePanel}
@@ -106,14 +108,26 @@ export function OfflineCounterPanel({
         <div
           className={css.waiting}
           role="group"
-          aria-label="Waiting for activation"
+          aria-label={
+            stranded
+              ? "Authorization that can't be activated"
+              : "Waiting for activation"
+          }
         >
           <div className={css.nameRow}>
-            <StatusBadge
-              status="waiting"
-              label="Waiting for activation at the counter"
-              variant="warning"
-            />
+            {stranded ? (
+              <StatusBadge
+                status="stranded"
+                label="Can't be activated"
+                variant="danger"
+              />
+            ) : (
+              <StatusBadge
+                status="waiting"
+                label="Waiting for activation at the counter"
+                variant="warning"
+              />
+            )}
           </div>
           <p>
             <strong>{where(counters, waiting.targetEnrollmentId)}</strong>,
@@ -126,8 +140,17 @@ export function OfflineCounterPanel({
               : ""}
             : &ldquo;{waiting.reason}&rdquo;
           </p>
-          <p className={css.muted}>{ACTIVATE_HINT}</p>
-          {nomination ? (
+          {stranded ? (
+            // Left over from before a revoke withdrew these with the key (W6 #68): nothing can
+            // activate it, so say so rather than show it waiting.
+            <p className={css.muted}>
+              That computer&apos;s key was revoked or the computer retired, so
+              this can never be activated. Revoke it, or choose another counter.
+            </p>
+          ) : (
+            <p className={css.muted}>{ACTIVATE_HINT}</p>
+          )}
+          {nomination && !stranded ? (
             <p className={css.muted}>
               Until then the current offline counter keeps the role. The switch
               also waits for its offline permission to run out and its offline

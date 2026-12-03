@@ -8,9 +8,10 @@ import type {
   StockCaseAtCounter,
   StockCaseResolved,
 } from "../../shared/ipc-contract";
-import type { CounterUndoableImport } from "@pharmaceylon/shared";
+import type { CounterCount, CounterUndoableImport } from "@pharmaceylon/shared";
 import styles from "./CounterWork.module.css";
 import { ImportUndoDetail, uploadedLine } from "./ImportUndoPane";
+import { CountCard, StocktakeCountDetail } from "./StocktakeCountPane";
 import { dayMonthYear, time } from "./format";
 import { CounterDocumentPane } from "./CounterDocumentPane";
 import { Icon, type IconName } from "./Icon";
@@ -51,7 +52,7 @@ const DOCUMENT_KINDS: ReadonlySet<CounterWorkKind> = new Set([
   "import_stock",
 ]);
 
-export type WorkTab = "all" | "receive" | "transfers" | "refunds" | "stock" | "imports";
+export type WorkTab = "all" | "receive" | "transfers" | "refunds" | "stock" | "imports" | "counts";
 type Pending = {
   commandId: string;
   operation: string;
@@ -63,7 +64,7 @@ type Pending = {
 const KINDS: Record<
   CounterWorkKind,
   {
-    tab: Exclude<WorkTab, "all" | "imports">;
+    tab: Exclude<WorkTab, "all" | "imports" | "counts">;
     title: string;
     icon: IconName;
     tone: string;
@@ -173,6 +174,9 @@ const TABS: { tab: WorkTab; label: string }[] = [
   // Decision 5: not approved work, so it is left out of All and the badge, and shown only when an
   // import can still be undone here.
   { tab: "imports", label: "Imports" },
+  // W5 #67 (D-W3): counts to open, count and send for review. Not approved work either, so left
+  // out of All and the badge, and shown only when there is one.
+  { tab: "counts", label: "Counts" },
 ];
 
 /** Signed operations in words, for actions sent from here that are waiting to be confirmed. */
@@ -183,6 +187,9 @@ const OPERATIONS: Record<string, string> = {
   "POST /api/v1/transfers/:id/ship": "Transfer out",
   "POST /api/v1/transfers/:id/receive": "Transfer in",
   "POST /api/v1/stocktakes/:id/post": "Stocktake",
+  "POST /api/v1/stocktakes/:id/start": "Open a count",
+  "POST /api/v1/stocktakes/:id/submit": "Send a count for review",
+  "POST /api/v1/stocktakes/:id/complete": "Close a count",
   "POST /api/v1/inventory/held-adjustments/:id/post": "Write-off",
   "POST /api/v1/inventory/adjustments": "Stock adjustment",
   "POST /api/v1/returns/:id/complete": "Supplier return",
@@ -1088,6 +1095,7 @@ export function CounterWork({
   const [checkFailed, setCheckFailed] = useState(false);
   const [imports, setImports] = useState<CounterUndoableImport[]>([]);
   const [undone, setUndone] = useState<string | null>(null);
+  const [counts_, setCounts] = useState<CounterCount[]>([]);
 
   const load = useCallback(
     (quiet = false) => {
@@ -1110,6 +1118,9 @@ export function CounterWork({
       });
       void invoke(() => window.pos.undoableImports()).then((result) => {
         if (result.ok) setImports(result.value);
+      });
+      void invoke(() => window.pos.counterCounts()).then((result) => {
+        if (result.ok) setCounts(result.value);
       });
       void window.pos
         .pendingCommands()
@@ -1138,6 +1149,8 @@ export function CounterWork({
     const by = (t: WorkTab) =>
       t === "imports"
         ? imports.length
+        : t === "counts"
+          ? counts_.length
         : t === "all"
           ? all.length
           : all.filter((i) => KINDS[i.kind].tab === t).length;
@@ -1145,10 +1158,10 @@ export function CounterWork({
       WorkTab,
       number
     >;
-  }, [items, imports]);
+  }, [items, imports, counts_]);
   const shown = useMemo(
     () =>
-      tab === "imports"
+      tab === "imports" || tab === "counts"
         ? []
         : (items ?? []).filter((i) => tab === "all" || KINDS[i.kind].tab === tab),
     [items, tab],
@@ -1158,7 +1171,13 @@ export function CounterWork({
     shown.find((i) => i.id === selectedId) ?? shown[0] ?? null;
   const openImport =
     tab === "imports" ? (imports.find((i) => i.importId === selectedId) ?? imports[0] ?? null) : null;
-  const tabs = TABS.filter((t) => t.tab !== "imports" || imports.length > 0 || tab === "imports");
+  const openCount =
+    tab === "counts" ? (counts_.find((c) => c.id === selectedId) ?? counts_[0] ?? null) : null;
+  const tabs = TABS.filter(
+    (t) =>
+      (t.tab !== "imports" || imports.length > 0 || tab === "imports") &&
+      (t.tab !== "counts" || counts_.length > 0 || tab === "counts"),
+  );
 
   useEffect(() => {
     if (!staleError || !selected) return;
@@ -1238,8 +1257,10 @@ export function CounterWork({
     enabled: Boolean(openRefund),
   });
   // Up and down move through the list.
-  const listIds = tab === "imports" ? imports.map((i) => i.importId) : shown.map((i) => i.id);
-  const openId = tab === "imports" ? (openImport?.importId ?? null) : (selected?.id ?? null);
+  const listIds =
+    tab === "imports" ? imports.map((i) => i.importId) : tab === "counts" ? counts_.map((c) => c.id) : shown.map((i) => i.id);
+  const openId =
+    tab === "imports" ? (openImport?.importId ?? null) : tab === "counts" ? (openCount?.id ?? null) : (selected?.id ?? null);
   const move = (step: number) => {
     if (!listIds.length) return false;
     const index = openId ? listIds.indexOf(openId) : -1;
@@ -1272,7 +1293,7 @@ export function CounterWork({
               type="button"
               aria-pressed={tab === t}
               onClick={() => {
-                // "Undone …" belongs to the Imports filter: it doesn't follow you to another tab.
+                // "Undone …" (and a count sent for review) belongs to its filter: it doesn't follow you.
                 if (t !== tab) setUndone(null);
                 setTab(t);
               }}
@@ -1354,6 +1375,10 @@ export function CounterWork({
                 onSelect={() => select(imp.importId)}
               />
             ))}
+          {tab === "counts" &&
+            counts_.map((c) => (
+              <CountCard key={c.id} count={c} selected={c === openCount} onSelect={() => select(c.id)} />
+            ))}
           {shown.map((item) => (
             <QueueCard
               key={item.id}
@@ -1363,18 +1388,41 @@ export function CounterWork({
               onSelect={() => select(item.id)}
             />
           ))}
-          {!shown.length && !(tab === "imports" && imports.length) && (
+          {!shown.length && !(tab === "imports" && imports.length) && !(tab === "counts" && counts_.length) && (
             <div className={styles.queueEmpty}>
               <Icon name="inbox" />
               {tab === "all"
                 ? "Nothing is waiting at this counter."
                 : tab === "imports"
                   ? "No import here can still be undone."
+                : tab === "counts"
+                  ? "No stock count is waiting to be opened or counted."
                 : `No ${TABS.find((t) => t.tab === tab)!.label.toLowerCase()} work is waiting.`}
             </div>
           )}
         </div>
-        {tab === "imports" ? (
+        {tab === "counts" ? (
+          openCount ? (
+            <StocktakeCountDetail
+              key={openCount.id}
+              countId={openCount.id}
+              online={live}
+              canAct={!pending.length}
+              onDone={(message) => {
+                setUndone(message);
+                load();
+              }}
+              onRefused={() => load()}
+            />
+          ) : (
+            <section className={ui.panel} aria-label="Nothing open">
+              <div className={styles.noSelection}>
+                <Icon name="clipboard-list" />
+                A stock count planned on the web shows here to be opened, counted and sent for review.
+              </div>
+            </section>
+          )
+        ) : tab === "imports" ? (
           openImport ? (
             <ImportUndoDetail
               key={openImport.importId}

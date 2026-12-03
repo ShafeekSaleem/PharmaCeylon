@@ -26,6 +26,8 @@ import { OfflineAssignmentService } from "./offline-assignment.service";
 import { OfflineSupportRecords } from "./offline-support-records.service";
 import { OperatingHoursEvidence } from "./operating-hours.evidence";
 import { PinAlerts } from "./pin-alerts.service";
+import { LostDeviceAlerts } from "./lost-device-alerts.service";
+import { DesktopReleaseController } from "./desktop-release.controller";
 import { PinSignInService } from "./pin-sign-in.service";
 import { StaffCredentialsService } from "./staff-credentials.service";
 import { TerminalEnrollmentController } from "./terminal-enrollment.controller";
@@ -46,6 +48,7 @@ import { TillShiftsService } from "./shifts/till-shifts.service";
     OfflineCounterRestoresController,
     OfflineActivationController,
     TerminalEnrollmentController,
+    DesktopReleaseController,
     EnrollmentCodesController,
     TillShiftsController,
   ],
@@ -62,6 +65,7 @@ import { TillShiftsService } from "./shifts/till-shifts.service";
     StaffCredentialsService,
     PinSignInService,
     PinAlerts,
+    LostDeviceAlerts,
     EnrollmentCodesService,
     OfflineActivationClearance,
     OfflineActivationService,

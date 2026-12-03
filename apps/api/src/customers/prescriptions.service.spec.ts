@@ -132,3 +132,41 @@ describe("PrescriptionsService.create (the unsigned browser route)", () => {
     });
   });
 });
+
+describe("the dispensing register (W5 #67)", () => {
+  const row = (sales: unknown[]) => ({
+    id: "rx1", rxNumber: "RX-1", patientName: "A", doctorName: "Dr B", doctorRegNo: null, issuedOn: new Date("2026-11-01"),
+    validUntil: null, notes: null, customerId: null, createdAt: new Date("2026-11-01"), customer: null,
+    creator: { id: "u1", fullName: "Cashier" }, checker: null, checkedRegistration: null,
+    _count: { sales: sales.length }, sales,
+  });
+
+  it("lists each prescription's latest dispensings with who dispensed under which registration", async () => {
+    const prisma = {
+      prescription: {
+        findMany: jest.fn().mockResolvedValue([row([
+          { id: "s2", invoiceNo: "INV-2", status: "posted", soldAt: new Date("2026-11-05T10:00:00Z"),
+            dispenser: { id: "p1", fullName: "Pharmacist P" }, dispenserRegistration: { slmcNumber: "SLMC-123" } },
+          { id: "s1", invoiceNo: "INV-1", status: "refunded", soldAt: new Date("2026-11-02T10:00:00Z"),
+            dispenser: null, dispenserRegistration: null },
+        ])]),
+        count: jest.fn().mockResolvedValue(1),
+      },
+    };
+    const service = new PrescriptionsService(prisma as never, { log: jest.fn() } as never);
+    const { items } = await service.list("t1", "b1", {});
+    expect(prisma.prescription.findMany.mock.calls[0][0].select.sales).toMatchObject({
+      where: { tenantId: "t1" }, orderBy: { soldAt: "desc" }, take: 5,
+    });
+    expect(items[0]).toMatchObject({
+      recordedBy: { id: "u1", fullName: "Cashier" },
+      _count: { sales: 2 },
+      dispensings: [
+        { saleId: "s2", invoiceNo: "INV-2", status: "posted", dispensedAt: "2026-11-05T10:00:00.000Z",
+          dispensedBy: { id: "p1", fullName: "Pharmacist P", slmcNumber: "SLMC-123" } },
+        { saleId: "s1", invoiceNo: "INV-1", status: "refunded", dispensedBy: null },
+      ],
+    });
+    expect(items[0]).not.toHaveProperty("sales");
+  });
+});

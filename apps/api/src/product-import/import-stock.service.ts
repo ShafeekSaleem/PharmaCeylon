@@ -76,6 +76,66 @@ export class ImportStockService {
     );
   }
 
+  /**
+   * W5 #67 / D-W2 "by entry": stage opening stock typed in on the web, with no file. It becomes
+   * a staged import like any other — replaceable with `:importId/stock/replace` until posted, and
+   * posted at the counter (one action or by category) through the same signed command. No stock
+   * moves here. Products must already exist: a new product is created in the catalog first.
+   */
+  async createManual(user: RequestUser, branchId: string, input: unknown) {
+    const body = this.body(input, ["label", "rows"]);
+    if (body.label !== undefined && body.label !== null
+      && (typeof body.label !== "string" || body.label.trim().length > 120))
+      throw new BadRequestException("Name the draft in 120 characters or fewer.");
+    const rows = parseStagedRows(body.rows);
+    if (!rows.length) throw new BadRequestException("Enter at least one stock row.");
+    const label = typeof body.label === "string" && body.label.trim()
+      ? body.label.trim()
+      : "Opening stock entered by hand";
+    return this.prisma.$transaction(async (tx) =>
+      tenantTransactionStorage.run({ tenantId: user.tenantId, branchId, client: tx }, async () => {
+        await this.requireAccess(user, branchId, tx);
+        if (!(await this.access.resolveLive(user, branchId, tx)).has("costs.view"))
+          throw new ForbiddenException("Cost access is required to stage stock costs.");
+        const productIds = [...new Set(rows.map((row) => row.productId))];
+        const found = await tx.product.count({ where: { tenantId: user.tenantId, id: { in: productIds } } });
+        if (found !== productIds.length)
+          throw new BadRequestException("A staged product is unavailable in this tenant.");
+        const now = new Date();
+        const record = await tx.productImport.create({
+          data: {
+            tenantId: user.tenantId,
+            branchId,
+            createdBy: user.userId,
+            initiatedVia: "request",
+            initiatorTokenVersion: user.tokenVersion,
+            initiatorBranchId: branchId,
+            initiatorPermission: "products.import",
+            filename: label,
+            status: "completed",
+            mapping: { source: "manual" },
+            stockStaged: true,
+            stagedStock: rows as unknown as Prisma.InputJsonValue,
+            stockStagedBy: user.userId,
+            rowsTotal: rows.length,
+            rowsProcessed: rows.length,
+            completedAt: now,
+          },
+        });
+        await this.audit.log({
+          tenantId: user.tenantId,
+          branchId,
+          actorUserId: user.userId,
+          eventName: "products.import_stock_entered",
+          entityName: "product_import",
+          entityId: record.id,
+          payload: { rows: rows.length, units: rows.reduce((sum, row) => sum + row.qty, 0), stockPosted: false },
+        }, tx);
+        return this.view(record, user, branchId, tx);
+      }),
+    { timeout: 120_000, maxWait: 60_000 });
+  }
+
   async replace(
     user: RequestUser,
     branchId: string,

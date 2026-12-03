@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type {
   CounterJournalSyncStatus,
   TerminalCounterView,
@@ -11,6 +12,7 @@ import { ModalButton, StatusBadge } from "@/components/ui";
 import { RowMenu, type RowMenuAction } from "@/components/ui/row-menu";
 import { CounterOfflineSales } from "./offline-sync";
 import { compareVersions, lastHeardText, openShiftText, quietWarning } from "./counter-status";
+import { branchTime } from "@/lib/branch-time";
 import css from "./counters.module.css";
 
 export type CounterCardAction =
@@ -245,6 +247,10 @@ export function CounterCard({
         </dl>
       )}
 
+      {terminal?.revokedKey && !terminal.enrollmentId ? (
+        <LostKey revoked={terminal.revokedKey} timeZone={timeZone} />
+      ) : null}
+
       {terminal ? (
         <div className={css.quietRow}>
           <span>Computer lost, stolen or being replaced?</span>
@@ -301,5 +307,42 @@ function AppVersion({
       {version}
       {behind ? <span className={css.muted}> · older than {newest}</span> : null}
     </>
+  );
+}
+
+/**
+ * W6 #68 lost-device reporting: what happened to the computer's key, and what a lost offline
+ * counter can still do. The server can't reach a lost computer, so an offline permission it holds
+ * runs until it expires; saying so is the point of this block.
+ */
+function LostKey({
+  revoked,
+  timeZone,
+}: {
+  revoked: NonNullable<NonNullable<TerminalCounterView["terminal"]>["revokedKey"]>;
+  timeZone: string;
+}) {
+  return (
+    <div className={css.lostKey} role="note" aria-label="Key revoked">
+      <p>
+        Key revoked {branchTime(revoked.revokedAt, timeZone)}
+        {revoked.revokedByName ? ` by ${revoked.revokedByName}` : ""}
+        {revoked.reason ? <>: &ldquo;{revoked.reason}&rdquo;</> : "."}
+      </p>
+      {revoked.offlineGrantExpiresAt !== null ? (
+        <p className={css.lostWarning}>
+          <IconAlertTriangle size={14} aria-hidden="true" />
+          <span>
+            If it is still running, it may keep selling offline until{" "}
+            {branchTime(revoked.offlineGrantExpiresAt, timeZone)}: the server can&apos;t reach it
+            to stop it sooner. Its offline sales are reviewed under{" "}
+            <Link href="/settings/offline-selling">Offline selling</Link>.
+          </span>
+        </p>
+      ) : null}
+      <p className={css.muted}>
+        Retire it to free the counter for a replacement, or enroll it again if it turns up.
+      </p>
+    </div>
   );
 }

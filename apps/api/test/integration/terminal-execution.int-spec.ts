@@ -1268,3 +1268,70 @@ describe("signed execution with recorded console attendance (P1 #47 with P2 #93)
 });
 
 export type { OnlineCommandReceipt };
+
+describe("W5 #67 (D-W3): a count is opened and closed at the counter, and lines are attributed", () => {
+  async function draftCount(qty = 30) {
+    const batchId = await createStockedBatch(prisma, stock, fx, { qty });
+    const clerk = actor(fx.clerkId, ["stocktakes.use"]);
+    const created = await stocktakes.create(fx.tenantId, branch(), fx.clerkId,
+      { scope: "custom", batchIds: [batchId], counterIds: [fx.clerkId] }, clerk);
+    return { id: created.id, batchId, clerk };
+  }
+  const status = async (id: string) =>
+    (await prisma.stocktake.findFirstOrThrow({ where: { tenantId: fx.tenantId, id } })).status;
+
+  it("starts and submits as signed commands; a second start or submit changes nothing", async () => {
+    const counter = await counterFor(fx.clerkId);
+    const st = await draftCount();
+    const start = await signedCommand(counter, "POST /api/v1/stocktakes/:id/start", { stocktakeId: st.id }, null);
+    const started = await run(counter, start.request);
+    expect(started.result).toEqual({ type: "stocktake.started", stocktakeId: st.id, effect: "applied" });
+    expect(await status(st.id)).toBe("counting");
+    const event = await prisma.auditEvent.findFirstOrThrow({ where: { tenantId: fx.tenantId, eventName: "stocktake.started", entityId: st.id } });
+    expect(event.payload).toMatchObject({ command: { commandId: start.payload.commandId, enrollmentId: counter.identity.enrollmentId } });
+
+    const again = await signedCommand(counter, "POST /api/v1/stocktakes/:id/start", { stocktakeId: st.id }, null);
+    expect((await run(counter, again.request)).result).toMatchObject({ effect: "already_applied" });
+
+    // D-W3: the counter and the web each enter lines while the count is open, attributed to each.
+    await stocktakes.upsertLines(fx.tenantId, branch(), fx.clerkId, st.id, { lines: [{ batchId: st.batchId, countedQty: 28 }] }, st.clerk);
+    const manager = actor(fx.managerId, "all", { canSelfApprove: true });
+    await stocktakes.upsertLines(fx.tenantId, branch(), fx.managerId, st.id, { lines: [{ batchId: st.batchId, countedQty: 29 }] }, manager);
+    const entries = await prisma.stocktakeCountEntry.findMany({ where: { tenantId: fx.tenantId, stocktakeId: st.id }, orderBy: { countedAt: "asc" } });
+    expect(entries.map((e) => [e.countedBy, e.countedQty])).toEqual([[fx.clerkId, 28], [fx.managerId, 29]]);
+
+    const submit = await signedCommand(counter, "POST /api/v1/stocktakes/:id/submit", { stocktakeId: st.id }, null);
+    expect((await run(counter, submit.request)).result).toEqual({ type: "stocktake.submitted", stocktakeId: st.id, effect: "applied" });
+    expect(await status(st.id)).toBe("submitted");
+    const resend = await signedCommand(counter, "POST /api/v1/stocktakes/:id/submit", { stocktakeId: st.id }, null);
+    expect((await run(counter, resend.request)).result).toMatchObject({ effect: "already_applied" });
+    // Nothing moved: posting the approved count is the only stock step.
+    expect((await batchTotals(prisma, st.batchId)).onHand).toBe(30);
+  });
+
+  it("refuses to submit a count with uncounted lines", async () => {
+    const counter = await counterFor(fx.clerkId);
+    const st = await draftCount();
+    await run(counter, (await signedCommand(counter, "POST /api/v1/stocktakes/:id/start", { stocktakeId: st.id }, null)).request);
+    await expect(run(counter, (await signedCommand(counter, "POST /api/v1/stocktakes/:id/submit", { stocktakeId: st.id }, null)).request))
+      .rejects.toThrow(/Count all lines/);
+    expect(await status(st.id)).toBe("counting");
+  });
+
+  it("refuses the browser start, submit and complete at a live branch only; fallback and not-live still may", async () => {
+    const st = await draftCount();
+    const setRollout = (data: Prisma.BranchUpdateInput) =>
+      prisma.branch.update({ where: { id: branch() }, data });
+    try {
+      await setRollout({ desktopPosRollout: "live", desktopPosLiveAt: new Date(), posFallbackStartedAt: null, posFallbackEndsAt: null });
+      await expect(stocktakes.assertBrowserMayCount(fx.tenantId, branch()))
+        .rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      await setRollout({ posFallbackStartedAt: new Date(), posFallbackEndsAt: new Date(Date.now() + 3_600_000) });
+      await expect(stocktakes.assertBrowserMayCount(fx.tenantId, branch())).resolves.toBeUndefined();
+    } finally {
+      await setRollout({ desktopPosRollout: "not_live", desktopPosLiveAt: null, posFallbackStartedAt: null, posFallbackEndsAt: null });
+    }
+    await expect(stocktakes.assertBrowserMayCount(fx.tenantId, branch())).resolves.toBeUndefined();
+    expect(await status(st.id)).toBe("draft");
+  });
+});

@@ -43,3 +43,10 @@
   align-items: center;
   flex-wrap: wrap;
 }
+
+/* W5 #67: what a hand-entered row still needs before it can be staged. */
+.problem {
+  display: block;
+  color: var(--pc-danger, var(--pc-alert-error-text));
+  font-size: 0.75rem;
+}

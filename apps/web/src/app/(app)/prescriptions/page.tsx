@@ -18,7 +18,12 @@ import { useAuth } from "@/lib/use-auth";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
 import { formatDate } from "../customers/utils";
 import css from "../customers/customers.module.css";
-import { checkedByLabel, type PrescriptionPeople } from "./prescription-people";
+import {
+  checkedByLabel,
+  dispensedLabel,
+  type PrescriptionDispensing,
+  type PrescriptionPeople,
+} from "./prescription-people";
 
 const PAGE_SIZE = 25;
 
@@ -39,6 +44,8 @@ type PrescriptionRow = PrescriptionPeople & {
   notes: string | null;
   customer: { id: string; fullName: string; phone: string | null } | null;
   _count: { sales: number };
+  /** The latest few sales dispensed against it; `_count.sales` has them all. */
+  dispensings?: PrescriptionDispensing[];
 };
 
 /**
@@ -191,9 +198,22 @@ function PrescriptionsPageContent() {
     {
       key: "sales",
       header: "Dispensed",
-      width: "7rem",
-      align: "right",
-      render: (r) => <span className={css.countCell}>{r._count.sales}</span>,
+      width: "14rem",
+      getValue: (r) => r._count.sales,
+      render: (r) => {
+        const latest = r.dispensings?.[0];
+        const label = dispensedLabel(r._count.sales, latest);
+        return (
+          <div className={css.nameCell}>
+            <span className={r._count.sales ? css.nameMain : css.muted}>{label.main}</span>
+            {label.detail && latest ? (
+              <span className={css.nameSub}>
+                <Link href={`/sales/${latest.saleId}`}>{label.detail}</Link>
+              </span>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: "validUntil",
@@ -216,8 +236,13 @@ function PrescriptionsPageContent() {
     <div>
       <PageHeader
         title="Prescriptions"
-        description="The dispensing register for this branch — what was presented, by whom, and whether it's still valid."
+        description="The dispensing register for this branch — what was presented, who checked it, what was dispensed against it and by whom."
       />
+
+      <p className={css.muted}>
+        Read-only. Prescriptions are recorded, checked by a registered pharmacist and dispensed at the counter in
+        PharmaCeylon POS, where the pharmacist&apos;s SLMC registration is checked.
+      </p>
 
       {error ? <Alert variant="error">{error}</Alert> : null}
       {!branchId ? (

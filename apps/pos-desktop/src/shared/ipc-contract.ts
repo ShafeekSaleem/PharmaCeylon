@@ -1,4 +1,5 @@
 import type {
+  CounterCount,
   CounterMismatchReport,
   CounterUndoableImport,
   CounterWorkDetail,
@@ -2275,6 +2276,48 @@ export const ipcContract = {
       z.custom<CounterUndoableImport[]>(
         (value) => Array.isArray(value) && value.every((i) => typeof i === "object" && i !== null && "importId" in i),
       ),
+    ),
+  },
+  /** W5 #67 (D-W3): counts this counter can open, count or close (`GET /stocktakes`). */
+  counterCounts: {
+    channel: "pos:work:counts",
+    input: noInput,
+    output: result(
+      z.custom<CounterCount[]>(
+        (value) => Array.isArray(value) && value.every((c) => typeof c === "object" && c !== null && "lines" in c),
+      ),
+    ),
+  },
+  /** One count as the server has it now (blind counts without expected quantities). */
+  counterCount: {
+    channel: "pos:work:count",
+    input: z.object({ id: uuid }),
+    output: result(
+      z.custom<CounterCount>((value) => typeof value === "object" && value !== null && "lines" in value),
+    ),
+  },
+  /** Save counted lines while the count is open, attributed to whoever is signed in. */
+  saveCounterCounts: {
+    channel: "pos:work:save-counts",
+    input: z.object({
+      id: uuid,
+      lines: z.array(z.object({ batchId: uuid, countedQty: z.number().int().min(0) })).min(1).max(500),
+    }),
+    output: result(
+      z.custom<CounterCount>((value) => typeof value === "object" && value !== null && "lines" in value),
+    ),
+  },
+  /** Open, submit or (legacy) complete a count: one signed command naming only the count. */
+  counterCountStep: {
+    channel: "pos:work:count-step",
+    input: z.object({ id: uuid, step: z.enum(["start", "submit", "complete"]) }),
+    output: result(
+      z.object({
+        reference: z.string(),
+        step: z.enum(["start", "submit", "complete"]),
+        alreadyApplied: z.boolean(),
+        at: z.string(),
+      }),
     ),
   },
   /** Undo an import uploaded with its stock: the signed command names only the import. */

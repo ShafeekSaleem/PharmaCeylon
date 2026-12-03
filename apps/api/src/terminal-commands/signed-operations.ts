@@ -269,6 +269,50 @@ export class SignedOperations {
           };
         },
       },
+      // W5 #67 (D-W3): the count is opened, closed and (legacy) completed at the counter. None
+      // needs an approval and none moves stock; posting the approved count is the stock step.
+      "POST /api/v1/stocktakes/:id/start": {
+        descriptor: {
+          method: "POST",
+          routeTemplate: "/api/v1/stocktakes/:id/start",
+          permission: "stocktakes.use",
+          parseBody: idBody("stocktakeId"),
+        },
+        async execute(tx, user, branchId, body, context) {
+          const started = await stocktakes.countStepInTransaction(tx, user, branchId, "start",
+            body.stocktakeId, context.command);
+          return { result: { type: "stocktake.started", stocktakeId: body.stocktakeId,
+            effect: started.applied ? "applied" : "already_applied" } };
+        },
+      },
+      "POST /api/v1/stocktakes/:id/submit": {
+        descriptor: {
+          method: "POST",
+          routeTemplate: "/api/v1/stocktakes/:id/submit",
+          permission: "stocktakes.use",
+          parseBody: idBody("stocktakeId"),
+        },
+        async execute(tx, user, branchId, body, context) {
+          const submitted = await stocktakes.countStepInTransaction(tx, user, branchId, "submit",
+            body.stocktakeId, context.command);
+          return { result: { type: "stocktake.submitted", stocktakeId: body.stocktakeId,
+            effect: submitted.applied ? "applied" : "already_applied" } };
+        },
+      },
+      "POST /api/v1/stocktakes/:id/complete": {
+        descriptor: {
+          method: "POST",
+          routeTemplate: "/api/v1/stocktakes/:id/complete",
+          permission: "stocktakes.review",
+          parseBody: idBody("stocktakeId"),
+        },
+        async execute(tx, user, branchId, body, context) {
+          const completed = await stocktakes.countStepInTransaction(tx, user, branchId, "complete",
+            body.stocktakeId, context.command);
+          return { result: { type: "stocktake.completed", stocktakeId: body.stocktakeId,
+            effect: completed.applied ? "applied" : "already_applied" } };
+        },
+      },
       "POST /api/v1/inventory/held-adjustments/:id/post": {
         descriptor: {
           method: "POST",
