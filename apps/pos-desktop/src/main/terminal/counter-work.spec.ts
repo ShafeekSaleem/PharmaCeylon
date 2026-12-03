@@ -970,3 +970,90 @@ describe("undoing an import at the counter (decision 5)", () => {
     expect(executed).toEqual([]);
   });
 });
+
+describe("opening, counting and sending a stock count at the counter (W5 #67)", () => {
+  const stocktakeId = randomUUID();
+  const batchId = randomUUID();
+  const line = (countedQty: number | null) => ({
+    id: randomUUID(), batchId, systemQty: null, countedQty, countStatus: countedQty === null ? "pending" : "counted",
+    condition: "saleable", note: null, product: { id: randomUUID(), sku: "P1", name: "Paracetamol" },
+    batch: { id: batchId, batchNo: "B1", expiryDate: "2027-06-01T00:00:00.000Z" }, countEntries: [],
+  });
+  const count = (status: string, countedQty: number | null = null) => ({
+    id: stocktakeId, stocktakeNumber: "ST-0012", status, blindCount: true, title: null, areaLabel: null,
+    scheduledFor: null, startedAt: null, postedAt: null, counter: null, assignments: [], lines: [line(countedQty)],
+  });
+
+  function counting(stored: ReturnType<typeof count>, effect = "applied", rows: unknown[] = [stored]) {
+    const calls: { method: string; path: string; body?: unknown }[] = [];
+    const executed: { operation: string; body: unknown; evidence: string | null }[] = [];
+    const api = {
+      request: async (method: string, path: string, opts: { body?: unknown }) => {
+        calls.push({ method, path, body: opts.body });
+        if (path === "/stocktakes") return rows;
+        if (path === `/stocktakes/${stocktakeId}/lines`) return { ...stored, lines: [line(7)] };
+        return stored;
+      },
+    };
+    const commands = {
+      execute: async (operation: string, body: unknown, evidence: string | null) => {
+        executed.push({ operation, body, evidence });
+        return { recordedAt: Date.parse("2026-12-02T09:00:00.000Z"), result: { effect } };
+      },
+    };
+    const work = new CounterWorkService({
+      api: api as unknown as ApiSession,
+      terminal: { current: () => ({ identity: { branchId } }) } as unknown as TerminalService,
+      commands: commands as unknown as SignedCommandService,
+    });
+    return { work, calls, executed };
+  }
+
+  it("lists only counts the counter can open, count or close", async () => {
+    const rows = ["draft", "scheduled", "counting", "submitted", "under_review", "approved", "posted", "completed", "cancelled"]
+      .map((status) => ({ ...count(status), id: randomUUID() }));
+    const { work } = counting(count("draft"), "applied", rows);
+    expect((await work.openCounts()).map((c) => c.status)).toEqual(["draft", "scheduled", "counting", "posted"]);
+  });
+
+  it("has no counts for someone the server won't show stocktakes to", async () => {
+    const { work } = service(() => new ApiError(403, "PERMISSION_DENIED", "No"));
+    await expect(work.openCounts()).resolves.toEqual([]);
+  });
+
+  it("opens and sends a count as signed commands naming only the count, with no approval", async () => {
+    const opening = counting(count("scheduled"));
+    await expect(opening.work.countStep(stocktakeId, "start")).resolves.toEqual({
+      reference: "ST-0012", step: "start", alreadyApplied: false, at: "2026-12-02T09:00:00.000Z",
+    });
+    const sending = counting(count("counting", 7), "already_applied");
+    await expect(sending.work.countStep(stocktakeId, "submit")).resolves.toMatchObject({ step: "submit", alreadyApplied: true });
+    expect([...opening.executed, ...sending.executed]).toEqual([
+      { operation: "POST /api/v1/stocktakes/:id/start", body: { stocktakeId }, evidence: null },
+      { operation: "POST /api/v1/stocktakes/:id/submit", body: { stocktakeId }, evidence: null },
+    ]);
+  });
+
+  it("signs nothing for a step the count is no longer ready for, or an uncounted submit", async () => {
+    for (const [status, step, code] of [
+      ["counting", "start", "CHANGED_SINCE_OPENED"],
+      ["submitted", "submit", "CHANGED_SINCE_OPENED"],
+      ["counting", "complete", "CHANGED_SINCE_OPENED"],
+      ["counting", "submit", "NOT_ALL_COUNTED"],
+    ] as const) {
+      const { work, executed } = counting(count(status));
+      await expect(work.countStep(stocktakeId, step)).rejects.toMatchObject({ code });
+      expect(executed).toEqual([]);
+    }
+  });
+
+  it("saves typed lines with PATCH lines and nothing else, and says when the count has closed", async () => {
+    const { work, calls, executed } = counting(count("counting"));
+    await expect(work.saveCounts(stocktakeId, [{ batchId, countedQty: 7 }])).resolves.toMatchObject({ lines: [{ countedQty: 7 }] });
+    expect(calls).toEqual([{ method: "PATCH", path: `/stocktakes/${stocktakeId}/lines`, body: { lines: [{ batchId, countedQty: 7 }] } }]);
+    expect(executed).toEqual([]);
+    const { work: closed } = service(() => new ApiError(400, "BAD_REQUEST", "Counts can only be edited while the stocktake is counting"));
+    await expect(closed.saveCounts(stocktakeId, [{ batchId, countedQty: 7 }])).rejects.toMatchObject({ code: "COUNT_CLOSED" });
+    await expect(work.saveCounts(stocktakeId, [])).rejects.toBeInstanceOf(ActionFailure);
+  });
+});

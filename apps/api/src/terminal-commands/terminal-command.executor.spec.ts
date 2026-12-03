@@ -405,7 +405,10 @@ describe("SignedOperations body parsers", () => {
       "POST /api/v1/purchasing/prepared-receipts/:id/post",
       "POST /api/v1/returns/:id/complete",
       "POST /api/v1/sales/refund-requests/:id/execute",
+      "POST /api/v1/stocktakes/:id/complete",
       "POST /api/v1/stocktakes/:id/post",
+      "POST /api/v1/stocktakes/:id/start",
+      "POST /api/v1/stocktakes/:id/submit",
       "POST /api/v1/transfers/:id/receive",
       "POST /api/v1/transfers/:id/ship",
     ]);

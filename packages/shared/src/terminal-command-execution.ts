@@ -8,6 +8,10 @@ import type { OnlineTerminalCommand, Signed, TerminalIdentity } from "./terminal
  */
 export const SIGNED_PHYSICAL_OPERATIONS = [
   "POST /api/v1/stocktakes/:id/post",
+  // W5 #67 (D-W3): opening, closing and (legacy) completing a count are counter work.
+  "POST /api/v1/stocktakes/:id/start",
+  "POST /api/v1/stocktakes/:id/submit",
+  "POST /api/v1/stocktakes/:id/complete",
   "POST /api/v1/inventory/held-adjustments/:id/post",
   "POST /api/v1/purchasing/held-deliveries/:id/post",
   "POST /api/v1/products/import/:importId/stock/post",
@@ -29,6 +33,9 @@ export type SignedPhysicalOperation = typeof SIGNED_PHYSICAL_OPERATIONS[number];
 /** Exact signed bodies: no extra, missing or coerced fields. */
 export type SignedOperationBody = {
   "POST /api/v1/stocktakes/:id/post": Readonly<{ stocktakeId: string }>;
+  "POST /api/v1/stocktakes/:id/start": Readonly<{ stocktakeId: string }>;
+  "POST /api/v1/stocktakes/:id/submit": Readonly<{ stocktakeId: string }>;
+  "POST /api/v1/stocktakes/:id/complete": Readonly<{ stocktakeId: string }>;
   "POST /api/v1/inventory/held-adjustments/:id/post": Readonly<{ heldAdjustmentId: string }>;
   "POST /api/v1/purchasing/held-deliveries/:id/post": Readonly<{ heldDeliveryId: string }>;
   "POST /api/v1/products/import/:importId/stock/post": Readonly<{
@@ -126,6 +133,18 @@ export type SignedOperationEffect = "applied" | "already_applied";
 export type SignedOperationResult = {
   "POST /api/v1/stocktakes/:id/post": Readonly<{
     type: "stocktake.posted"; stocktakeId: string; approvalId: string; effect: SignedOperationEffect;
+  }>;
+  /** "already_applied": the count was already open (another counter started it). */
+  "POST /api/v1/stocktakes/:id/start": Readonly<{
+    type: "stocktake.started"; stocktakeId: string; effect: SignedOperationEffect;
+  }>;
+  /** "already_applied": the count was already submitted. */
+  "POST /api/v1/stocktakes/:id/submit": Readonly<{
+    type: "stocktake.submitted"; stocktakeId: string; effect: SignedOperationEffect;
+  }>;
+  /** Legacy: a count posted before posting completed it. */
+  "POST /api/v1/stocktakes/:id/complete": Readonly<{
+    type: "stocktake.completed"; stocktakeId: string; effect: SignedOperationEffect;
   }>;
   "POST /api/v1/inventory/held-adjustments/:id/post": Readonly<{
     type: "held_adjustment.posted"; heldAdjustmentId: string; approvalId: string; stockReferenceId: string;

@@ -30,6 +30,10 @@ function refuseUnknownHours(reason: UnknownReason): never {
  */
 export const OPERATIONS_WITHOUT_SELLING_HOURS: ReadonlySet<string> = new Set<SignedPhysicalOperation>([
   "POST /api/v1/stocktakes/:id/post",
+  // W5 #67: opening, closing and completing a stock count are back-room stock work too.
+  "POST /api/v1/stocktakes/:id/start",
+  "POST /api/v1/stocktakes/:id/submit",
+  "POST /api/v1/stocktakes/:id/complete",
   "POST /api/v1/inventory/held-adjustments/:id/post",
   "POST /api/v1/purchasing/held-deliveries/:id/post",
   "POST /api/v1/products/import/:importId/stock/post",

@@ -9,7 +9,9 @@ export type ActionProfile =
   | "management" | "identity" | "personalization" | "attachment"
   | "reservation" | "stock" | "mixed_stock" | "local_record"
   | "checkout" | "refund" | "clinical" | "supplier_payment" | "readiness_confirmation"
-  | "product_import";
+  | "product_import"
+  /** D-W3: an attributed draft entry (a stock count line) — no stock effect, any client. */
+  | "count_entry";
 
 export type ResolvedActionFacts = Readonly<{
   paymentKind?: "bank" | "cash";
@@ -32,6 +34,7 @@ export function classifyProfile(profile: ActionProfile, facts: ResolvedActionFac
   let effects: OnlineOperationEffect[];
   switch (profile) {
     case "management": case "identity": case "personalization": case "attachment": case "local_record":
+    case "count_entry":
       effects = ["management_record"]; break;
     case "reservation": effects = ["management_record", "business_reservation"]; break;
     case "stock": effects = ["physical_stock"]; break;

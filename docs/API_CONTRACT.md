@@ -238,6 +238,9 @@ transaction.
 | `operation` | `body` (exact keys) | `approvalEvidenceId` | Permission |
 | --- | --- | --- | --- |
 | `POST /api/v1/stocktakes/:id/post` | `{ stocktakeId }` | the stocktake's current approval | `stocktakes.review` |
+| `POST /api/v1/stocktakes/:id/start` | `{ stocktakeId }` | `null` | `stocktakes.use` |
+| `POST /api/v1/stocktakes/:id/submit` | `{ stocktakeId }` | `null` | `stocktakes.use` |
+| `POST /api/v1/stocktakes/:id/complete` | `{ stocktakeId }` | `null` | `stocktakes.review` |
 | `POST /api/v1/inventory/held-adjustments/:id/post` | `{ heldAdjustmentId }` | the request's current approval | `inventory.write_off` |
 | `POST /api/v1/purchasing/held-deliveries/:id/post` | `{ heldDeliveryId }` | the delivery's current approval | `purchasing.receive` |
 | `POST /api/v1/products/import/:importId/stock/post` | `{ importId, version, selection, categoryName }` | `null` | `products.import` |
@@ -1385,6 +1388,8 @@ figure is **409**, so two partial receives of the same arrival can't both post. 
 submit (self-approval) records the same exact evidence.
 
 **Stocktake approval and posting are separate.** Approval binds the displayed material revision/digest to immutable evidence and leaves stock unchanged in `approved`. `POST /stocktakes/:id/post` applies stock/quarantine and completes the count with live approval checks and atomic audit. Legacy `/complete` closes already-posted records only; see the [P1 stocktake integration guide](POS_P1_IMPLEMENTATION.md) for inputs and recovery.
+
+**Counting at the counter (W5 #67, D-W3).** Opening a count (`start`), closing it for review (`submit`) and the legacy `complete` are counter work. The counter sends each as a signed command (table above): no approval, no stock effect, and a second start or submit of a count already open or submitted returns `effect: "already_applied"` and changes nothing. At a branch whose POS rollout is `live`, the browser routes `POST /stocktakes/:id/start`, `/submit`, `/complete` and `/post` refuse with **403 `TERMINAL_REQUIRED`**; before go-live and during an owner's fallback the browser still may. `PATCH /stocktakes/:id/lines` is an attributed draft entry (`count_entry`): while a count is open the counter, phones and the web all enter lines, each recorded as a `StocktakeCountEntry` with who entered it and when, and blind counts stay blind. A PIN-opened counter login may call `GET /stocktakes`, `GET /stocktakes/:id` and `PATCH /stocktakes/:id/lines`.
 
 Approving your own request without the setting returns **403** ("You raised this …"). Approving someone else's needs only the approve permission. Self-approvals are marked `selfApproved: true` in the audit payload.
 

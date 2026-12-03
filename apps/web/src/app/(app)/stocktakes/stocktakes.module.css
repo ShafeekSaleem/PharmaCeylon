@@ -2375,3 +2375,10 @@
     font-size: 1rem;
   }
 }
+
+/* W5 #67: what the count waits for at the counter, under the hand-off. */
+.handoffNote {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--pc-muted-fg);
+}

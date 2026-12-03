@@ -24,6 +24,8 @@ import { ManagementApprovalsService } from "../security/management-approvals.ser
 import { stocktakeApprovalMaterial } from "../security/stocktake-approval-material";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import type { CommandProvenance } from "../terminals/command-provenance";
+import { denied } from "../terminals/terminal-wire";
+import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import { ApproveStocktakeDto } from "./dto/approve-stocktake.dto";
 import { CreateStocktakeDto } from "./dto/create-stocktake.dto";
 import { UpsertStocktakeLinesDto } from "./dto/upsert-stocktake-lines.dto";
@@ -1074,6 +1076,21 @@ export class StocktakesService {
     return this.getOne(tenantId, branchId, id, access);
   }
 
+  /**
+   * D-W3 / W5 #67: starting, submitting and completing a count are counter work. At a branch live
+   * on PharmaCeylon POS the browser routes refuse them (`TERMINAL_REQUIRED`); the counter sends
+   * them as signed commands, which call the `*InTransaction` cores directly. Before go-live, and
+   * during an owner's fallback when the web is the branch's system, the browser still may.
+   */
+  async assertBrowserMayCount(tenantId: string, branchId: string) {
+    const branch = await this.prisma.branch.findFirst({
+      where: { id: branchId, tenantId },
+      select: POS_ROLLOUT_SELECT,
+    });
+    if (!branch) throw new NotFoundException("Branch not found");
+    if (resolvePosRollout(branch).state === "live") denied("TERMINAL_REQUIRED");
+  }
+
   async start(
     tenantId: string,
     branchId: string,
@@ -1081,10 +1098,29 @@ export class StocktakesService {
     id: string,
     access: ActorAccess,
   ) {
+    await this.prisma.$transaction((tx) => this.startInTransaction(tx, tenantId, branchId, userId, id, access));
+    return this.getOne(tenantId, branchId, id, access);
+  }
+
+  /**
+   * Freezes the baseline and opens the count. A second start of a count already open (another
+   * counter, or a resend) changes nothing and says so (`applied: false`).
+   */
+  async startInTransaction(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    id: string,
+    access: ActorAccess,
+    command?: CommandProvenance,
+  ) {
     if (!roleFlags(access).canWrite) {
       throw new ForbiddenException("You do not have permission to start stocktakes");
     }
-    const row = await this.loadOneRow(tenantId, branchId, id);
+    await this.lockStocktake(tx, tenantId, branchId, id);
+    const row = await this.loadOneRow(tenantId, branchId, id, tx);
+    if (row.status === StocktakeStatus.counting) return { applied: false };
     if (!STARTABLE_STATUSES.includes(row.status)) {
       throw new BadRequestException("Only draft or scheduled stocktakes can be started");
     }
@@ -1093,7 +1129,7 @@ export class StocktakesService {
     }
 
     const now = new Date();
-    await this.prisma.$transaction(async (tx) => {
+    {
       const onHand = await onHandByBatch(
         tx,
         tenantId,
@@ -1137,7 +1173,7 @@ export class StocktakesService {
           startedAt: row.startedAt ?? now,
         },
       });
-    });
+    }
 
     await this.audit.log({
       tenantId,
@@ -1146,10 +1182,28 @@ export class StocktakesService {
       eventName: "stocktake.started",
       entityName: "stocktake",
       entityId: id,
-      payload: { snapshotAt: now.toISOString() },
-    });
+      payload: { snapshotAt: now.toISOString(), ...(command ? { command } : {}) },
+    }, tx);
+    return { applied: true };
+  }
 
-    return this.getOne(tenantId, branchId, id, access);
+  /** The signed counter commands (W5 #67): authority read live, in the command's transaction. */
+  async countStepInTransaction(
+    tx: Prisma.TransactionClient,
+    user: RequestUser,
+    branchId: string,
+    step: "start" | "submit" | "complete",
+    id: string,
+    command: CommandProvenance,
+  ) {
+    const actor = await this.access.resolveLive(user, branchId, tx);
+    if (step === "start") return this.startInTransaction(tx, user.tenantId, branchId, user.userId, id, actor, command);
+    if (step === "submit") return this.submitInTransaction(tx, user.tenantId, branchId, user.userId, id, actor, command);
+    return this.completeInTransaction(tx, user.tenantId, branchId, user.userId, actor, id, command);
+  }
+
+  private async lockStocktake(tx: Prisma.TransactionClient, tenantId: string, branchId: string, id: string) {
+    await tx.$queryRaw`SELECT id FROM stocktake WHERE tenant_id = ${tenantId}::uuid AND branch_id = ${branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;
   }
 
   async submit(
@@ -1159,25 +1213,39 @@ export class StocktakesService {
     id: string,
     access: ActorAccess,
   ) {
+    await this.prisma.$transaction((tx) => this.submitInTransaction(tx, tenantId, branchId, userId, id, access));
+    return this.getOne(tenantId, branchId, id, access);
+  }
+
+  /** Closes the count for review. Submitting a count already submitted changes nothing. */
+  async submitInTransaction(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    id: string,
+    access: ActorAccess,
+    command?: CommandProvenance,
+  ) {
     if (!roleFlags(access).canWrite) {
       throw new ForbiddenException("You do not have permission to submit stocktakes");
     }
-    const row = await this.loadOneRow(tenantId, branchId, id);
+    await this.lockStocktake(tx, tenantId, branchId, id);
+    const row = await this.loadOneRow(tenantId, branchId, id, tx);
+    if (row.status === StocktakeStatus.submitted) return { applied: false };
     this.assertLineEditable(row.status);
     if (row.lines.some((line) => line.countedQty == null)) {
       throw new BadRequestException("Count all lines before submitting");
     }
 
     const now = new Date();
-    await this.prisma.$transaction(async (tx) => {
-      await tx.stocktake.update({
-        where: { id, tenantId, branchId },
-        data: { status: StocktakeStatus.submitted, submittedAt: now },
-      });
-      await tx.stocktakeLine.updateMany({
-        where: { stocktakeId: id, tenantId, countedQty: { not: null } },
-        data: { status: StocktakeCountStatus.submitted },
-      });
+    await tx.stocktake.update({
+      where: { id, tenantId, branchId },
+      data: { status: StocktakeStatus.submitted, submittedAt: now },
+    });
+    await tx.stocktakeLine.updateMany({
+      where: { stocktakeId: id, tenantId, countedQty: { not: null } },
+      data: { status: StocktakeCountStatus.submitted },
     });
 
     await this.audit.log({
@@ -1187,9 +1255,9 @@ export class StocktakesService {
       eventName: "stocktake.submitted",
       entityName: "stocktake",
       entityId: id,
-    });
-
-    return this.getOne(tenantId, branchId, id, access);
+      ...(command ? { payload: { command } } : {}),
+    }, tx);
+    return { applied: true };
   }
 
   async startReview(
@@ -1565,13 +1633,29 @@ export class StocktakesService {
     access: ActorAccess,
     id: string,
   ) {
+    await this.prisma.$transaction((tx) => this.completeInTransaction(tx, tenantId, branchId, userId, access, id));
+    return this.getOne(tenantId, branchId, id, access);
+  }
+
+  /** Legacy: closes a count posted before posting completed it. Completing twice changes nothing. */
+  async completeInTransaction(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    access: ActorAccess,
+    id: string,
+    command?: CommandProvenance,
+  ) {
     this.assertReviewer(access);
-    const row = await this.loadOneRow(tenantId, branchId, id);
+    await this.lockStocktake(tx, tenantId, branchId, id);
+    const row = await this.loadOneRow(tenantId, branchId, id, tx);
+    if (row.status === StocktakeStatus.completed) return { applied: false };
     if (row.status !== StocktakeStatus.posted) {
       throw new BadRequestException("Only posted stocktakes can be completed");
     }
     const now = new Date();
-    await this.prisma.stocktake.update({
+    await tx.stocktake.update({
       where: { id, tenantId, branchId },
       data: {
         status: StocktakeStatus.completed,
@@ -1587,9 +1671,9 @@ export class StocktakesService {
       eventName: "stocktake.completed",
       entityName: "stocktake",
       entityId: id,
-    });
-
-    return this.getOne(tenantId, branchId, id, access);
+      ...(command ? { payload: { command } } : {}),
+    }, tx);
+    return { applied: true };
   }
 
   async cancel(
