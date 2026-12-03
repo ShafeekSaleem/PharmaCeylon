@@ -24,7 +24,7 @@ export type PriorityReason = {
   tone: PriorityReasonTone;
 };
 
-export const DAILY_WORK_CATEGORY_LABELS: Record<WorkCategory, string> = {
+const CATEGORY_LABELS: Record<WorkCategory, string> = {
   purchasing: "Purchasing",
   transfers: "Transfers",
   returns: "Supplier returns",
@@ -34,7 +34,7 @@ export const DAILY_WORK_CATEGORY_LABELS: Record<WorkCategory, string> = {
 };
 
 export function workCategoryLabel(category: WorkCategory): string {
-  return DAILY_WORK_CATEGORY_LABELS[category];
+  return CATEGORY_LABELS[category];
 }
 
 function formatOverdueDuration(

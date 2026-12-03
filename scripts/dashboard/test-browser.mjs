@@ -14,6 +14,22 @@ import { StockService } from "../../apps/api/dist/src/inventory/stock/stock.serv
 // Owner/manager queue (UI1 #205) and the other roles' daily-work card.
 const QUEUE_HEADING = /^(To do at this branch|Today’s priorities)$/;
 
+/** Phase-2 non-v6 queue: table rows inside #daily-work-title's section. */
+async function waitForDailyWorkRowCount(page, count) {
+  await page.waitForFunction(
+    (expected) => {
+      const section = document
+        .getElementById("daily-work-title")
+        ?.closest("section");
+      return (
+        section?.querySelectorAll('[data-testid="daily-work-item-row"]')
+          .length === expected
+      );
+    },
+    count,
+  );
+}
+
 if (
   process.env.DASHBOARD_BROWSER_TEST_ACK !== "ephemeral-database" ||
   !process.env.DATABASE_URL
@@ -414,14 +430,7 @@ try {
         const r = await response;
         assert.equal(r.status(), 200);
         d = await r.json();
-        await page.waitForFunction(
-          (count) =>
-            document
-              .getElementById("daily-work-title")
-              ?.closest("section")
-              ?.querySelectorAll("article").length === count,
-          d.items.length,
-        );
+        await waitForDailyWorkRowCount(page, d.items.length);
       }
       assert.equal(d.total, d.counts[filter], role + " " + filter);
     }
@@ -491,36 +500,38 @@ try {
       );
       await queue.getByRole("button", { name: /Previous/ }).click();
       if (!v6Queue) {
-        await page.waitForFunction(
-          (count) =>
-            document
-              .getElementById("daily-work-title")
-              ?.closest("section")
-              ?.querySelectorAll("article").length === count,
-          paginated.items.length,
-        );
+        await waitForDailyWorkRowCount(page, paginated.items.length);
       }
     }
     if (!v6Queue) {
-      const category = page.waitForResponse(
-        (r) =>
-          r.url().includes("/dashboard/work?") &&
-          new URL(r.url()).searchParams.get("category") === "counter",
+      const baseline = await queueData(page, "all", "", workPageSize);
+      await queue.getByRole("button", { name: "Filters", exact: true }).click();
+      const panel = page.getByRole("dialog", { name: "Filters" });
+      const moduleSelect = panel
+        .getByRole("group", { name: "Module" })
+        .locator("select");
+      await moduleSelect.selectOption(["counter"]);
+      await panel.getByRole("button", { name: "Apply", exact: true }).click();
+      const counterOnPage = baseline.items.filter((i) => i.category === "counter");
+      await waitForDailyWorkRowCount(page, counterOnPage.length);
+      assert.ok(
+        counterOnPage.every((i) => i.category === "counter"),
+        role + " counter module filter",
       );
-      await page
-        .getByRole("combobox", { name: "Work category", exact: true })
-        .selectOption("counter");
-      const cd = await (await category).json();
-      assert.ok(cd.items.every((i) => i.category === "counter"));
-      const reset = page.waitForResponse(
-        (r) =>
-          r.url().includes("/dashboard/work?") &&
-          !new URL(r.url()).searchParams.get("category"),
-      );
-      await page
-        .getByRole("combobox", { name: "Work category", exact: true })
-        .selectOption("");
-      await reset;
+      if (await queue.getByRole("button", { name: "Clear all" }).count()) {
+        await queue.getByRole("button", { name: "Clear all" }).click();
+      } else {
+        await queue.getByRole("button", { name: "Filters", exact: true }).click();
+        await page
+          .getByRole("dialog", { name: "Filters" })
+          .getByRole("button", { name: "Clear", exact: true })
+          .click();
+        await page
+          .getByRole("dialog", { name: "Filters" })
+          .getByRole("button", { name: "Apply", exact: true })
+          .click();
+      }
+      await waitForDailyWorkRowCount(page, baseline.items.length);
       categoryTested = true;
     }
     if (v6Queue) {

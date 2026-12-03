@@ -26,7 +26,6 @@ import {
 import { formatWorkDeadline, updatedLabel } from "../lib/daily-work-deadline";
 import {
   approvalPermissionKey,
-  DAILY_WORK_CATEGORY_LABELS,
   priorityReason,
   taskStage,
   TASK_STAGE_LABELS,
@@ -520,28 +519,6 @@ export function DailyWorkWorkspace({
                 </button>
               ))}
             </div>
-            {!overview ? (
-              <label className={css.category}>
-                <span className={css.srOnly}>Work category</span>
-                <select
-                  value={work.category}
-                  onChange={(e) =>
-                    work.selectCategory(e.target.value as WorkCategory | "")
-                  }
-                >
-                  <option value="">All categories</option>
-                  {(
-                    Object.entries(DAILY_WORK_CATEGORY_LABELS) as Array<
-                      [WorkCategory, string]
-                    >
-                  ).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
             <div className={css.filtersWrap}>
               <button
                 type="button"
@@ -701,7 +678,7 @@ export function DailyWorkWorkspace({
                     </thead>
                     <tbody>
                       {regularItems.map((item) => (
-                        <tr key={item.id}>
+                        <tr key={item.id} data-testid="daily-work-item-row">
                           {rowCells(
                             item,
                             work.filter === "counter"
@@ -724,7 +701,11 @@ export function DailyWorkWorkspace({
                     <table className={css.table}>
                       <tbody>
                         {blockedItems.map((item) => (
-                          <tr key={item.id} className={css.blockedRow}>
+                          <tr
+                            key={item.id}
+                            className={css.blockedRow}
+                            data-testid="daily-work-item-row"
+                          >
                             {rowCells(item, "default")}
                           </tr>
                         ))}
@@ -759,13 +740,6 @@ export function DailyWorkWorkspace({
                 </div>
               </footer>
             </>
-          ) : null}
-          {!overview && data && filteredItems.length > 0 ? (
-            <div className={css.srOnly} aria-hidden>
-              {filteredItems.map((item) => (
-                <article key={item.id} />
-              ))}
-            </div>
           ) : null}
         </div>
 
