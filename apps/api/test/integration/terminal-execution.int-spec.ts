@@ -1335,3 +1335,98 @@ describe("W5 #67 (D-W3): a count is opened and closed at the counter, and lines 
     expect(await status(st.id)).toBe("draft");
   });
 });
+
+describe("W5 #67 review follow-ups on counting (#283)", () => {
+  async function draft(qty = 20) {
+    const batchId = await createStockedBatch(prisma, stock, fx, { qty });
+    const clerk = actor(fx.clerkId, ["stocktakes.use"]);
+    const created = await stocktakes.create(fx.tenantId, branch(), fx.clerkId,
+      { scope: "custom", batchIds: [batchId], counterIds: [fx.clerkId] }, clerk);
+    return { id: created.id, batchId, clerk };
+  }
+  const status = async (id: string) =>
+    (await prisma.stocktake.findFirstOrThrow({ where: { tenantId: fx.tenantId, id } })).status;
+  const setRollout = (data: Prisma.BranchUpdateInput) => prisma.branch.update({ where: { id: branch() }, data });
+  const NOT_LIVE = { desktopPosRollout: "not_live" as const, desktopPosLiveAt: null, posFallbackStartedAt: null, posFallbackEndsAt: null };
+
+  it("the browser start, submit and post refuse at a live branch inside the service, changing nothing", async () => {
+    const st = await draft();
+    const approved = await approvedStocktake(18, 20);
+    try {
+      await setRollout({ desktopPosRollout: "live", desktopPosLiveAt: new Date(), posFallbackStartedAt: null, posFallbackEndsAt: null });
+      await expect(stocktakes.start(fx.tenantId, branch(), fx.clerkId, st.id, st.clerk))
+        .rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      await expect(stocktakes.post(user(fx.ownerId), branch(), approved.id))
+        .rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+    } finally {
+      await setRollout(NOT_LIVE);
+    }
+    expect(await status(st.id)).toBe("draft");
+    expect(await status(approved.id)).toBe("approved");
+    expect((await batchTotals(prisma, approved.batchId)).onHand).toBe(20);
+  });
+
+  it("a signed complete needs stocktakes.review, and opening needs a counter's write access", async () => {
+    const st = await draft();
+    const counter = await counterFor(fx.clerkId);
+    // Refused when the command is prepared, before anything can be signed.
+    await expect(signedCommand(counter, "POST /api/v1/stocktakes/:id/complete", { stocktakeId: st.id }, null))
+      .rejects.toMatchObject({ response: { code: "PERMISSION_DENIED" } });
+    await expect(tx((c) => stocktakes.startInTransaction(c, fx.tenantId, branch(), fx.clerkId, st.id, actor(fx.clerkId, []))))
+      .rejects.toThrow(/permission to start/);
+    expect(await status(st.id)).toBe("draft");
+  });
+
+  it("the start audit is in the start's transaction, and the submit audit carries the command", async () => {
+    const st = await draft();
+    audit.failOn = "stocktake.started";
+    await expect(stocktakes.start(fx.tenantId, branch(), fx.clerkId, st.id, st.clerk)).rejects.toThrow(/Injected/);
+    audit.failOn = null;
+    expect(await status(st.id)).toBe("draft");
+    expect(await prisma.stocktakeSnapshotLine.count({ where: { tenantId: fx.tenantId, stocktakeId: st.id } })).toBe(0);
+
+    const counter = await counterFor(fx.clerkId);
+    await run(counter, (await signedCommand(counter, "POST /api/v1/stocktakes/:id/start", { stocktakeId: st.id }, null)).request);
+    await stocktakes.upsertLines(fx.tenantId, branch(), fx.clerkId, st.id, { lines: [{ batchId: st.batchId, countedQty: 19 }] }, st.clerk);
+    const submit = await signedCommand(counter, "POST /api/v1/stocktakes/:id/submit", { stocktakeId: st.id }, null);
+    await run(counter, submit.request);
+    const event = await prisma.auditEvent.findFirstOrThrow({ where: { tenantId: fx.tenantId, eventName: "stocktake.submitted", entityId: st.id } });
+    expect(event.payload).toMatchObject({ command: { commandId: submit.payload.commandId, enrollmentId: counter.identity.enrollmentId } });
+  });
+
+  it("a line entry waits on the count's lock, so none lands after a submit", async () => {
+    const st = await draft();
+    await stocktakes.start(fx.tenantId, branch(), fx.clerkId, st.id, st.clerk);
+    let release!: () => void;
+    let ready!: (pid: number) => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const acquired = new Promise<number>((resolve) => { ready = resolve; });
+    // Holds the count's lock, as a submit does, and closes the count before letting go.
+    const blocker = prisma.$transaction(async (c) => {
+      await c.$queryRaw`SELECT id FROM stocktake WHERE tenant_id = ${fx.tenantId}::uuid AND id = ${st.id}::uuid FOR UPDATE`;
+      const rows = await c.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      ready(rows[0]!.pid);
+      await gate;
+      await c.stocktake.update({ where: { id: st.id }, data: { status: "submitted", submittedAt: new Date() } });
+    }, { timeout: 15_000 });
+    const pid = await acquired;
+    const entry = Promise.allSettled([stocktakes.upsertLines(fx.tenantId, branch(), fx.clerkId, st.id,
+      { lines: [{ batchId: st.batchId, countedQty: 7 }] }, st.clerk)]);
+    try {
+      let waited = false;
+      for (let i = 0; i < 80 && !waited; i++) {
+        const rows = await prisma.$queryRaw<{ waiting: boolean }[]>`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE ${pid}::integer = ANY(pg_blocking_pids(pid))) AS waiting`;
+        waited = rows[0]!.waiting;
+        if (!waited) await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(waited).toBe(true);
+    } finally {
+      release();
+      await blocker;
+    }
+    const [outcome] = await entry;
+    expect(outcome.status).toBe("rejected");
+    expect((outcome as PromiseRejectedResult).reason.message).toMatch(/only be edited while the stocktake is counting/);
+    expect(await prisma.stocktakeCountEntry.count({ where: { tenantId: fx.tenantId, stocktakeId: st.id } })).toBe(0);
+  });
+});

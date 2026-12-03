@@ -721,3 +721,46 @@ describe("opening stock entered by hand (W5 #67, D-W2)", () => {
       .rejects.toThrow(/Invalid staged stock request/);
   });
 });
+
+describe("review follow-ups on opening stock entered by hand (#287)", () => {
+  it("refuses a role that may import but not see costs, and creates no draft", async () => {
+    const role = await prisma.role.create({ data: { tenantId: fx.tenantId, key: `import-only-${randomUUID()}`, name: "Import only",
+      permissions: { create: { tenantId: fx.tenantId, permissionKey: "products.import" } } } });
+    await prisma.userBranchRole.updateMany({ where: { tenantId: fx.tenantId, userId: fx.clerkId }, data: { role: "custom", roleId: role.id } });
+    const before = await prisma.productImport.count({ where: { tenantId: fx.tenantId } });
+    await expect(drafts.createManual(user(fx.clerkId), fx.mainBranchId, { rows: [row({ rowNumber: 1 })] }))
+      .rejects.toThrow(/Cost access is required/);
+    expect(await prisma.productImport.count({ where: { tenantId: fx.tenantId } })).toBe(before);
+  });
+
+  it("refuses another tenant's real product, and a name over 120 characters", async () => {
+    const foreign = await createTenant(prisma, "manual-foreign");
+    await expect(drafts.createManual(user(), fx.mainBranchId, { rows: [row({ rowNumber: 1, productId: foreign.productId })] }))
+      .rejects.toThrow(/unavailable in this tenant/);
+    await expect(drafts.createManual(user(), fx.mainBranchId, { label: "x".repeat(121), rows: [row({ rowNumber: 1 })] }))
+      .rejects.toThrow(/120 characters/);
+    await expect(drafts.createManual(user(), fx.mainBranchId, { label: "x".repeat(120), rows: [row({ rowNumber: 1 })] }))
+      .resolves.toMatchObject({ version: 1 });
+  });
+
+  it("audits the units staged", async () => {
+    const view = await drafts.createManual(user(), fx.mainBranchId, { rows: [row({ rowNumber: 1, qty: 7 }), row({ rowNumber: 2, qty: 5 })] });
+    const event = await prisma.auditEvent.findFirstOrThrow({ where: { tenantId: fx.tenantId, entityId: view.importId, eventName: "products.import_stock_entered" } });
+    expect(event.payload).toEqual({ rows: 2, units: 12, stockPosted: false });
+  });
+
+  it("a retried save with the same Idempotency-Key returns the first draft; the key with another body is refused", async () => {
+    const key = randomUUID();
+    const body = { label: "Retried", rows: [row({ rowNumber: 1, qty: 3 })] };
+    const before = await prisma.productImport.count({ where: { tenantId: fx.tenantId } });
+    const [a, b] = await Promise.all([drafts.createManual(user(), fx.mainBranchId, body, key), drafts.createManual(user(), fx.mainBranchId, body, key)]);
+    const c = await drafts.createManual(user(), fx.mainBranchId, body, key);
+    expect(new Set([a.importId, b.importId, c.importId]).size).toBe(1);
+    expect(await prisma.productImport.count({ where: { tenantId: fx.tenantId } })).toBe(before + 1);
+    await expect(drafts.createManual(user(), fx.mainBranchId, { ...body, label: "Different" }, key))
+      .rejects.toThrow(/already used for a different opening-stock draft/);
+    // Without a key every save is its own draft, as before.
+    await drafts.createManual(user(), fx.mainBranchId, { ...body, rows: [row({ rowNumber: 1, qty: 3 })] });
+    expect(await prisma.productImport.count({ where: { tenantId: fx.tenantId } })).toBe(before + 2);
+  });
+});

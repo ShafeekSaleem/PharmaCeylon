@@ -54,6 +54,15 @@ const PRESCRIPTION_SELECT = {
   ...PRESCRIPTION_PEOPLE_SELECT,
 } satisfies Prisma.PrescriptionSelect;
 
+/**
+ * The sales a register counts as dispensed against a prescription. A prescription belongs to one
+ * branch, and checkout only links it there, but the column itself carries no such constraint, so
+ * the register scopes by tenant and branch itself. A voided sale dispensed nothing.
+ */
+function dispensedHere(tenantId: string, branchId: string): Prisma.SaleWhereInput {
+  return { tenantId, branchId, status: { not: "voided" } };
+}
+
 /** How many of a prescription's dispensings the register lists; `_count.sales` has them all. */
 export const DISPENSINGS_SHOWN = 5;
 
@@ -164,11 +173,12 @@ export class PrescriptionsService {
         where,
         select: {
           ...PRESCRIPTION_SELECT,
-          _count: { select: { sales: true } },
+          // Counted and listed alike: this tenant and branch, never a voided sale (review on #285).
+          _count: { select: { sales: { where: dispensedHere(tenantId, branchId) } } },
           // W5 #67: a dispensing register says what was dispensed against each prescription, by
           // whom, and under which SLMC registration. The latest few; the count says how many.
           sales: {
-            where: { tenantId },
+            where: dispensedHere(tenantId, branchId),
             select: {
               id: true, invoiceNo: true, status: true, soldAt: true,
               dispenser: { select: { id: true, fullName: true } },

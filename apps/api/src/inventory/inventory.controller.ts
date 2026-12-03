@@ -312,7 +312,7 @@ export class InventoryController {
     @Body() dto: StockAdjustmentDto,
     @Headers("idempotency-key") idempotencyKey: string | undefined,
   ) {
-    await this.adjustments.assertBrowserMayAdjust(user.tenantId, branchId);
+    // Refused at a live branch inside postDirect, in the posting transaction.
     return this.adjustments.postDirect(user, branchId, dto, idempotencyKey);
   }
 
