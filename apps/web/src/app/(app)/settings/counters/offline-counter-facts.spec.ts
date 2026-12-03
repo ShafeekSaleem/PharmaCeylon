@@ -4,6 +4,7 @@ import {
   managerActionsText,
   offlineCounterFacts,
   pinChangedWarning,
+  staffStateText,
 } from "./offline-counter-facts";
 
 type Card = NonNullable<OfflineCounterCardView["counter"]>;
@@ -145,6 +146,55 @@ describe("offline counter facts (W6 #68 Phase C)", () => {
     expect(healthSource(card(), ZONE, now)).toBe(
       "Disk, time, backups and records as the counter reported them just now.",
     );
+  });
+
+  it("never promises renewal for a revoked or retired computer (#282's wording)", () => {
+    const running = byId(card({ disabled: true }));
+    expect(running.grant).toMatchObject({
+      tone: "failed",
+      value:
+        "Key revoked, so it can't renew. If the computer is still running, it may keep selling offline until 21:30: the server can't reach it to stop it sooner.",
+    });
+    expect(running.snapshot).toMatchObject({
+      tone: "muted",
+      value: "Last saved 11:25. Not refreshed any more.",
+    });
+    const rows = offlineCounterFacts(card({ disabled: true }), ZONE, now);
+    expect(rows.map((r) => r.value).join(" ")).not.toMatch(
+      /[Rr]enew(ed|s) by itself|once someone signs in there online/,
+    );
+
+    expect(
+      byId(
+        card({
+          disabled: true,
+          grant: {
+            version: 1,
+            issuedAt: ago(1500),
+            expiresAt: ago(60),
+            externalCardAllowed: false,
+          },
+        }),
+      ).grant,
+    ).toMatchObject({
+      tone: "muted",
+      value:
+        "Key revoked; its last permission ended 10:30, so it can't sell offline any more.",
+    });
+    expect(byId(card({ disabled: true, grant: null })).grant!.value).toBe(
+      "Key revoked; it never held offline permission.",
+    );
+  });
+
+  it("words staff on a disabled computer without promising sign-in", () => {
+    expect(staffStateText("ready", true)).toBe(
+      "Only until its permission ends",
+    );
+    expect(staffStateText("next_renewal", true)).toBe(
+      "Won't be added: it can't renew",
+    );
+    expect(staffStateText("pin_changed", true)).toBe("Changed their PIN");
+    expect(staffStateText("ready")).toBe("Can sign in offline");
   });
 
   it("words manager actions and the PIN-change warning", () => {

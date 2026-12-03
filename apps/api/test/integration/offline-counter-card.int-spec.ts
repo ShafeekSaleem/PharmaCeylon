@@ -1,4 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { RoleName } from "@prisma/client";
+import {
+  acceptedJournalState,
+  issueOfflineAuthority,
+} from "../../src/terminals/offline-authority-issuance";
 import { OfflineCounterCardService } from "../../src/terminals/offline-counter-card.service";
 import { TerminalEnrollmentService } from "../../src/terminals/terminal-enrollment.service";
 import {
@@ -7,6 +12,7 @@ import {
   counter,
   prisma,
   proofs,
+  signer,
   trust,
   type Counter,
 } from "./offline-counter.kit";
@@ -169,7 +175,119 @@ describe("offline-counter card (W6 #68 Phase C)", () => {
       (await card.view(c.owner, c.fx.mainBranchId)).counter!.staff.find(
         (s) => s.staffUserId === c.owner.userId,
       ),
-    ).toMatchObject({ inGrant: false, state: "next_renewal", offlineManagerActions: [] });
+    ).toMatchObject({
+      inGrant: false,
+      state: "next_renewal",
+      offlineManagerActions: [],
+    });
+  });
+
+  it("is for branch management only", async () => {
+    const c = await counter();
+    await expect(card.view(c.cashier, c.fx.mainBranchId)).rejects.toMatchObject(
+      {
+        response: { code: "PERMISSION_DENIED" },
+      },
+    );
+  });
+
+  it("shows the newest of several permissions", async () => {
+    const c = await counter();
+    const renewed = await issueOfflineAuthority(prisma as never, access, {
+      signer,
+      defaultVatRatePercent: 18,
+      authenticate: async () => ({
+        identity: c.identity,
+        commandId: randomUUID(),
+      }),
+      readState: acceptedJournalState,
+    });
+    expect(renewed.grant.payload.grantVersion).toBeGreaterThan(
+      c.grant.grantVersion,
+    );
+    expect(
+      (await card.view(c.owner, c.fx.mainBranchId)).counter!.grant,
+    ).toMatchObject({
+      version: renewed.grant.payload.grantVersion,
+      expiresAt: renewed.grant.payload.expiresAt,
+    });
+  });
+
+  it("tells ready from next_renewal by the PIN version the permission vouches for", async () => {
+    const c = await counter();
+    // The cashier changed their PIN and signed in on the counter again: prepared at version 2,
+    // while the permission issued earlier still vouches for version 1.
+    await prisma.appUser.update({
+      where: { id: c.cashier.userId },
+      data: { posPinVersion: 2 },
+    });
+    await prisma.terminalStaffPreparation.updateMany({
+      where: {
+        tenantId: c.fx.tenantId,
+        enrollmentId: c.identity.enrollmentId,
+        staffUserId: c.cashier.userId,
+      },
+      data: { pinVersion: 2 },
+    });
+    const staff = (await card.view(c.owner, c.fx.mainBranchId)).counter!.staff;
+    expect(staff.find((s) => s.staffUserId === c.cashier.userId)).toMatchObject(
+      {
+        inGrant: true,
+        state: "next_renewal",
+      },
+    );
+    expect(staff.find((s) => s.staffUserId === c.manager.userId)!.state).toBe(
+      "ready",
+    );
+  });
+
+  it("keeps the newest health report when a later check-in brings another", async () => {
+    const c = await counter();
+    const workSessionId = await session(c);
+    const report = (freeDiskBytes: number) => ({
+      freeDiskBytes,
+      clock: { trusted: true, anchoredAt: Date.now() - 60_000 },
+      lastBackupAt: null,
+      backupFailures: 0,
+      undeliveredSupportRecords: 0,
+      unresolvedCardPayments: 0,
+    });
+    await enrollments.checkIn(
+      c.manager,
+      c.fx.mainBranchId,
+      workSessionId,
+      "1.5.1",
+      report(5 * 1024 ** 3),
+    );
+    const first = (await card.view(c.owner, c.fx.mainBranchId)).counter!
+      .health!;
+    await enrollments.checkIn(
+      c.manager,
+      c.fx.mainBranchId,
+      workSessionId,
+      "1.5.1",
+      report(1024 ** 2),
+    );
+    const second = (await card.view(c.owner, c.fx.mainBranchId)).counter!
+      .health!;
+    expect(second.freeDiskBytes).toBe(1024 ** 2);
+    expect(second.reportedAt).toBeGreaterThanOrEqual(first.reportedAt);
+  });
+
+  it("marks a nominated computer that was retired", async () => {
+    const c = await counter();
+    await prisma.$transaction((tx) =>
+      trust.retireTerminal(
+        tx,
+        c.owner,
+        c.fx.mainBranchId,
+        c.identity.terminalId,
+        "Replaced",
+      ),
+    );
+    expect(
+      (await card.view(c.owner, c.fx.mainBranchId)).counter!.disabled,
+    ).toBe(true);
   });
 
   it("marks a nominated computer whose key was revoked", async () => {

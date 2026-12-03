@@ -511,6 +511,30 @@ describe("the offline counter's card (W6 #68 Phase C)", () => {
     expect(screen.getByText(/as the counter reported them just now/)).toBeInTheDocument();
   });
 
+  it("says a revoked offline counter can't renew, and drops sign-in promises and PIN advice", async () => {
+    offlineView = nominatedHere;
+    cardView = counterCard({ disabled: true });
+    render(<CountersSettingsPage />);
+    const facts = await screen.findByLabelText("Offline counter readiness");
+    expect(facts).toHaveTextContent(/Key revoked, so it can't renew\. If the computer is still running, it may keep selling offline until/);
+    expect(facts).not.toHaveTextContent(/Renewed by itself/);
+    expect(screen.getByRole("note", { name: "Offline counter disabled" })).toBeInTheDocument();
+    expect(screen.getByText("Who could sign in offline there")).toBeInTheDocument();
+    const staff = screen.getByRole("list", { name: "Staff on the offline counter" });
+    expect(within(staff).queryByText("Can sign in offline")).toBeNull();
+    expect(within(staff).getByText("Only until its permission ends")).toBeInTheDocument();
+    expect(screen.queryByText(/until they sign in there once online/)).toBeNull();
+  });
+
+  it("never shows a card read for a different computer than the one nominated", async () => {
+    offlineView = nominatedHere;
+    const stale = counterCard();
+    cardView = { counter: { ...stale.counter, enrollmentId: "some-older-key" } };
+    render(<CountersSettingsPage />);
+    expect(await screen.findByText(/keeps selling through an internet outage/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Offline counter readiness")).toBeNull();
+  });
+
   it("leaves the details out when the card can't be read, keeping who holds the role", async () => {
     offlineView = nominatedHere;
     (apiJson as jest.Mock).mockImplementation((path: string) => {

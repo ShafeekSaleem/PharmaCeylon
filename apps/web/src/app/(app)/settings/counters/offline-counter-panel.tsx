@@ -400,11 +400,18 @@ function OfflineCounterDetails({
 }) {
   const counterName = card.counterLabel ?? card.computerLabel;
   const rows = offlineCounterFacts(card, timeZone);
-  const changed = card.staff.filter((s) => s.state === "pin_changed");
+  // Signing in there once online fixes a changed PIN, unless the computer's key is gone.
+  const changed = card.disabled
+    ? []
+    : card.staff.filter((s) => s.state === "pin_changed");
   return (
     <div className={css.offlineDetails}>
       {card.disabled ? (
-        <p className={css.lostWarning}>
+        <p
+          className={css.lostWarning}
+          role="note"
+          aria-label="Offline counter disabled"
+        >
           <IconAlertTriangle size={14} aria-hidden="true" />
           <span>
             Its key was revoked or the computer retired, so it can&apos;t renew
@@ -441,7 +448,11 @@ function OfflineCounterDetails({
       ))}
 
       <div>
-        <h4 className={css.offlineSubtitle}>Who can sign in offline there</h4>
+        <h4 className={css.offlineSubtitle}>
+          {card.disabled
+            ? "Who could sign in offline there"
+            : "Who can sign in offline there"}
+        </h4>
         {card.staff.length === 0 ? (
           <p className={css.muted}>
             Nobody yet. Each person signs in there once while it is online, with
@@ -459,15 +470,17 @@ function OfflineCounterDetails({
                 </span>
                 <StatusBadge
                   status={s.state}
-                  label={staffStateText(s.state)}
+                  label={staffStateText(s.state, card.disabled)}
                   variant={
-                    s.state === "ready"
-                      ? "success"
-                      : s.state === "next_renewal"
-                        ? "info"
-                        : s.state === "pin_changed"
-                          ? "warning"
-                          : "muted"
+                    card.disabled
+                      ? "muted"
+                      : s.state === "ready"
+                        ? "success"
+                        : s.state === "next_renewal"
+                          ? "info"
+                          : s.state === "pin_changed"
+                            ? "warning"
+                            : "muted"
                   }
                 />
                 {managerActionsText(s.offlineManagerActions) ? (

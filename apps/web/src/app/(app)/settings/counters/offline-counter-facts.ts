@@ -33,53 +33,82 @@ export function offlineCounterFacts(
   const rows: FactRow[] = [];
 
   const grant = card.grant;
-  rows.push(
-    !grant
-      ? {
-          id: "grant",
-          label: "Offline permission",
-          value:
-            "None issued yet. It arrives by itself once someone signs in there online.",
-          tone: "warning",
-        }
-      : grant.expiresAt > t
+  // A revoked or retired computer can't renew, and the server can't reach it: say what it may
+  // still do, in #282's words, rather than the renewal promises below.
+  if (card.disabled) {
+    rows.push(
+      grant && grant.expiresAt > t
         ? {
             id: "grant",
             label: "Offline permission",
-            value: `Valid until ${at(grant.expiresAt)}. Renewed by itself while someone is signed in there online.`,
-            tone: "ok",
+            value: `Key revoked, so it can't renew. If the computer is still running, it may keep selling offline until ${at(grant.expiresAt)}: the server can't reach it to stop it sooner.`,
+            tone: "failed",
           }
         : {
             id: "grant",
             label: "Offline permission",
-            value: `Ended ${at(grant.expiresAt)}. It can't sell offline until it renews, which happens once someone signs in there online.`,
-            tone: "failed",
+            value: grant
+              ? `Key revoked; its last permission ended ${at(grant.expiresAt)}, so it can't sell offline any more.`
+              : "Key revoked; it never held offline permission.",
+            tone: "muted",
           },
-  );
-
-  const snap = card.snapshotGeneratedAt;
-  rows.push(
-    snap === null
-      ? {
-          id: "snapshot",
-          label: "Stock and prices",
-          value: "Not saved there yet.",
-          tone: "warning",
-        }
-      : t - snap > card.maxSnapshotAgeAtOutageMs
+    );
+    if (card.snapshotGeneratedAt !== null)
+      rows.push({
+        id: "snapshot",
+        label: "Stock and prices",
+        value: `Last saved ${at(card.snapshotGeneratedAt)}. Not refreshed any more.`,
+        tone: "muted",
+      });
+  } else
+    rows.push(
+      !grant
         ? {
-            id: "snapshot",
-            label: "Stock and prices",
-            value: `Saved ${at(snap)}. Too old to start selling offline if the internet dropped now; it refreshes by itself while someone is signed in there online.`,
+            id: "grant",
+            label: "Offline permission",
+            value:
+              "None issued yet. It arrives by itself once someone signs in there online.",
             tone: "warning",
           }
-        : {
+        : grant.expiresAt > t
+          ? {
+              id: "grant",
+              label: "Offline permission",
+              value: `Valid until ${at(grant.expiresAt)}. Renewed by itself while someone is signed in there online.`,
+              tone: "ok",
+            }
+          : {
+              id: "grant",
+              label: "Offline permission",
+              value: `Ended ${at(grant.expiresAt)}. It can't sell offline until it renews, which happens once someone signs in there online.`,
+              tone: "failed",
+            },
+    );
+
+  const snap = card.snapshotGeneratedAt;
+  if (!card.disabled)
+    rows.push(
+      snap === null
+        ? {
             id: "snapshot",
             label: "Stock and prices",
-            value: `Saved ${at(snap)}.`,
-            tone: "ok",
-          },
-  );
+            value: "Not saved there yet.",
+            tone: "warning",
+          }
+        : t - snap > card.maxSnapshotAgeAtOutageMs
+          ? {
+              id: "snapshot",
+              label: "Stock and prices",
+              value: `Saved ${at(snap)}. Too old to start selling offline if the internet dropped now; it refreshes by itself while someone is signed in there online.`,
+              tone: "warning",
+            }
+          : {
+              id: "snapshot",
+              label: "Stock and prices",
+              value: `Saved ${at(snap)}.`,
+              tone: "ok",
+            },
+    );
 
   const h = card.health;
   if (!h) return rows;
@@ -185,6 +214,14 @@ export function healthSource(
     : "The counter hasn't reported its disk space, trusted time or backups yet. It does while someone is signed in there, on app versions from this release on.";
 }
 
+/** On a revoked or retired computer: nothing renews and nobody can prepare there again. */
+const DISABLED_STATE_TEXT: Partial<
+  Record<Card["staff"][number]["state"], string>
+> = {
+  ready: "Only until its permission ends",
+  next_renewal: "Won't be added: it can't renew",
+};
+
 const STATE_TEXT: Record<Card["staff"][number]["state"], string> = {
   ready: "Can sign in offline",
   next_renewal: "Joins at the next renewal",
@@ -192,8 +229,13 @@ const STATE_TEXT: Record<Card["staff"][number]["state"], string> = {
   no_pin: "PIN off or locked",
   not_allowed: "Can't sell here",
 };
-export const staffStateText = (state: Card["staff"][number]["state"]) =>
-  STATE_TEXT[state];
+export const staffStateText = (
+  state: Card["staff"][number]["state"],
+  disabled = false,
+) =>
+  disabled
+    ? (DISABLED_STATE_TEXT[state] ?? STATE_TEXT[state])
+    : STATE_TEXT[state];
 
 const ACTION_TEXT = {
   acknowledge_business_hours: "acknowledge selling outside hours",
