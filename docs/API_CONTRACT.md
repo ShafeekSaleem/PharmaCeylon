@@ -1564,6 +1564,68 @@ Two read paths per entity, deliberately different, because a counter picker and 
 - Deactivating a customer (`isActive: false`) hides them from the counter picker and keeps all history; there is no delete.
 - `customers.manage` is separate from `customers.create` so counter staff can register a walk-in without being able to rewrite an existing profile. Defaults to owner, manager and pharmacist.
 
+## Dashboard / Daily work
+
+`GET /dashboard/work` is a read-only projection of real pending work at a branch. Each item is a
+`DailyWorkItem` from `@pharmaceylon/shared` (`kind`, `where: "web" | "counter"`, `category`,
+`approval`, `blocked`, `overdue`, deep links, optional `counterExecution`). Sources enforce their
+own permissions in the service; the route carries no extra `@RequirePermission`. **`x-branch-id` is
+required** and selects the active branch snapshot (timezone, `branchName`, `counterLive`).
+
+Query: `filter` (`all` | `mine` | `approvals` | `overdue` | `counter` | `blocked`, default `all`),
+optional `kind` (shared `DAILY_WORK_KINDS`), `category`, `q` (≤100 chars; reference and detail
+only), `page` (1–10000, default 1), `pageSize` (1–100, default **6**). Module pending lists narrow
+the same projection — see Sales lifecycle for refund and sales-recovery kinds.
+
+**Filter facets and `counts`.** Facets are computed on the same snapshot as `items` before paging.
+`counts.all` counts every row in scope; **`counts.blocked`** counts rows the caller cannot approve
+because they raised the document and self-approval is off; **`counts.approvals`** counts rows where
+`approval` is true **and** the row is **not** `blocked` (blocked approval rows stay in `all` and
+`blocked`, not in `approvals`). Other keys: `mine`, `overdue`, `counter` (`where = counter`).
+`filter=blocked` returns only blocked rows. Sales recovery and similar read-only kinds appear
+when the caller holds the underlying permission on the branch.
+
+**Cross-branch overview (W11 #145 phase 2, PR #290).** `GET /dashboard/work?scope=branches`
+merges owner/manager-visible work across branches. Optional `branchIds`: comma-separated UUID v4
+values, at most **`DAILY_WORK_SCOPE_BRANCH_IDS_MAX` (50)** from `@pharmaceylon/shared`; malformed
+UUIDs or more than 50 ids → **400**. Ids outside the tenant or branches the user has no role on are
+**ignored** (not an error). Omitted `branchIds` means every branch the user may access.
+**`x-branch-id` is still required** — it supplies the response's active-branch `timezone`,
+`branchName` and `counterLive`, not the merge scope. Only **`isActive: true`** tenant branches are
+considered.
+
+| Eligibility | **403** when |
+| --- | --- |
+| Owner | Never for role alone; still needs **≥ 2 distinct** branches where the user holds **owner or manager** on at least one role row (overview-eligible). |
+| Manager | Fewer than **2 distinct** branches with a **manager** assignment (duplicate manager rows on one branch do not count as two). |
+| Any | Fewer than **two** distinct overview-eligible branches overall. |
+
+**Merge vs `notIncluded`.** Assignments are grouped **per branch**. If the user has **any** owner or
+manager `UserBranchRole` on a branch, that branch is merged (per-branch snapshot, summary row, and
+counts). Otherwise the branch appears **once** in `notIncluded[]`: `{ branchId, branchName, role,
+reason }` with a stable role label (sorted built-in names, or `custom`; multiple low roles collapse
+to one label, e.g. `cashier, pharmacist`). A branch never appears in both `branches[]` and
+`notIncluded`.
+
+**Response (`scope=branches`).** Extends `DailyWorkResponse` with `scope: "branches"`,
+`branches[]`, `notIncluded[]`, optional top-level `truncated`. Merged `items[]` carry **`branchId`**
+and **`branchName`**; paging applies after the cross-branch sort. Top-level `counts` and `categories`
+sum successful branch snapshots. Each **`branches[]`** row: `branchId`, `branchName`, `timezone`,
+`counterLive`, `counts`, `earliestDueAt`, `asOf`, `status: "ok" | "error"`, and per-branch
+`truncated`.
+
+**`truncated` vs load errors.** Top-level and per-branch `truncated` are set only when the
+per-branch snapshot cap (`DEFAULT_DAILY_WORK_SNAPSHOT_CAP`, overridable in tests) leaves fewer rows
+loaded than `counts[filter]` for that scope — then **`total` and `items` are a lower bound**, not
+the database total. A branch with **`status: "error"`** (snapshot load failed) is logged with
+`tenantId`, `branchId`, and error **name/stack** (no PII), omitted from merged `items` and merged
+totals, and is **not** truncation. Failed branches still appear in `branches[]` with empty counts.
+
+**Sort.** Cross-branch `items` use the shared merge ordering: **blocked** first, then **overdue**,
+then `priority`, then approval rows the caller may act on, then `mine`, `dueAt`, `createdAt`, `id`.
+The overview is **read-only** — it deep-links into module screens; it never approves, posts, or
+executes.
+
 ## Global search
 
 - **`GET /api/v1/search?q=<term>&limit=5`** searches the active branch and tenant-scoped directories.
