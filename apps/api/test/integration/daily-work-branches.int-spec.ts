@@ -12,11 +12,10 @@ describe("Daily work cross-branch scope", () => {
 
   afterAll(async () => prisma.$disconnect());
 
+  const permissions = new PermissionsService(prisma as never, { get: () => 0 } as never);
+
   function workService() {
-    return new DailyWorkService(
-      prisma as never,
-      new AccessService(prisma as never, new PermissionsService(prisma as never)),
-    );
+    return new DailyWorkService(prisma as never, new AccessService(prisma as never, permissions));
   }
 
   function requestUser(
