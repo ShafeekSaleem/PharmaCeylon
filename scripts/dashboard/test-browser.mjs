@@ -380,13 +380,9 @@ try {
       })
       .first();
     const workQueue = v6Queue ? null : page.getByTestId("daily-work-queue");
-    const workPageSize = v6Queue ? 8 : 6;
-    const data = await queueData(
-      page,
-      "all",
-      "",
-      v6Queue ? workPageSize : undefined,
-    );
+    // Daily work UI (v6 and phase-2) both use WORK_PAGE_SIZE (8).
+    const workPageSize = 8;
+    const data = await queueData(page, "all", "", workPageSize);
     assert.ok(data.total > 0, role + " needs seeded work");
   async function clickQueueFilter(label) {
     const tab = queue.getByRole("tab", { name: new RegExp("^" + label) });
@@ -419,7 +415,7 @@ try {
       if (v6Queue) {
         await clickQueueFilter(label);
         await page.waitForTimeout(400);
-        d = await queueData(page, filter, "", v6Queue ? workPageSize : undefined);
+        d = await queueData(page, filter, "", workPageSize);
       } else {
         const response = page.waitForResponse(
           (r) =>
@@ -478,7 +474,7 @@ try {
       page,
       "all",
       "",
-      v6Queue ? workPageSize : undefined,
+      workPageSize,
     );
     const listPageSize = paginated.pageSize ?? workPageSize;
     const hasSecondPage = Math.ceil(paginated.total / listPageSize) > 1;
