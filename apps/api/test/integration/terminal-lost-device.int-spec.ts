@@ -264,4 +264,37 @@ describe("the lost-device alert commits with the revocation (W6 #68 follow-up)",
     ).toBe(0);
     expect(await alertRows(c.fx.tenantId, c.identity.terminalId)).toBe(0);
   });
+
+  it("rolls the alert back with the revocation when the revocation itself fails after the alert is written", async () => {
+    const c = await counter();
+    let alertRowsInTx = -1;
+    // The alert succeeds inside the transaction, then the revocation fails after it. The alert is
+    // outside the savepoint's catch, so only the outer transaction can take it back.
+    const alertThenRevokeFails = {
+      reported: async (...args: Parameters<LostDeviceAlerts["reported"]>) => {
+        const [tx, tenantId] = args;
+        await new LostDeviceAlerts(real).reported(...args);
+        alertRowsInTx = await tx.notification.count({
+          where: { tenantId, entityType: "counter_alert.device_lost" },
+        });
+        throw new Error("revocation failed after the alert");
+      },
+    };
+    await expect(
+      withAlerts(alertThenRevokeFails as never).revokeEnrollment(
+        c.owner,
+        c.fx.mainBranchId,
+        c.identity.enrollmentId,
+        "Stolen",
+      ),
+    ).rejects.toThrow("revocation failed after the alert");
+    // Proves the alert was really written before the failure, so the rollback is what's tested.
+    expect(alertRowsInTx).toBeGreaterThan(0);
+    const key = await prisma.terminalEnrollment.findFirstOrThrow({
+      where: { tenantId: c.fx.tenantId, id: c.identity.enrollmentId },
+    });
+    expect(key.revokedAt).toBeNull();
+    expect(key.revocationReason).toBeNull();
+    expect(await alertRows(c.fx.tenantId, c.identity.terminalId)).toBe(0);
+  });
 });
