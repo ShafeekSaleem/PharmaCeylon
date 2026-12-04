@@ -271,6 +271,7 @@ Object.assign(PAGE_TITLES, {
   "/insights": "Insights",
   "/notifications": "Notifications",
   "/users/roles": "Roles",
+  "/users/registrations": "SLMC registrations",
   "/settings/branches/hours": "Opening Hours",
   "/settings/catalog/categories": "Categories",
   "/settings/catalog/tags": "Tags",

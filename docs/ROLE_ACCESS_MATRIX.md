@@ -148,6 +148,7 @@ The Inventory page is visible to every role holding `inventory.view` (all five b
 
 - **Qualification is a recorded fact, not a role.** The pharmacist role and permissions such as `sales.approve_controlled` say what someone may do. They do not say that the person is a registered pharmacist. Clinical execution also needs that person's current SLMC registration, which only an owner records. An owner who dispenses needs one too.
 - **Owner only, and not configurable.** Granting `users.manage` to a role doesn't let it record registrations. A manager can't make themselves, or anyone else, qualified.
+- **Where (#301).** Users & Roles → SLMC registrations (`/users/registrations`). Managers see the list, expiry reminders and branches with nobody registered; only an owner sees Record, Renew and Revoke (revoking needs a reason). The page is UX only: the API refuses anyone else.
 
 ## Approving your own requests
 
