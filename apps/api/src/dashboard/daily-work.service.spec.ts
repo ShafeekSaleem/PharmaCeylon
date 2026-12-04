@@ -37,11 +37,13 @@ function setup(
         posFallbackEndsAt: rollout === "fallback" ? new Date(now + HOUR) : null,
       }),
     },
+    userBranchRole: { findMany: jest.fn().mockResolvedValue([]) },
+    appUser: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn().mockResolvedValue([
       {
         items: [],
         total: 0,
-        counts: { all: 0, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 },
+        counts: { all: 0, mine: 0, team: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 },
         categories: {},
       },
     ]),
@@ -50,6 +52,7 @@ function setup(
     resolve: jest.fn().mockResolvedValue({
       has: (key: string) => permissions.includes(key),
       canSelfApprove: false,
+      roleKeys: ["pharmacist"],
     }),
   };
   const readiness = { get: jest.fn() };

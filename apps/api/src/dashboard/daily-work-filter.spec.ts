@@ -1,26 +1,11 @@
 import { earliestDueAt, isWorkScopeTruncated, matchesWorkFilter } from "./daily-work-filter";
-import type { DailyWorkItem } from "@pharmaceylon/shared";
+import { stubDailyWorkItem } from "./daily-work-test-item";
 
-const base: DailyWorkItem = {
+const base = stubDailyWorkItem({
   id: "x",
-  kind: "purchase_order.approve",
-  where: "web",
-  category: "purchasing",
-  title: "t",
-  detail: "d",
-  reference: "r",
-  status: "s",
-  href: "/",
-  action: "a",
-  createdAt: "2026-01-01T00:00:00.000Z",
-  dueAt: null,
-  owner: "o",
-  mine: false,
   approval: true,
   blocked: true,
-  overdue: false,
-  priority: 2,
-};
+});
 
 describe("daily-work-filter", () => {
   it("keeps approvals out of blocked rows", () => {

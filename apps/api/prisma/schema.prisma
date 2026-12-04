@@ -551,6 +551,7 @@ model Tenant {
   notificationPreferences NotificationPreference[]
   dashboardLayouts        DashboardLayout[]
   productImports          ProductImport[]
+  dailyWorkItemStates     DailyWorkItemState[]
 
   @@map("tenant")
 }
@@ -645,6 +646,7 @@ model Branch {
   managementApprovals ManagementApproval[]
   hoursExtensions    BranchHoursExtension[]
   offlineDelegations OfflineTerminalDelegation[]
+  dailyWorkItemStates DailyWorkItemState[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1578,6 +1580,9 @@ model AppUser {
   stocktakeLineApprovals   StocktakeLine[]          @relation("StocktakeLineApprover")
   stocktakePostingLines    StocktakePostingLine[]
   auditEvents              AuditEvent[]             @relation("AuditActor")
+  dailyWorkAssignments     DailyWorkItemState[]     @relation("DailyWorkAssignee")
+  dailyWorkAssignedBy      DailyWorkItemState[]     @relation("DailyWorkAssignedBy")
+  dailyWorkPrioritySets    DailyWorkItemState[]     @relation("DailyWorkPrioritySetBy")
   prescriptionsCreated     Prescription[]           @relation("PrescriptionCreator")
   prescriptionsChecked     Prescription[]           @relation("PrescriptionChecker")
   heldSales                HeldSale[]               @relation("HeldSaleHolder")
@@ -3573,6 +3578,34 @@ model StocktakePostingLine {
   @@index([tenantId, postingId])
   @@index([tenantId, lineId])
   @@map("stocktake_posting_line")
+}
+
+/// W11 #145: optional assignee and manual priority for a derived Daily work item (`item_id` like `po:<uuid>`).
+model DailyWorkItemState {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  branchId         String    @map("branch_id") @db.Uuid
+  itemId           String    @map("item_id") @db.VarChar(128)
+  assigneeUserId   String?   @map("assignee_user_id") @db.Uuid
+  assignedByUserId String?   @map("assigned_by_user_id") @db.Uuid
+  assignedAt       DateTime? @map("assigned_at")
+  priorityOverride Int?      @map("priority_override")
+  priorityReason   String?   @map("priority_reason") @db.VarChar(500)
+  prioritySetBy    String?   @map("priority_set_by") @db.Uuid
+  prioritySetAt    DateTime? @map("priority_set_at")
+  version          Int       @default(1)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  tenant     Tenant   @relation(fields: [tenantId], references: [id])
+  branch     Branch   @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  assignee   AppUser? @relation("DailyWorkAssignee", fields: [assigneeUserId], references: [id])
+  assignedBy AppUser? @relation("DailyWorkAssignedBy", fields: [assignedByUserId], references: [id])
+  priorityBy AppUser? @relation("DailyWorkPrioritySetBy", fields: [prioritySetBy], references: [id])
+
+  @@unique([tenantId, branchId, itemId])
+  @@index([tenantId, branchId])
+  @@map("daily_work_item_state")
 }
 
 model AuditEvent {

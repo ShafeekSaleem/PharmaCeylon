@@ -3,6 +3,7 @@ import { RoleName } from "@prisma/client";
 import type { DailyWorkResponse } from "@pharmaceylon/shared";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { DailyWorkService } from "./daily-work.service";
+import { emptyDailyWorkCounts, stubDailyWorkItem } from "./daily-work-test-item";
 
 const tenantId = "00000000-0000-4000-8000-000000000001";
 const branchA = "00000000-0000-4000-8000-0000000000a1";
@@ -10,7 +11,7 @@ const branchB = "00000000-0000-4000-8000-0000000000b2";
 const activeBranch = branchA;
 
 function emptyCounts(): DailyWorkResponse["counts"] {
-  return { all: 0, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 };
+  return { ...emptyDailyWorkCounts };
 }
 
 function user(branchRoles: RequestUser["branchRoles"]): RequestUser {
@@ -51,33 +52,24 @@ describe("DailyWorkService.getBranchesScope", () => {
   it("marks truncation when the snapshot cap leaves rows unloaded", async () => {
     const { service } = setupService();
     const row = (id: string) =>
-      ({
+      stubDailyWorkItem({
         id,
         reference: id,
-        dueAt: null,
-        blocked: false,
-        overdue: false,
-        approval: false,
-        mine: false,
-        priority: 2,
         createdAt: "2026-01-01T00:00:00.000Z",
-        kind: "purchase_order.approve" as const,
-        where: "web" as const,
-        category: "purchasing" as const,
         title: "t",
         detail: "d",
         status: "s",
         href: "/",
         action: "a",
         owner: "o",
-      }) satisfies DailyWorkResponse["items"][number];
+      });
     const allItems = [row("1"), row("2")];
     jest.spyOn(service, "get").mockResolvedValue({
       items: allItems.slice(0, 1),
       total: 2,
       page: 1,
       pageSize: 1,
-      counts: { all: 3, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 },
+      counts: { all: 3, mine: 0, team: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 },
       categories: {},
       asOf: "2026-01-01T00:00:00.000Z",
       timezone: "Asia/Colombo",
@@ -106,7 +98,7 @@ describe("DailyWorkService.getBranchesScope", () => {
     jest.spyOn(service, "get").mockImplementation(async (_user, branchId) => {
       if (branchId === branchB) throw new Error("db down");
       return {
-        items: [{ id: "1", reference: "OK", dueAt: null, blocked: false, overdue: false, approval: false, mine: false, priority: 2, createdAt: "2026-01-01T00:00:00.000Z", kind: "purchase_order.approve", where: "web", category: "purchasing", title: "t", detail: "d", status: "s", href: "/", action: "a", owner: "o" }],
+        items: [stubDailyWorkItem({ id: "1", reference: "OK", createdAt: "2026-01-01T00:00:00.000Z", title: "t", detail: "d", status: "s", href: "/", action: "a", owner: "o" })],
         total: 1,
         page: 1,
         pageSize: 1,
@@ -191,26 +183,21 @@ describe("DailyWorkService.getBranchesScope", () => {
     jest.spyOn(service, "get").mockImplementation(async (_user, branchId) => {
       const overdue = branchId === branchB;
       return {
-        items: [{
-          id: branchId,
-          reference: overdue ? "LATE" : "OK",
-          dueAt: overdue ? "2026-01-01T00:00:00.000Z" : "2026-12-01T00:00:00.000Z",
-          blocked: false,
-          overdue,
-          approval: false,
-          mine: false,
-          priority: 2,
-          createdAt: "2026-01-01T00:00:00.000Z",
-          kind: "purchase_order.approve",
-          where: "web",
-          category: "purchasing",
-          title: "t",
-          detail: "d",
-          status: "s",
-          href: "/",
-          action: "a",
-          owner: "o",
-        }],
+        items: [
+          stubDailyWorkItem({
+            id: branchId,
+            reference: overdue ? "LATE" : "OK",
+            dueAt: overdue ? "2026-01-01T00:00:00.000Z" : "2026-12-01T00:00:00.000Z",
+            overdue,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            title: "t",
+            detail: "d",
+            status: "s",
+            href: "/",
+            action: "a",
+            owner: "o",
+          }),
+        ],
         total: 1,
         page: 1,
         pageSize: 1,
@@ -236,26 +223,19 @@ describe("DailyWorkService.getBranchesScope", () => {
   it("pages across the merged list", async () => {
     const { service } = setupService();
     jest.spyOn(service, "get").mockResolvedValue({
-      items: Array.from({ length: 4 }, (_, n) => ({
-        id: `id-${n}`,
-        reference: `R-${n}`,
-        dueAt: null,
-        blocked: false,
-        overdue: false,
-        approval: false,
-        mine: false,
-        priority: 2,
-        createdAt: `2026-01-0${n + 1}T00:00:00.000Z`,
-        kind: "purchase_order.approve" as const,
-        where: "web" as const,
-        category: "purchasing" as const,
-        title: "t",
-        detail: "d",
-        status: "s",
-        href: "/",
-        action: "a",
-        owner: "o",
-      })),
+      items: Array.from({ length: 4 }, (_, n) =>
+        stubDailyWorkItem({
+          id: `id-${n}`,
+          reference: `R-${n}`,
+          createdAt: `2026-01-0${n + 1}T00:00:00.000Z`,
+          title: "t",
+          detail: "d",
+          status: "s",
+          href: "/",
+          action: "a",
+          owner: "o",
+        }),
+      ),
       total: 4,
       page: 1,
       pageSize: 4,

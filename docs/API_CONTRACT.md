@@ -1588,7 +1588,7 @@ own permissions in the service; the route carries no extra `@RequirePermission`.
 required** (missing header → **400** `x-branch-id header is required`) and selects the active
 branch snapshot (`timezone`, `branchName`, `counterLive`).
 
-Query: `filter` (`all` | `mine` | `approvals` | `overdue` | `counter` | `blocked`, default `all`),
+Query: `filter` (`all` | `mine` | `team` | `approvals` | `overdue` | `counter` | `blocked`, default `all`),
 optional `kind` (shared `DAILY_WORK_KINDS`), `category` (`purchasing` | `transfers` | `returns` |
 `stocktakes` | `counter` | `inventory`), `q` (≤100 chars; reference and detail only), `page` (1–10000,
 default 1), `pageSize` (1–100, default **6**). Module pending lists narrow the same projection — see
@@ -1601,8 +1601,57 @@ when the caller has **`tenant.management`** on that branch; `payment_recovery.re
 `counts.all` counts every row in scope; **`counts.blocked`** counts rows the caller cannot approve
 because they raised the document and self-approval is off; **`counts.approvals`** counts rows where
 `approval` is true **and** the row is **not** `blocked` (blocked approval rows stay in `all` and
-`blocked`, not in `approvals`). Other keys: `mine`, `overdue`, `counter` (`where = counter`).
-`filter=blocked` returns only blocked rows.
+`blocked`, not in `approvals`). Other keys: `mine`, `team`, `overdue`, `counter` (`where = counter`).
+`filter=blocked` returns only blocked rows. `filter=team` returns unblocked rows in the viewer's team
+queue (see **`team`** below).
+
+**Item fields (W11 #145 assignment slice).** Each `DailyWorkItem` also includes:
+
+| Field | Meaning |
+| --- | --- |
+| `requester` | `{ id, name }` of the source document's creator, when known; otherwise `null`. |
+| `assignee` | `{ id, name, role }` when assigned; otherwise `null`. |
+| `assignedBy` | `{ id, name }` of the manager/owner who last changed assignment; `null` when never assigned. |
+| `assignedAt` | UTC ISO timestamp of the last assignment change; `null` when never assigned. |
+| `assignmentVersion` | Optimistic concurrency version (0 until the first write creates state). |
+| `priorityAuto` | Automatic priority from the source (`0` urgent, `1` high, `2` normal). |
+| `priorityOverride` | `{ level, reason, setBy, setAt }` when a manager/owner set manual priority; else `null`. |
+| `priority` | **Effective** sort priority: `priorityOverride.level` when set, else `priorityAuto`. |
+| `canAssign` | `true` when the caller is an **owner or manager** on the item's branch **and** holds **`tenant.management`** there. |
+| `team` | `true` for unblocked rows in the team queue (not `mine`, unassigned work whose `owner` label matches the viewer's roles, or assigned to someone else by the viewer). |
+| `mine` | Assigned to the caller **or** (unassigned and the legacy `mine` rule: draft the caller created with no reassignment, or stocktake counter assignment). |
+
+`counts.team` follows the same snapshot rules as other facets. Assignment state lives in
+`daily_work_item_state` keyed by `(tenant_id, branch_id, item_id)` where `item_id` is the queue id
+(for example `po:<uuid>`). Rows are not deleted when the source document leaves the queue.
+
+**Write routes (branch-scoped).** All require **`x-branch-id` equal to the item's branch** (overview
+rows at another branch are read-only). Only **owners and managers** with **`tenant.management`** on
+that branch may write. Staff cannot self-assign or pick up team work.
+
+| HTTP | Route | Body | Success |
+| --- | --- | --- | --- |
+| `GET` | `/dashboard/work/:itemId/assignees` | — | `{ id, name, role, eligible, reason }[]` — no emails. `reason`: `requester_cannot_approve`, `missing_permission`, `account_disabled`, or `null`. On approval tasks the **requester is never eligible**. |
+| `PUT` | `/dashboard/work/:itemId/assignment` | `{ assigneeId: uuid \| null, expectedVersion }` | Updated `DailyWorkItem`. |
+| `PUT` | `/dashboard/work/:itemId/priority` | `{ level: 0 \| 1 \| 2 \| null, reason?, expectedVersion }` | Updated `DailyWorkItem`. `level: null` resets to automatic (reason omitted). Manual levels require a non-empty `reason` (trimmed, max **500** chars). |
+| `GET` | `/dashboard/work/:itemId/history` | — | Latest audit entries for the item (`eventName`, `actorName`, `at` UTC ISO, `payload`). |
+
+Errors: **403** when the caller cannot manage assignments on the branch; **404** when the item is
+unknown or outside the tenant; **400** validation; **422** `{ code: "not_eligible", reason }` when
+`assigneeId` is not allowed; **409** `{ code: "assignment_conflict", assignmentVersion, assignee,
+priority, priorityOverride }` when `expectedVersion` does not match (nothing is overwritten).
+
+Writes never mutate source documents, requesters, approval flags, or self-approval (`blocked` is
+unchanged). Stocktake counter rows still use `stocktake_assignment` only.
+
+**Audit** (`AuditService`, entity `daily_work_item`, `entityId` = state row id): `daily_work.assigned`,
+`daily_work.unassigned`, `daily_work.priority_set`, `daily_work.priority_reset`. Payload includes
+`from`, `to`, `reason`, `branchId`, `previousVersion`, and `itemId`. Actor and `at` are UTC; UI
+renders Sri Lanka time.
+
+**Sort (unchanged tie-breaks).** `ORDER BY blocked ASC, overdue DESC, priority` uses **effective**
+`priority` (manual override only reorders within the same blocked/overdue group). Then
+`(approval AND NOT blocked) DESC`, `mine DESC`, `due_at`, `created_at`, `id`.
 
 **Cross-branch overview (W11 #145 phase 2, PR #290,
 [merge commit `3afd1aad`](https://github.com/ShafeekSaleem/PharmaCeylon/commit/3afd1aad1216c799484f52bb8895057354b287fe)).**
@@ -1652,9 +1701,10 @@ loaded.
 
 **Sort.** Cross-branch `items` use the shared merge ordering (same tie-breaks as single-branch
 `ORDER BY blocked ASC, overdue DESC, priority, (approval AND NOT blocked) DESC, mine DESC, due_at
-ASC, created_at, id`): **non-blocked first, blocked last**, then **overdue**, then `priority`, then
-approval rows the caller may act on, then `mine`, `dueAt`, `createdAt`, `id`. The overview is
-**read-only** — it deep-links into module screens; it never approves, posts, or executes.
+ASC, created_at, id`), with **`priority` effective** as above: **non-blocked first, blocked last**,
+then **overdue**, then manual/automatic priority, then approval rows the caller may act on, then
+`mine`, `dueAt`, `createdAt`, `id`. The overview is **read-only** — assignment fields are visible but
+writes require switching to the item's branch; it never approves, posts, or executes.
 
 ## Global search
 

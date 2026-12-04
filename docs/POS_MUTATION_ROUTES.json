@@ -215,6 +215,16 @@
     "source": "apps/api/src/dashboard/dashboard.controller.ts"
   },
   {
+    "method": "PUT",
+    "path": "/api/v1/dashboard/work/:itemId/assignment",
+    "source": "apps/api/src/dashboard/dashboard.controller.ts"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/dashboard/work/:itemId/priority",
+    "source": "apps/api/src/dashboard/dashboard.controller.ts"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/inventory/adjustment-requests",
     "source": "apps/api/src/inventory/inventory.controller.ts"

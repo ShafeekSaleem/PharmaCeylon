@@ -10,10 +10,27 @@ export type WorkCategory =
 export type WorkFilter =
   | "all"
   | "mine"
+  | "team"
   | "approvals"
   | "overdue"
   | "counter"
   | "blocked";
+
+export type DailyWorkPerson = {
+  id: string;
+  name: string;
+};
+
+export type DailyWorkAssignee = DailyWorkPerson & {
+  role: string;
+};
+
+export type DailyWorkPriorityOverride = {
+  level: 0 | 1 | 2;
+  reason: string;
+  setBy: DailyWorkPerson;
+  setAt: string;
+};
 
 /** Where a work item is done (W9 #71). `counter`: in PharmaCeylon POS at the branch, because
  * the branch is live on desktop POS and the step moves stock or cash. Not-live branches: `web`. */
@@ -130,12 +147,53 @@ export type DailyWorkItem = {
   dueAt: string | null;
   owner: string;
   mine: boolean;
+  /** Unassigned team queue row the viewer may follow (W11 #145). */
+  team: boolean;
   approval: boolean;
   blocked: boolean;
   overdue: boolean;
-  priority: number;
+  /** Automatic priority from the source document (0 urgent, 1 high, 2 normal). */
+  priorityAuto: 0 | 1 | 2;
+  priorityOverride: DailyWorkPriorityOverride | null;
+  /** Effective sort priority: override when set, else automatic. */
+  priority: 0 | 1 | 2;
+  requester: DailyWorkPerson | null;
+  assignee: DailyWorkAssignee | null;
+  assignedBy: DailyWorkPerson | null;
+  assignedAt: string | null;
+  assignmentVersion: number;
+  /** Owner or manager with `tenant.management` on this branch may assign or set priority. */
+  canAssign: boolean;
   /** Present on counter physical steps such as `batch.expiry_review` (#173). */
   counterExecution?: DailyWorkCounterExecution;
+};
+
+export type DailyWorkAssigneeCandidate = {
+  id: string;
+  name: string;
+  role: string;
+  eligible: boolean;
+  reason:
+    | "requester_cannot_approve"
+    | "missing_permission"
+    | "account_disabled"
+    | "no_branch_role"
+    | null;
+};
+
+export type DailyWorkAssignmentConflict = {
+  code: "assignment_conflict";
+  assignmentVersion: number;
+  assignee: DailyWorkAssignee | null;
+  priority: 0 | 1 | 2;
+  priorityOverride: DailyWorkPriorityOverride | null;
+};
+
+export type DailyWorkAuditHistoryEntry = {
+  eventName: string;
+  actorName: string | null;
+  at: string;
+  payload: Record<string, unknown>;
 };
 
 /** Maximum `branchIds` accepted on `GET /dashboard/work?scope=branches`. */

@@ -1,8 +1,13 @@
-import { Body, Controller, Delete, Get, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Put, Query } from "@nestjs/common";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
+import { DailyWorkAssignmentService } from "./daily-work-assignment.service";
 import { DailyWorkService } from "./daily-work.service";
+import {
+  DailyWorkAssignmentDto,
+  DailyWorkPriorityDto,
+} from "./dto/daily-work-assignment.dto";
 import { DashboardMetricsService } from "./dashboard-metrics.service";
 import { DailyWorkQueryDto } from "./dto/daily-work-query.dto";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
@@ -20,6 +25,7 @@ export class DashboardController {
   constructor(
     private readonly layouts: DashboardLayoutService,
     private readonly work: DailyWorkService,
+    private readonly workAssignment: DailyWorkAssignmentService,
     private readonly metrics: DashboardMetricsService,
   ) {}
 
@@ -34,6 +40,44 @@ export class DashboardController {
       return this.work.getBranchesScope(user, branchId, query);
     }
     return this.work.get(user, branchId, query);
+  }
+
+  @Get("work/:itemId/assignees")
+  listWorkAssignees(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("itemId") itemId: string,
+  ) {
+    return this.workAssignment.listAssignees(user, branchId, itemId);
+  }
+
+  @Get("work/:itemId/history")
+  getWorkHistory(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("itemId") itemId: string,
+  ) {
+    return this.workAssignment.getHistory(user, branchId, itemId);
+  }
+
+  @Put("work/:itemId/assignment")
+  putWorkAssignment(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("itemId") itemId: string,
+    @Body() dto: DailyWorkAssignmentDto,
+  ) {
+    return this.workAssignment.putAssignment(user, branchId, itemId, dto);
+  }
+
+  @Put("work/:itemId/priority")
+  putWorkPriority(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("itemId") itemId: string,
+    @Body() dto: DailyWorkPriorityDto,
+  ) {
+    return this.workAssignment.putPriority(user, branchId, itemId, dto);
   }
 
   /** Counter PIN sessions: expiry-review attention only (#173), not the full daily-work feed. */
