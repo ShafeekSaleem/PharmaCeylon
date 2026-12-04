@@ -1,3 +1,4 @@
+import { assertBatchesNotUnderReview } from "../inventory/stock/sale-blocks";
 import {
   BadRequestException,
   ConflictException,
@@ -126,6 +127,8 @@ export class TransfersService {
         `Batch ${held[0]!.batchNo} is quarantined and cannot be transferred`,
       );
     }
+    await this.stock.lockBatches(tx, params.tenantId, batchIds);
+    await assertBatchesNotUnderReview(tx, params.tenantId, params.branchId, batchIds, "Transfer it");
     await this.stock.reserve(
       tx,
       {
@@ -674,6 +677,7 @@ export class TransfersService {
     const lines = stockLines(t.items);
     // Lock stock before the final authority/approval checks, including after a lock wait.
     await this.stock.lockBatches(tx, tenantId, lines.map((line) => line.batchId));
+    await assertBatchesNotUnderReview(tx, tenantId, fromBranchId, lines.map((line) => line.batchId), "Ship it");
     const evidence = t.executionApprovalId
       ? await this.approvals.requireForExecution(
           tx,

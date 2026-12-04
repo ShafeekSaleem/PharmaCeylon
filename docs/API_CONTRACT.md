@@ -2051,7 +2051,11 @@ While a block is open: central checkout refuses that batch by name with 409
 `BATCH_STOCK_REVIEW` and FEFO skips it (other batches, including the same product's, keep
 selling); offline snapshots mark it `stockReviewRequired`; a later offline sale from it is
 pending too (`batch_under_review`). A pending sale cannot be voided or refunded (409
-`STOCK_POSTING_PENDING`): that would put back stock it never took. Cases are resolved, and their
+`STOCK_POSTING_PENDING`): that would put back stock it never took. This holds on every door that
+restores a sale's units: the till refund, a void, and a refund request at both `prepare` and
+`execute` (the browser route and the signed counter command share the same plan). Once a case
+settles the sale, whether by posting it or by linking a count or write-off that already took its
+units off, a refund restores only the units returned, up to what was sold. Cases are resolved, and their
 blocks released, as in [Offline stock case resolution](#offline-stock-case-resolution-p5-51).
 
 **Shifts (D7b).** `shift_open` creates the `till_shift` with the counter's work session ID, the
