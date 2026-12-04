@@ -196,6 +196,137 @@ it("client module filter leaves no rows when nothing matches the selection", () 
   expect(screen.getByText("No work matches this view")).toBeInTheDocument();
 });
 
+function makePurchasingItems(count: number): DailyWorkItem[] {
+  return Array.from({ length: count }, (_, i) => ({
+    ...ready,
+    id: `po:${i}`,
+    reference: `PO-${i}`,
+    category: "purchasing" as const,
+    title: `Receive purchase order ${i}`,
+  }));
+}
+
+it("shows filtered incomplete banner when client filters run on a partial load", () => {
+  const loaded = makePurchasingItems(100);
+  const capped: DailyWorkResponse = {
+    ...response,
+    scope: "branches",
+    items: loaded,
+    total: 120,
+    pageSize: 100,
+    counts: { ...response.counts, all: 120 },
+  };
+  mockedWork.mockReturnValue({
+    data: capped,
+    error: null,
+    loading: false,
+    page: 1,
+    filter: "all",
+    category: "",
+    reload: jest.fn(),
+    setPage: jest.fn(),
+    selectFilter: jest.fn(),
+    selectCategory: jest.fn(),
+  });
+  render(
+    <DailyWorkWorkspace
+      role="manager"
+      branchId="b1"
+      refreshKey={null}
+      overview
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  const panel = screen.getByRole("dialog", { name: "Filters" });
+  const moduleSelect = within(panel)
+    .getByRole("group", { name: "Module" })
+    .querySelector("select")!;
+  fireEvent.change(moduleSelect, { target: { value: "purchasing" } });
+  fireEvent.click(within(panel).getByRole("button", { name: "Apply" }));
+  expect(
+    screen.getByText(
+      /Filtered results may be incomplete: only the first 100 of 120 items were loaded/i,
+    ),
+  ).toBeInTheDocument();
+});
+
+it("does not show filtered incomplete banner without client filters on a partial load", () => {
+  const partial: DailyWorkResponse = {
+    ...response,
+    scope: "branches",
+    items: makePurchasingItems(8),
+    total: 120,
+    pageSize: 8,
+    truncated: false,
+    counts: { ...response.counts, all: 120 },
+  };
+  mockedWork.mockReturnValue({
+    data: partial,
+    error: null,
+    loading: false,
+    page: 1,
+    filter: "all",
+    category: "",
+    reload: jest.fn(),
+    setPage: jest.fn(),
+    selectFilter: jest.fn(),
+    selectCategory: jest.fn(),
+  });
+  render(
+    <DailyWorkWorkspace
+      role="manager"
+      branchId="b1"
+      refreshKey={null}
+      overview
+    />,
+  );
+  expect(
+    screen.queryByText(/Filtered results may be incomplete/i),
+  ).not.toBeInTheDocument();
+});
+
+it("does not show filtered incomplete banner when the full server total is loaded", () => {
+  const loaded = makePurchasingItems(50);
+  const full: DailyWorkResponse = {
+    ...response,
+    scope: "branches",
+    items: loaded,
+    total: 50,
+    pageSize: 100,
+    counts: { ...response.counts, all: 50 },
+  };
+  mockedWork.mockReturnValue({
+    data: full,
+    error: null,
+    loading: false,
+    page: 1,
+    filter: "all",
+    category: "",
+    reload: jest.fn(),
+    setPage: jest.fn(),
+    selectFilter: jest.fn(),
+    selectCategory: jest.fn(),
+  });
+  render(
+    <DailyWorkWorkspace
+      role="manager"
+      branchId="b1"
+      refreshKey={null}
+      overview
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  const panel = screen.getByRole("dialog", { name: "Filters" });
+  const moduleSelect = within(panel)
+    .getByRole("group", { name: "Module" })
+    .querySelector("select")!;
+  fireEvent.change(moduleSelect, { target: { value: "purchasing" } });
+  fireEvent.click(within(panel).getByRole("button", { name: "Apply" }));
+  expect(
+    screen.queryByText(/Filtered results may be incomplete/i),
+  ).not.toBeInTheDocument();
+});
+
 it("offers Switch to branch in overview mode", () => {
   mockedWork.mockReturnValue({
     data: {

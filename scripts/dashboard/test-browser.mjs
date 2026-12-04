@@ -551,6 +551,11 @@ try {
         categoryTested = true;
       } else if (role === "owner" || role === "manager") {
         assert.fail(role + " needs a non-trivial module subset for filter smoke");
+      } else {
+        console.log(
+          role +
+            " module-filter smoke skipped: no single category with 0 < count < full queue length",
+        );
       }
     }
     if (v6Queue) {
