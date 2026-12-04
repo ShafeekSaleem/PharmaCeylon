@@ -14,6 +14,30 @@ import { StockService } from "../../apps/api/dist/src/inventory/stock/stock.serv
 // Owner/manager queue (UI1 #205) and the other roles' daily-work card.
 const QUEUE_HEADING = /^(To do at this branch|Today’s priorities)$/;
 
+const MODULE_FILTER_LABELS = {
+  purchasing: "Purchasing",
+  transfers: "Transfers",
+  returns: "Supplier returns",
+  stocktakes: "Stocktakes",
+  counter: "Counter",
+  inventory: "Stock safety",
+};
+
+/** Phase-2 non-v6 queue: table rows in [data-testid=daily-work-queue]. */
+async function waitForDailyWorkRowCount(workQueue, count) {
+  const rows = workQueue.locator('[data-testid="daily-work-item-row"]');
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    if ((await rows.count()) === count) return;
+    await delay(100);
+  }
+  assert.equal(
+    await rows.count(),
+    count,
+    "daily work row count in phase-2 queue",
+  );
+}
+
 if (
   process.env.DASHBOARD_BROWSER_TEST_ACK !== "ephemeral-database" ||
   !process.env.DATABASE_URL
@@ -364,13 +388,10 @@ try {
         has: page.getByRole("heading", { name: QUEUE_HEADING }),
       })
       .first();
-    const workPageSize = v6Queue ? 8 : 6;
-    const data = await queueData(
-      page,
-      "all",
-      "",
-      v6Queue ? workPageSize : undefined,
-    );
+    const workQueue = v6Queue ? null : page.getByTestId("daily-work-queue");
+    // Daily work UI (v6 and phase-2) both use WORK_PAGE_SIZE (8).
+    const workPageSize = 8;
+    const data = await queueData(page, "all", "", workPageSize);
     assert.ok(data.total > 0, role + " needs seeded work");
   async function clickQueueFilter(label) {
     const tab = queue.getByRole("tab", { name: new RegExp("^" + label) });
@@ -403,7 +424,7 @@ try {
       if (v6Queue) {
         await clickQueueFilter(label);
         await page.waitForTimeout(400);
-        d = await queueData(page, filter, "", v6Queue ? workPageSize : undefined);
+        d = await queueData(page, filter, "", workPageSize);
       } else {
         const response = page.waitForResponse(
           (r) =>
@@ -414,14 +435,7 @@ try {
         const r = await response;
         assert.equal(r.status(), 200);
         d = await r.json();
-        await page.waitForFunction(
-          (count) =>
-            document
-              .getElementById("daily-work-title")
-              ?.closest("section")
-              ?.querySelectorAll("article").length === count,
-          d.items.length,
-        );
+        await waitForDailyWorkRowCount(workQueue, d.items.length);
       }
       assert.equal(d.total, d.counts[filter], role + " " + filter);
     }
@@ -469,7 +483,7 @@ try {
       page,
       "all",
       "",
-      v6Queue ? workPageSize : undefined,
+      workPageSize,
     );
     const listPageSize = paginated.pageSize ?? workPageSize;
     const hasSecondPage = Math.ceil(paginated.total / listPageSize) > 1;
@@ -491,37 +505,53 @@ try {
       );
       await queue.getByRole("button", { name: /Previous/ }).click();
       if (!v6Queue) {
-        await page.waitForFunction(
-          (count) =>
-            document
-              .getElementById("daily-work-title")
-              ?.closest("section")
-              ?.querySelectorAll("article").length === count,
-          paginated.items.length,
-        );
+        await waitForDailyWorkRowCount(workQueue, paginated.items.length);
       }
     }
     if (!v6Queue) {
-      const category = page.waitForResponse(
-        (r) =>
-          r.url().includes("/dashboard/work?") &&
-          new URL(r.url()).searchParams.get("category") === "counter",
+      const full = await queueData(page, "all", "", 100);
+      const byCategory = full.items.reduce((acc, item) => {
+        acc[item.category] = (acc[item.category] ?? 0) + 1;
+        return acc;
+      }, /** @type {Record<string, number>} */ ({}));
+      const moduleKey = Object.keys(byCategory).find(
+        (cat) => byCategory[cat] > 0 && byCategory[cat] < full.items.length,
       );
-      await page
-        .getByRole("combobox", { name: "Work category", exact: true })
-        .selectOption("counter");
-      const cd = await (await category).json();
-      assert.ok(cd.items.every((i) => i.category === "counter"));
-      const reset = page.waitForResponse(
-        (r) =>
-          r.url().includes("/dashboard/work?") &&
-          !new URL(r.url()).searchParams.get("category"),
-      );
-      await page
-        .getByRole("combobox", { name: "Work category", exact: true })
-        .selectOption("");
-      await reset;
-      categoryTested = true;
+      if (moduleKey) {
+        const moduleLabel = MODULE_FILTER_LABELS[moduleKey] ?? moduleKey;
+        const moduleRowCount = byCategory[moduleKey];
+        const loadAll = page.waitForResponse(
+          (r) =>
+            r.url().includes("/dashboard/work?") &&
+            new URL(r.url()).searchParams.get("pageSize") === "100",
+        );
+        await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
+        let panel = page.getByRole("dialog", { name: "Filters" });
+        const moduleSelect = panel
+          .getByRole("group", { name: "Module" })
+          .locator("select");
+        await moduleSelect.selectOption({ value: moduleKey });
+        await panel.getByRole("button", { name: "Apply", exact: true }).click();
+        await loadAll;
+        await waitForDailyWorkRowCount(workQueue, moduleRowCount);
+        const rowTexts = await workQueue
+          .locator('[data-testid="daily-work-item-row"]')
+          .allTextContents();
+        assert.equal(rowTexts.length, moduleRowCount, role + " module row count");
+        assert.ok(
+          rowTexts.every((text) => text.includes(moduleLabel)),
+          role + " module rows show " + moduleKey + " tasks",
+        );
+        await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
+        panel = page.getByRole("dialog", { name: "Filters" });
+        await panel.getByRole("button", { name: "Clear", exact: true }).click();
+        await panel.getByRole("button", { name: "Apply", exact: true }).click();
+        const restored = await queueData(page, "all", "", workPageSize);
+        await waitForDailyWorkRowCount(workQueue, restored.items.length);
+        categoryTested = true;
+      } else if (role === "owner" || role === "manager") {
+        assert.fail(role + " needs a non-trivial module subset for filter smoke");
+      }
     }
     if (v6Queue) {
       // UI1 #205: the owner/manager toolbar is Refresh and Customise only.
@@ -535,6 +565,24 @@ try {
       );
     }
     if (role === "owner") {
+      await page.goto("http://localhost:3000/dashboard?work=branches");
+      const scopeLoad = page.waitForResponse((r) =>
+        r.url().includes("/dashboard/work?") &&
+        new URL(r.url()).searchParams.get("scope") === "branches",
+      );
+      await page
+        .getByRole("heading", { name: "Keep your business moving" })
+        .waitFor({ timeout: 30000 });
+      assert.equal((await (await scopeLoad).json()).scope, "branches");
+      await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+      await page.waitForURL((url) => !url.search.includes("work=branches"));
+      await page
+        .getByRole("heading", { name: /To do at this branch/ })
+        .waitFor({ timeout: 15000 });
+      await page.goto("http://localhost:3000/dashboard?work=branches");
+      await page
+        .getByRole("heading", { name: "Keep your business moving" })
+        .waitFor({ timeout: 15000 });
       // The top-bar switch (#227) is named "Branch: <name>. Switch branch";
       // its menu items are the bare branch names.
       await page
@@ -551,6 +599,13 @@ try {
       await page
         .getByRole("button", { name: "Kandy Central", exact: true })
         .click();
+      await page.waitForURL((url) => !url.search.includes("work=branches"), {
+        timeout: 15000,
+      });
+      assert.ok(
+        !page.url().includes("work=branches"),
+        "branch pick returns to active-branch daily work",
+      );
       const otherWork = await (await changed).json();
       assert.deepEqual(
         otherWork.items.map((i) => i.reference),
