@@ -287,6 +287,28 @@ describe("initial offline authority (P3 #49)", () => {
     expect(await prisma.stockReservation.count({ where: { tenantId: fx.tenantId } })).toBe(0);
   });
 
+  it("captures a price changed online after the earlier snapshot, in the next one, and keeps the signed evidence of the first (P6 #52)", async () => {
+    const counter = await nominatedCounterAfterReplacement();
+    const first = await issue(counter, randomUUID());
+    const priceOf = (pair: typeof first) => pair.snapshot.payload.lines.find((l) => l.batchId === eligible)?.unitPriceMinor;
+    const original = priceOf(first)!;
+    await prisma.batch.update({ where: { id: eligible, tenantId: fx.tenantId }, data: { sellingPrice: "17.25" } });
+    try {
+      const second = await issue(counter, randomUUID());
+      expect(priceOf(second)).toBe(1725);
+      // The earlier snapshot is the evidence a sale made under it is checked against: unchanged.
+      expect(priceOf(first)).toBe(original);
+      const kept = await prisma.offlineStockSnapshot.findMany({
+        where: { enrollmentId: counter.enrollmentId }, orderBy: { version: "asc" }, select: { envelope: true },
+      });
+      expect(kept[0].envelope).toEqual(first.snapshot);
+      expect(verifyStockSnapshot(second.snapshot, counter, { keyId: signer.keyId, publicKey: server.publicKey })).toBe(true);
+      expect(await prisma.stockReservation.count({ where: { tenantId: fx.tenantId } })).toBe(0);
+    } finally {
+      await prisma.batch.update({ where: { id: eligible, tenantId: fx.tenantId }, data: { sellingPrice: (original / 100).toFixed(2) } });
+    }
+  });
+
   it("rebases a renewal over the accepted journal: the watermark is its head, and a lost response still replays", async () => {
     const counter = await nominatedCounterAfterReplacement();
     const issuedRequest = randomUUID();

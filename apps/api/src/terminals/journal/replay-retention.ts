@@ -24,6 +24,8 @@ export const REPLAY_RETAINED_TABLES = {
     "Held, rejected and conflicting uploads: a replay of a refused entry stays refused, and a changed copy is judged against it.",
   offline_journal_settlement: "A manager's settlement of a refused entry, which a replay must not redo.",
   offline_collected_payment: "Money recorded by a settlement.",
+  offline_collected_payment_resolution: "How that money was accounted for (P6 #52); closing it twice is refused.",
+  offline_incident_review: "A manager's review of an accepted incident note (P6 #52).",
   offline_staff_sign_in: "The signed offline sign-ins replayed sales cite.",
   offline_authority_issuance: "The grant a replayed entry was made under, after it expires.",
   offline_stock_snapshot: "The signed prices and stock a replayed sale is validated against.",
