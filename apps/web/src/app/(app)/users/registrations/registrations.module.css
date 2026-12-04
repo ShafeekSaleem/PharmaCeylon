@@ -1,0 +1,72 @@
+.notices {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.notice ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.person {
+  min-width: 0;
+}
+
+.name {
+  font-weight: 600;
+  color: var(--pc-foreground);
+}
+
+.email {
+  font-size: 0.74rem;
+  color: var(--pc-muted-fg);
+  margin-top: 0.1rem;
+}
+
+.number {
+  font-family: var(--pc-font-mono);
+  font-weight: 600;
+}
+
+.detail {
+  font-size: 0.74rem;
+  color: var(--pc-muted-fg);
+  margin-top: 0.15rem;
+}
+
+.soon {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--pc-warning);
+  margin-top: 0.15rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.dateField {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.fieldLabel {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--pc-foreground);
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--pc-muted-fg);
+}
