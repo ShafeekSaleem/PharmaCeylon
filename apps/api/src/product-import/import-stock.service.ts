@@ -16,6 +16,7 @@ import { StockService } from "../inventory/stock/stock.service";
 import { AccessService } from "../security/access.service";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import type { CommandProvenance } from "../terminals/command-provenance";
+import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 
 export type StagedStockRow = {
   rowNumber: number;
@@ -51,6 +52,16 @@ export class ImportStockService {
     tx: Prisma.TransactionClient,
   ) {
     return this.requireAccess(user, branchId, tx);
+  }
+
+  /**
+   * The browser's stock undo. At a branch live on PharmaCeylon POS it is counter work and refuses
+   * (`TERMINAL_REQUIRED`); the counter's signed command authorizes with `authorize` directly.
+   * Runs inside the undo's transaction.
+   */
+  async authorizeBrowserUndo(user: RequestUser, branchId: string, tx: Prisma.TransactionClient) {
+    await assertBrowserMayPostPhysical(tx, user.tenantId, branchId);
+    return this.authorize(user, branchId, tx);
   }
 
   async authorizeUndo(
@@ -261,7 +272,10 @@ export class ImportStockService {
   ) {
     return (
       await this.prisma.$transaction(
-        (tx) => this.postInTransaction(tx, user, branchId, importId, input),
+        async (tx) => {
+          await assertBrowserMayPostPhysical(tx, user.tenantId, branchId);
+          return this.postInTransaction(tx, user, branchId, importId, input);
+        },
         { timeout: 120_000, maxWait: 60_000 },
       )
     ).view;

@@ -58,8 +58,20 @@ async function draft(rows = [row()]) {
 }
 const read = (id: string, actor = user()) =>
   drafts.read(actor, fx.mainBranchId, id);
+/**
+ * Posts as the counter does: the signed command calls the posting core directly. The browser's
+ * `drafts.post` refuses at a branch live on PharmaCeylon POS (browser-counter-cutover.int-spec.ts),
+ * and several tests here run at a live branch.
+ */
+const postCore = async (actor: RequestUser, id: string, input: unknown) =>
+  (
+    await proxy.$transaction(
+      (tx) => drafts.postInTransaction(tx, actor, fx.mainBranchId, id, input),
+      { timeout: 120_000, maxWait: 60_000 },
+    )
+  ).view;
 const post = (id: string, version = 1, categoryName?: string | null) =>
-  drafts.post(user(), fx.mainBranchId, id, {
+  postCore(user(), id, {
     version,
     ...(categoryName !== undefined ? { categoryName } : {}),
   });
@@ -137,7 +149,7 @@ it("rolls back posting if executor permission is removed during an actual produc
   );
   const pid = await acquired;
   const outcome = Promise.allSettled([
-    drafts.post(user(fx.managerId), fx.mainBranchId, saved.id, { version: 1 }),
+    postCore(user(fx.managerId), saved.id, { version: 1 }),
   ]);
   try {
     let waited = false;
@@ -346,12 +358,7 @@ it("redacts saved cost for an import-only role while letting it post server-held
       rows: [row()],
     }),
   ).rejects.toThrow(/Cost access/);
-  const result = await drafts.post(
-    user(fx.clerkId),
-    fx.mainBranchId,
-    saved.id,
-    { version: 1 },
-  );
+  const result = await postCore(user(fx.clerkId), saved.id, { version: 1 });
   expect(result.rows[0]!.costPrice).toBeNull();
   const batch = await prisma.batch.findUniqueOrThrow({
     where: { id: result.rows[0]!.postedBatchId! },

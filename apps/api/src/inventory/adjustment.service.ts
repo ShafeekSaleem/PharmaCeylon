@@ -37,6 +37,7 @@ import {
 import { InventoryService } from "./inventory.service";
 import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import { denied } from "../terminals/terminal-wire";
+import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 
 const HELD_INCLUDE = {
   product: { select: { id: true, sku: true, name: true } },
@@ -451,7 +452,10 @@ export class AdjustmentService {
   }
 
   async post(user: RequestUser, branchId: string, id: string, input: PostHeldDto) {
-    const { actor, changed } = await this.prisma.$transaction(tx => this.postInTransaction(tx, user, branchId, id, input));
+    const { actor, changed } = await this.prisma.$transaction(async tx => {
+      await assertBrowserMayPostPhysical(tx, user.tenantId, branchId);
+      return this.postInTransaction(tx, user, branchId, id, input);
+    });
     if (changed) await this.notifyPosted(user.tenantId, branchId, id);
     return this.map(await this.load(user.tenantId, branchId, id), actor.has("costs.view"));
   }

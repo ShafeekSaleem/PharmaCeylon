@@ -33,6 +33,7 @@ import {
   resolveQuantity,
   unitCostFromPack,
 } from "./pack-math";
+import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 
 function decimal(value: string | number): Prisma.Decimal {
   return new Prisma.Decimal(value);
@@ -579,6 +580,10 @@ export class PurchasingService {
       }
     }
 
+    // Direct receiving at the browser is counter work at a live branch. Refused here so a live
+    // branch gets a plain refusal, and again inside the posting transaction where the stock moves.
+    if (!opts.tx) await assertBrowserMayPostPhysical(this.prisma, tenantId, branchId);
+
     const po = await db.purchaseOrder.findFirst({
       where: { id: dto.purchaseOrderId, tenantId, branchId },
       include: { items: true },
@@ -739,6 +744,8 @@ export class PurchasingService {
 
     try {
       const run = async (tx: Prisma.TransactionClient) => {
+        // Held and prepared deliveries compose this on their own (already guarded) transaction.
+        if (!opts.tx) await assertBrowserMayPostPhysical(tx, tenantId, branchId);
         await tx.$queryRaw`
           SELECT id FROM purchase_order
           WHERE id = ${dto.purchaseOrderId}::uuid

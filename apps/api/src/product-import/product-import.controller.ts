@@ -262,7 +262,7 @@ export class ProductImportController {
       importId,
       true,
       branchId,
-      (tx) => this.stockDrafts.authorize(user, branchId, tx),
+      (tx) => this.stockDrafts.authorizeBrowserUndo(user, branchId, tx),
     );
   }
 

@@ -30,6 +30,7 @@ import type {
 } from "./dto/held-delivery.dto";
 import type { ReceiveGoodsDto } from "./dto/receive-goods.dto";
 import { PurchasingService } from "./purchasing.service";
+import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 
 /** How long a resend of the same delivery is treated as the same request. */
 const REPEAT_WINDOW_MS = 10 * 60_000;
@@ -329,7 +330,10 @@ export class HeldDeliveryService {
   }
 
   async post(user: RequestUser, branchId: string, id: string, input: PostHeldDto) {
-    const { actor, changed } = await this.prisma.$transaction(tx => this.postInTransaction(tx, user, branchId, id, input));
+    const { actor, changed } = await this.prisma.$transaction(async tx => {
+      await assertBrowserMayPostPhysical(tx, user.tenantId, branchId);
+      return this.postInTransaction(tx, user, branchId, id, input);
+    });
     if (changed) await this.notifyPosted(user.tenantId, branchId, id);
     return this.map(await this.load(user.tenantId, branchId, id), actor.has("costs.view"));
   }
