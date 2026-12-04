@@ -217,6 +217,11 @@ export function DailyWorkWorkspace({
   const listPage = clientFilterMode ? clientPage : work.page;
   const listPageSize = clientFilterMode ? WORK_PAGE_SIZE : (data?.pageSize ?? WORK_PAGE_SIZE);
 
+  const loadedItemCount = data?.items.length ?? 0;
+  const serverItemTotal = data?.total ?? 0;
+  const filteredResultsIncomplete =
+    clientFilterMode && loadedItemCount < serverItemTotal;
+
   const { regularItems, blockedItems } = useMemo(() => {
     if (work.filter === "blocked") {
       return { regularItems: listItems, blockedItems: [] as DailyWorkItem[] };
@@ -666,6 +671,12 @@ export function DailyWorkWorkspace({
             <div className={css.bannerWarn} role="status">
               More work exists than this page can list. Counts and filters apply to
               the loaded page only until server-side filters ship.
+            </div>
+          ) : null}
+          {filteredResultsIncomplete ? (
+            <div className={css.bannerWarn} role="status">
+              Filtered results may be incomplete: only the first {loadedItemCount}{" "}
+              of {serverItemTotal} items were loaded.
             </div>
           ) : null}
           {overview && loadedBranchCount < branchSummaries.length ? (
