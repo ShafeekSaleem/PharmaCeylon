@@ -172,27 +172,113 @@ describe("Daily work assignment", () => {
     ).rejects.toBeInstanceOf(HttpException);
   });
 
-  it("lets a manager assignee set priority on their own task", async () => {
+  it("forbids a manager assignee from setting their own priority while another manager may", async () => {
     const fx = await createTenant(prisma, "dw-own-priority");
     await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
     await assignRoles(fx, fx.managerId, [{ branchId: fx.mainBranchId, role: RoleName.manager }]);
     await pendingPo(fx, fx.mainBranchId, "ASN-OWN", fx.ownerId);
     const item = await findPoItem(fx, fx.mainBranchId, fx.ownerId);
     const { assignment } = services();
-    await assignment.putAssignment(
-      user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]),
-      fx.mainBranchId,
-      item.id,
-      { assigneeId: fx.managerId, expectedVersion: 0 },
-    );
-    const updated = await assignment.putPriority(
-      user(fx, fx.managerId, [{ branchId: fx.mainBranchId, role: RoleName.manager }]),
-      fx.mainBranchId,
-      item.id,
-      { level: 0, reason: "manager bump", expectedVersion: 1 },
-    );
+    const ownerActor = user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    const mgrActor = user(fx, fx.managerId, [{ branchId: fx.mainBranchId, role: RoleName.manager }]);
+    await assignment.putAssignment(ownerActor, fx.mainBranchId, item.id, {
+      assigneeId: fx.managerId,
+      expectedVersion: 0,
+    });
+    await expect(
+      assignment.putPriority(mgrActor, fx.mainBranchId, item.id, {
+        level: 0,
+        reason: "self bump",
+        expectedVersion: 1,
+      }),
+    ).rejects.toMatchObject({ response: { code: "assignee_cannot_set_own_priority" } });
+    const updated = await assignment.putPriority(ownerActor, fx.mainBranchId, item.id, {
+      level: 0,
+      reason: "owner bump",
+      expectedVersion: 1,
+    });
     expect(updated.priority).toBe(0);
     expect(updated.assignee?.id).toBe(fx.managerId);
+  });
+
+  it("treats no-op unassign and priority reset as clean success without state or audit", async () => {
+    const fx = await createTenant(prisma, "dw-noop");
+    await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    await pendingPo(fx, fx.mainBranchId, "ASN-NOOP");
+    const item = await findPoItem(fx, fx.mainBranchId, fx.ownerId);
+    const { assignment } = services();
+    const actor = user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    const unchanged = await assignment.putAssignment(actor, fx.mainBranchId, item.id, {
+      assigneeId: null,
+      expectedVersion: 0,
+    });
+    expect(unchanged.assignmentVersion).toBe(0);
+    expect(unchanged.assignee).toBeNull();
+    expect(
+      await prisma.dailyWorkItemState.count({
+        where: { tenantId: fx.tenantId, branchId: fx.mainBranchId, itemId: item.id },
+      }),
+    ).toBe(0);
+    await assignment.putPriority(actor, fx.mainBranchId, item.id, {
+      level: null,
+      expectedVersion: 0,
+    });
+    expect(
+      await prisma.auditEvent.count({
+        where: { tenantId: fx.tenantId, entityName: "daily_work_item" },
+      }),
+    ).toBe(0);
+  });
+
+  it("rejects assignment to a user from another tenant", async () => {
+    const fx = await createTenant(prisma, "dw-tenant-fk");
+    const other = await createTenant(prisma, "dw-other-tenant");
+    await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    await pendingPo(fx, fx.mainBranchId, "ASN-XT");
+    const item = await findPoItem(fx, fx.mainBranchId, fx.ownerId);
+    const { assignment } = services();
+    await expect(
+      assignment.putAssignment(
+        user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]),
+        fx.mainBranchId,
+        item.id,
+        { assigneeId: other.managerId, expectedVersion: 0 },
+      ),
+    ).rejects.toMatchObject({ response: { code: "not_eligible" } });
+  });
+
+  it("marks the stocktake counter (counted_by) ineligible on approval items", async () => {
+    const fx = await createTenant(prisma, "dw-st-requester");
+    await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    await assignRoles(fx, fx.managerId, [{ branchId: fx.mainBranchId, role: RoleName.manager }]);
+    const st = await prisma.stocktake.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: fx.mainBranchId,
+        stocktakeNumber: "ST-DW-1",
+        status: "submitted",
+        scope: "full",
+        countedBy: fx.managerId,
+        submittedAt: new Date(),
+      },
+    });
+    const { work, assignment } = services();
+    const list = await work.get(
+      user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]),
+      fx.mainBranchId,
+      { filter: "approvals", page: 1, pageSize: 50 },
+      { snapshot: true },
+    );
+    const item = list.items.find((row) => row.id === `stocktake:${st.id}`);
+    expect(item?.requester?.id).toBe(fx.managerId);
+    const assignees = await assignment.listAssignees(
+      user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]),
+      fx.mainBranchId,
+      item!.id,
+    );
+    const counter = assignees.find((row) => row.id === fx.managerId);
+    expect(counter?.eligible).toBe(false);
+    expect(counter?.reason).toBe("requester_cannot_approve");
   });
 
   it("returns 409 with the real version on concurrent first writes", async () => {

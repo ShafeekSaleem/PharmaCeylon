@@ -1596,6 +1596,7 @@ model AppUser {
   catalogTasksResolved     CatalogTask[]            @relation("CatalogTaskResolver")
   passwordResetTokens      PasswordResetToken[]
 
+  @@unique([tenantId, id])
   @@index([tenantId])
   @@map("app_user")
 }
@@ -3599,9 +3600,9 @@ model DailyWorkItemState {
 
   tenant     Tenant   @relation(fields: [tenantId], references: [id])
   branch     Branch   @relation(fields: [tenantId, branchId], references: [tenantId, id])
-  assignee   AppUser? @relation("DailyWorkAssignee", fields: [assigneeUserId], references: [id])
-  assignedBy AppUser? @relation("DailyWorkAssignedBy", fields: [assignedByUserId], references: [id])
-  priorityBy AppUser? @relation("DailyWorkPrioritySetBy", fields: [prioritySetBy], references: [id])
+  assignee   AppUser? @relation("DailyWorkAssignee", fields: [tenantId, assigneeUserId], references: [tenantId, id])
+  assignedBy AppUser? @relation("DailyWorkAssignedBy", fields: [tenantId, assignedByUserId], references: [tenantId, id])
+  priorityBy AppUser? @relation("DailyWorkPrioritySetBy", fields: [tenantId, prioritySetBy], references: [tenantId, id])
 
   @@unique([tenantId, branchId, itemId])
   @@index([tenantId, branchId])

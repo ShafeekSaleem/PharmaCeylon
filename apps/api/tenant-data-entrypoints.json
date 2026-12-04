@@ -309,6 +309,11 @@
       "reason": "Read-only workflow union. Every source binds tenant_id and active branch; permissions and self-approval controls are resolved from ActorAccess. Page and counts use one snapshot."
     },
     {
+      "path": "src/dashboard/daily-work-assignment.service.ts",
+      "mode": "scoped-domain-lock",
+      "reason": "W11 #145: locks daily_work_item_state by bound tenant_id, branch_id and item_id after a skipDuplicates insert race so the 409 body reads the winner row inside the same transaction."
+    },
+    {
       "path": "src/dashboard/dashboard-metrics.service.ts",
       "mode": "tenant-filtered-aggregate",
       "reason": "Read-only business-day sales rollups, explicitly bound to tenant and active branch, with operator filtering for cashier-only users. Child joins also constrain tenant_id."

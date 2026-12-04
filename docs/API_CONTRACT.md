@@ -1633,10 +1633,11 @@ that branch may write. Staff cannot self-assign or pick up team work.
 | --- | --- | --- | --- |
 | `GET` | `/dashboard/work/:itemId/assignees` | — | `{ id, name, role, eligible, reason }[]` — no emails. `reason`: `requester_cannot_approve`, `missing_permission`, `account_disabled`, or `null`. On approval tasks the **requester is never eligible**. |
 | `PUT` | `/dashboard/work/:itemId/assignment` | `{ assigneeId: uuid \| null, expectedVersion }` | Updated `DailyWorkItem`. |
-| `PUT` | `/dashboard/work/:itemId/priority` | `{ level: 0 \| 1 \| 2 \| null, reason?, expectedVersion }` | Updated `DailyWorkItem`. `level: null` resets to automatic (reason omitted). Manual levels require a non-empty `reason` (trimmed, max **500** chars). |
+| `PUT` | `/dashboard/work/:itemId/priority` | `{ level: 0 \| 1 \| 2 \| null, reason?, expectedVersion }` | Updated `DailyWorkItem`. `level: null` resets to automatic (reason omitted). Manual levels require a non-empty `reason` (trimmed, max **500** chars). The **current assignee** (including owners and managers assigned to the task) may not set or reset priority on their own task — another owner/manager must change it (**403** `assignee_cannot_set_own_priority`). A no-op unassign (`assigneeId: null` when already unassigned) or priority reset (`level: null` when no manual override exists), including when no state row exists yet, succeeds without creating state or audit rows. |
 | `GET` | `/dashboard/work/:itemId/history` | — | Latest audit entries for the item (`eventName`, `actorName`, `at` UTC ISO, `payload`). |
 
-Errors: **403** when the caller cannot manage assignments on the branch; **404** when the item is
+Errors: **403** when the caller cannot manage assignments on the branch, or when the caller is the
+task assignee attempting a priority change; **404** when the item is
 unknown or outside the tenant; **400** validation; **422** `{ code: "not_eligible", reason }` when
 `assigneeId` is not allowed; **409** `{ code: "assignment_conflict", assignmentVersion, assignee,
 priority, priorityOverride }` when `expectedVersion` does not match (nothing is overwritten).
