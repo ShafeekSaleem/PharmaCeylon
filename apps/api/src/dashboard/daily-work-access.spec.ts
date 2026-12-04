@@ -23,7 +23,7 @@ describe("canManageDailyWorkAssignment", () => {
     expect(canManageDailyWorkAssignment(user, "b1", actor)).toBe(true);
   });
 
-  it("blocks assignees who are not owner/manager from changing their own priority", () => {
+  it("blocks any assignee from changing their own priority, including managers", () => {
     const pharmacist: RequestUser = {
       userId: "p",
       tenantId: "t",
@@ -32,14 +32,14 @@ describe("canManageDailyWorkAssignment", () => {
       authMethod: "cookie",
       branchRoles: [{ branchId: "b1", role: RoleName.pharmacist }],
     };
-    expect(() => assertAssigneeMaySetOwnPriority(pharmacist, "b1", "p")).toThrow();
+    expect(() => assertAssigneeMaySetOwnPriority(pharmacist, "p")).toThrow();
     const manager: RequestUser = {
       ...pharmacist,
       userId: "m",
       branchRoles: [{ branchId: "b1", role: RoleName.manager }],
     };
-    expect(() => assertAssigneeMaySetOwnPriority(manager, "b1", "m")).not.toThrow();
-    expect(() => assertAssigneeMaySetOwnPriority(manager, "b1", "other")).not.toThrow();
+    expect(() => assertAssigneeMaySetOwnPriority(manager, "m")).toThrow();
+    expect(() => assertAssigneeMaySetOwnPriority(manager, "other")).not.toThrow();
   });
 
   it("refuses pharmacists even with tenant.management", () => {

@@ -19,7 +19,8 @@ describe("DailyWorkAssignmentService", () => {
         roleKeys: ["manager"],
       }),
     };
-    const stateRow = { id: "state-1", version: 1 };
+    const stateRow = { id: "state-1", version: 1, assigneeUserId: null, priorityOverride: null };
+    const auditLog = jest.fn();
     const prisma = {
       $transaction: jest.fn((fn: (tx: unknown) => Promise<void>) =>
         fn({
@@ -31,14 +32,17 @@ describe("DailyWorkAssignmentService", () => {
         }),
       ),
       userBranchRole: { findMany: jest.fn().mockResolvedValue([]) },
+      appUser: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
       dailyWorkItemState: { findUnique: jest.fn() },
       auditEvent: { findMany: jest.fn().mockResolvedValue([]) },
     };
     return {
       assignment: new DailyWorkAssignmentService(prisma as never, access as never, work as never, {
-        log: jest.fn(),
+        log: auditLog,
       } as never),
       work,
+      prisma,
+      auditLog,
     };
   }
 
@@ -57,7 +61,7 @@ describe("DailyWorkAssignmentService", () => {
     branchRoles: [{ branchId: "b1", role: RoleName.pharmacist }],
   };
 
-  it("allows a manager assignee to set priority on their own task", async () => {
+  it("forbids a manager assignee from setting priority on their own task", async () => {
     const managerItem = stubDailyWorkItem({
       id: "po:3",
       assignee: { id: "m", name: "M", role: "manager" },
@@ -69,17 +73,21 @@ describe("DailyWorkAssignmentService", () => {
         reason: "queue",
         expectedVersion: 0,
       }),
-    ).resolves.toBeDefined();
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("maps insert races to 409 with the current item version", async () => {
+  it("maps insert races to 409 with the state row version", async () => {
     const { Prisma: PrismaClient } = await import("@prisma/client");
-    const afterRace = stubDailyWorkItem({
-      id: item.id,
-      assignmentVersion: 1,
-      priority: 1,
-    });
-    const work = { findItem: jest.fn().mockResolvedValue(afterRace) };
+    const raceState = {
+      id: "race",
+      version: 1,
+      assigneeUserId: null,
+      priorityOverride: 1,
+      priorityReason: "race",
+      prioritySetAt: new Date("2026-12-01T10:00:00.000Z"),
+      prioritySetBy: null,
+    };
+    const work = { findItem: jest.fn().mockResolvedValue(item) };
     const access = {
       resolve: jest.fn().mockResolvedValue({
         has: () => true,
@@ -91,7 +99,10 @@ describe("DailyWorkAssignmentService", () => {
       $transaction: jest.fn((fn: (tx: unknown) => Promise<void>) =>
         fn({
           dailyWorkItemState: {
-            findUnique: jest.fn().mockResolvedValue(null),
+            findUnique: jest
+              .fn()
+              .mockResolvedValueOnce(null)
+              .mockResolvedValueOnce(raceState),
             create: jest.fn().mockRejectedValue(
               new PrismaClient.PrismaClientKnownRequestError("dup", {
                 code: "P2002",
@@ -99,9 +110,15 @@ describe("DailyWorkAssignmentService", () => {
               }),
             ),
           },
+          appUser: { findFirst: jest.fn().mockResolvedValue(null) },
+          userBranchRole: { findFirst: jest.fn().mockResolvedValue(null) },
         }),
       ),
       userBranchRole: { findMany: jest.fn().mockResolvedValue([]) },
+      appUser: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
+      dailyWorkItemState: {
+        findUnique: jest.fn().mockResolvedValue(raceState),
+      },
     };
     const assignment = new DailyWorkAssignmentService(prisma as never, access as never, work as never, {
       log: jest.fn(),
@@ -119,6 +136,7 @@ describe("DailyWorkAssignmentService", () => {
         assignmentVersion: 1,
       },
     });
+    expect(work.findItem).toHaveBeenCalledTimes(1);
   });
 
   it("forbids assignees without tenant.management from putPriority", async () => {
@@ -130,5 +148,24 @@ describe("DailyWorkAssignmentService", () => {
         expectedVersion: 0,
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("skips writes for no-op unassign and priority reset without state", async () => {
+    const plain = stubDailyWorkItem({ id: "po:noop" });
+    const { assignment, prisma, auditLog } = service({ item: plain });
+    await expect(
+      assignment.putAssignment(managerUser, "b1", plain.id, {
+        assigneeId: null,
+        expectedVersion: 0,
+      }),
+    ).resolves.toBe(plain);
+    await expect(
+      assignment.putPriority(managerUser, "b1", plain.id, {
+        level: null,
+        expectedVersion: 0,
+      }),
+    ).resolves.toBe(plain);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(auditLog).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,7 @@ import type {
   DailyWorkAssigneeCandidate,
   DailyWorkAuditHistoryEntry,
   DailyWorkItem,
+  DailyWorkPriorityOverride,
 } from "@pharmaceylon/shared";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -21,10 +22,20 @@ import { defaultPermissionsForRole, PERMISSION_KEYS } from "../security/permissi
 import { assertAssigneeMaySetOwnPriority, canManageDailyWorkAssignment } from "./daily-work-access";
 import { DailyWorkService } from "./daily-work.service";
 import { dailyWorkStepPermission } from "./daily-work-kind-permissions";
+import { enrichDailyWorkItems, type RawDailyWorkRow } from "./daily-work-enrichment";
+import { ownerLabelsForTeamWork } from "./daily-work-team";
 import type { DailyWorkAssignmentDto, DailyWorkPriorityDto } from "./dto/daily-work-assignment.dto";
 
 const PRIORITY_REASON_MAX = 500;
 
+type TxClient = Parameters<Parameters<PrismaService["$transaction"]>[0]>[0];
+type StateRow = Awaited<ReturnType<DailyWorkAssignmentService["loadState"]>>;
+
+/**
+ * Daily work assignment and priority writes. Routes on {@link DashboardController} carry no
+ * `@RequirePermission`; each write path calls {@link assertCanAssign} (owner/manager +
+ * `tenant.management` on `x-branch-id`) before mutating.
+ */
 @Injectable()
 export class DailyWorkAssignmentService {
   constructor(
@@ -38,10 +49,11 @@ export class DailyWorkAssignmentService {
     user: RequestUser,
     branchId: string,
     itemId: string,
+    item?: DailyWorkItem,
   ): Promise<DailyWorkAssigneeCandidate[]> {
     await this.assertCanAssign(user, branchId);
-    const item = await this.requireItem(user, branchId, itemId);
-    const stepPermission = dailyWorkStepPermission(item.kind);
+    const resolved = item ?? (await this.requireItem(user, branchId, itemId));
+    const stepPermission = dailyWorkStepPermission(resolved.kind);
     const branchRoles = await this.prisma.userBranchRole.findMany({
       where: { tenantId: user.tenantId, branchId },
       include: {
@@ -65,7 +77,7 @@ export class DailyWorkAssignmentService {
       const existing = byUser.get(row.user.id);
       const grants = existing ? new Set([...existing.grants, ...roleGrants]) : roleGrants;
       const isRequester =
-        Boolean(item.approval) && item.requester?.id === row.user.id;
+        Boolean(resolved.approval) && resolved.requester?.id === row.user.id;
       if (isRequester) {
         byUser.set(row.user.id, {
           id: row.user.id,
@@ -104,18 +116,18 @@ export class DailyWorkAssignmentService {
         grants,
       });
     }
-    if (item.approval && item.requester?.id && !byUser.has(item.requester.id)) {
+    if (resolved.approval && resolved.requester?.id && !byUser.has(resolved.requester.id)) {
       const requesterUser = await this.prisma.appUser.findFirst({
-        where: { id: item.requester.id, tenantId: user.tenantId },
+        where: { id: resolved.requester.id, tenantId: user.tenantId },
         select: { fullName: true },
       });
       const fallbackRole = await this.prisma.userBranchRole.findFirst({
-        where: { tenantId: user.tenantId, userId: item.requester.id },
+        where: { tenantId: user.tenantId, userId: resolved.requester.id },
         select: { role: true, roleRef: { select: { name: true } } },
       });
-      byUser.set(item.requester.id, {
-        id: item.requester.id,
-        name: requesterUser?.fullName ?? item.requester.name,
+      byUser.set(resolved.requester.id, {
+        id: resolved.requester.id,
+        name: requesterUser?.fullName ?? resolved.requester.name,
         role: fallbackRole?.roleRef?.name ?? fallbackRole?.role ?? "",
         eligible: false,
         reason: "requester_cannot_approve",
@@ -135,8 +147,11 @@ export class DailyWorkAssignmentService {
   ): Promise<DailyWorkItem> {
     await this.assertCanAssign(user, branchId);
     const item = await this.requireItem(user, branchId, itemId);
+    if (this.isNoOpUnassign(item, dto)) {
+      return item;
+    }
     if (dto.assigneeId) {
-      const candidates = await this.listAssignees(user, branchId, itemId);
+      const candidates = await this.listAssignees(user, branchId, itemId, item);
       const pick = candidates.find((row) => row.id === dto.assigneeId);
       if (!pick?.eligible) {
         throw new UnprocessableEntityException({
@@ -146,7 +161,7 @@ export class DailyWorkAssignmentService {
       }
     }
     const eventName = dto.assigneeId ? "daily_work.assigned" : "daily_work.unassigned";
-    await this.writeState(user, branchId, itemId, dto.expectedVersion, async (tx, state, previousVersion) => {
+    const stateAfter = await this.writeState(user, branchId, itemId, item, dto.expectedVersion, async (tx, state, previousVersion) => {
       const from = state?.assigneeUserId ?? null;
       const data = dto.assigneeId
         ? {
@@ -162,9 +177,9 @@ export class DailyWorkAssignmentService {
       const row = await this.upsertState(
         tx,
         user,
-        user.tenantId,
         branchId,
         itemId,
+        item,
         state,
         previousVersion,
         data,
@@ -188,8 +203,9 @@ export class DailyWorkAssignmentService {
         },
         tx,
       );
+      return row;
     });
-    return (await this.requireItem(user, branchId, itemId))!;
+    return this.presentItem(user, branchId, item, stateAfter);
   }
 
   async putPriority(
@@ -200,7 +216,10 @@ export class DailyWorkAssignmentService {
   ): Promise<DailyWorkItem> {
     await this.assertCanAssign(user, branchId);
     const item = await this.requireItem(user, branchId, itemId);
-    assertAssigneeMaySetOwnPriority(user, branchId, item.assignee?.id ?? null);
+    assertAssigneeMaySetOwnPriority(user, item.assignee?.id ?? null);
+    if (this.isNoOpPriorityReset(item, dto)) {
+      return item;
+    }
     if (dto.level !== null) {
       const reason = (dto.reason ?? "").trim();
       if (!reason) throw new BadRequestException("reason is required when setting priority");
@@ -209,54 +228,63 @@ export class DailyWorkAssignmentService {
       }
     }
     const eventName = dto.level === null ? "daily_work.priority_reset" : "daily_work.priority_set";
-    await this.writeState(user, branchId, itemId, dto.expectedVersion, async (tx, state, previousVersion) => {
-      const from = state?.priorityOverride ?? null;
-      const now = new Date();
-      const data =
-        dto.level === null
-          ? {
-              priorityOverride: null,
-              priorityReason: null,
-              prioritySetBy: null,
-              prioritySetAt: null,
-            }
-          : {
-              priorityOverride: dto.level,
-              priorityReason: (dto.reason ?? "").trim(),
-              prioritySetBy: user.userId,
-              prioritySetAt: now,
-            };
-      const row = await this.upsertState(
-        tx,
-        user,
-        user.tenantId,
-        branchId,
-        itemId,
-        state,
-        previousVersion,
-        data,
-      );
-      await this.audit.log(
-        {
-          tenantId: user.tenantId,
+    const stateAfter = await this.writeState(
+      user,
+      branchId,
+      itemId,
+      item,
+      dto.expectedVersion,
+      async (tx, state, previousVersion) => {
+        assertAssigneeMaySetOwnPriority(user, state?.assigneeUserId ?? null);
+        const from = state?.priorityOverride ?? null;
+        const now = new Date();
+        const data =
+          dto.level === null
+            ? {
+                priorityOverride: null,
+                priorityReason: null,
+                prioritySetBy: null,
+                prioritySetAt: null,
+              }
+            : {
+                priorityOverride: dto.level,
+                priorityReason: (dto.reason ?? "").trim(),
+                prioritySetBy: user.userId,
+                prioritySetAt: now,
+              };
+        const row = await this.upsertState(
+          tx,
+          user,
           branchId,
-          actorUserId: user.userId,
-          eventName,
-          entityName: "daily_work_item",
-          entityId: row.id,
-          payload: {
-            from,
-            to: dto.level,
-            reason: dto.level === null ? null : (dto.reason ?? "").trim(),
+          itemId,
+          item,
+          state,
+          previousVersion,
+          data,
+        );
+        await this.audit.log(
+          {
+            tenantId: user.tenantId,
             branchId,
-            previousVersion,
-            itemId,
+            actorUserId: user.userId,
+            eventName,
+            entityName: "daily_work_item",
+            entityId: row.id,
+            payload: {
+              from,
+              to: dto.level,
+              reason: dto.level === null ? null : (dto.reason ?? "").trim(),
+              branchId,
+              previousVersion,
+              itemId,
+            },
           },
-        },
-        tx,
-      );
-    });
-    return (await this.requireItem(user, branchId, itemId))!;
+          tx,
+        );
+        return row;
+      },
+    );
+    return this.presentItem(user, branchId, item, stateAfter);
   }
 
   async getHistory(
@@ -295,6 +323,22 @@ export class DailyWorkAssignmentService {
     }));
   }
 
+  private isNoOpUnassign(item: DailyWorkItem, dto: DailyWorkAssignmentDto): boolean {
+    return (
+      dto.assigneeId === null &&
+      !item.assignee &&
+      dto.expectedVersion === item.assignmentVersion
+    );
+  }
+
+  private isNoOpPriorityReset(item: DailyWorkItem, dto: DailyWorkPriorityDto): boolean {
+    return (
+      dto.level === null &&
+      !item.priorityOverride &&
+      dto.expectedVersion === item.assignmentVersion
+    );
+  }
+
   private async assertCanAssign(user: RequestUser, branchId: string): Promise<void> {
     const actor = await this.access.resolve(user, branchId);
     if (!canManageDailyWorkAssignment(user, branchId, actor)) {
@@ -319,21 +363,22 @@ export class DailyWorkAssignmentService {
     user: RequestUser,
     branchId: string,
     itemId: string,
+    item: DailyWorkItem,
     expectedVersion: number,
     mutate: (
-      tx: Parameters<Parameters<PrismaService["$transaction"]>[0]>[0],
-      state: Awaited<ReturnType<typeof this.loadState>>,
+      tx: TxClient,
+      state: StateRow,
       previousVersion: number,
-    ) => Promise<void>,
-  ): Promise<void> {
+    ) => Promise<NonNullable<StateRow>>,
+  ): Promise<NonNullable<StateRow>> {
     try {
-      await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.$transaction(async (tx) => {
         const state = await this.loadState(tx, user.tenantId, branchId, itemId);
         const previousVersion = state?.version ?? 0;
         if (expectedVersion !== previousVersion) {
-          throw await this.conflictError(user, branchId, itemId);
+          throw await this.conflictFromState(tx, user, branchId, item, state);
         }
-        await mutate(tx, state, previousVersion);
+        return mutate(tx, state, previousVersion);
       });
     } catch (error) {
       if (error instanceof HttpException) throw error;
@@ -341,7 +386,8 @@ export class DailyWorkAssignmentService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2002"
       ) {
-        throw await this.conflictError(user, branchId, itemId);
+        const state = await this.loadState(this.prisma, user.tenantId, branchId, itemId);
+        throw await this.conflictFromState(this.prisma, user, branchId, item, state);
       }
       throw error;
     }
@@ -359,54 +405,208 @@ export class DailyWorkAssignmentService {
   }
 
   private async upsertState(
-    tx: Parameters<Parameters<PrismaService["$transaction"]>[0]>[0],
+    tx: TxClient,
     user: RequestUser,
-    tenantId: string,
     branchId: string,
     itemId: string,
-    state: Awaited<ReturnType<typeof this.loadState>>,
+    item: DailyWorkItem,
+    state: StateRow,
     expectedVersion: number,
     data: Record<string, unknown>,
   ) {
+    const tenantId = user.tenantId;
     if (state) {
       const updated = await tx.dailyWorkItemState.updateMany({
         where: { tenantId, id: state.id, version: expectedVersion },
         data: { ...data, version: { increment: 1 } },
       });
       if (updated.count !== 1) {
-        throw await this.conflictError(user, branchId, itemId);
+        const current = await this.loadState(tx, tenantId, branchId, itemId);
+        throw await this.conflictFromState(tx, user, branchId, item, current);
       }
       return (await this.loadState(tx, tenantId, branchId, itemId))!;
     }
     if (expectedVersion !== 0) {
-      throw await this.conflictError(user, branchId, itemId);
+      throw await this.conflictFromState(tx, user, branchId, item, state);
     }
-    return tx.dailyWorkItemState.create({
-      data: {
-        tenantId,
-        branchId,
-        itemId,
-        version: 1,
-        ...data,
-      },
-    });
+    try {
+      return await tx.dailyWorkItemState.create({
+        data: {
+          tenantId,
+          branchId,
+          itemId,
+          version: 1,
+          ...data,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        const current = await this.loadState(tx, tenantId, branchId, itemId);
+        throw await this.conflictFromState(tx, user, branchId, item, current);
+      }
+      throw error;
+    }
   }
 
-  private async conflictError(
+  /** Placeholder user for conflict enrichment when only tenantId is in scope (name lookup is tenant-scoped). */
+  private async conflictFromState(
+    client: { appUser: PrismaService["appUser"]; userBranchRole: PrismaService["userBranchRole"] },
     user: RequestUser,
     branchId: string,
-    itemId: string,
+    item: DailyWorkItem,
+    state: StateRow,
   ): Promise<HttpException> {
-    const item = await this.work.findItem(user, branchId, itemId).catch(() => undefined);
-    return new HttpException(
-      {
-        code: "assignment_conflict",
-        assignmentVersion: item?.assignmentVersion ?? 0,
-        assignee: item?.assignee ?? null,
-        priority: item?.priority ?? 2,
-        priorityOverride: item?.priorityOverride ?? null,
-      },
-      HttpStatus.CONFLICT,
+    const body = await this.buildConflictBody(client, user, branchId, item, state);
+    return new HttpException(body, HttpStatus.CONFLICT);
+  }
+
+  private async buildConflictBody(
+    client: { appUser: PrismaService["appUser"]; userBranchRole: PrismaService["userBranchRole"] },
+    user: RequestUser,
+    branchId: string,
+    item: DailyWorkItem,
+    state: StateRow,
+  ) {
+    const version = state?.version ?? 0;
+    const assignee = await this.resolveAssigneeForConflict(
+      client,
+      user.tenantId,
+      branchId,
+      state?.assigneeUserId ?? null,
     );
+    const priorityOverride = await this.resolvePriorityOverrideForConflict(
+      client,
+      user.tenantId,
+      state,
+    );
+    const priority = (state?.priorityOverride ?? item.priorityAuto) as 0 | 1 | 2;
+    return {
+      code: "assignment_conflict" as const,
+      assignmentVersion: version,
+      assignee,
+      priority,
+      priorityOverride,
+    };
+  }
+
+  private async resolveAssigneeForConflict(
+    client: { appUser: PrismaService["appUser"]; userBranchRole: PrismaService["userBranchRole"] },
+    tenantId: string,
+    branchId: string,
+    assigneeUserId: string | null,
+  ) {
+    if (!assigneeUserId) return null;
+    const [profile, roleRow] = await Promise.all([
+      client.appUser.findFirst({
+        where: { id: assigneeUserId, tenantId },
+        select: { id: true, fullName: true },
+      }),
+      client.userBranchRole.findFirst({
+        where: { tenantId, branchId, userId: assigneeUserId },
+        select: { role: true, roleRef: { select: { name: true } } },
+      }),
+    ]);
+    if (!profile) return null;
+    return {
+      id: profile.id,
+      name: profile.fullName,
+      role: roleRow?.roleRef?.name ?? roleRow?.role ?? "staff",
+    };
+  }
+
+  private async resolvePriorityOverrideForConflict(
+    client: { appUser: PrismaService["appUser"] },
+    tenantId: string,
+    state: StateRow,
+  ): Promise<DailyWorkPriorityOverride | null> {
+    if (
+      state?.priorityOverride === null ||
+      state?.priorityOverride === undefined ||
+      !state.priorityReason ||
+      !state.prioritySetAt
+    ) {
+      return null;
+    }
+    const setByUser = state.prioritySetBy
+      ? await client.appUser.findFirst({
+          where: { id: state.prioritySetBy, tenantId },
+          select: { id: true, fullName: true },
+        })
+      : null;
+    if (!setByUser) return null;
+    return {
+      level: state.priorityOverride as 0 | 1 | 2,
+      reason: state.priorityReason,
+      setBy: { id: setByUser.id, name: setByUser.fullName },
+      setAt: state.prioritySetAt.toISOString(),
+    };
+  }
+
+  private async presentItem(
+    user: RequestUser,
+    branchId: string,
+    item: DailyWorkItem,
+    state: StateRow,
+  ): Promise<DailyWorkItem> {
+    const actor = await this.access.resolve(user, branchId);
+    const teamLabels = ownerLabelsForTeamWork(actor.roleKeys);
+    const assigneeUserId = state?.assigneeUserId ?? null;
+    const assignedByUserId = state?.assignedByUserId ?? null;
+    const sourceMine = Boolean(item.mine && !item.assignee);
+    const mine = assigneeUserId === user.userId || (!assigneeUserId && sourceMine);
+    const team =
+      !item.blocked &&
+      !mine &&
+      ((!assigneeUserId && teamLabels.includes(item.owner)) ||
+        Boolean(
+          assigneeUserId &&
+            assigneeUserId !== user.userId &&
+            assignedByUserId === user.userId,
+        ));
+
+    const userIds = new Set<string>();
+    if (assigneeUserId) userIds.add(assigneeUserId);
+    if (assignedByUserId) userIds.add(assignedByUserId);
+    if (state?.prioritySetBy) userIds.add(state.prioritySetBy);
+
+    const profiles = await this.prisma.userBranchRole.findMany({
+      where: { tenantId: user.tenantId, branchId, userId: { in: [...userIds] } },
+      include: { roleRef: { select: { name: true } } },
+    });
+    const roleByUser = new Map(
+      profiles.map((row) => [row.userId, row.roleRef?.name ?? row.role]),
+    );
+    const users = await this.prisma.appUser.findMany({
+      where: { tenantId: user.tenantId, id: { in: [...userIds] } },
+      select: { id: true, fullName: true },
+    });
+    const cards = new Map<string, { id: string; fullName: string; role: string }>();
+    for (const profile of users) {
+      cards.set(profile.id, {
+        id: profile.id,
+        fullName: profile.fullName,
+        role: roleByUser.get(profile.id) ?? "staff",
+      });
+    }
+
+    const raw: RawDailyWorkRow = {
+      ...item,
+      mine,
+      team,
+      assigneeUserId,
+      assignedByUserId,
+      assignedAt: state?.assignedAt?.toISOString() ?? null,
+      priorityOverrideLevel: state?.priorityOverride ?? null,
+      priorityReason: state?.priorityReason ?? null,
+      prioritySetByUserId: state?.prioritySetBy ?? null,
+      prioritySetAt: state?.prioritySetAt?.toISOString() ?? null,
+      assignmentVersion: state?.version ?? 0,
+      priority: (state?.priorityOverride ?? item.priorityAuto) as 0 | 1 | 2,
+    };
+    const requesters = new Map([[item.id, item.requester]]);
+    return enrichDailyWorkItems([raw], user, branchId, actor, cards, requesters)[0]!;
   }
 }

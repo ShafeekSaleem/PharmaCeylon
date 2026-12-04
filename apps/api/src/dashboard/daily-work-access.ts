@@ -17,19 +17,11 @@ export function canManageDailyWorkAssignment(
   );
 }
 
-/** Assignees may not raise or clear priority on their own task unless they are owner/manager at the branch. */
+/** Assignees may not set or reset priority on their own task (including owners and managers). */
 export function assertAssigneeMaySetOwnPriority(
   user: RequestUser,
-  branchId: string,
   assigneeUserId: string | null | undefined,
 ): void {
   if (!assigneeUserId || assigneeUserId !== user.userId) return;
-  const ownerOrManager = user.branchRoles.some(
-    (entry) =>
-      entry.branchId === branchId &&
-      (entry.role === RoleName.owner || entry.role === RoleName.manager),
-  );
-  if (!ownerOrManager) {
-    throw new ForbiddenException({ code: "assignee_cannot_set_own_priority" });
-  }
+  throw new ForbiddenException({ code: "assignee_cannot_set_own_priority" });
 }

@@ -20,6 +20,11 @@ import { SaveDashboardLayoutDto } from "./dto/save-dashboard-layout.dto";
  * already-permission-scoped `useDashboardData()` payload, so there's no new
  * data boundary to enforce: a saved layout can at most reorder/resize/omit
  * widgets the user already had legitimate access to. */
+/**
+ * Daily work assignment/priority PUT routes and `GET .../assignees` self-enforce access in
+ * {@link DailyWorkAssignmentService} (owner/manager + `tenant.management` on the branch) — no
+ * `@RequirePermission` on those handlers, matching `GET /dashboard/work`.
+ */
 @Controller("dashboard")
 export class DashboardController {
   constructor(
