@@ -7,7 +7,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from "@nestjs/common";
-import { RoleName } from "@prisma/client";
+import { Prisma, RoleName } from "@prisma/client";
 import type {
   DailyWorkAssigneeCandidate,
   DailyWorkAuditHistoryEntry,
@@ -18,7 +18,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { AccessService } from "../security/access.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { defaultPermissionsForRole, PERMISSION_KEYS } from "../security/permission-catalog";
-import { canManageDailyWorkAssignment } from "./daily-work-access";
+import { assertAssigneeMaySetOwnPriority, canManageDailyWorkAssignment } from "./daily-work-access";
 import { DailyWorkService } from "./daily-work.service";
 import { dailyWorkStepPermission } from "./daily-work-kind-permissions";
 import type { DailyWorkAssignmentDto, DailyWorkPriorityDto } from "./dto/daily-work-assignment.dto";
@@ -159,7 +159,16 @@ export class DailyWorkAssignmentService {
             assignedByUserId: user.userId,
             assignedAt: new Date(),
           };
-      const row = await this.upsertState(tx, user.tenantId, branchId, itemId, state, previousVersion, data);
+      const row = await this.upsertState(
+        tx,
+        user,
+        user.tenantId,
+        branchId,
+        itemId,
+        state,
+        previousVersion,
+        data,
+      );
       await this.audit.log(
         {
           tenantId: user.tenantId,
@@ -190,7 +199,8 @@ export class DailyWorkAssignmentService {
     dto: DailyWorkPriorityDto,
   ): Promise<DailyWorkItem> {
     await this.assertCanAssign(user, branchId);
-    await this.requireItem(user, branchId, itemId);
+    const item = await this.requireItem(user, branchId, itemId);
+    assertAssigneeMaySetOwnPriority(user, branchId, item.assignee?.id ?? null);
     if (dto.level !== null) {
       const reason = (dto.reason ?? "").trim();
       if (!reason) throw new BadRequestException("reason is required when setting priority");
@@ -216,7 +226,16 @@ export class DailyWorkAssignmentService {
               prioritySetBy: user.userId,
               prioritySetAt: now,
             };
-      const row = await this.upsertState(tx, user.tenantId, branchId, itemId, state, previousVersion, data);
+      const row = await this.upsertState(
+        tx,
+        user,
+        user.tenantId,
+        branchId,
+        itemId,
+        state,
+        previousVersion,
+        data,
+      );
       await this.audit.log(
         {
           tenantId: user.tenantId,
@@ -318,6 +337,12 @@ export class DailyWorkAssignmentService {
       });
     } catch (error) {
       if (error instanceof HttpException) throw error;
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw await this.conflictError(user, branchId, itemId);
+      }
       throw error;
     }
   }
@@ -335,6 +360,7 @@ export class DailyWorkAssignmentService {
 
   private async upsertState(
     tx: Parameters<Parameters<PrismaService["$transaction"]>[0]>[0],
+    user: RequestUser,
     tenantId: string,
     branchId: string,
     itemId: string,
@@ -348,12 +374,12 @@ export class DailyWorkAssignmentService {
         data: { ...data, version: { increment: 1 } },
       });
       if (updated.count !== 1) {
-        throw await this.conflictError({ tenantId, userId: "" } as RequestUser, branchId, itemId);
+        throw await this.conflictError(user, branchId, itemId);
       }
       return (await this.loadState(tx, tenantId, branchId, itemId))!;
     }
     if (expectedVersion !== 0) {
-      throw await this.conflictError({ tenantId, userId: "" } as RequestUser, branchId, itemId);
+      throw await this.conflictError(user, branchId, itemId);
     }
     return tx.dailyWorkItemState.create({
       data: {
@@ -371,9 +397,7 @@ export class DailyWorkAssignmentService {
     branchId: string,
     itemId: string,
   ): Promise<HttpException> {
-    const item = user.userId
-      ? await this.work.findItem(user, branchId, itemId).catch(() => undefined)
-      : undefined;
+    const item = await this.work.findItem(user, branchId, itemId).catch(() => undefined);
     return new HttpException(
       {
         code: "assignment_conflict",

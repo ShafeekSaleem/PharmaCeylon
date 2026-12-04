@@ -58,7 +58,12 @@ describe("Daily work assignment", () => {
     });
   }
 
-  async function pendingPo(fx: TenantFixture, branchId: string, poNumber: string) {
+  async function pendingPo(
+    fx: TenantFixture,
+    branchId: string,
+    poNumber: string,
+    createdBy = fx.managerId,
+  ) {
     await prisma.purchaseOrder.create({
       data: {
         tenantId: fx.tenantId,
@@ -66,7 +71,7 @@ describe("Daily work assignment", () => {
         supplierId: fx.supplierId,
         poNumber,
         status: "pending_approval",
-        createdBy: fx.managerId,
+        createdBy,
       },
     });
   }
@@ -165,5 +170,64 @@ describe("Daily work assignment", () => {
         { assigneeId: null, expectedVersion: 0 },
       ),
     ).rejects.toBeInstanceOf(HttpException);
+  });
+
+  it("lets a manager assignee set priority on their own task", async () => {
+    const fx = await createTenant(prisma, "dw-own-priority");
+    await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    await assignRoles(fx, fx.managerId, [{ branchId: fx.mainBranchId, role: RoleName.manager }]);
+    await pendingPo(fx, fx.mainBranchId, "ASN-OWN", fx.ownerId);
+    const item = await findPoItem(fx, fx.mainBranchId, fx.ownerId);
+    const { assignment } = services();
+    await assignment.putAssignment(
+      user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]),
+      fx.mainBranchId,
+      item.id,
+      { assigneeId: fx.managerId, expectedVersion: 0 },
+    );
+    const updated = await assignment.putPriority(
+      user(fx, fx.managerId, [{ branchId: fx.mainBranchId, role: RoleName.manager }]),
+      fx.mainBranchId,
+      item.id,
+      { level: 0, reason: "manager bump", expectedVersion: 1 },
+    );
+    expect(updated.priority).toBe(0);
+    expect(updated.assignee?.id).toBe(fx.managerId);
+  });
+
+  it("returns 409 with the real version on concurrent first writes", async () => {
+    const fx = await createTenant(prisma, "dw-race");
+    await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    await pendingPo(fx, fx.mainBranchId, "ASN-RACE", fx.ownerId);
+    const item = await findPoItem(fx, fx.mainBranchId, fx.ownerId);
+    const actor = user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    const { assignment } = services();
+    const dto = { level: 1 as const, reason: "parallel", expectedVersion: 0 };
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        assignment
+          .putPriority(actor, fx.mainBranchId, item.id, dto)
+          .then(() => "ok" as const)
+          .catch((error: unknown) => error),
+      ),
+    );
+    const ok = results.filter((row) => row === "ok");
+    const conflicts = results.filter(
+      (row) => row instanceof HttpException && row.getStatus() === 409,
+    ) as HttpException[];
+    const failures = results.filter(
+      (row) => row !== "ok" && !(row instanceof HttpException && row.getStatus() === 409),
+    );
+    expect(failures).toHaveLength(0);
+    expect(ok).toHaveLength(1);
+    expect(conflicts.length).toBe(5);
+    for (const conflict of conflicts) {
+      const body = conflict.getResponse() as {
+        code: string;
+        assignmentVersion: number;
+      };
+      expect(body.code).toBe("assignment_conflict");
+      expect(body.assignmentVersion).toBeGreaterThanOrEqual(1);
+    }
   });
 });

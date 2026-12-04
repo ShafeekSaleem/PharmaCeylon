@@ -1,6 +1,6 @@
 import { RoleName } from "@prisma/client";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
-import { canManageDailyWorkAssignment } from "./daily-work-access";
+import { assertAssigneeMaySetOwnPriority, canManageDailyWorkAssignment } from "./daily-work-access";
 
 describe("canManageDailyWorkAssignment", () => {
   const actor = {
@@ -21,6 +21,25 @@ describe("canManageDailyWorkAssignment", () => {
       branchRoles: [{ branchId: "b1", role: RoleName.manager }],
     };
     expect(canManageDailyWorkAssignment(user, "b1", actor)).toBe(true);
+  });
+
+  it("blocks assignees who are not owner/manager from changing their own priority", () => {
+    const pharmacist: RequestUser = {
+      userId: "p",
+      tenantId: "t",
+      email: "p@test",
+      fullName: "P",
+      authMethod: "cookie",
+      branchRoles: [{ branchId: "b1", role: RoleName.pharmacist }],
+    };
+    expect(() => assertAssigneeMaySetOwnPriority(pharmacist, "b1", "p")).toThrow();
+    const manager: RequestUser = {
+      ...pharmacist,
+      userId: "m",
+      branchRoles: [{ branchId: "b1", role: RoleName.manager }],
+    };
+    expect(() => assertAssigneeMaySetOwnPriority(manager, "b1", "m")).not.toThrow();
+    expect(() => assertAssigneeMaySetOwnPriority(manager, "b1", "other")).not.toThrow();
   });
 
   it("refuses pharmacists even with tenant.management", () => {

@@ -122,6 +122,22 @@ export async function loadDailyWorkRequesters(
     );
   }
 
+  if (byPrefix.has("stocktake")) {
+    const ids = byPrefix.get("stocktake")!;
+    const rows = await prisma.stocktake.findMany({
+      where: { tenantId: tenant, id: { in: ids } },
+      select: { id: true, counter: { select: { id: true, fullName: true } } },
+    });
+    await attach(
+      "stocktake",
+      rows.map((row) => ({
+        sourceId: row.id,
+        id: row.counter.id,
+        name: row.counter.fullName,
+      })),
+    );
+  }
+
   if (byPrefix.has("return")) {
     const ids = byPrefix.get("return")!;
     const rows = await prisma.goodsReturn.findMany({
