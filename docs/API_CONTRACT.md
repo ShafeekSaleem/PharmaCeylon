@@ -852,7 +852,8 @@ Third-party remote-control tools (AnyDesk, TeamViewer, Chrome Remote Desktop and
 console session; the desktop refuses to record a proof while a known one is running, but a renamed
 process passes, so named staff attribution, training and audit remain the control. A hostile local
 administrator is out of scope. Shafeek accepted these limits for v1 on 2026-11-01
-([POS_V1_REVIEW.md](POS_V1_REVIEW.md), D-P2a).
+([POS_V1_REVIEW.md](POS_V1_REVIEW.md), D-P2a). What is detected, what is not, and which audit fields name the executor,
+requester and approver are in [POS_LOCAL_SESSION_LIMITS.md](POS_LOCAL_SESSION_LIMITS.md).
 
 **Co-sign attendance.** A controlled-item co-sign at checkout relies on the attendance proved when
 the seller's session opened at that counter, not a proof bound to the sale; that is the v1 rule.

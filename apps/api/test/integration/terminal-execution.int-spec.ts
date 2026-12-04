@@ -37,6 +37,7 @@ import { ManagementApprovalsService } from "../../src/security/management-approv
 import { MandatoryOperationEvidence } from "../../src/security/mandatory-operation-evidence";
 import { OperationAuthorizationService } from "../../src/security/operation-authorization.service";
 import { StocktakesService } from "../../src/stocktakes/stocktakes.service";
+import { CounterWorkService } from "../../src/terminal-commands/counter-work.service";
 import { PharmacistCosigns } from "../../src/terminal-commands/pharmacist-cosigns.service";
 import { SignedOperations } from "../../src/terminal-commands/signed-operations";
 import { TerminalCommandExecutor } from "../../src/terminal-commands/terminal-command.executor";
@@ -1480,5 +1481,95 @@ describe("W5 #67 review follow-ups on counting (#283)", () => {
     expect(outcome.status).toBe("rejected");
     expect((outcome as PromiseRejectedResult).reason.message).toMatch(/only be edited while the stocktake is counting/);
     expect(await prisma.stocktakeCountEntry.count({ where: { tenantId: fx.tenantId, stocktakeId: st.id } })).toBe(0);
+  });
+});
+
+/**
+ * P6 #52: the whole chain, end to end, per kind of work. A document is prepared and approved on
+ * the web; the Counter work list offers it with the exact approval to pin; the signed command built
+ * from that task makes one effect and a retry replays it; a different command for the same
+ * document changes nothing more; and a document whose approval has since gone stale is not offered
+ * as ready and refuses with no effect.
+ */
+describe("shared task → exact approved document → one local effect (P6 #52)", () => {
+  let counter: Counter;
+  const work = new CounterWorkService(proxy as never,
+    new AccessService(proxy as never, new PermissionsService(proxy as never, { get: () => 0 } as never)),
+    { list: async () => [] } as never);
+  beforeAll(async () => { counter = await counterFor(fx.managerId); });
+
+  async function listed(id: string) {
+    const roles = await prisma.userBranchRole.findMany({ where: { tenantId: fx.tenantId, userId: fx.managerId } });
+    const caller = { ...user(fx.managerId), branchRoles: roles.map(r => ({ branchId: r.branchId, role: r.role, roleId: r.roleId })) };
+    return (await work.list(caller, branch())).find(item => item.id === id);
+  }
+  /** The signed command exactly as the task describes it: operation, id key and pinned approval. */
+  async function commandFromTask(id: string) {
+    const item = (await listed(id))!;
+    expect(item.task).toMatchObject({ stage: "ready_for_execution", freshness: { stale: false } });
+    expect(item.task.nextAction.executable).toBe(true);
+    expect(item.approval.state).toBe("matches");
+    const { bodyIdKey, approvalEvidenceId } = item.task.signedExecution;
+    return signedCommand(counter, item.operation as SignedPhysicalOperation, { [bodyIdKey]: id }, approvalEvidenceId);
+  }
+
+  it("held write-off: offered, executed once, replayed, and not executable twice", async () => {
+    const held = await approvedHeldAdjustment();
+    const { request, payload } = await commandFromTask(held.id);
+    const first = await run(counter, request);
+    expect(first.result).toMatchObject({ type: "held_adjustment.posted", effect: "applied" });
+    expect(await run(counter, request)).toEqual({ ...first, replayed: true });
+    expect((await batchTotals(prisma, held.batchId)).onHand).toBe(18);
+    expect(await auditsFor("inventory.write_off_posted", held.id)).toBe(1);
+    expect(await executionAudits(payload.commandId)).toBe(1);
+
+    // Posted work leaves the ready list, and a second, different command changes nothing more.
+    expect((await listed(held.id))?.task.stage).not.toBe("ready_for_execution");
+    const another = await signedCommand(counter, "POST /api/v1/inventory/held-adjustments/:id/post",
+      { heldAdjustmentId: held.id }, held.approvalId);
+    const second = await run(counter, another.request).then(r => r.result, () => "refused");
+    expect(second === "refused" || (second as { effect?: string }).effect !== "applied").toBe(true);
+    expect((await batchTotals(prisma, held.batchId)).onHand).toBe(18);
+    expect(await auditsFor("inventory.write_off_posted", held.id)).toBe(1);
+  });
+
+  it("held delivery: offered, received once, replayed with the same goods receipt", async () => {
+    const held = await approvedHeldDelivery();
+    const { request } = await commandFromTask(held.id);
+    const first = await run(counter, request);
+    expect(first.result).toMatchObject({ type: "held_delivery.posted", effect: "applied" });
+    expect(await run(counter, request)).toEqual({ ...first, replayed: true });
+    expect((await batchTotals(prisma, held.batchId)).onHand).toBe(22);
+    expect(await prisma.goodsReceipt.count({ where: { tenantId: fx.tenantId, purchaseOrderId: held.poId } })).toBe(1);
+    expect((await listed(held.id))?.task.stage).not.toBe("ready_for_execution");
+  });
+
+  it("stock count: offered, posted once, replayed", async () => {
+    const count = await approvedStocktake(47, 50);
+    const { request } = await commandFromTask(count.id);
+    const first = await run(counter, request);
+    expect(await run(counter, request)).toEqual({ ...first, replayed: true });
+    expect((await batchTotals(prisma, count.batchId)).onHand).toBe(47);
+    expect(await auditsFor("stocktake.posted", count.id)).toBe(1);
+  });
+
+  it("stale evidence: a delivery whose order moved after approval is not ready and refuses with no effect", async () => {
+    const held = await approvedHeldDelivery();
+    const heldRow = await prisma.heldDelivery.findFirstOrThrow({ where: { tenantId: fx.tenantId, id: held.id } });
+    await prisma.purchaseOrder.update({ where: { id: heldRow.purchaseOrderId, tenantId: fx.tenantId },
+      data: { approvalVersion: { increment: 1 } } });
+
+    const item = (await listed(held.id))!;
+    expect(item.approval.state).toBe("changed");
+    expect(item.task).toMatchObject({ stage: "blocked_approval", blocker: { code: "APPROVAL_STALE" } });
+    expect(item.task.nextAction.executable).toBe(false);
+
+    // Built by hand against the old approval, as a stale counter screen would.
+    const { request, payload } = await signedCommand(counter, "POST /api/v1/purchasing/held-deliveries/:id/post",
+      { heldDeliveryId: held.id }, held.approvalId);
+    await expect(run(counter, request)).rejects.toThrow();
+    expect((await batchTotals(prisma, held.batchId)).onHand).toBe(20);
+    expect(await receiptsFor(payload.commandId)).toBe(0);
+    expect(await prisma.goodsReceipt.count({ where: { tenantId: fx.tenantId, purchaseOrderId: held.poId } })).toBe(0);
   });
 });
