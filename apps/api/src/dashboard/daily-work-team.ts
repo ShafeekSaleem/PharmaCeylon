@@ -28,9 +28,9 @@ const TEAM_OWNER_LABELS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Distinct `owner` strings eligible for the Team group for this viewer's roles at the branch. */
-export function ownerLabelsForTeamWork(roleKeys: readonly string[]): string[] {
+export function ownerLabelsForTeamWork(roleKeys: readonly string[] | undefined): string[] {
   const labels = new Set<string>();
-  for (const key of roleKeys) {
+  for (const key of roleKeys ?? []) {
     for (const label of TEAM_OWNER_LABELS[key] ?? []) labels.add(label);
   }
   return [...labels];

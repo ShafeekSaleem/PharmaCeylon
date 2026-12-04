@@ -92,11 +92,11 @@ describe("Daily work assignment", () => {
       user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]),
       fx.mainBranchId,
       item.id,
-      { assigneeId: fx.managerId, expectedVersion: 0 },
+      { assigneeId: fx.ownerId, expectedVersion: 0 },
     );
-    expect(updated.assignee?.id).toBe(fx.managerId);
+    expect(updated.assignee?.id).toBe(fx.ownerId);
     expect(updated.assignmentVersion).toBe(1);
-    expect(updated.mine).toBe(false);
+    expect(updated.mine).toBe(true);
 
     const state = await prisma.dailyWorkItemState.findUnique({
       where: {
@@ -107,7 +107,7 @@ describe("Daily work assignment", () => {
         },
       },
     });
-    expect(state?.assigneeUserId).toBe(fx.managerId);
+    expect(state?.assigneeUserId).toBe(fx.ownerId);
     const audits = await prisma.auditEvent.findMany({
       where: { tenantId: fx.tenantId, entityName: "daily_work_item", entityId: state!.id },
     });
@@ -117,6 +117,7 @@ describe("Daily work assignment", () => {
   it("marks the requester ineligible for approval tasks", async () => {
     const fx = await createTenant(prisma, "dw-requester");
     await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
+    await assignRoles(fx, fx.managerId, [{ branchId: fx.mainBranchId, role: RoleName.manager }]);
     await pendingPo(fx, fx.mainBranchId, "ASN-2");
     const item = await findPoItem(fx, fx.mainBranchId, fx.ownerId);
     const { assignment } = services();
@@ -151,7 +152,7 @@ describe("Daily work assignment", () => {
       user(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]),
       fx.mainBranchId,
       item.id,
-      { assigneeId: fx.managerId, expectedVersion: 0 },
+      { assigneeId: fx.ownerId, expectedVersion: 0 },
     );
     await expect(
       assignment.putAssignment(
