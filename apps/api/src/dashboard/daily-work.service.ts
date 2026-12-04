@@ -10,6 +10,13 @@ import {
 } from "@pharmaceylon/shared";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
 import { PrismaService } from "../prisma/prisma.service";
+import { SetupReadinessService } from "../setup/setup-readiness.service";
+import {
+  isWorkspaceOwner,
+  setupWorkRows,
+  setupWorkSource,
+  wantsSetupKinds,
+} from "../setup/setup-work-source";
 import { AccessService } from "../security/access.service";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { stuckJournalWorkSource } from "../terminals/journal/counter-journal-status";
@@ -55,6 +62,8 @@ export class DailyWorkService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
+    /** Supplies onboarding steps (W8 #70); absent in tests that read other sources only. */
+    private readonly readiness?: SetupReadinessService,
   ) {}
 
   async get(
@@ -76,7 +85,7 @@ export class DailyWorkService {
     const actor = await this.access.resolve(user, branchId);
     const branch = await this.prisma.branch.findFirst({
       where: { tenantId: user.tenantId, id: branchId },
-      select: { name: true, timezone: true, ...POS_ROLLOUT_SELECT },
+      select: { name: true, timezone: true, createdAt: true, setupRequired: true, ...POS_ROLLOUT_SELECT },
     });
     if (!branch) throw new NotFoundException("Branch not found");
     const timezone = safeTimeZone(branch.timezone);
@@ -348,6 +357,26 @@ export class DailyWorkService {
         JOIN product p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
       WHERE b.tenant_id = ${tenant}::uuid AND b.branch_id = ${branchId}::uuid AND NOT b.needs_expiry_review
         AND b.expiry_date <= ${today}::date + 30 AND bs.on_hand_qty > bs.quarantined_qty`);
+
+    // W8 #70: required get-started steps, while the branch's setup journey is still open. The
+    // readiness service owns what is done; only an owner sees them, as on the get-started page.
+    if (
+      this.readiness &&
+      branch.setupRequired &&
+      isWorkspaceOwner(user) &&
+      wantsSetupKinds(opts.kinds, query.kind)
+    ) {
+      try {
+        const setup = setupWorkSource(
+          setupWorkRows(await this.readiness.get(tenant, branchId), branchId),
+          branch.createdAt,
+        );
+        if (setup) sources.push(setup);
+      } catch (error) {
+        // Onboarding must never take the rest of Daily work down with it.
+        this.logger.warn(`Setup steps left out of Daily work: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
 
     if (sources.length === 0)
       return {

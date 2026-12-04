@@ -5,6 +5,8 @@ import { OnboardingDraftService } from "../../src/auth/onboarding-draft.service"
 import { WorkspaceProvisioningService } from "../../src/auth/workspace-provisioning.service";
 import { AuditService } from "../../src/audit/audit.service";
 import { SetupReadinessService } from "../../src/setup/setup-readiness.service";
+import { StockMovementType } from "@prisma/client";
+import { StockService } from "../../src/inventory/stock/stock.service";
 import { createPrisma } from "./fixtures";
 
 const prisma = createPrisma();
@@ -174,6 +176,87 @@ it("completes live desktop steps from enrollment and staff records, never a plan
   expect(enrollTask(data)?.complete).toBe(false);
   expect(data.readyForSales).toBe(false);
   expect(data.branch.plannedCounterCount).toBe(3);
+});
+
+it("is ready for sales with one enrolled counter and every optional step still open", async () => {
+  const owner = await registration();
+  const result = await provisioning.complete(owner);
+  await prisma.branch.update({
+    where: { id: result.branchId },
+    data: {
+      desktopPosRollout: "live",
+      desktopPosLiveAt: new Date(),
+      salesSettingsReviewedAt: new Date(),
+      openingStockConfirmedAt: new Date(),
+    },
+  });
+  const product = await prisma.product.create({
+    data: {
+      tenantId: result.tenantId,
+      sku: `W8-${randomUUID().slice(0, 8)}`,
+      name: "W8 ready product",
+      rangeStatus: "RANGED",
+    },
+  });
+  const batch = await prisma.batch.create({
+    data: {
+      tenantId: result.tenantId,
+      branchId: result.branchId,
+      productId: product.id,
+      batchNo: "W8-B1",
+      expiryDate: new Date(Date.UTC(2030, 0, 1)),
+      costPrice: "10.00",
+      sellingPrice: "15.00",
+    },
+  });
+  await prisma.$transaction((tx) =>
+    new StockService().receive(
+      tx,
+      {
+        tenantId: result.tenantId,
+        branchId: result.branchId,
+        userId: result.userId,
+        referenceType: "adjustment",
+        referenceId: randomUUID(),
+      },
+      [
+        {
+          productId: product.id,
+          batchId: batch.id,
+          qty: 10,
+          movementType: StockMovementType.opening_stock,
+        },
+      ],
+    ),
+  );
+  const terminal = await prisma.operationalTerminal.create({
+    data: {
+      tenantId: result.tenantId,
+      branchId: result.branchId,
+      label: "W8 ready counter",
+    },
+  });
+  const enrollment = await prisma.terminalEnrollment.create({
+    data: {
+      tenantId: result.tenantId,
+      branchId: result.branchId,
+      terminalId: terminal.id,
+      keyId: randomUUID(),
+      publicKeyHex: randomBytes(32).toString("hex"),
+      enrolledByUserId: result.userId,
+    },
+  });
+  let data = await readiness.get(result.tenantId, result.branchId);
+  expect(data.readyForSales).toBe(true);
+  expect(data.nextTask).toBeNull();
+  expect(data.tasks.filter((t) => t.optional && !t.complete)).toHaveLength(2);
+  await prisma.terminalEnrollment.update({
+    where: { id: enrollment.id },
+    data: { revokedAt: new Date(), revocationReason: "Test revoke" },
+  });
+  data = await readiness.get(result.tenantId, result.branchId);
+  expect(data.readyForSales).toBe(false);
+  expect(data.nextTask).toBe("enroll_counter");
 });
 
 it("refuses hard-limit injection before creating any workspace", async () => {

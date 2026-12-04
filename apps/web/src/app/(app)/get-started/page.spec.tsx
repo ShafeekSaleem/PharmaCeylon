@@ -6,8 +6,9 @@ import type { SetupReadiness } from "@/lib/setup-readiness-client";
 jest.mock("@/lib/use-auth", () => ({
   useAuth: () => ({ branchId: "branch-a" }),
 }));
+const mockUserRoles = { current: ["owner"] };
 jest.mock("@/lib/use-role-access", () => ({
-  useRoleAccess: () => ({ userRoles: ["owner"] }),
+  useRoleAccess: () => ({ userRoles: mockUserRoles.current }),
 }));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: jest.fn() }),
@@ -299,5 +300,137 @@ describe("GetStartedPage — live branch in progress", () => {
       screen.queryByRole("button", { name: "Ready to sell" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Counter setup pending")).not.toBeInTheDocument();
+  });
+});
+describe("GetStartedPage — next step card and access (#289 follow-ups)", () => {
+  beforeEach(() => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(liveReadyBase);
+  });
+  afterEach(() => {
+    mockUserRoles.current = ["owner"];
+  });
+
+  const inProgress = (nextTask: string, tasks: SetupReadiness["tasks"]) =>
+    ({
+      ...liveReadyBase,
+      readyForSales: false,
+      completedCount: 3,
+      percent: 60,
+      nextTask,
+      tasks,
+    }) as SetupReadiness;
+
+  it("shows the hero Continue setup link for a next step that has no inline action", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(
+      inProgress("enroll_counter", [
+        ...liveReadyBase.tasks.slice(0, 4),
+        { ...liveDesktopTasks[0], complete: false, available: true },
+        ...liveDesktopTasks.slice(1),
+      ]),
+    );
+    render(<GetStartedPage />);
+    expect(
+      await screen.findByRole("link", { name: "Continue setup" }),
+    ).toHaveAttribute("href", "/settings/counters");
+  });
+
+  it("hides the hero Continue setup link when the next step is confirmed in the list", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(
+      inProgress("sales_settings", [
+        ...liveReadyBase.tasks.slice(0, 3),
+        { ...liveReadyBase.tasks[3]!, complete: false, available: true },
+        ...liveDesktopTasks,
+      ]),
+    );
+    render(<GetStartedPage />);
+    await screen.findByRole("button", { name: "Looks right" });
+    expect(
+      screen.queryByRole("link", { name: "Continue setup" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides the hero Continue setup link for opening stock that shows its figures", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(
+      inProgress("opening_inventory", [
+        liveReadyBase.tasks[0]!,
+        liveReadyBase.tasks[1]!,
+        {
+          ...liveReadyBase.tasks[2]!,
+          complete: false,
+          facts: [{ label: "Units counted", value: "10" }],
+        },
+        ...liveReadyBase.tasks.slice(3),
+      ]),
+    );
+    render(<GetStartedPage />);
+    await screen.findByRole("button", { name: "These are correct" });
+    expect(
+      screen.queryByRole("link", { name: "Continue setup" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("with no next task and a ready branch, shows Setup complete and the finish button only", async () => {
+    render(<GetStartedPage />);
+    expect(await screen.findByText("Setup complete")).toBeInTheDocument();
+    expect(
+      screen.getByText("Your first branch is ready to serve customers."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Continue setup" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Finish setup and go to dashboard" }),
+    ).toBeInTheDocument();
+  });
+
+  it("with no next task on a branch that is not ready, offers neither a link nor the finish button", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue({
+      ...liveReadyBase,
+      readyForSales: false,
+      nextTask: null,
+    });
+    render(<GetStartedPage />);
+    await screen.findByText("Setup complete");
+    expect(
+      screen.queryByRole("link", { name: "Continue setup" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "Finish setup and go to dashboard",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("tells a non-owner the journey is owners-only and shows no checklist", async () => {
+    mockUserRoles.current = ["manager"];
+    (fetchSetupReadiness as jest.Mock).mockClear();
+    render(<GetStartedPage />);
+    expect(
+      await screen.findByText(
+        "The setup journey is available to workspace owners only.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Branch setup")).not.toBeInTheDocument();
+  });
+
+  it("shows both Optional and Complete on a finished optional row", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue({
+      ...liveReadyBase,
+      tasks: [
+        ...liveReadyBase.tasks.slice(0, 4),
+        liveDesktopTasks[0],
+        { ...liveDesktopTasks[1], complete: true },
+        liveDesktopTasks[2],
+      ],
+    });
+    render(<GetStartedPage />);
+    const row = (
+      await screen.findByText("Prepare staff for the counter")
+    ).closest("li");
+    expect(within(row!).getByText("Optional")).toBeInTheDocument();
+    expect(within(row!).getByText("Complete")).toBeInTheDocument();
+    expect(
+      within(row!).queryByRole("link", { name: "Continue" }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -66,6 +66,14 @@ export const DAILY_WORK_KIND_DEFS: Readonly<Record<DailyWorkKind, KindDef>> = {
   "sale_incident.review": { executes: null },
   "payment_recovery.review": { executes: null },
   "collected_money.review": { executes: null },
+  // W8 #70: onboarding steps are management work on the web. Enrolling a counter is done on its
+  // computer, but the step this row opens (Settings → Counters) is the web's.
+  "setup.business_branch": { executes: null },
+  "setup.products": { executes: null },
+  "setup.opening_inventory": { executes: null },
+  "setup.sales_settings": { executes: null },
+  "setup.enroll_counter": { executes: null },
+  "setup.checkout": { executes: null },
 };
 
 export function kindOperation(kind: DailyWorkKind): MutationKey | null {

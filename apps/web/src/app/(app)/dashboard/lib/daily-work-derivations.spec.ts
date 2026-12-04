@@ -1,5 +1,6 @@
 import type { DailyWorkItem } from "@pharmaceylon/shared";
 import {
+  workCategoryLabel,
   blockedUnblockLabel,
   BLOCKED_REASON_LABEL,
   priorityReason,
@@ -63,5 +64,31 @@ describe("daily work derivations", () => {
 
   it("maps blocked items to blocked task stage", () => {
     expect(taskStage({ ...base, blocked: true })).toBe("blocked");
+  });
+
+  describe("onboarding steps (W8 #70)", () => {
+    const setup: DailyWorkItem = {
+      ...base,
+      id: "setup:branch:enroll_counter",
+      kind: "setup.enroll_counter",
+      category: "setup",
+      status: "to_do",
+      dueAt: null,
+      approval: false,
+      mine: false,
+      priority: 2,
+    };
+
+    it("names the category and the reason, whatever the age or branch", () => {
+      expect(workCategoryLabel("setup")).toBe("Getting started");
+      expect(priorityReason(setup, "2026-12-04T10:00:00Z", "Asia/Colombo")).toEqual({
+        label: "Setup step",
+        tone: "neutral",
+      });
+    });
+
+    it("is ready to do, not a decision, preparation or recovery", () => {
+      expect(taskStage(setup)).toBe("ready");
+    });
   });
 });

@@ -67,6 +67,7 @@ export class DailyWorkQueryDto {
     "stocktakes",
     "counter",
     "inventory",
+    "setup",
   ])
   category?: WorkCategory;
 

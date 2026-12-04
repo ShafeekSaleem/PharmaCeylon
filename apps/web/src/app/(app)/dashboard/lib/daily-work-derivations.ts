@@ -31,6 +31,7 @@ const CATEGORY_LABELS: Record<WorkCategory, string> = {
   stocktakes: "Stocktakes",
   counter: "Counter",
   inventory: "Stock safety",
+  setup: "Getting started",
 };
 
 export function workCategoryLabel(category: WorkCategory): string {
@@ -105,6 +106,10 @@ export function priorityReason(
       label: formatOverdueDuration(item.dueAt, asOf, timezone),
       tone: "danger",
     };
+  }
+  // Onboarding steps (W8 #70) have no deadline or approver: say what they are.
+  if (item.category === "setup") {
+    return { label: "Setup step", tone: "neutral" };
   }
   const recovery = recoveryReasonLabel(item.kind);
   if (recovery) {

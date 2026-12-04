@@ -107,6 +107,7 @@ const MODULE_OPTIONS: WorkCategory[] = [
   "stocktakes",
   "counter",
   "inventory",
+  "setup",
 ];
 
 function stagePillClass(stage: TaskStage): string {

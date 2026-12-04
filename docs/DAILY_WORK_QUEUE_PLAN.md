@@ -72,6 +72,18 @@ app-specific task stores or navigation. W1/W7's closed foundations are reused, n
   inclusion predicates. Counts/list/source status must agree at a documented snapshot. Handle
   revoked/stale approval, threshold change, rejected/cancelled requests and partial execution.
 
+### Onboarding source (W8 #70)
+
+Get-started steps appear in Daily work as the `setup` category (kinds `setup.*`), derived on every
+read from `SetupReadinessService`, which stays the only owner of what is done. There is no
+completion flag or task store: a row exists while a required step is incomplete and available, and
+is gone when readiness says it is done, when the branch's setup journey is finished, or for anyone
+who is not a workspace owner (the readiness endpoint's own rule). Optional steps (staff preparation,
+offline counter) gate nothing and are not work. Steps that are agreed on the get-started page
+(sales settings, opening stock, web checkout) open it; the others open their module. There is no
+row for the installer link or a first desktop sale: no record backs either yet, so they join when
+one exists. Notification scans ask for explicit kinds and never read or notify setup steps.
+
 ## Owner/manager prioritization (W11 phase 2)
 
 - Keep active-branch operations as the default. Add an explicitly selected My branches overview

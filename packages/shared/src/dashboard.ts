@@ -4,7 +4,9 @@ export type WorkCategory =
   | "returns"
   | "stocktakes"
   | "counter"
-  | "inventory";
+  | "inventory"
+  /** W8 #70: required get-started steps, supplied by the setup-readiness service. */
+  | "setup";
 export type WorkFilter =
   | "all"
   | "mine"
@@ -57,6 +59,13 @@ export const DAILY_WORK_KINDS = [
   "sale_incident.review",
   "payment_recovery.review",
   "collected_money.review",
+  /** W8 #70: required get-started steps (owners, until the setup journey is finished). */
+  "setup.business_branch",
+  "setup.products",
+  "setup.opening_inventory",
+  "setup.sales_settings",
+  "setup.enroll_counter",
+  "setup.checkout",
 ] as const;
 export type DailyWorkKind = (typeof DAILY_WORK_KINDS)[number];
 
@@ -77,6 +86,21 @@ export const SALES_RECOVERY_DAILY_WORK_KINDS = [
   "sale_incident.review",
   "payment_recovery.review",
   "collected_money.review",
+] as const satisfies readonly DailyWorkKind[];
+
+/**
+ * Onboarding steps surfaced in Daily work (W8 #70). Setup readiness owns the criteria: a row exists
+ * only while its required step is incomplete and available, and there is no separate completion
+ * state. Optional steps, the installer link and a first-sale record are not sources: they gate
+ * nothing, or have no authoritative data yet.
+ */
+export const SETUP_DAILY_WORK_KINDS = [
+  "setup.business_branch",
+  "setup.products",
+  "setup.opening_inventory",
+  "setup.sales_settings",
+  "setup.enroll_counter",
+  "setup.checkout",
 ] as const satisfies readonly DailyWorkKind[];
 
 /** Signed counter step for a daily-work row (when `where` is `counter`). */

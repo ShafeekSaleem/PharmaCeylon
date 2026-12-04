@@ -270,6 +270,36 @@ describe("SetupReadinessService", () => {
     ).toMatchObject({ complete: true });
     expect(data.desktopSetup?.offlineCounterChosen).toBe(true);
   });
+  it("only counts a nomination on a live enrollment of this tenant and branch", async () => {
+    const { service, prisma } = setup({
+      desktopPosRollout: "live",
+      salesSettingsReviewedAt: new Date(),
+    });
+    await service.get(tenantId, branchId);
+    expect(prisma.offlineTerminalNomination.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          tenantId,
+          branchId,
+          enrollment: { revokedAt: null, terminal: { retiredAt: null } },
+        },
+      }),
+    );
+  });
+
+  it("never names an optional step as the next task, and finishes without it", async () => {
+    const { service, prisma } = setup({
+      desktopPosRollout: "live",
+      salesSettingsReviewedAt: new Date(),
+      openingStockConfirmedAt: new Date(),
+    });
+    prisma.terminalEnrollment.count.mockResolvedValue(1);
+    const data = await service.get(tenantId, branchId);
+    expect(data.tasks.some((t) => t.optional && !t.complete)).toBe(true);
+    expect(data.nextTask).toBeNull();
+    expect(data.readyForSales).toBe(true);
+  });
+
   it("does not count a counter plan as enrollment and directs live opening-stock work to staging", async () => {
     const { service, prisma } = setup({
       desktopPosRollout: "live",
