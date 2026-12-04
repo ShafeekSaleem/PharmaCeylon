@@ -207,13 +207,19 @@ export class NotificationsService {
     type: CounterAlertType,
     input: AdminNotificationInput,
     excludeUserId?: string,
+    /**
+     * The caller's transaction, so the alert commits (or not) with what it reports: no outbox
+     * needed, since notifications are rows in the same database.
+     */
+    client?: Prisma.TransactionClient,
   ): Promise<number> {
+    const db = client ?? this.prisma;
     const [settings, assignments] = await Promise.all([
-      this.prisma.tenantSettings.findUnique({
+      db.tenantSettings.findUnique({
         where: { tenantId },
         select: { counterAlertPolicy: true },
       }),
-      this.prisma.userBranchRole.findMany({
+      db.userBranchRole.findMany({
         where: { tenantId, ...(excludeUserId ? { userId: { not: excludeUserId } } : {}) },
         select: { userId: true, branchId: true, role: true, roleRef: { select: { key: true } } },
       }),
@@ -234,6 +240,7 @@ export class NotificationsService {
       NotificationCategory.system,
       { ...input, entityType: input.entityType ?? `counter_alert.${type}` },
       branchId,
+      client,
     );
   }
 
@@ -243,10 +250,12 @@ export class NotificationsService {
     category: NotificationCategory,
     input: AdminNotificationInput,
     branchId?: string,
+    client?: Prisma.TransactionClient,
   ): Promise<number> {
     if (!recipientIds.length) return 0;
+    const db = client ?? this.prisma;
 
-    const preferenceRows = await this.prisma.notificationPreference.findMany({
+    const preferenceRows = await db.notificationPreference.findMany({
       where: { tenantId, userId: { in: recipientIds } },
       select: { userId: true, complianceEnabled: true, systemEnabled: true },
     });
@@ -260,7 +269,7 @@ export class NotificationsService {
     const recipients = recipientIds.filter(isEnabled);
     if (!recipients.length) return 0;
 
-    await this.prisma.notification.createMany({
+    await db.notification.createMany({
       data: recipients.map((recipientUserId) => ({
         tenantId,
         recipientUserId,
