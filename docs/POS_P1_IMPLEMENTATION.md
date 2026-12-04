@@ -873,6 +873,9 @@ pharmacist who checked it (2026-11-05).
   that belongs to that person is copied.
 - **Browser route.** The unsigned `POST /prescriptions` checks no registration, so `checkedBy` stays
   `null` and the register says "Not checked".
+  *Superseded by #295 (2026-12-03):* the browser route now checks the recorder's registration or a
+  pharmacist's PIN co-sign and stores `checkedBy`; see `API_CONTRACT.md`, "Prescription recording
+  on the web". The earlier browser-route notes in this log describe P1 as shipped.
 - **Reads.** Every prescription response carries `recordedBy` and `checkedBy` (with the
   registration's `slmcNumber`): the counter's search, the register, one prescription, the
   browser route's response and the customer profile's prescription history.

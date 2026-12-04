@@ -188,12 +188,19 @@ export function createPrescription(input: {
   validUntil?: string;
   customerId?: string;
   notes?: string;
+  /** A registered pharmacist's PIN co-sign, when the person recording holds no SLMC registration (#295). */
+  pharmacistApproval?: { approverUserId: string; pin: string };
 }): Promise<Prescription> {
   return apiJson<Prescription>("/prescriptions", {
     method: "POST",
     headers: jsonHeaders,
     body: JSON.stringify(input),
   });
+}
+
+/** Who can co-sign a prescription recorded on the web: registered pharmacists at this branch (#295). */
+export function listPrescriptionCosigners(): Promise<PosApprover[]> {
+  return apiJson<PosApprover[]>("/prescriptions/cosigners");
 }
 
 export function listHolds(): Promise<HeldSaleSummary[]> {

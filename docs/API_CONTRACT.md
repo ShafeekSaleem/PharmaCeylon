@@ -343,8 +343,9 @@ PIN, without the pharmacist switching in:
 
 The PIN is used only by step 1. It is not stored, and not part of the co-sign, the signed body, the
 request digest, the receipt or any audit. Co-signs are retained: they are spent once, otherwise
-immutable, and never deleted (database trigger). The unsigned browser `POST /prescriptions` is
-unchanged and takes no co-sign.
+immutable, and never deleted (database trigger). The browser `POST /prescriptions` takes its own
+PIN co-sign in the body, checked on the request like checkout's (#295, "Prescription recording on
+the web").
 
 Import posting: `selection: "all"` posts every remaining staged row and needs
 `categoryName: null`; `selection: "category"` posts one category (`categoryName: null` means
@@ -895,12 +896,23 @@ the single-person wait the route exists to remove, at a counter run by two cashi
 `PIN_SET_AT_COUNTER` at a branch live on PharmaCeylon POS (outside a fallback), because there the
 PIN is set at the counter (D-W5). A wrong password there is 403 `PASSWORD_INCORRECT`.
 
-**Unsigned prescription recording (decided 2026-11-03).** The unsigned `POST /prescriptions`
-checks no SLMC registration, so at a branch live on PharmaCeylon POS (outside a fallback) it is
-refused with 403 `PRESCRIPTION_AT_COUNTER`, whoever calls it: there prescriptions are recorded at a
-counter through the signed command, which does check. During an owner's fallback the web POS is
-what the branch is using, so the route works there, and at branches not live yet, as before. Both
-are unchecked until the web can carry clinical evidence (W5).
+**Prescription recording on the web (decided 2026-11-03, checked since #295, decided
+2026-12-03).** At a branch live on PharmaCeylon POS (outside a fallback) the browser
+`POST /prescriptions` is refused with 403 `PRESCRIPTION_AT_COUNTER`, whoever calls it: there
+prescriptions are recorded at a counter through the signed command. Before go-live and during an
+owner's fallback it records, with the same clinical check as the counter and as web checkout: the
+person recording holds a current SLMC registration at the branch, or a registered pharmacist
+co-signs with their till PIN in the body (`pharmacistApproval: { approverUserId, pin }`, the PIN
+checked for `prescriptions.create` before the transaction and never stored or audited). The
+registration is checked on the recording's transaction, share-locked until it commits, and kept
+with the prescription as `checkedBy`. Without one the route refuses with 403
+`RECORDER_NOT_QUALIFIED` (ask for a co-sign) or `APPROVER_NOT_QUALIFIED` (the co-signer has
+none). `GET /prescriptions/cosigners` (`prescriptions.create`) lists who may co-sign: people with
+`prescriptions.create` at the branch and a current registration. A live branch is refused before
+any PIN is tried, so a co-sign sent there costs the pharmacist no attempt. **Upgrading:** nothing is
+backfilled; prescriptions recorded on the web before #295 keep `checkedBy: null` and read "Not
+checked". A branch not live yet needs at least one pharmacist with a current registration
+(`POST /admin/pharmacist-registrations`) before staff without one can record prescriptions there.
 
 ## Till shifts (P2b #103)
 
@@ -1544,7 +1556,8 @@ Two read paths per entity, deliberately different, because a counter picker and 
 | `PATCH /customers/:id` | Partial update; `customers.manage`. |
 | `GET /prescriptions?q=` | POS picker, branch-scoped, capped at 50. |
 | `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. Each row carries `_count.sales` and `dispensings`, both counting only this branch's sales that are not voided: the latest five dispensed against it, newest first, as `{ saleId, invoiceNo, status, dispensedAt, dispensedBy: { id, fullName, slmcNumber } \| null }` (`slmcNumber` null when no registration was checked; W5 #67). |
-| `POST /prescriptions` | Record one presented at the counter; `prescriptions.create`. Classified `clinical`. Also a signed terminal command, which additionally needs the session's pharmacist to hold a current SLMC registration (see "Signed terminal commands"); the desktop uses only that. Unsigned, it is refused with 403 `PRESCRIPTION_AT_COUNTER` at a branch live on PharmaCeylon POS outside a fallback ("Unsigned prescription recording"). Both paths write a `prescription.recorded` audit. A number already used at the branch is 400. |
+| `GET /prescriptions/cosigners` | Who may co-sign a prescription recorded on the web: `prescriptions.create` at the branch and a current SLMC registration (#295). Same shape as `GET /sales/pos/approvers`; `prescriptions.create`. |
+| `POST /prescriptions` | Record one presented at the counter; `prescriptions.create`. Classified `clinical`. Also a signed terminal command, which additionally needs the session's pharmacist to hold a current SLMC registration (see "Signed terminal commands"); the desktop uses only that. From the browser, it is refused with 403 `PRESCRIPTION_AT_COUNTER` at a branch live on PharmaCeylon POS outside a fallback, and elsewhere needs the recorder's own current SLMC registration or a registered pharmacist's PIN co-sign (`pharmacistApproval`; 403 `RECORDER_NOT_QUALIFIED` / `APPROVER_NOT_QUALIFIED`), see "Prescription recording on the web". Both paths write a `prescription.recorded` audit. A number already used at the branch is 400. |
 
 **Semantics**
 
@@ -1554,9 +1567,9 @@ Two read paths per entity, deliberately different, because a counter picker and 
   `GET /prescriptions/register`, `GET /prescriptions/:id`, the `POST /prescriptions` response and
   the profile's prescription history carries `recordedBy: { id, fullName }` (who typed it in) and
   `checkedBy: { id, fullName, slmcNumber } | null`: the pharmacist whose SLMC registration the
-  signed counter command relied on (the PIN co-signer, or the registered pharmacist recording it
-  alone) and that registration's number. `checkedBy` is `null` for a prescription recorded through
-  the unsigned browser route, which checks no registration. It is stored with the prescription at
+  signed counter command or the browser route relied on (the PIN co-signer, or the registered
+  pharmacist recording it alone) and that registration's number. `checkedBy` is `null` only for a
+  prescription recorded on the web before #295, when that route checked no registration. It is stored with the prescription at
   record time (`prescription.checked_by` / `checked_registration_id`, pinned to each other by a
   composite foreign key), and prescriptions recorded at a counter before it existed were filled
   from their `prescription.recorded` audit provenance.

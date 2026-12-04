@@ -21,6 +21,9 @@ const APPROVER_ROLES: RoleName[] = [
 ];
 
 const APPROVE_CONTROLLED_PERMISSION = "sales.approve_controlled";
+/** Co-signs that stand on the co-signer's SLMC registration (P1 #47, #295): only registered
+ *  pharmacists are offered for them. */
+const CLINICAL_COSIGN_PERMISSIONS: readonly string[] = [APPROVE_CONTROLLED_PERMISSION, "prescriptions.create"];
 
 type BranchRoleEntry = { branchId: string; role: RoleName; roleId?: string | null };
 
@@ -121,7 +124,7 @@ export class PharmacistApprovalService {
       });
     }
     let approvers = [...byUser.values()];
-    if (permission === APPROVE_CONTROLLED_PERMISSION) {
+    if (CLINICAL_COSIGN_PERMISSIONS.includes(permission)) {
       const qualified = await this.registrations.qualifiedAt(
         tenantId,
         branchId,

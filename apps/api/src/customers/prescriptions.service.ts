@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
@@ -10,7 +11,16 @@ import { nextDocumentNumber } from "../common/document-sequence.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import type { CommandProvenance } from "../terminals/command-provenance";
-import { CreatePrescriptionDto } from "./dto/create-prescription.dto";
+import type { ClinicalEvidence } from "../clinical/pharmacist-registration.service";
+import { PharmacistRegistrationService } from "../clinical/pharmacist-registration.service";
+import { PharmacistApprovalService } from "../sales/pharmacist-approval.service";
+import { CreatePrescriptionDto, RecordPrescriptionDto } from "./dto/create-prescription.dto";
+
+/** The permission a web co-signer needs, the same one the counter's co-sign asks for. */
+const RECORD_PERMISSION = "prescriptions.create";
+
+/** The registration a prescription recorded on the web was checked against (#295). */
+type WebCheck = ClinicalEvidence & { pharmacistUserId: string; via: "self" | "co_sign" };
 
 /** Who recorded a prescription and which pharmacist verified it (P1 #47). */
 export const PRESCRIPTION_PEOPLE_SELECT = {
@@ -24,8 +34,8 @@ type PeopleRow = Prisma.PrescriptionGetPayload<{ select: typeof PRESCRIPTION_PEO
 /**
  * `recordedBy` typed it in; `checkedBy` is the pharmacist whose SLMC registration the signed counter
  * command relied on (a PIN co-signer, or a registered pharmacist recording alone), with that
- * registration's number. Registers and inspectors need the second. It is null for a prescription
- * recorded through the unsigned browser route, which checks no registration.
+ * registration's number. Registers and inspectors need the second. The web route checks the same
+ * way since #295; it is null only for a prescription recorded on the web before that.
  */
 export function withPrescriptionPeople<T extends PeopleRow>(row: T) {
   const { creator, checker, checkedRegistration, ...rest } = row;
@@ -90,7 +100,20 @@ export class PrescriptionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly approvals?: PharmacistApprovalService,
+    @Optional() private readonly registrations?: PharmacistRegistrationService,
   ) {}
+
+  /** Who may co-sign a web prescription here: `prescriptions.create` and a current registration. */
+  cosigners(tenantId: string, branchId: string) {
+    return this.clinical().approvals.listApprovers(tenantId, branchId, RECORD_PERMISSION);
+  }
+
+  private clinical() {
+    if (!this.approvals || !this.registrations)
+      throw new Error("Recording prescriptions on the web needs the pharmacist approval and registration services");
+    return { approvals: this.approvals, registrations: this.registrations };
+  }
 
   async search(
     tenantId: string,
@@ -226,29 +249,85 @@ export class PrescriptionsService {
   }
 
   /**
-   * The browser route. It checks no SLMC registration, so at a branch live on PharmaCeylon POS it
-   * refuses: prescriptions are recorded at a counter there, through the signed command that does
-   * (P1 #47). During an owner's fallback the web POS is what the branch is using, so it works.
+   * The browser route. At a branch live on PharmaCeylon POS it refuses: prescriptions are recorded
+   * at a counter there, through the signed command (P1 #47). Before go-live and during an owner's
+   * fallback it records, with the same clinical check as the counter (#295, decided 2026-12-03):
+   * the person recording holds a current SLMC registration at the branch, or a registered
+   * pharmacist co-signs with their till PIN (`pharmacistApproval`). The registration relied on is
+   * stored with the prescription as `checkedBy`, share-locked until it commits.
    */
   async create(
     tenantId: string,
     branchId: string,
     userId: string,
-    dto: CreatePrescriptionDto,
+    input: RecordPrescriptionDto,
   ) {
+    const { approvals, registrations } = this.clinical();
+    const { pharmacistApproval, ...dto } = input;
+    // A live branch is refused before any PIN is tried, so a co-sign sent there can't use up the
+    // pharmacist's attempts (review on #299). Read again inside the transaction below.
+    await this.assertWebMayRecord(this.prisma, tenantId, branchId);
+    // The PIN is checked outside the transaction, so a wrong one is counted even though nothing is
+    // recorded (as at checkout).
+    const cosigner = pharmacistApproval
+      ? await approvals.verifyApproverPin(
+          tenantId,
+          branchId,
+          pharmacistApproval.approverUserId,
+          pharmacistApproval.pin,
+          userId,
+          RECORD_PERMISSION,
+        )
+      : null;
     return this.prisma.$transaction(async (tx) => {
-      const branch = await tx.branch.findFirst({
-        where: { id: branchId, tenantId },
-        select: POS_ROLLOUT_SELECT,
+      await this.assertWebMayRecord(tx, tenantId, branchId);
+      const pharmacistUserId = cosigner?.approverUserId ?? userId;
+      let evidence: ClinicalEvidence;
+      try {
+        evidence = await registrations.assertQualified(tx, { tenantId, branchId, userId: pharmacistUserId });
+      } catch (error) {
+        const code =
+          error instanceof ForbiddenException
+            ? (error.getResponse() as { code?: unknown }).code
+            : undefined;
+        if (code !== "PHARMACIST_REQUIRED") throw error;
+        throw new ForbiddenException(
+          cosigner
+            ? {
+                code: "APPROVER_NOT_QUALIFIED",
+                message: `${cosigner.approverName} has no current SLMC registration at this branch, so they can't co-sign prescriptions. Choose another pharmacist, or ask the owner to record or renew the registration.`,
+              }
+            : {
+                code: "RECORDER_NOT_QUALIFIED",
+                message:
+                  "You have no current SLMC registration at this branch. Ask a registered pharmacist to co-sign with their PIN.",
+              },
+        );
+      }
+      return this.createInTransaction(tx, tenantId, branchId, userId, dto, undefined, {
+        ...evidence,
+        pharmacistUserId,
+        via: cosigner ? "co_sign" : "self",
       });
-      if (branch && resolvePosRollout(branch).state === "live")
-        throw new ForbiddenException({
-          code: "PRESCRIPTION_AT_COUNTER",
-          message:
-            "This branch uses PharmaCeylon POS: record the prescription at a counter, where the pharmacist's registration is checked.",
-        });
-      return this.createInTransaction(tx, tenantId, branchId, userId, dto);
     });
+  }
+
+  /** At a branch live on PharmaCeylon POS, prescriptions are recorded at a counter. */
+  private async assertWebMayRecord(
+    db: Pick<Prisma.TransactionClient, "branch">,
+    tenantId: string,
+    branchId: string,
+  ) {
+    const branch = await db.branch.findFirst({
+      where: { id: branchId, tenantId },
+      select: POS_ROLLOUT_SELECT,
+    });
+    if (branch && resolvePosRollout(branch).state === "live")
+      throw new ForbiddenException({
+        code: "PRESCRIPTION_AT_COUNTER",
+        message:
+          "This branch uses PharmaCeylon POS: record the prescription at a counter, where the pharmacist's registration is checked.",
+      });
   }
 
   /**
@@ -263,6 +342,8 @@ export class PrescriptionsService {
     userId: string,
     dto: CreatePrescriptionDto,
     command?: CommandProvenance,
+    /** The browser route's clinical check (#295); the signed command's is in `command`. */
+    webCheck?: WebCheck,
   ) {
     const issuedOn = toUtcDate(dto.issuedOn);
     const validUntil = dto.validUntil ? toUtcDate(dto.validUntil) : null;
@@ -306,8 +387,8 @@ export class PrescriptionsService {
           customerId: dto.customerId ?? null,
           createdBy: userId,
           // The signed command's clinical evidence: who verified it, and on which registration.
-          checkedBy: command?.pharmacistUserId ?? null,
-          checkedRegistrationId: command?.pharmacistRegistrationId ?? null,
+          checkedBy: command?.pharmacistUserId ?? webCheck?.pharmacistUserId ?? null,
+          checkedRegistrationId: command?.pharmacistRegistrationId ?? webCheck?.registrationId ?? null,
         },
         select: PRESCRIPTION_SELECT,
       });
@@ -330,6 +411,16 @@ export class PrescriptionsService {
           rxNumber: created.rxNumber,
           customerId: created.customerId,
           ...(command ? { command } : {}),
+          ...(webCheck
+            ? {
+                check: {
+                  via: webCheck.via,
+                  pharmacistUserId: webCheck.pharmacistUserId,
+                  pharmacistRegistrationId: webCheck.registrationId,
+                  slmcNumber: webCheck.slmcNumber,
+                },
+              }
+            : {}),
         },
       },
       tx,

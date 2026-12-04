@@ -65,7 +65,7 @@ describe("the prescription register", () => {
     const web = (await screen.findByText("RX-00042")).closest("tr")!;
     expect(within(web).getByText("Kamal Fernando")).toBeTruthy();
     expect(within(web).getByText("Not checked")).toBeTruthy();
-    expect(within(web).getByText(/no registration check/)).toBeTruthy();
+    expect(within(web).getByText(/before registrations were checked there/)).toBeTruthy();
   });
 });
 

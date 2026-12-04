@@ -5,7 +5,7 @@ import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
-import { CreatePrescriptionDto } from "./dto/create-prescription.dto";
+import { RecordPrescriptionDto } from "./dto/create-prescription.dto";
 import { PrescriptionsService } from "./prescriptions.service";
 
 @ApiTags("prescriptions")
@@ -54,6 +54,16 @@ export class PrescriptionsController {
     });
   }
 
+  @ApiOperation({
+    summary:
+      "Who can co-sign a prescription recorded on the web: people with prescriptions.create here and a current SLMC registration",
+  })
+  @RequirePermission("prescriptions.create")
+  @Get("cosigners")
+  cosigners(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
+    return this.prescriptions.cosigners(user.tenantId, branchId);
+  }
+
   @RequirePermission("prescriptions.view")
   @CounterRoute()
   @Get(":id")
@@ -73,7 +83,7 @@ export class PrescriptionsController {
   create(
     @CurrentUser() user: RequestUser,
     @RequireBranchId() branchId: string,
-    @Body() dto: CreatePrescriptionDto,
+    @Body() dto: RecordPrescriptionDto,
   ) {
     return this.prescriptions.create(user.tenantId, branchId, user.userId, dto);
   }

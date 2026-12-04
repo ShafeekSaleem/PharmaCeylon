@@ -650,32 +650,100 @@ describe("controlled checkout co-sign (P1 #47 with P2 #93)", () => {
   });
 });
 
-describe("the unsigned prescription route at a branch live on PharmaCeylon POS", () => {
-  const prescriptions = new PrescriptionsService(proxy as never, audit);
-  const create = () =>
-    prescriptions.create(fx.tenantId, fx.mainBranchId, fx.ownerId, {
+describe("the browser prescription route (#295)", () => {
+  const PIN = "5678";
+  const approval = new PharmacistApprovalService(
+    proxy as never,
+    audit,
+    new PermissionsService(proxy as never, { get: () => 30 } as never),
+    registrations,
+    { switchedOff: async () => undefined } as unknown as PinAlerts,
+  );
+  const prescriptions = new PrescriptionsService(proxy as never, audit, approval, registrations);
+  const create = (userId = fx.ownerId, pharmacistApproval?: { approverUserId: string; pin: string }) =>
+    prescriptions.create(fx.tenantId, fx.mainBranchId, userId, {
       patientName: "Nimal Perera",
       doctorName: "Silva",
       issuedOn: dayKey(0),
+      ...(pharmacistApproval ? { pharmacistApproval } : {}),
     });
   const recorded = () => prisma.prescription.count({ where: { tenantId: fx.tenantId, patientName: "Nimal Perera" } });
+  beforeAll(async () => {
+    const posPinHash = await bcrypt.hash(PIN, 4);
+    await prisma.appUser.updateMany({ where: { id: { in: [pharmacistId, secondPharmacistId] } }, data: { posPinHash } });
+    await prisma.userBranchRole.createMany({
+      data: [{ tenantId: fx.tenantId, branchId: fx.mainBranchId, userId: fx.clerkId, role: "cashier" }],
+      skipDuplicates: true,
+    });
+  });
   afterEach(() => rollout("not_live"));
 
-  it("refuses outside a fallback, whoever calls it, and records nothing", async () => {
+  it("refuses at a live branch outside a fallback, whoever calls it, and records nothing", async () => {
+    await record(fx.ownerId, "OWN-RX-1");
     await rollout("live");
     const before = await recorded();
     await expect(create()).rejects.toMatchObject({ status: 403, response: { code: "PRESCRIPTION_AT_COUNTER" } });
+    // A wrong PIN sent to a live branch is refused before it is tried, so it costs no attempt.
+    const attempts = () =>
+      prisma.appUser.findUniqueOrThrow({ where: { id: pharmacistId }, select: { failedPosPinAttempts: true } });
+    const tries = await attempts();
+    await expect(create(fx.clerkId, { approverUserId: pharmacistId, pin: "0000" })).rejects.toMatchObject({
+      response: { code: "PRESCRIPTION_AT_COUNTER" },
+    });
+    expect(await attempts()).toEqual(tries);
     expect(await recorded()).toBe(before);
   });
 
-  it("records before go-live and during an owner's fallback, when the web POS is in use", async () => {
+  it("records for a registered recorder before go-live and during a fallback, with their registration", async () => {
+    const row = await record(fx.ownerId, "OWN-RX-2");
     const before = await recorded();
-    await rollout("not_live");
-    // No registration is checked on this route, so nobody is recorded as having verified it.
-    await expect(create()).resolves.toMatchObject({ patientName: "Nimal Perera", checkedBy: null,
-      recordedBy: { id: expect.any(String) } });
-    await rollout("fallback");
-    await expect(create()).resolves.toMatchObject({ patientName: "Nimal Perera" });
+    for (const state of ["not_live", "fallback"] as const) {
+      await rollout(state);
+      const rx = await create();
+      expect(rx).toMatchObject({ checkedBy: { id: fx.ownerId, slmcNumber: "OWN-RX-2" }, recordedBy: { id: fx.ownerId } });
+      expect(await prisma.prescription.findUniqueOrThrow({ where: { id: rx.id } })).toMatchObject({
+        checkedBy: fx.ownerId,
+        checkedRegistrationId: row.id,
+      });
+      const event = await prisma.auditEvent.findFirstOrThrow({
+        where: { tenantId: fx.tenantId, eventName: "prescription.recorded", entityId: rx.id },
+      });
+      expect(event.payload).toMatchObject({
+        check: { via: "self", pharmacistUserId: fx.ownerId, pharmacistRegistrationId: row.id, slmcNumber: "OWN-RX-2" },
+      });
+    }
     expect(await recorded()).toBe(before + 2);
+  });
+
+  it("refuses an unregistered recorder without a co-sign, and records nothing", async () => {
+    const before = await recorded();
+    await expect(create(fx.clerkId)).rejects.toMatchObject({ status: 403, response: { code: "RECORDER_NOT_QUALIFIED" } });
+    // A revoked registration is no registration.
+    const row = await record(fx.ownerId, "OWN-RX-3");
+    await registrations.revoke(user(fx.ownerId), fx.mainBranchId, row.id, "Struck off");
+    await expect(create()).rejects.toMatchObject({ response: { code: "RECORDER_NOT_QUALIFIED" } });
+    expect(await recorded()).toBe(before);
+  });
+
+  it("records an unregistered recorder's prescription with a registered pharmacist's PIN co-sign", async () => {
+    const row = await record(pharmacistId, "PH-RX-4");
+    const rx = await create(fx.clerkId, { approverUserId: pharmacistId, pin: PIN });
+    expect(rx).toMatchObject({ recordedBy: { id: fx.clerkId }, checkedBy: { id: pharmacistId, slmcNumber: "PH-RX-4" } });
+    const event = await prisma.auditEvent.findFirstOrThrow({
+      where: { tenantId: fx.tenantId, eventName: "prescription.recorded", entityId: rx.id },
+    });
+    expect(event.payload).toMatchObject({ check: { via: "co_sign", pharmacistUserId: pharmacistId, pharmacistRegistrationId: row.id } });
+    expect(JSON.stringify(event.payload)).not.toContain(PIN);
+    expect((await prescriptions.cosigners(fx.tenantId, fx.mainBranchId)).map((a) => a.id)).toEqual([pharmacistId]);
+  });
+
+  it("refuses a co-signer with no registration, and a wrong PIN, recording nothing", async () => {
+    await record(pharmacistId, "PH-RX-5");
+    const before = await recorded();
+    await expect(create(fx.clerkId, { approverUserId: secondPharmacistId, pin: PIN })).rejects.toMatchObject({
+      response: { code: "APPROVER_NOT_QUALIFIED" },
+    });
+    await expect(create(fx.clerkId, { approverUserId: pharmacistId, pin: "0000" })).rejects.toMatchObject({ status: 403 });
+    expect(await recorded()).toBe(before);
   });
 });
