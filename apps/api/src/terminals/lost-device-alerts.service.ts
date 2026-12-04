@@ -32,6 +32,7 @@ export class LostDeviceAlerts {
     actorUserId: string,
     now: Date = new Date(),
   ): Promise<void> {
+    // Outside the try on purpose: if the savepoint can't be set (e.g. the connection dropped), the revocation fails with it rather than committing without its alert.
     await tx.$executeRaw`SAVEPOINT lost_device_alert`;
     try {
       const enrollment = await tx.terminalEnrollment.findFirst({
