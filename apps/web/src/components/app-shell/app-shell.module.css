@@ -794,6 +794,32 @@
   font-weight: 600;
 }
 
+.branchDropSection {
+  padding: 0.45rem 1rem 0.25rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.branchDropDivider {
+  height: 1px;
+  margin: 0.35rem 0;
+  background: var(--pc-border);
+}
+
+.branchDropHint {
+  padding: 0.35rem 1rem 0.55rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--ui-text-muted);
+}
+
+.branchDropOverview {
+  font-weight: 600;
+}
+
 /* ── Content area ── */
 
 .content {

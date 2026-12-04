@@ -181,6 +181,22 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
   // Phase C: the nominated counter's readiness card. Extra: if it can't be read, the panel
   // still shows who holds the role, just without the details.
   const [offlineCard, setOfflineCard] = useState<OfflineCounterCardView | null>(null);
+  // When the card was last read successfully, and whether a later read failed: the panel keeps
+  // the last answer and says so, rather than silently showing old readings.
+  const [cardReadAt, setCardReadAt] = useState<number | null>(null);
+  const [cardStale, setCardStale] = useState(false);
+  const readCard = useCallback(
+    () =>
+      offlineCounterApi.card().then(
+        (card) => {
+          setOfflineCard(card);
+          setCardReadAt(Date.now());
+          setCardStale(false);
+        },
+        () => setCardStale(true),
+      ),
+    [],
+  );
   const readOffline = useCallback(
     () =>
       Promise.all([
@@ -191,9 +207,9 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
           },
           () => setOfflineFailed(true),
         ),
-        offlineCounterApi.card().then(setOfflineCard, () => undefined),
+        readCard(),
       ]),
-    [],
+    [readCard],
   );
 
   const load = useCallback(async () => {
@@ -234,10 +250,10 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
         setOffline(view);
         setOfflineFailed(false);
       }, () => undefined);
-      offlineCounterApi.card().then(setOfflineCard, () => undefined);
+      void readCard();
     }, TERMINAL_CHECK_IN_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [showInactive]);
+  }, [showInactive, readCard]);
 
   // Every time on the cards is the branch's own clock. The branch list says which zone; the
   // journal status carries it too, as a second source. The tenant default is the last resort.
@@ -329,6 +345,7 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
             canAuthorize={canAuthorize}
             timeZone={timeZone}
             card={offlineCard}
+            cardStaleSince={cardStale ? cardReadAt : null}
             onRetry={() => void readOffline()}
             onRevoke={setRevokingAuth}
           />

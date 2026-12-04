@@ -28,6 +28,7 @@ import { NotificationCenter } from "@/components/notifications/notification-cent
 import { AppearanceEffect } from "./appearance-effect";
 import { PosFallbackBanner } from "./pos-fallback-banner";
 import { PageTitleProvider } from "./page-title-context";
+import { isDailyWorkBranchesOverviewEligible } from "@/app/(app)/dashboard/lib/daily-work-eligibility";
 import { ThemeToggle } from "./theme-toggle";
 import { SettingsMenu } from "./settings-menu";
 import { SETTINGS_ITEMS } from "@/lib/settings-menu";
@@ -630,6 +631,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => observer.disconnect();
   }, [ready, isAuthenticated, pathname, chromeHidden]);
 
+  const currentBranch = branches.find((b) => b.id === branchId);
+  const branchName = currentBranch?.name ?? "Select branch";
+  const branchesOverviewEligible = isDailyWorkBranchesOverviewEligible(
+    user?.branchRoles,
+  );
+
+  const goToDailyWork = useCallback(
+    (mode: "active" | "branches") => {
+      setBranchOpen(false);
+      const params = new URLSearchParams();
+      if (mode === "branches") params.set("work", "branches");
+      const q = params.toString();
+      router.push(`/dashboard${q ? `?${q}` : ""}`);
+    },
+    [router],
+  );
+
+  const switchActiveBranch = useCallback(
+    (id: string) => {
+      setBranchId(id);
+      setBranchOpen(false);
+      if (pathname === "/dashboard") {
+        if (typeof window !== "undefined") {
+          const next = new URL(window.location.href);
+          next.pathname = "/dashboard";
+          next.searchParams.delete("work");
+          const target = `${next.pathname}${next.search}`;
+          router.replace(target, { scroll: false });
+        } else {
+          router.replace("/dashboard", { scroll: false });
+        }
+      }
+    },
+    [pathname, router, setBranchId],
+  );
+
   if (!ready || !isAuthenticated) {
     return (
       <div className={styles.loadingShell}>
@@ -637,9 +674,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-
-  const currentBranch = branches.find((b) => b.id === branchId);
-  const branchName = currentBranch?.name ?? "Select branch";
   const crumbs = [...buildBreadcrumbs(pathname, lastSegmentLabel), ...extraCrumbs];
   // The page header shows the page's name; the breadcrumb only names the pages above it.
   const pageTitle = crumbs[crumbs.length - 1]?.label ?? "Page";
@@ -815,14 +849,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         type="button"
                         className={`${styles.branchDropItem}${b.id === branchId ? ` ${styles.branchDropItemActive}` : ""}`}
                         aria-current={b.id === branchId ? "true" : undefined}
-                        onClick={() => {
-                          setBranchId(b.id);
-                          setBranchOpen(false);
-                        }}
+                        onClick={() => switchActiveBranch(b.id)}
                       >
                         {b.name}
                       </button>
                     ))}
+                    {branchesOverviewEligible ? (
+                      <>
+                        <div className={styles.branchDropDivider} />
+                        <div className={styles.branchDropSection}>
+                          Overview · read only
+                        </div>
+                        <button
+                          type="button"
+                          className={`${styles.branchDropItem} ${styles.branchDropOverview}`}
+                          onClick={() => goToDailyWork("branches")}
+                        >
+                          My branches
+                        </button>
+                        <p className={styles.branchDropHint}>
+                          Read-only overview. You still act at {branchName}. Click a branch to
+                          switch to it and return to that branch&apos;s work.
+                        </p>
+                      </>
+                    ) : null}
                   </div>
                 )}
               </div>

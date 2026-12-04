@@ -65,7 +65,13 @@ describe("supplier invoice payments", () => {
     };
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ next_value: 2 }]),
-      branch: { findFirst: jest.fn().mockResolvedValue({ id: "b1" }) },
+      branch: {
+        findFirst: jest.fn().mockResolvedValue({ id: "b1" }),
+        // The #294 rollout read: the invoice's branch isn't live.
+        findMany: jest.fn().mockResolvedValue([
+          { desktopPosRollout: "not_live", desktopPosLiveAt: null, posFallbackStartedAt: null, posFallbackEndsAt: null },
+        ]),
+      },
       // No tenant payment counter yet: it starts on the tenant's first branch.
       documentSequence: { findFirst: jest.fn().mockResolvedValue(null) },
       supplierInvoice: {

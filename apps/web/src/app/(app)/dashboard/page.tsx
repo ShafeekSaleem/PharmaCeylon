@@ -88,7 +88,6 @@ function DashboardWorkspace() {
     viewRole,
     data,
   );
-
   return (
     <PosHiddenContext.Provider value={posHidden}>
       <div className={css.page}>

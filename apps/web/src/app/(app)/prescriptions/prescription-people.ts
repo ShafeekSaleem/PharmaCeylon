@@ -5,7 +5,7 @@
  */
 export type PrescriptionPeople = {
   recordedBy: { id: string; fullName: string };
-  /** Null when it was recorded on the web, where no registration is checked. */
+  /** Null only for one recorded on the web before registrations were checked there (#295). */
   checkedBy: { id: string; fullName: string; slmcNumber: string } | null;
 };
 
@@ -13,7 +13,7 @@ export type PrescriptionPeople = {
 export function checkedByLabel(checkedBy: PrescriptionPeople["checkedBy"]) {
   return checkedBy
     ? { name: checkedBy.fullName, detail: `SLMC ${checkedBy.slmcNumber}` }
-    : { name: "Not checked", detail: "Recorded on the web, with no registration check" };
+    : { name: "Not checked", detail: "Recorded on the web before registrations were checked there" };
 }
 
 /** One sale dispensed against a prescription (W5 #67). */

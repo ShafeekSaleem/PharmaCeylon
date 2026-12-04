@@ -86,6 +86,25 @@ describe("daily-work request lifecycle", () => {
     await waitFor(() => expect(hook.result.current.loading).toBe(false));
   });
 
+  it("requests scope=branches when overview options are set", async () => {
+    request.mockResolvedValue(result({ scope: "branches" }));
+    const hook = renderHook(() =>
+      useDailyWork("branch", null, "all", 8, {
+        scope: "branches",
+        branchIds: ["a", "b"],
+      }),
+    );
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    expect(request).toHaveBeenCalledWith(
+      expect.stringContaining("scope=branches"),
+      expect.anything(),
+    );
+    expect(request).toHaveBeenCalledWith(
+      expect.stringContaining("branchIds=a%2Cb"),
+      expect.anything(),
+    );
+  });
+
   it("keeps failure distinct from an empty queue and recovers on retry", async () => {
     request.mockRejectedValueOnce(new Error("Service unavailable"));
     const hook = renderHook(() => useDailyWork("branch", null));

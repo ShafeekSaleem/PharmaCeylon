@@ -343,8 +343,9 @@ PIN, without the pharmacist switching in:
 
 The PIN is used only by step 1. It is not stored, and not part of the co-sign, the signed body, the
 request digest, the receipt or any audit. Co-signs are retained: they are spent once, otherwise
-immutable, and never deleted (database trigger). The unsigned browser `POST /prescriptions` is
-unchanged and takes no co-sign.
+immutable, and never deleted (database trigger). The browser `POST /prescriptions` takes its own
+PIN co-sign in the body, checked on the request like checkout's (#295, "Prescription recording on
+the web").
 
 Import posting: `selection: "all"` posts every remaining staged row and needs
 `categoryName: null`; `selection: "category"` posts one category (`categoryName: null` means
@@ -685,7 +686,7 @@ transaction. Nothing here nominates an offline terminal, issues a grant or opens
 | `POST /terminals/enrollments/challenge` | `tenant.management` | `TerminalEnrollmentChallengeRequest` → `TerminalEnrollmentCommand` (two-minute challenge) |
 | `POST /terminals/enrollments` | `terminal.execute`; `tenant.management` too unless the challenge came from a code | `{ envelope, attendanceProofId }` → `TerminalIdentity`; 409 `COUNTER_OCCUPIED` if a computer enrolled there first |
 | `GET /terminals/enrollments/:enrollmentId` | `terminal.execute` | `TerminalEnrollmentStatusView`: `label` = device name; `counterLabel` = human till name (`TerminalCounter.label`); `offlineBackup` = epoch-ms authorization/activation timestamps and actor ids plus `authorizedByFullName` / `activatedByFullName` when this enrollment is nominated (activation) or has an **outstanding** `status: authorized` assignment authorization (otherwise each field null; revoked unconsumed authorizations are omitted; consumed authorization linked to the active nomination still surfaces). **Counter-role callers** deliberately receive authorizer/activator user ids and display names here (approved This counter mockup). |
-| `POST /terminals/enrollments/:enrollmentId/revoke` | `tenant.management` | `{ reason }` (trimmed) → 204; closes its staff sessions and withdraws any outstanding offline-counter assignment authorization targeting the key (`status: revoked`, "Target key revoked"; retiring the computer does the same through it). The first revoke raises the `device_lost` counter alert, naming how long an offline grant it holds still runs; a resend is a no-op |
+| `POST /terminals/enrollments/:enrollmentId/revoke` | `tenant.management` | `{ reason }` (trimmed) → 204; closes its staff sessions and withdraws any outstanding offline-counter assignment authorization targeting the key (`status: revoked`, "Target key revoked"; retiring the computer does the same through it). The first revoke raises the `device_lost` counter alert, naming how long an offline grant it holds still runs, written in the revoke's own transaction behind a savepoint (it can't be lost to a crash, and a failed alert never fails the revoke); a resend is a no-op |
 | `GET /terminals/desktop-release` | any signed-in user | `DesktopReleaseView`: the PharmaCeylon POS installer P7 publishes, from `DESKTOP_RELEASE_*` server configuration (`.env.example`). `release` is null until a valid version and https download link are set; an invalid optional field is dropped and logged |
 | `POST /terminals/devices/:terminalId/retire` | `tenant.management` | `{ reason }` → 204; frees the counter for a replacement. Revokes its keys the same way (closing sessions, withdrawing a waiting offline-counter authorization) but raises no `device_lost` alert: retiring is a planned removal, not a lost device |
 | `GET /terminals/enrollment-codes` | `tenant.management` | `TerminalEnrollmentCodeView[]` (newest 50; never the codes) |
@@ -895,12 +896,23 @@ the single-person wait the route exists to remove, at a counter run by two cashi
 `PIN_SET_AT_COUNTER` at a branch live on PharmaCeylon POS (outside a fallback), because there the
 PIN is set at the counter (D-W5). A wrong password there is 403 `PASSWORD_INCORRECT`.
 
-**Unsigned prescription recording (decided 2026-11-03).** The unsigned `POST /prescriptions`
-checks no SLMC registration, so at a branch live on PharmaCeylon POS (outside a fallback) it is
-refused with 403 `PRESCRIPTION_AT_COUNTER`, whoever calls it: there prescriptions are recorded at a
-counter through the signed command, which does check. During an owner's fallback the web POS is
-what the branch is using, so the route works there, and at branches not live yet, as before. Both
-are unchecked until the web can carry clinical evidence (W5).
+**Prescription recording on the web (decided 2026-11-03, checked since #295, decided
+2026-12-03).** At a branch live on PharmaCeylon POS (outside a fallback) the browser
+`POST /prescriptions` is refused with 403 `PRESCRIPTION_AT_COUNTER`, whoever calls it: there
+prescriptions are recorded at a counter through the signed command. Before go-live and during an
+owner's fallback it records, with the same clinical check as the counter and as web checkout: the
+person recording holds a current SLMC registration at the branch, or a registered pharmacist
+co-signs with their till PIN in the body (`pharmacistApproval: { approverUserId, pin }`, the PIN
+checked for `prescriptions.create` before the transaction and never stored or audited). The
+registration is checked on the recording's transaction, share-locked until it commits, and kept
+with the prescription as `checkedBy`. Without one the route refuses with 403
+`RECORDER_NOT_QUALIFIED` (ask for a co-sign) or `APPROVER_NOT_QUALIFIED` (the co-signer has
+none). `GET /prescriptions/cosigners` (`prescriptions.create`) lists who may co-sign: people with
+`prescriptions.create` at the branch and a current registration. A live branch is refused before
+any PIN is tried, so a co-sign sent there costs the pharmacist no attempt. **Upgrading:** nothing is
+backfilled; prescriptions recorded on the web before #295 keep `checkedBy: null` and read "Not
+checked". A branch not live yet needs at least one pharmacist with a current registration
+(`POST /admin/pharmacist-registrations`) before staff without one can record prescriptions there.
 
 ## Till shifts (P2b #103)
 
@@ -1501,7 +1513,7 @@ Two refusals from receiving carry a machine-readable `code` so a client can ask 
 | `POST /purchasing/invoices` | `purchasing.invoice` | The supplier's invoice: `invoiceNumber`, `invoiceDate`, optional `dueDate` (else supplier terms), `receiptIds[]`, `lines[]` (`productId` or `description`, `qty`, `unitCost`), optional `taxAmount`, `shippingAmount`. Voids the placeholders of the linked deliveries and moves their allocations across. **409** if this supplier's number is already recorded. |
 | `POST /purchasing/invoices/:id/void` | `purchasing.invoice` | `{ reason }`. Refused while payments or debit notes are set against it. |
 | `GET /purchasing/payments` | `purchasing.invoice` or `suppliers.pay` | Query `supplierId`, `from`, `to`. |
-| `POST /purchasing/payments` | `suppliers.pay` | `supplierId`, `paidOn`, `amount`, `method` (`bank_transfer`, `cheque`, `cash`, `card`, `other`), optional `reference`, `notes`, `allocations[]`. Without allocations the amount settles the oldest due first; either way the whole amount must land on open invoices (**400** "more than is owed"). Accepts `Idempotency-Key` (scope `supplier_payment`). Branch **cash** on a live counter branch is refused on the browser (`TERMINAL_REQUIRED`); record it through **supplier cash payouts** below or a signed execute at the counter. |
+| `POST /purchasing/payments` | `suppliers.pay` | `supplierId`, `paidOn`, `amount`, `method` (`bank_transfer`, `cheque`, `cash`, `card`, `other`), optional `reference`, `notes`, `allocations[]`. Without allocations the amount settles the oldest due first; either way the whole amount must land on open invoices (**400** "more than is owed"). Accepts `Idempotency-Key` (scope `supplier_payment`). At a branch live on PharmaCeylon POS, outside an owner's fallback, this route records nothing (#294), checked inside the recording transaction: **cash** and **other** are refused with `TERMINAL_REQUIRED` (prepare and approve a **supplier cash payout** below; the counter pays it from the drawer), and **bank transfer, cheque and card** with `PAYMENT_EVIDENCE_REQUIRED` (record them through `POST /purchasing/payments/evidenced` with the document). A retry with the `Idempotency-Key` of a payment recorded before go-live still replays it. Before go-live and during a fallback it works as before. |
 | `POST /purchasing/cash-payouts` | `suppliers.pay` | Prepare a **cash** supplier payout for this branch: `supplierId`, `paidOn`, `amount`, optional `reference`, `notes`, `allocations[]`, `purchaseOrderId`. Validates allocations against open invoices without writing money. One open payout per supplier per branch (**409** if another is waiting). Self-approves when the preparer may self-approve on `suppliers.pay`. |
 | `POST /purchasing/cash-payouts/:id/approve` | `suppliers.pay` | Management approval body pins `supplier_cash_payout.execute` (same shape as other approval reviews). |
 | `POST /purchasing/cash-payouts/:id/cancel` | `suppliers.pay` | Requester or payer cancels while `prepared`/`approved`. |
@@ -1513,7 +1525,7 @@ Two refusals from receiving carry a machine-readable `code` so a client can ask 
 | `POST /purchasing/debit-notes/:id/apply` | `suppliers.pay` | Optional `allocations[]`; otherwise the oldest open invoices first. A remainder stays open. |
 | `POST /purchasing/debit-notes/:id/void` | `purchasing.invoice` | Refused once any of it has been applied. |
 
-`POST /suppliers/invoices/:id/payments` (the supplier page) now records a ledger payment too, so it appears in the payment history and can be voided. Invoice numbers are unique **per supplier**.
+`POST /suppliers/invoices/:id/payments` (the supplier page) now records a ledger payment too, so it appears in the payment history and can be voided. It records method `other`, so at a live branch (the invoice's) it is refused with `TERMINAL_REQUIRED` like the route above (#294); an older invoice with no branch is refused while any of the tenant's branches is live. The web also treats a rollout it couldn't read ("unknown") as live; the API always reads the stored state, so it has no unknown. Invoice numbers are unique **per supplier**.
 
 Delivery lines report `orderedUnitCost` beside `unitCost` and a `variancePercent`, so what the price did between agreeing and being billed is answerable later without reading the order back.
 
@@ -1544,7 +1556,8 @@ Two read paths per entity, deliberately different, because a counter picker and 
 | `PATCH /customers/:id` | Partial update; `customers.manage`. |
 | `GET /prescriptions?q=` | POS picker, branch-scoped, capped at 50. |
 | `GET /prescriptions/register` | Prescriptions page. `q`, `validity` (`all`/`valid`/`expired`), `page`, `pageSize`. Each row carries `_count.sales` and `dispensings`, both counting only this branch's sales that are not voided: the latest five dispensed against it, newest first, as `{ saleId, invoiceNo, status, dispensedAt, dispensedBy: { id, fullName, slmcNumber } \| null }` (`slmcNumber` null when no registration was checked; W5 #67). |
-| `POST /prescriptions` | Record one presented at the counter; `prescriptions.create`. Classified `clinical`. Also a signed terminal command, which additionally needs the session's pharmacist to hold a current SLMC registration (see "Signed terminal commands"); the desktop uses only that. Unsigned, it is refused with 403 `PRESCRIPTION_AT_COUNTER` at a branch live on PharmaCeylon POS outside a fallback ("Unsigned prescription recording"). Both paths write a `prescription.recorded` audit. A number already used at the branch is 400. |
+| `GET /prescriptions/cosigners` | Who may co-sign a prescription recorded on the web: `prescriptions.create` at the branch and a current SLMC registration (#295). Same shape as `GET /sales/pos/approvers`; `prescriptions.create`. |
+| `POST /prescriptions` | Record one presented at the counter; `prescriptions.create`. Classified `clinical`. Also a signed terminal command, which additionally needs the session's pharmacist to hold a current SLMC registration (see "Signed terminal commands"); the desktop uses only that. From the browser, it is refused with 403 `PRESCRIPTION_AT_COUNTER` at a branch live on PharmaCeylon POS outside a fallback, and elsewhere needs the recorder's own current SLMC registration or a registered pharmacist's PIN co-sign (`pharmacistApproval`; 403 `RECORDER_NOT_QUALIFIED` / `APPROVER_NOT_QUALIFIED`), see "Prescription recording on the web". Both paths write a `prescription.recorded` audit. A number already used at the branch is 400. |
 
 **Semantics**
 
@@ -1554,15 +1567,92 @@ Two read paths per entity, deliberately different, because a counter picker and 
   `GET /prescriptions/register`, `GET /prescriptions/:id`, the `POST /prescriptions` response and
   the profile's prescription history carries `recordedBy: { id, fullName }` (who typed it in) and
   `checkedBy: { id, fullName, slmcNumber } | null`: the pharmacist whose SLMC registration the
-  signed counter command relied on (the PIN co-signer, or the registered pharmacist recording it
-  alone) and that registration's number. `checkedBy` is `null` for a prescription recorded through
-  the unsigned browser route, which checks no registration. It is stored with the prescription at
+  signed counter command or the browser route relied on (the PIN co-signer, or the registered
+  pharmacist recording it alone) and that registration's number. `checkedBy` is `null` only for a
+  prescription recorded on the web before #295, when that route checked no registration. It is stored with the prescription at
   record time (`prescription.checked_by` / `checked_registration_id`, pinned to each other by a
   composite foreign key), and prescriptions recorded at a counter before it existed were filled
   from their `prescription.recorded` audit provenance.
 - `validity=valid` includes prescriptions with `validUntil: null`, which never lapse. The cutoff is midnight UTC, so one expiring today still reads as valid.
 - Deactivating a customer (`isActive: false`) hides them from the counter picker and keeps all history; there is no delete.
 - `customers.manage` is separate from `customers.create` so counter staff can register a walk-in without being able to rewrite an existing profile. Defaults to owner, manager and pharmacist.
+
+## Dashboard / Daily work
+
+`GET /dashboard/work` is a read-only projection of real pending work at a branch. Each item is a
+`DailyWorkItem` from `@pharmaceylon/shared` (`kind`, `where: "web" | "counter"`, `category`,
+`approval`, `blocked`, `overdue`, deep links, optional `counterExecution`). Sources enforce their
+own permissions in the service; the route carries no extra `@RequirePermission`. **`x-branch-id` is
+required** (missing header → **400** `x-branch-id header is required`) and selects the active
+branch snapshot (`timezone`, `branchName`, `counterLive`).
+
+Query: `filter` (`all` | `mine` | `approvals` | `overdue` | `counter` | `blocked`, default `all`),
+optional `kind` (shared `DAILY_WORK_KINDS`), `category` (`purchasing` | `transfers` | `returns` |
+`stocktakes` | `counter` | `inventory`), `q` (≤100 chars; reference and detail only), `page` (1–10000,
+default 1), `pageSize` (1–100, default **6**). Module pending lists narrow the same projection — see
+Sales lifecycle for refund and sales-recovery kinds. Sales-recovery kinds
+(`sale_incident.review`, `payment_recovery.review`, `collected_money.review`) are included only
+when the caller has **`tenant.management`** on that branch; `payment_recovery.review` is capped at
+**500** held attempts per branch in the work SQL (same cap as `GET /sales/payment-recovery`).
+
+**Filter facets and `counts`.** Facets are computed on the same snapshot as `items` before paging.
+`counts.all` counts every row in scope; **`counts.blocked`** counts rows the caller cannot approve
+because they raised the document and self-approval is off; **`counts.approvals`** counts rows where
+`approval` is true **and** the row is **not** `blocked` (blocked approval rows stay in `all` and
+`blocked`, not in `approvals`). Other keys: `mine`, `overdue`, `counter` (`where = counter`).
+`filter=blocked` returns only blocked rows.
+
+**Cross-branch overview (W11 #145 phase 2, PR #290,
+[merge commit `3afd1aad`](https://github.com/ShafeekSaleem/PharmaCeylon/commit/3afd1aad1216c799484f52bb8895057354b287fe)).**
+`GET /dashboard/work?scope=branches` merges owner/manager-visible work across branches. Only
+`scope=branches` is accepted; any other `scope` value → **400**. Optional `branchIds`:
+comma-separated UUID v4 values (repeated ids in the list are accepted), at most
+**`DAILY_WORK_SCOPE_BRANCH_IDS_MAX` (50)** from `@pharmaceylon/shared`; malformed UUIDs or more than
+50 ids → **400**. Ids outside the tenant or branches the user has no role on are **ignored** (not an
+error). Omitted `branchIds` means every branch the user may access. **`x-branch-id` is still
+required** — it supplies the response's active-branch `timezone`, `branchName` and `counterLive`, not
+the merge scope. Only **`isActive: true`** tenant branches are considered.
+
+| Eligibility | **403** when |
+| --- | --- |
+| Owner | Never for role alone; still needs **≥ 2 distinct** branches where the user holds **owner or manager** on at least one role row (overview-eligible). |
+| Manager | Fewer than **2 distinct** branches with a **manager** assignment (duplicate manager rows on one branch do not count as two). |
+| Any | Fewer than **two** distinct overview-eligible branches overall. |
+
+Users whose roles are **only** pharmacist, cashier, inventory_clerk, or custom (no owner/manager row
+on **≥ 2** overview-eligible branches) receive **403** — they use single-branch Daily work instead.
+
+**Merge vs `notIncluded`.** Assignments are grouped **per branch**. If the user has **any** owner or
+manager `UserBranchRole` on a branch, that branch is merged (per-branch snapshot, summary row, and
+counts). Otherwise the branch appears **once** in `notIncluded[]`: `{ branchId, branchName, role,
+reason }` with a stable role label (sorted built-in names, or `custom`; multiple low roles collapse
+to one label, e.g. `cashier, pharmacist`). A branch never appears in both `branches[]` and
+`notIncluded`. **`notIncluded` is not narrowed by `branchIds`** — it lists every low-role branch the
+user can see in the tenant.
+
+**Response (`scope=branches`).** Extends `DailyWorkResponse` with `scope: "branches"`,
+`branches[]`, `notIncluded[]`, and top-level **`truncated`** (always present, `false` when nothing
+was capped). Merged `items[]` carry **`branchId`** and **`branchName`**. **`total`** is the count of
+merged rows **after** the active `filter` and **before** paging (`page` / `pageSize` slice the sorted
+list). Top-level `counts` and `categories` sum successful branch snapshots. Each **`branches[]`** row:
+`branchId`, `branchName`, `timezone`, `counterLive`, `counts`, `earliestDueAt`, `asOf`,
+`status: "ok" | "error"`, and per-branch `truncated` (`false` when not capped).
+
+**`truncated` vs load errors.** Each branch snapshot loads up to **`DEFAULT_DAILY_WORK_SNAPSHOT_CAP`
+(10,000)** rows on the **unfiltered** branch snapshot (`filter=all`) **before** the overview applies
+the request `filter`. Top-level and per-branch `truncated` become `true` when that cap leaves fewer
+rows loaded than the scope's counts for the active filter — then **`total` can be a lower bound** vs
+`counts[filter]`. A branch with **`status: "error"`** (snapshot load failed) is logged server-side
+(`tenantId`, `branchId`, error name and stack), **never returned** to clients, omitted from merged
+`items` and merged totals, and is **not** truncation. Failed rows still appear in `branches[]` with
+empty counts, **`earliestDueAt: null`**, and **`timezone: null`** when the branch row could not be
+loaded.
+
+**Sort.** Cross-branch `items` use the shared merge ordering (same tie-breaks as single-branch
+`ORDER BY blocked ASC, overdue DESC, priority, (approval AND NOT blocked) DESC, mine DESC, due_at
+ASC, created_at, id`): **non-blocked first, blocked last**, then **overdue**, then `priority`, then
+approval rows the caller may act on, then `mine`, `dueAt`, `createdAt`, `id`. The overview is
+**read-only** — it deep-links into module screens; it never approves, posts, or executes.
 
 ## Global search
 

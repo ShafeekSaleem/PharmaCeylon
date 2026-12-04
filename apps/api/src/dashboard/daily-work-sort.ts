@@ -2,7 +2,7 @@ import type { DailyWorkItem } from "@pharmaceylon/shared";
 
 /** Same ordering as `daily-work.service.ts` (`ORDER BY` in the work query). */
 export function compareDailyWorkItems(a: DailyWorkItem, b: DailyWorkItem): number {
-  if (a.blocked !== b.blocked) return a.blocked ? -1 : 1;
+  if (a.blocked !== b.blocked) return a.blocked ? 1 : -1;
   if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
   if (a.priority !== b.priority) return a.priority - b.priority;
   const aDecision = a.approval && !a.blocked;

@@ -10,6 +10,7 @@ import { AuditService, type AuditInput } from "../../src/audit/audit.service";
 import { CounterWorkService } from "../../src/terminal-commands/counter-work.service";
 import { SupplierCashPayoutService } from "../../src/purchasing/ledger/supplier-cash-payout.service";
 import { SupplierLedgerService } from "../../src/purchasing/ledger/supplier-ledger.service";
+import { SuppliersService } from "../../src/suppliers/suppliers.service";
 import { createTenantAwarePrismaProxy } from "../../src/prisma/tenant-aware-prisma.proxy";
 import { AccessService } from "../../src/security/access.service";
 import type { RequestUser } from "../../src/security/interfaces/authenticated-request.interface";
@@ -502,21 +503,101 @@ describe("supplier cash payout contract (#174)", () => {
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   });
 
-  it("refuses browser cash supplier payments on a live counter branch", async () => {
-    await invoice("20.00");
-    await prisma.branch.update({
-      where: { id: fx.mainBranchId },
-      data: { desktopPosRollout: DesktopPosRollout.live, desktopPosLiveAt: new Date() },
+  describe("legacy payment routes at a live branch (#294)", () => {
+    const goLive = (fallback = false) =>
+      prisma.branch.update({
+        where: { id: fx.mainBranchId },
+        data: {
+          desktopPosRollout: DesktopPosRollout.live,
+          desktopPosLiveAt: new Date(),
+          posFallbackStartedAt: fallback ? new Date() : null,
+          posFallbackEndsAt: fallback ? new Date(Date.now() + 3_600_000) : null,
+        },
+      });
+    afterEach(() =>
+      prisma.branch.update({
+        where: { id: fx.mainBranchId },
+        data: {
+          desktopPosRollout: DesktopPosRollout.not_live,
+          desktopPosLiveAt: null,
+          posFallbackStartedAt: null,
+          posFallbackEndsAt: null,
+        },
+      }),
+    );
+    const pay = (method: string, amount = "20.00", key?: string) =>
+      ledger.recordPayment(
+        fx.tenantId,
+        branch(),
+        fx.managerId,
+        { supplierId: fx.supplierId, paidOn: today(), amount, method } as never,
+        key,
+      );
+    const payments = () => prisma.supplierPayment.count({ where: { tenantId: fx.tenantId } });
+
+    it("sends cash and other to the counter, and bank, cheque and card to the evidenced route", async () => {
+      await invoice("20.00");
+      await goLive();
+      const before = await payments();
+      for (const method of ["cash", "other"])
+        await expect(pay(method)).rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      for (const method of ["bank_transfer", "cheque", "card"])
+        await expect(pay(method)).rejects.toMatchObject({ response: { code: "PAYMENT_EVIDENCE_REQUIRED" } });
+      expect(await payments()).toBe(before);
     });
-    await expect(ledger.recordPayment(fx.tenantId, branch(), fx.managerId, {
-      supplierId: fx.supplierId,
-      paidOn: today(),
-      amount: "20.00",
-      method: "cash",
-    })).rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
-    await prisma.branch.update({
-      where: { id: fx.mainBranchId },
-      data: { desktopPosRollout: DesktopPosRollout.not_live, desktopPosLiveAt: null },
+
+    it("refuses the supplier page's invoice payment at a live branch", async () => {
+      const invoiceId = await invoice("20.00");
+      await goLive();
+      const before = await payments();
+      await expect(
+        new SuppliersService(proxy as never, audit).recordPayment(fx.tenantId, fx.managerId, invoiceId, {
+          amount: 20,
+        } as never),
+      ).rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      expect(await payments()).toBe(before);
+    });
+
+    it("records the supplier page's invoice payment before go-live and during a fallback (review on #298)", async () => {
+      const suppliers = new SuppliersService(proxy as never, audit);
+      const first = await invoice("20.00");
+      await suppliers.recordPayment(fx.tenantId, fx.managerId, first, { amount: 20 } as never);
+      const second = await invoice("20.00");
+      await goLive(true);
+      await suppliers.recordPayment(fx.tenantId, fx.managerId, second, { amount: 20 } as never);
+      const paid = await prisma.supplierInvoice.findMany({ where: { id: { in: [first, second] } } });
+      expect(paid.map((i) => i.status)).toEqual(["paid", "paid"]);
+    });
+
+    it("refuses an invoice with no branch while any of the tenant's branches is live (review on #298)", async () => {
+      const invoiceId = await invoice("20.00");
+      await prisma.supplierInvoice.update({ where: { id: invoiceId }, data: { branchId: null } });
+      const suppliers = new SuppliersService(proxy as never, audit);
+      await goLive();
+      const before = await payments();
+      await expect(
+        suppliers.recordPayment(fx.tenantId, fx.managerId, invoiceId, { amount: 20 } as never),
+      ).rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      expect(await payments()).toBe(before);
+      await goLive(true);
+      await expect(
+        suppliers.recordPayment(fx.tenantId, fx.managerId, invoiceId, { amount: 20 } as never),
+      ).resolves.toBeTruthy();
+    });
+
+    it("still records on the legacy route before go-live and during an owner's fallback", async () => {
+      await invoice("40.00");
+      await expect(pay("bank_transfer")).resolves.toMatchObject({ method: "bank_transfer" });
+      await goLive(true);
+      await expect(pay("cash")).resolves.toMatchObject({ method: "cash" });
+    });
+
+    it("replays a payment recorded before go-live instead of refusing its retry", async () => {
+      await invoice("20.00");
+      const key = `legacy-${randomUUID()}`;
+      const first = await pay("cheque", "20.00", key);
+      await goLive();
+      await expect(pay("cheque", "20.00", key)).resolves.toMatchObject({ id: first.id });
     });
   });
 });

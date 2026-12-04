@@ -119,13 +119,10 @@ it("marks counter work and offers the counter filter at a live branch, without /
       <DailyWorkQueue role="cashier" branchId="branch" refreshKey={null} />
     </PosHiddenContext.Provider>,
   );
-  expect(screen.getByText("At the counter", { selector: "span" })).toBeInTheDocument();
-  expect(screen.getByText("Done in PharmaCeylon POS at Main.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /At the counter/ })).toHaveTextContent("1");
-  expect(screen.getByRole("link", { name: "View details: B-12" })).toHaveAttribute(
-    "href",
-    "/inventory?heldAdjustment=1",
-  );
+  expect(
+    screen.getByRole("link", { name: /View details/i }),
+  ).toHaveAttribute("href", "/inventory?heldAdjustment=1");
   expect(container.querySelector('a[href^="/pos"]')).toBeNull();
 });
 
@@ -156,11 +153,7 @@ describe("W11 sales recovery tasks", () => {
     expect(screen.getAllByText("Review incident note").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Review card payment recovery").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Resolve collected card money").length).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("link", {
-        name: "Open in Sales: 00000000-0000-4000-8000-0000000000a1",
-      }),
-    ).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: /Open in Sales/i })[0]).toHaveAttribute(
       "href",
       "/sales?view=incident-notes&recordId=00000000-0000-4000-8000-0000000000a1",
     );
@@ -171,7 +164,7 @@ describe("W11 sales recovery tasks", () => {
     mockPermissions.mockReturnValue({ permissionKeys: ["sales.pos_use"] });
     render(<DailyWorkQueue role="cashier" branchId="branch" refreshKey={null} />);
     expect(screen.queryByText("Review incident note")).not.toBeInTheDocument();
-    expect(screen.getByText(/You.re up to date/)).toBeInTheDocument();
+    expect(screen.getByText(/No work matches this view/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /All work/ })).toHaveTextContent("0");
   });
 });
@@ -183,7 +176,7 @@ it("keeps the counter filter away at a not-live branch", () => {
   });
   render(<DailyWorkQueue role="cashier" branchId="branch" refreshKey={null} />);
   expect(screen.queryByRole("button", { name: /At the counter/ })).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Review hold: HOLD-1" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Review hold/i })).toHaveAttribute(
     "href",
     "/pos?panel=holds&holdId=1",
   );

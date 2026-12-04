@@ -1,8 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { NotificationSeverity } from "@prisma/client";
+import { NotificationSeverity, Prisma } from "@prisma/client";
 import { formatDisplayDateTime } from "@pharmaceylon/shared";
 import { NotificationsService } from "../notifications/notifications.service";
-import { PrismaService } from "../prisma/prisma.service";
 import { offlineAuthorityCutoff } from "./grant-cutoff";
 import { branchTimeZone } from "./journal/branch-time-zone";
 
@@ -16,13 +15,16 @@ import { branchTimeZone } from "./journal/branch-time-zone";
 export class LostDeviceAlerts {
   private readonly logger = new Logger(LostDeviceAlerts.name);
 
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly notifications: NotificationsService,
-  ) {}
+  constructor(private readonly notifications: NotificationsService) {}
 
-  /** Sent after the revocation has committed; a failure to notify never undoes it. */
+  /**
+   * Written in the revocation's own transaction, so the alert can't be lost to a crash between
+   * commit and notify: notifications are rows in the same database, and they commit with the
+   * revocation or not at all. It runs behind a savepoint, so a failure here rolls back only the
+   * alert and is logged; it never stops a device being reported lost.
+   */
   async reported(
+    tx: Prisma.TransactionClient,
     tenantId: string,
     branchId: string,
     enrollmentId: string,
@@ -30,34 +32,33 @@ export class LostDeviceAlerts {
     actorUserId: string,
     now: Date = new Date(),
   ): Promise<void> {
+    await tx.$executeRaw`SAVEPOINT lost_device_alert`;
     try {
-      const facts = await this.prisma.$transaction(async (tx) => {
-        const enrollment = await tx.terminalEnrollment.findFirst({
-          where: { tenantId, branchId, id: enrollmentId },
-          select: {
-            terminal: {
-              select: {
-                id: true,
-                label: true,
-                counter: { select: { label: true } },
-              },
+      const enrollment = await tx.terminalEnrollment.findFirst({
+        where: { tenantId, branchId, id: enrollmentId },
+        select: {
+          terminal: {
+            select: {
+              id: true,
+              label: true,
+              counter: { select: { label: true } },
             },
           },
-        });
-        // D11's own reading of what the server issued to this key.
-        const { lastGrantExpiresAt } = await offlineAuthorityCutoff(tx, {
-          tenantId,
-          branchId,
-          enrollmentId,
-        });
-        return {
-          computer: enrollment?.terminal.label ?? "A computer",
-          counter: enrollment?.terminal.counter?.label ?? null,
-          terminalId: enrollment?.terminal.id ?? null,
-          expiresAt: lastGrantExpiresAt,
-          timeZone: await branchTimeZone(tx, tenantId, branchId),
-        };
+        },
       });
+      // D11's own reading of what the server issued to this key.
+      const { lastGrantExpiresAt } = await offlineAuthorityCutoff(tx, {
+        tenantId,
+        branchId,
+        enrollmentId,
+      });
+      const facts = {
+        computer: enrollment?.terminal.label ?? "A computer",
+        counter: enrollment?.terminal.counter?.label ?? null,
+        terminalId: enrollment?.terminal.id ?? null,
+        expiresAt: lastGrantExpiresAt,
+        timeZone: await branchTimeZone(tx, tenantId, branchId),
+      };
       const where = facts.counter
         ? `${facts.counter} (${facts.computer})`
         : facts.computer;
@@ -79,8 +80,11 @@ export class LostDeviceAlerts {
           entityId: facts.terminalId ?? enrollmentId,
         },
         actorUserId,
+        tx,
       );
+      await tx.$executeRaw`RELEASE SAVEPOINT lost_device_alert`;
     } catch (error) {
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT lost_device_alert`;
       this.logger.error(
         `Couldn't send the lost-device alert for enrollment ${enrollmentId}`,
         error instanceof Error ? error.stack : String(error),

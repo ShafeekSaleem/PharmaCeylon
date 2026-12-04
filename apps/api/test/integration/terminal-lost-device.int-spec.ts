@@ -1,3 +1,4 @@
+import { NotificationsService } from "../../src/notifications/notifications.service";
 import { AttendanceProofsService } from "../../src/terminals/attendance-proofs.service";
 import { LostDeviceAlerts } from "../../src/terminals/lost-device-alerts.service";
 import { TerminalEnrollmentService } from "../../src/terminals/terminal-enrollment.service";
@@ -27,7 +28,7 @@ const enrollments = new TerminalEnrollmentService(
   trust,
   new AttendanceProofsService(prisma as never, access),
   audit,
-  new LostDeviceAlerts(prisma as never, notifications as never),
+  new LostDeviceAlerts(notifications as never),
 );
 
 beforeEach(() => notifications.notifyCounterAlert.mockClear());
@@ -167,5 +168,100 @@ describe("reporting a counter lost (W6 #68)", () => {
     expect(after.terminal!.revokedKey!.revokedAt).toBeLessThanOrEqual(
       Date.now(),
     );
+  });
+});
+
+describe("the lost-device alert commits with the revocation (W6 #68 follow-up)", () => {
+  const real = new NotificationsService(
+    prisma as never,
+    {} as never,
+    {} as never,
+  );
+  const withAlerts = (alerts: LostDeviceAlerts) =>
+    new TerminalEnrollmentService(
+      prisma as never,
+      access,
+      trust,
+      new AttendanceProofsService(prisma as never, access),
+      audit,
+      alerts,
+    );
+  const alertRows = (tenantId: string, terminalId: string) =>
+    prisma.notification.count({
+      where: {
+        tenantId,
+        entityType: "counter_alert.device_lost",
+        entityId: terminalId,
+      },
+    });
+
+  it("writes the branch's alert rows in the same transaction as the revoke", async () => {
+    const c = await counter();
+    await withAlerts(new LostDeviceAlerts(real)).revokeEnrollment(
+      c.owner,
+      c.fx.mainBranchId,
+      c.identity.enrollmentId,
+      "Stolen",
+    );
+    const rows = await prisma.notification.findMany({
+      where: {
+        tenantId: c.fx.tenantId,
+        entityType: "counter_alert.device_lost",
+        entityId: c.identity.terminalId,
+      },
+      select: { recipientUserId: true, title: true },
+    });
+    expect(rows.length).toBeGreaterThan(0);
+    // The person who reported it isn't told what they just did.
+    expect(rows.some((r) => r.recipientUserId === c.owner.userId)).toBe(false);
+    expect(rows[0]!.title).toBe("Key revoked on Front (PC) (reported lost)");
+  });
+
+  it("keeps the revoke when the alert fails inside the transaction, and writes no alert", async () => {
+    const c = await counter();
+    // A real database error inside the transaction: without the savepoint, Postgres would
+    // abort the whole transaction and the revoke would be lost with it.
+    const failing = {
+      notifyCounterAlert: async (
+        _t: string,
+        _b: string,
+        _type: string,
+        _input: unknown,
+        _exclude: string,
+        tx: { $executeRaw: (s: TemplateStringsArray) => Promise<number> },
+      ) => {
+        await real.notifyCounterAlert(
+          c.fx.tenantId,
+          c.fx.mainBranchId,
+          "device_lost",
+          { title: "partial" },
+          undefined,
+          tx as never,
+        );
+        await tx.$executeRaw`SELECT 1 / 0`;
+        return 0;
+      },
+    };
+    await withAlerts(new LostDeviceAlerts(failing as never)).revokeEnrollment(
+      c.owner,
+      c.fx.mainBranchId,
+      c.identity.enrollmentId,
+      "Stolen",
+    );
+    const key = await prisma.terminalEnrollment.findFirstOrThrow({
+      where: { tenantId: c.fx.tenantId, id: c.identity.enrollmentId },
+    });
+    expect(key.revokedAt).not.toBeNull();
+    expect(key.revocationReason).toBe("Stolen");
+    // The rows the alert wrote before failing went with its savepoint.
+    expect(
+      await prisma.notification.count({
+        where: {
+          tenantId: c.fx.tenantId,
+          entityType: "counter_alert.device_lost",
+        },
+      }),
+    ).toBe(0);
+    expect(await alertRows(c.fx.tenantId, c.identity.terminalId)).toBe(0);
   });
 });

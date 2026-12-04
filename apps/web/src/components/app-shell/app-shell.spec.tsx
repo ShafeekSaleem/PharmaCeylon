@@ -539,6 +539,46 @@ describe("#205 web shell: one title, one scope control, quiet sidebar", () => {
     expect(within(nav).getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
   });
 
+  it("adds My branches for eligible multi-branch owners only", async () => {
+    const { fetchTenantBranches } = await import("@/lib/auth-client");
+    jest.mocked(fetchTenantBranches).mockResolvedValue([
+      {
+        id: "b-1",
+        code: "CMB",
+        name: "Colombo",
+        city: null,
+        timezone: "Asia/Colombo",
+      },
+      {
+        id: "b-2",
+        code: "KDY",
+        name: "Kandy",
+        city: null,
+        timezone: "Asia/Colombo",
+      },
+    ]);
+    mockRoles = [
+      { branchId: "b-1", role: "owner" },
+      { branchId: "b-2", role: "owner" },
+    ];
+    await renderShell();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Branch: Colombo. Switch branch" }),
+    );
+    expect(screen.getByRole("button", { name: "My branches" })).toBeInTheDocument();
+    expect(screen.getByText("Overview · read only")).toBeInTheDocument();
+  });
+
+  it("leaves the branch menu unchanged for non-eligible roles", async () => {
+    await renderShell();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Branch: Colombo. Switch branch" }),
+    );
+    expect(screen.queryByRole("button", { name: "My branches" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Overview · read only")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Colombo" })).toBeInTheDocument();
+  });
+
   it("names the page the same in the title and as a parent", () => {
     expect(buildBreadcrumbs("/settings/appearance")).toEqual([
       { label: "Settings", href: "/settings" },

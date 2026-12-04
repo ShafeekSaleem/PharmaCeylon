@@ -1,3 +1,4 @@
+import { ForbiddenException } from "@nestjs/common";
 import { PrescriptionsService } from "./prescriptions.service";
 
 describe("PrescriptionsService.list", () => {
@@ -85,7 +86,7 @@ describe("PrescriptionsService.list", () => {
   });
 });
 
-describe("PrescriptionsService.create (the unsigned browser route)", () => {
+describe("PrescriptionsService.create (the browser route)", () => {
   const dto = { patientName: "Nimal Perera", doctorName: "Silva", issuedOn: "2026-11-02" };
   const rollout = (desktopPosRollout: "not_live" | "live", fallbackEndsAt: Date | null = null) => ({
     desktopPosRollout,
@@ -93,14 +94,27 @@ describe("PrescriptionsService.create (the unsigned browser route)", () => {
     posFallbackStartedAt: fallbackEndsAt ? new Date() : null,
     posFallbackEndsAt: fallbackEndsAt,
   });
+  const evidence = { registrationId: "reg-1", slmcNumber: "PH/1" };
   let tx: { branch: { findFirst: jest.Mock } };
+  let approvals: { verifyApproverPin: jest.Mock; listApprovers: jest.Mock };
+  let registrations: { assertQualified: jest.Mock };
   let service: PrescriptionsService;
   let core: jest.SpyInstance;
 
   beforeEach(() => {
-    tx = { branch: { findFirst: jest.fn() } };
-    const prisma = { $transaction: jest.fn(async (run: (c: unknown) => unknown) => run(tx)) };
-    service = new PrescriptionsService(prisma as never, { log: jest.fn() } as never);
+    tx = { branch: { findFirst: jest.fn().mockResolvedValue(rollout("not_live")) } };
+    const prisma = { branch: tx.branch, $transaction: jest.fn(async (run: (c: unknown) => unknown) => run(tx)) };
+    approvals = {
+      verifyApproverPin: jest.fn().mockResolvedValue({ approverUserId: "ph-1", approverName: "Dilini" }),
+      listApprovers: jest.fn().mockResolvedValue([]),
+    };
+    registrations = { assertQualified: jest.fn().mockResolvedValue(evidence) };
+    service = new PrescriptionsService(
+      prisma as never,
+      { log: jest.fn() } as never,
+      approvals as never,
+      registrations as never,
+    );
     core = jest.spyOn(service, "createInTransaction").mockResolvedValue({ id: "rx-1" } as never);
   });
 
@@ -116,13 +130,26 @@ describe("PrescriptionsService.create (the unsigned browser route)", () => {
     expect(core).not.toHaveBeenCalled();
   });
 
-  it("still records before go-live and during an owner's fallback to the web POS", async () => {
-    tx.branch.findFirst.mockResolvedValue(rollout("not_live"));
+  it("refuses a live branch before trying a co-signer's PIN, so no attempt is used up", async () => {
+    tx.branch.findFirst.mockResolvedValue(rollout("live"));
+    await expect(
+      service.create("t1", "b1", "u1", { ...dto, pharmacistApproval: { approverUserId: "ph-1", pin: "0000" } }),
+    ).rejects.toMatchObject({ response: { code: "PRESCRIPTION_AT_COUNTER" } });
+    expect(approvals.verifyApproverPin).not.toHaveBeenCalled();
+  });
+
+  it("records before go-live and during a fallback, checked against the recorder's registration (#295)", async () => {
     await expect(service.create("t1", "b1", "u1", dto)).resolves.toEqual({ id: "rx-1" });
     tx.branch.findFirst.mockResolvedValue(rollout("live", new Date(Date.now() + 3_600_000)));
     await expect(service.create("t1", "b1", "u1", dto)).resolves.toEqual({ id: "rx-1" });
     expect(core).toHaveBeenCalledTimes(2);
-    expect(core).toHaveBeenCalledWith(tx, "t1", "b1", "u1", dto);
+    expect(registrations.assertQualified).toHaveBeenCalledWith(tx, { tenantId: "t1", branchId: "b1", userId: "u1" });
+    expect(core).toHaveBeenCalledWith(tx, "t1", "b1", "u1", dto, undefined, {
+      ...evidence,
+      pharmacistUserId: "u1",
+      via: "self",
+    });
+    expect(approvals.verifyApproverPin).not.toHaveBeenCalled();
   });
 
   it("refuses again once the fallback has ended", async () => {
@@ -130,6 +157,40 @@ describe("PrescriptionsService.create (the unsigned browser route)", () => {
     await expect(service.create("t1", "b1", "u1", dto)).rejects.toMatchObject({
       response: { code: "PRESCRIPTION_AT_COUNTER" },
     });
+  });
+
+  it("says the recorder needs a co-sign when they hold no registration", async () => {
+    registrations.assertQualified.mockRejectedValue(
+      new ForbiddenException({ code: "PHARMACIST_REQUIRED", message: "x" }),
+    );
+    await expect(service.create("t1", "b1", "u1", dto)).rejects.toMatchObject({
+      response: { code: "RECORDER_NOT_QUALIFIED" },
+    });
+    expect(core).not.toHaveBeenCalled();
+  });
+
+  it("checks a co-signer's PIN for prescriptions.create, then their registration, never the recorder's", async () => {
+    const pharmacistApproval = { approverUserId: "ph-1", pin: "1234" };
+    await service.create("t1", "b1", "u1", { ...dto, pharmacistApproval });
+    expect(approvals.verifyApproverPin).toHaveBeenCalledWith("t1", "b1", "ph-1", "1234", "u1", "prescriptions.create");
+    expect(registrations.assertQualified).toHaveBeenCalledWith(tx, { tenantId: "t1", branchId: "b1", userId: "ph-1" });
+    // The PIN never reaches the record or its audit.
+    expect(core).toHaveBeenCalledWith(tx, "t1", "b1", "u1", dto, undefined, {
+      ...evidence,
+      pharmacistUserId: "ph-1",
+      via: "co_sign",
+    });
+    registrations.assertQualified.mockRejectedValue(
+      new ForbiddenException({ code: "PHARMACIST_REQUIRED", message: "x" }),
+    );
+    await expect(service.create("t1", "b1", "u1", { ...dto, pharmacistApproval })).rejects.toMatchObject({
+      response: { code: "APPROVER_NOT_QUALIFIED", message: expect.stringContaining("Dilini") },
+    });
+  });
+
+  it("offers as co-signers only people with prescriptions.create here", async () => {
+    await service.cosigners("t1", "b1");
+    expect(approvals.listApprovers).toHaveBeenCalledWith("t1", "b1", "prescriptions.create");
   });
 });
 
