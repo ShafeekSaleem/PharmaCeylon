@@ -25,8 +25,11 @@ describe("DailyWorkAssignmentService", () => {
       $transaction: jest.fn((fn: (tx: unknown) => Promise<void>) =>
         fn({
           dailyWorkItemState: {
-            findUnique: jest.fn().mockResolvedValue(null),
-            create: jest.fn().mockResolvedValue(stateRow),
+            findUnique: jest
+              .fn()
+              .mockResolvedValueOnce(null)
+              .mockResolvedValue(stateRow),
+            createMany: jest.fn().mockResolvedValue({ count: 1 }),
             updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           },
         }),
@@ -77,7 +80,6 @@ describe("DailyWorkAssignmentService", () => {
   });
 
   it("maps insert races to 409 with the state row version", async () => {
-    const { Prisma: PrismaClient } = await import("@prisma/client");
     const raceState = {
       id: "race",
       version: 1,
@@ -99,26 +101,16 @@ describe("DailyWorkAssignmentService", () => {
       $transaction: jest.fn((fn: (tx: unknown) => Promise<void>) =>
         fn({
           dailyWorkItemState: {
-            findUnique: jest
-              .fn()
-              .mockResolvedValueOnce(null)
-              .mockResolvedValueOnce(raceState),
-            create: jest.fn().mockRejectedValue(
-              new PrismaClient.PrismaClientKnownRequestError("dup", {
-                code: "P2002",
-                clientVersion: "0",
-              }),
-            ),
+            findUnique: jest.fn().mockResolvedValue(null),
+            createMany: jest.fn().mockResolvedValue({ count: 0 }),
           },
+          $queryRaw: jest.fn().mockResolvedValue([raceState]),
           appUser: { findFirst: jest.fn().mockResolvedValue(null) },
           userBranchRole: { findFirst: jest.fn().mockResolvedValue(null) },
         }),
       ),
       userBranchRole: { findMany: jest.fn().mockResolvedValue([]) },
       appUser: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
-      dailyWorkItemState: {
-        findUnique: jest.fn().mockResolvedValue(raceState),
-      },
     };
     const assignment = new DailyWorkAssignmentService(prisma as never, access as never, work as never, {
       log: jest.fn(),

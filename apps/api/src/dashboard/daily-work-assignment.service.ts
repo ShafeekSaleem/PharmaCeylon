@@ -382,13 +382,6 @@ export class DailyWorkAssignmentService {
       });
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        const state = await this.loadState(this.prisma, user.tenantId, branchId, itemId);
-        throw await this.conflictFromState(this.prisma, user, branchId, item, state);
-      }
       throw error;
     }
   }
@@ -429,26 +422,55 @@ export class DailyWorkAssignmentService {
     if (expectedVersion !== 0) {
       throw await this.conflictFromState(tx, user, branchId, item, state);
     }
-    try {
-      return await tx.dailyWorkItemState.create({
-        data: {
+    const inserted = await tx.dailyWorkItemState.createMany({
+      data: [
+        {
+          version: 1,
+          ...(data as Prisma.DailyWorkItemStateCreateManyInput),
           tenantId,
           branchId,
           itemId,
-          version: 1,
-          ...data,
         },
-      });
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        const current = await this.loadState(tx, tenantId, branchId, itemId);
-        throw await this.conflictFromState(tx, user, branchId, item, current);
-      }
-      throw error;
+      ],
+      skipDuplicates: true,
+    });
+    if (inserted.count === 1) {
+      return (await this.loadState(tx, tenantId, branchId, itemId))!;
     }
+    const current = await this.loadStateForUpdate(tx, tenantId, branchId, itemId);
+    throw await this.conflictFromState(tx, user, branchId, item, current);
+  }
+
+  private async loadStateForUpdate(
+    tx: TxClient,
+    tenantId: string,
+    branchId: string,
+    itemId: string,
+  ): Promise<StateRow> {
+    // tenant-scope: verified-parent — tenant, branch and item come from the authenticated write path.
+    const rows = await tx.$queryRaw<StateRow[]>(Prisma.sql`
+      SELECT
+        id,
+        tenant_id AS "tenantId",
+        branch_id AS "branchId",
+        item_id AS "itemId",
+        assignee_user_id AS "assigneeUserId",
+        assigned_by_user_id AS "assignedByUserId",
+        assigned_at AS "assignedAt",
+        priority_override AS "priorityOverride",
+        priority_reason AS "priorityReason",
+        priority_set_by AS "prioritySetBy",
+        priority_set_at AS "prioritySetAt",
+        version,
+        created_at AS "createdAt",
+        updated_at AS "updatedAt"
+      FROM daily_work_item_state
+      WHERE tenant_id = ${tenantId}::uuid
+        AND branch_id = ${branchId}::uuid
+        AND item_id = ${itemId}
+      FOR UPDATE
+    `);
+    return rows[0] ?? null;
   }
 
   /** Placeholder user for conflict enrichment when only tenantId is in scope (name lookup is tenant-scoped). */
