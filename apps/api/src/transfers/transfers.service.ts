@@ -28,6 +28,7 @@ import { ApproveTransferDto, DispatchTransferDto } from "./dto/approve-transfer.
 import { ReceiveTransferDto } from "./dto/receive-transfer.dto";
 import type { CloseShortTransferDto } from "./dto/close-short-transfer.dto";
 import { assertNoMismatchHold } from "../security/counter-mismatch-hold";
+import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 
 type Tx = Prisma.TransactionClient;
 
@@ -590,6 +591,7 @@ export class TransfersService {
 
     try {
       await this.prisma.$transaction(async (tx) => {
+        await assertBrowserMayPostPhysical(tx, tenantId, fromBranchId);
         await this.dispatchInTransaction(tx, user, fromBranchId, transferId, {
           approvalId: dto.approvalId ?? null,
         });
@@ -771,6 +773,7 @@ export class TransfersService {
 
     try {
       await this.prisma.$transaction(async (tx) => {
+        await assertBrowserMayPostPhysical(tx, tenantId, toBranchId);
         await this.receiveInTransaction(tx, user, toBranchId, transferId, {
           dispatchApprovalId: dto.dispatchApprovalId,
           lines: dto.lines?.length ? dto.lines : null,

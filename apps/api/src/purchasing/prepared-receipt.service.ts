@@ -31,6 +31,7 @@ import type {
 } from "./dto/prepared-receipt.dto";
 import type { ReceiveGoodsDto } from "./dto/receive-goods.dto";
 import { PurchasingService } from "./purchasing.service";
+import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 
 type Tx = Prisma.TransactionClient;
 
@@ -242,7 +243,10 @@ export class PreparedReceiptService {
   }
 
   async post(user: RequestUser, branchId: string, id: string, input: PostHeldDto) {
-    const { actor, changed } = await this.prisma.$transaction((tx) => this.postInTransaction(tx, user, branchId, id, input));
+    const { actor, changed } = await this.prisma.$transaction(async (tx) => {
+      await assertBrowserMayPostPhysical(tx, user.tenantId, branchId);
+      return this.postInTransaction(tx, user, branchId, id, input);
+    });
     if (changed) await this.notifyPosted(user.tenantId, branchId, id);
     return this.one(user.tenantId, branchId, id, actor.has("costs.view"));
   }

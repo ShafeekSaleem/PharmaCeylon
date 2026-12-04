@@ -28,6 +28,7 @@ import type { CommandProvenance } from "../terminals/command-provenance";
 import { assertSaleReturnableLines } from "../sales/sale-returnable";
 import { CreateReturnDto, ReturnLineDto } from "./dto/create-return.dto";
 import { UpdateReturnDto } from "./dto/update-return.dto";
+import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 
 const LIST_INCLUDE = {
   items: {
@@ -941,6 +942,7 @@ export class ReturnsService {
 
     try {
       await this.prisma.$transaction(async (tx) => {
+        await assertBrowserMayPostPhysical(tx, tenantId, branchId);
         const done = await this.completeInTransaction(tx, user, branchId, id, input);
         if (idemKey && done.changed) {
           await tx.idempotencyRecord.create({
