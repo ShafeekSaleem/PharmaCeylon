@@ -1,3 +1,4 @@
+import { assertBatchesNotUnderReview } from "../inventory/stock/sale-blocks";
 import {
   BadRequestException,
   ConflictException,
@@ -1027,6 +1028,7 @@ export class ReturnsService {
     await authorize();
     // Live approver/executor authority again after waiting for the batch locks.
     await this.stock.lockBatches(tx, tenantId, row.items.map((line) => line.batchId!));
+    await assertBatchesNotUnderReview(tx, tenantId, branchId, row.items.map((line) => line.batchId!), "Complete the return");
     const evidence = await authorize();
 
     // Stock going back to a supplier is usually the stock already held back — expired,
