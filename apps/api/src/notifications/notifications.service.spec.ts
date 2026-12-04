@@ -1,6 +1,7 @@
 import { NotFoundException } from "@nestjs/common";
 import { DesktopPosRollout, NotificationCategory, RoleName } from "@prisma/client";
 import { SALES_RECOVERY_DAILY_WORK_KINDS, type DailyWorkItem } from "@pharmaceylon/shared";
+import { stubDailyWorkItem } from "../dashboard/daily-work-test-item";
 import { SALES_RECOVERY_NOTIFICATION_CAP } from "./notifications.service";
 import { NotificationsService } from "./notifications.service";
 
@@ -209,7 +210,7 @@ describe("NotificationsService", () => {
   });
 
   describe("counter work and counter alerts (W9)", () => {
-    const waiting: DailyWorkItem = {
+    const waiting: DailyWorkItem = stubDailyWorkItem({
       id: "adjustment:held-1",
       kind: "held_adjustment.post",
       where: "counter",
@@ -221,14 +222,9 @@ describe("NotificationsService", () => {
       href: "/inventory?heldAdjustment=held-1",
       action: "View details",
       createdAt: "2026-10-28T08:00:00.000Z",
-      dueAt: null,
-      owner: "Branch approvers",
-      mine: false,
-      approval: false,
-      blocked: false,
-      overdue: false,
       priority: 1,
-    };
+      priorityAuto: 1,
+    });
 
     const legacyItems = () => [
       waiting,

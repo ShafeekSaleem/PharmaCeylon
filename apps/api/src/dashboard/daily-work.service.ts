@@ -37,18 +37,23 @@ import {
   paymentRecoveryWorkSource,
   saleIncidentWorkSource,
 } from "../sales/sales-recovery-work-sources";
-
+import { ownerLabelsForTeamWork } from "./daily-work-team";
+import {
+  enrichDailyWorkItems,
+  type RawDailyWorkRow,
+} from "./daily-work-enrichment";
+import { loadDailyWorkRequesters } from "./daily-work-requester";
 const PAGE_SIZE = 6;
 
 function emptyWorkCounts(): Record<WorkFilter, number> {
-  return { all: 0, mine: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 };
+  return { all: 0, mine: 0, team: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 };
 }
 
 function addWorkCounts(
   left: Record<WorkFilter, number>,
   right: Record<WorkFilter, number>,
 ): Record<WorkFilter, number> {
-  const keys: WorkFilter[] = ["all", "mine", "approvals", "overdue", "counter", "blocked"];
+  const keys: WorkFilter[] = ["all", "mine", "team", "approvals", "overdue", "counter", "blocked"];
   return Object.fromEntries(
     keys.map((key) => [key, (left[key] ?? 0) + (right[key] ?? 0)]),
   ) as Record<WorkFilter, number>;
@@ -95,6 +100,7 @@ export class DailyWorkService {
     const today = businessToday(timezone, now);
     const tenant = user.tenantId;
     const uid = user.userId;
+    const teamOwnerLabels = ownerLabelsForTeamWork(actor.roleKeys);
     const sources: Prisma.Sql[] = [];
     const allowed = (...keys: string[]) => keys.every((key) => actor.has(key));
     const blocked = (creator: Prisma.Sql) =>
@@ -118,10 +124,10 @@ export class DailyWorkService {
           CASE WHEN p.status = 'pending_approval' THEN 'Review order' WHEN p.status = 'draft' THEN 'Continue order' ELSE 'Open receiving' END AS action,
           p.created_at AS created_at, ${deadline(Prisma.sql`p.expected_on`)} AS due_at,
           CASE WHEN p.status = 'pending_approval' THEN 'Branch approvers' WHEN p.status = 'draft' THEN u.full_name ELSE 'Receiving team' END AS owner,
-          (p.status = 'draft' AND p.created_by = ${uid}::uuid) AS mine,
+          (p.status = 'draft' AND p.created_by = ${uid}::uuid) AS source_mine,
           (p.status = 'pending_approval') AS approval,
           (p.status = 'pending_approval' AND ${blocked(Prisma.sql`p.created_by`)}) AS blocked,
-          CASE WHEN p.priority = 'urgent' THEN 0 WHEN p.priority = 'high' THEN 1 ELSE 2 END AS priority
+          CASE WHEN p.priority = 'urgent' THEN 0 WHEN p.priority = 'high' THEN 1 ELSE 2 END AS priority_auto
         FROM purchase_order p JOIN supplier s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
           JOIN app_user u ON u.id = p.created_by
         WHERE p.tenant_id = ${tenant}::uuid AND p.branch_id = ${branchId}::uuid AND (
@@ -394,7 +400,9 @@ export class DailyWorkService {
     const filter =
       query.filter === "mine"
         ? Prisma.sql`mine`
-        : query.filter === "approvals"
+        : query.filter === "team"
+          ? Prisma.sql`team`
+          : query.filter === "approvals"
           ? Prisma.sql`approval AND NOT blocked`
           : query.filter === "overdue"
             ? Prisma.sql`overdue`
@@ -429,9 +437,25 @@ export class DailyWorkService {
         categories: Partial<Record<WorkCategory, number>>;
       }>
     >(Prisma.sql`
-      WITH work (id, kind, category, title, detail, reference, status, href, action, created_at, due_at, owner, mine, approval, blocked, priority)
+      WITH work (id, kind, category, title, detail, reference, status, href, action, created_at, due_at, owner, source_mine, approval, blocked, priority_auto)
         AS (${Prisma.join(sources, " UNION ALL ")}),
-      classified AS (SELECT *, COALESCE(due_at <= ${now}::timestamp, false) AS overdue, ${place} AS place FROM work),
+      joined AS (
+        SELECT w.*,
+          s.assignee_user_id, s.assigned_by_user_id, s.assigned_at,
+          s.priority_override AS priority_override_level, s.priority_reason, s.priority_set_by AS priority_set_by_user_id,
+          s.priority_set_at,
+          COALESCE(s.version, 0) AS assignment_version,
+          COALESCE(s.priority_override, w.priority_auto) AS priority,
+          (s.assignee_user_id = ${uid}::uuid OR (s.assignee_user_id IS NULL AND w.source_mine)) AS mine,
+          (NOT w.blocked AND NOT (s.assignee_user_id = ${uid}::uuid OR (s.assignee_user_id IS NULL AND w.source_mine)) AND (
+            (s.assignee_user_id IS NULL AND w.owner = ANY(${teamOwnerLabels}::text[]))
+            OR (s.assignee_user_id IS NOT NULL AND s.assignee_user_id <> ${uid}::uuid AND s.assigned_by_user_id = ${uid}::uuid)
+          )) AS team
+        FROM work w
+        LEFT JOIN daily_work_item_state s
+          ON s.tenant_id = ${tenant}::uuid AND s.branch_id = ${branchId}::uuid AND s.item_id = w.id
+      ),
+      classified AS (SELECT *, COALESCE(due_at <= ${now}::timestamp, false) AS overdue, ${place} AS place FROM joined),
       source_scope AS (SELECT * FROM classified WHERE ${sourceScope}),
       scoped AS (SELECT * FROM source_scope WHERE ${category}),
       filtered AS (SELECT * FROM scoped WHERE ${filter}),
@@ -444,28 +468,41 @@ export class DailyWorkService {
         'createdAt', to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
         'dueAt', CASE WHEN due_at IS NULL THEN NULL ELSE to_char(due_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END,
         'owner', CASE WHEN blocked THEN 'Another approver needed' ELSE owner END,
-        'mine', COALESCE(mine, false), 'approval', approval, 'blocked', blocked, 'overdue', overdue, 'priority', priority
+        'mine', COALESCE(mine, false), 'team', COALESCE(team, false), 'approval', approval, 'blocked', blocked, 'overdue', overdue,
+        'priority', priority, 'priorityAuto', priority_auto,
+        'assigneeUserId', assignee_user_id, 'assignedByUserId', assigned_by_user_id,
+        'assignedAt', CASE WHEN assigned_at IS NULL THEN NULL ELSE to_char(assigned_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END,
+        'priorityOverrideLevel', priority_override_level, 'priorityReason', priority_reason,
+        'prioritySetByUserId', priority_set_by_user_id,
+        'prioritySetAt', CASE WHEN priority_set_at IS NULL THEN NULL ELSE to_char(priority_set_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END,
+        'assignmentVersion', assignment_version
       )) FROM page), '[]'::jsonb) AS items,
       (SELECT count(*)::int FROM filtered) AS total,
-      (SELECT jsonb_build_object('all', count(*), 'mine', count(*) FILTER (WHERE mine),
+      (SELECT jsonb_build_object('all', count(*), 'mine', count(*) FILTER (WHERE mine), 'team', count(*) FILTER (WHERE team),
         'approvals', count(*) FILTER (WHERE approval AND NOT blocked), 'overdue', count(*) FILTER (WHERE overdue),
         'counter', count(*) FILTER (WHERE place = 'counter'),
         'blocked', count(*) FILTER (WHERE blocked)) FROM scoped) AS counts,
       COALESCE((SELECT jsonb_object_agg(category, n) FROM (SELECT category, count(*)::int n FROM source_scope GROUP BY category) c), '{}'::jsonb) AS categories`);
-    const items = result.items.map((item) => enrichCounterExecution(item));
+    const items = await this.hydrateItems(
+      result.items as RawDailyWorkRow[],
+      user,
+      branchId,
+      actor,
+    );
+    const enrichedItems = items.map((item) => enrichCounterExecution(item));
     const truncated =
       snapshot &&
       isWorkScopeTruncated(
-        items.length,
+        enrichedItems.length,
         result.counts[query.filter],
-        items.length,
+        enrichedItems.length,
         result.total,
       );
     return {
       ...result,
-      items,
+      items: enrichedItems,
       page: snapshot ? 1 : query.page,
-      pageSize: snapshot ? items.length : pageSize,
+      pageSize: snapshot ? enrichedItems.length : pageSize,
       asOf: now.toISOString(),
       timezone,
       branchName: branch.name,
@@ -598,6 +635,67 @@ export class DailyWorkService {
       notIncluded,
       truncated: scopeTruncated,
     };
+  }
+
+  /** Resolve one queue row for write paths (`x-branch-id` must match the item branch). */
+  async findItem(
+    user: RequestUser,
+    branchId: string,
+    itemId: string,
+  ): Promise<DailyWorkResponse["items"][number] | undefined> {
+    const response = await this.get(
+      user,
+      branchId,
+      { filter: "all", page: 1, pageSize: 25 },
+      { snapshot: true },
+    );
+    return response.items.find((row) => row.id === itemId);
+  }
+
+  private async hydrateItems(
+    items: RawDailyWorkRow[],
+    user: RequestUser,
+    branchId: string,
+    actor: Awaited<ReturnType<AccessService["resolve"]>>,
+  ): Promise<DailyWorkResponse["items"]> {
+    if (items.length === 0) return [];
+    const userIds = new Set<string>();
+    for (const row of items) {
+      if (row.assigneeUserId) userIds.add(row.assigneeUserId);
+      if (row.assignedByUserId) userIds.add(row.assignedByUserId);
+      if (row.prioritySetByUserId) userIds.add(row.prioritySetByUserId);
+    }
+    const [profiles, requesters] = await Promise.all([
+      this.prisma.userBranchRole.findMany({
+        where: {
+          tenantId: user.tenantId,
+          branchId,
+          userId: { in: [...userIds] },
+        },
+        include: { roleRef: { select: { name: true } } },
+      }),
+      loadDailyWorkRequesters(
+        this.prisma,
+        user.tenantId,
+        items.map((row) => row.id),
+      ),
+    ]);
+    const roleByUser = new Map(
+      profiles.map((row) => [row.userId, row.roleRef?.name ?? row.role]),
+    );
+    const users = await this.prisma.appUser.findMany({
+      where: { tenantId: user.tenantId, id: { in: [...userIds] } },
+      select: { id: true, fullName: true },
+    });
+    const cards = new Map<string, { id: string; fullName: string; role: string }>();
+    for (const profile of users) {
+      cards.set(profile.id, {
+        id: profile.id,
+        fullName: profile.fullName,
+        role: roleByUser.get(profile.id) ?? "staff",
+      });
+    }
+    return enrichDailyWorkItems(items, user, branchId, actor, cards, requesters);
   }
 }
 

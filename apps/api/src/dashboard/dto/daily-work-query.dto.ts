@@ -56,7 +56,7 @@ export class DailyWorkQueryDto {
   pageSize?: number;
 
   @IsOptional()
-  @IsIn(["all", "mine", "approvals", "overdue", "counter", "blocked"])
+  @IsIn(["all", "mine", "team", "approvals", "overdue", "counter", "blocked"])
   filter: WorkFilter = "all";
 
   @IsOptional()

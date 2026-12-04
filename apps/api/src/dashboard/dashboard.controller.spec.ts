@@ -18,7 +18,7 @@ describe("DashboardController.getWork", () => {
       get: jest.fn(),
       getBranchesScope: jest.fn().mockResolvedValue({ scope: "branches" }),
     };
-    const controller = new DashboardController({} as never, work as never, {} as never);
+    const controller = new DashboardController({} as never, work as never, {} as never, {} as never);
     await controller.getWork(user, "b-1", { filter: "all", page: 1, scope: "branches" });
     expect(work.getBranchesScope).toHaveBeenCalled();
     expect(work.get).not.toHaveBeenCalled();
@@ -29,7 +29,7 @@ describe("DashboardController.getWork", () => {
       get: jest.fn().mockResolvedValue({ items: [] }),
       getBranchesScope: jest.fn(),
     };
-    const controller = new DashboardController({} as never, work as never, {} as never);
+    const controller = new DashboardController({} as never, work as never, {} as never, {} as never);
     await controller.getWork(user, "b-1", { filter: "all", page: 1 });
     expect(work.get).toHaveBeenCalledWith(user, "b-1", expect.anything());
     expect(work.getBranchesScope).not.toHaveBeenCalled();

@@ -5,6 +5,8 @@ export function matchesWorkFilter(item: DailyWorkItem, filter: WorkFilter): bool
   switch (filter) {
     case "mine":
       return item.mine;
+    case "team":
+      return item.team;
     case "approvals":
       return item.approval && !item.blocked;
     case "overdue":

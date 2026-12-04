@@ -22,6 +22,15 @@ function item(
     blocked: false,
     overdue: false,
     priority: 2,
+    priorityAuto: 2,
+    priorityOverride: null,
+    requester: null,
+    assignee: null,
+    assignedBy: null,
+    assignedAt: null,
+    assignmentVersion: 0,
+    canAssign: false,
+    team: false,
     ...overrides,
   };
 }
