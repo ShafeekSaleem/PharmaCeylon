@@ -64,6 +64,19 @@ export class DailyWorkAssignmentService {
           : new Set(defaultPermissionsForRole(row.role));
       const existing = byUser.get(row.user.id);
       const grants = existing ? new Set([...existing.grants, ...roleGrants]) : roleGrants;
+      const isRequester =
+        Boolean(item.approval) && item.requester?.id === row.user.id;
+      if (isRequester) {
+        byUser.set(row.user.id, {
+          id: row.user.id,
+          name: row.user.fullName,
+          role: existing?.role ?? roleLabel,
+          eligible: false,
+          reason: "requester_cannot_approve",
+          grants,
+        });
+        continue;
+      }
       if (!row.user.isActive) {
         byUser.set(row.user.id, {
           id: row.user.id,
@@ -78,10 +91,7 @@ export class DailyWorkAssignmentService {
       const hasPermission = grants.has(stepPermission);
       let eligible = hasPermission;
       let reason: DailyWorkAssigneeCandidate["reason"] = null;
-      if (item.approval && item.requester?.id === row.user.id) {
-        eligible = false;
-        reason = "requester_cannot_approve";
-      } else if (!hasPermission) {
+      if (!hasPermission) {
         eligible = false;
         reason = "missing_permission";
       }
@@ -92,6 +102,24 @@ export class DailyWorkAssignmentService {
         eligible,
         reason,
         grants,
+      });
+    }
+    if (item.approval && item.requester?.id && !byUser.has(item.requester.id)) {
+      const requesterUser = await this.prisma.appUser.findFirst({
+        where: { id: item.requester.id, tenantId: user.tenantId },
+        select: { fullName: true },
+      });
+      const fallbackRole = await this.prisma.userBranchRole.findFirst({
+        where: { tenantId: user.tenantId, userId: item.requester.id },
+        select: { role: true, roleRef: { select: { name: true } } },
+      });
+      byUser.set(item.requester.id, {
+        id: item.requester.id,
+        name: requesterUser?.fullName ?? item.requester.name,
+        role: fallbackRole?.roleRef?.name ?? fallbackRole?.role ?? "",
+        eligible: false,
+        reason: "requester_cannot_approve",
+        grants: new Set(),
       });
     }
     return [...byUser.values()]

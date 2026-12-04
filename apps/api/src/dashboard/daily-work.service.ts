@@ -100,7 +100,9 @@ export class DailyWorkService {
     const today = businessToday(timezone, now);
     const tenant = user.tenantId;
     const uid = user.userId;
-    const teamOwnerLabels = ownerLabelsForTeamWork(actor.roleKeys);
+    const teamOwnerLabels = ownerLabelsForTeamWork(
+      Array.isArray(actor.roleKeys) ? actor.roleKeys : [],
+    );
     const sources: Prisma.Sql[] = [];
     const allowed = (...keys: string[]) => keys.every((key) => actor.has(key));
     const blocked = (creator: Prisma.Sql) =>

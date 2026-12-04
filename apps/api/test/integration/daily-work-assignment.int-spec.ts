@@ -1,5 +1,6 @@
 import { ForbiddenException, HttpException } from "@nestjs/common";
 import { RoleName } from "@prisma/client";
+import { AuditService } from "../../src/audit/audit.service";
 import { DailyWorkAssignmentService } from "../../src/dashboard/daily-work-assignment.service";
 import { DailyWorkService } from "../../src/dashboard/daily-work.service";
 import { AccessService } from "../../src/security/access.service";
@@ -16,9 +17,12 @@ describe("Daily work assignment", () => {
   function services() {
     const access = new AccessService(prisma as never, permissions);
     const work = new DailyWorkService(prisma as never, access);
-    const assignment = new DailyWorkAssignmentService(prisma as never, access, work, {
-      log: jest.fn(),
-    } as never);
+    const assignment = new DailyWorkAssignmentService(
+      prisma as never,
+      access,
+      work,
+      new AuditService(prisma as never),
+    );
     return { work, assignment, access };
   }
 
@@ -117,7 +121,6 @@ describe("Daily work assignment", () => {
   it("marks the requester ineligible for approval tasks", async () => {
     const fx = await createTenant(prisma, "dw-requester");
     await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);
-    await assignRoles(fx, fx.managerId, [{ branchId: fx.mainBranchId, role: RoleName.manager }]);
     await pendingPo(fx, fx.mainBranchId, "ASN-2");
     const item = await findPoItem(fx, fx.mainBranchId, fx.ownerId);
     const { assignment } = services();
