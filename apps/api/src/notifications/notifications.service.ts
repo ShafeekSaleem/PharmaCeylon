@@ -62,6 +62,8 @@ const WORK_NOTIFICATION: Record<
   stocktakes: { category: NotificationCategory.stocktakes, enabled: "stocktakesEnabled" },
   inventory: { category: NotificationCategory.inventory, enabled: "inventoryEnabled" },
   counter: { category: NotificationCategory.sales, enabled: "salesEnabled" },
+  // Onboarding steps are not notified (workNotifications asks for explicit kinds); mapped for the type.
+  setup: { category: NotificationCategory.system, enabled: "systemEnabled" },
 };
 
 type DesiredNotification = {

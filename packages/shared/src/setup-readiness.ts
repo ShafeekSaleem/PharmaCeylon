@@ -1,3 +1,5 @@
+import type { DailyWorkKind } from "./dashboard";
+
 /** W8 #70: task keys returned by `GET /api/v1/setup/readiness`. */
 export type ReadinessTaskKey =
   | "business_branch"
@@ -90,3 +92,18 @@ export const SETUP_READINESS_DESKTOP_TASKS = {
     optional: true as const,
   },
 } as const;
+
+/**
+ * The Daily work kind for each required readiness task (W11 #145). Optional tasks have none:
+ * `prepare_staff` and `choose_offline_counter` never gate selling, so they are not queue work.
+ */
+export const SETUP_TASK_DAILY_WORK_KIND: Readonly<
+  Partial<Record<ReadinessTaskKey, DailyWorkKind>>
+> = {
+  business_branch: "setup.business_branch",
+  products: "setup.products",
+  opening_inventory: "setup.opening_inventory",
+  sales_settings: "setup.sales_settings",
+  enroll_counter: "setup.enroll_counter",
+  checkout: "setup.checkout",
+};

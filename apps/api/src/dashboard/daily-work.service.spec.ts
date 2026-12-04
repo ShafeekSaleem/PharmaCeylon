@@ -26,6 +26,8 @@ function setup(
   const prisma = {
     branch: {
       findFirst: jest.fn().mockResolvedValue({
+        createdAt: new Date(now - 30 * 24 * HOUR),
+        setupRequired: false,
         name: "Colombo 03",
         timezone: "Asia/Colombo",
         desktopPosRollout:
@@ -50,9 +52,10 @@ function setup(
       canSelfApprove: false,
     }),
   };
-  const service = new DailyWorkService(prisma as never, access as never);
+  const readiness = { get: jest.fn() };
+  const service = new DailyWorkService(prisma as never, access as never, readiness as never);
   const sql = () => prisma.$queryRaw.mock.calls[0][0] as Prisma.Sql;
-  return { prisma, service, sql };
+  return { prisma, service, sql, readiness };
 }
 
 describe("DailyWorkService", () => {
@@ -162,5 +165,76 @@ describe("DailyWorkService", () => {
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
     expect(result.counts.counter).toBe(0);
     expect(result.counterLive).toBe(true);
+  });
+});
+
+describe("DailyWorkService — onboarding steps (W8 #70)", () => {
+  const owner = { ...user, branchRoles: [{ branchId, role: "owner" }] } as unknown as RequestUser;
+  const manager = { ...user, branchRoles: [{ branchId, role: "manager" }] } as unknown as RequestUser;
+  const openJourney = () => {
+    const ctx = setup("live");
+    ctx.prisma.branch.findFirst.mockResolvedValue({
+      createdAt: new Date("2026-11-01T00:00:00Z"),
+      setupRequired: true,
+      name: "Colombo 03",
+      timezone: "Asia/Colombo",
+      desktopPosRollout: DesktopPosRollout.live,
+      desktopPosLiveAt: new Date("2026-11-30T00:00:00Z"),
+      posFallbackStartedAt: null,
+      posFallbackEndsAt: null,
+    });
+    ctx.readiness.get.mockResolvedValue({
+      journeyEnabled: true,
+      tasks: [
+        { key: "enroll_counter", title: "Enroll", description: "d", complete: false, available: true, href: "/settings/counters" },
+      ],
+    });
+    return ctx;
+  };
+
+  it("adds the owner's incomplete required steps as a source", async () => {
+    const { service, sql, readiness } = openJourney();
+    await service.get(owner, branchId, { filter: "all", page: 1 });
+    expect(readiness.get).toHaveBeenCalledWith(tenantId, branchId);
+    expect(sql().values).toContain(`setup:${branchId}:enroll_counter`);
+    expect(sql().values).toContain("setup.enroll_counter");
+  });
+
+  it("adds nothing for anyone who is not an owner, and never reads readiness for them", async () => {
+    const { service, sql, readiness } = openJourney();
+    await service.get(manager, branchId, { filter: "all", page: 1 });
+    expect(readiness.get).not.toHaveBeenCalled();
+    expect(sql().values).not.toContain("setup.enroll_counter");
+  });
+
+  it("adds nothing once the branch's journey is finished", async () => {
+    const { service, prisma, readiness, sql } = openJourney();
+    prisma.branch.findFirst.mockResolvedValue({
+      createdAt: new Date(),
+      setupRequired: false,
+      name: "Colombo 03",
+      timezone: "Asia/Colombo",
+      desktopPosRollout: DesktopPosRollout.live,
+      desktopPosLiveAt: new Date(),
+      posFallbackStartedAt: null,
+      posFallbackEndsAt: null,
+    });
+    await service.get(owner, branchId, { filter: "all", page: 1 });
+    expect(readiness.get).not.toHaveBeenCalled();
+    expect(sql().values).not.toContain("setup.enroll_counter");
+  });
+
+  it("skips the readiness read for scans of other kinds, such as notifications", async () => {
+    const { service, readiness } = openJourney();
+    await service.get(owner, branchId, { filter: "all", page: 1 }, { kinds: ["stocktake.post"] });
+    expect(readiness.get).not.toHaveBeenCalled();
+  });
+
+  it("keeps the rest of Daily work when the readiness read fails", async () => {
+    const { service, readiness, sql } = openJourney();
+    readiness.get.mockRejectedValue(new Error("boom"));
+    const result = await service.get(owner, branchId, { filter: "all", page: 1 });
+    expect(result.items).toEqual([]);
+    expect(sql().values).not.toContain("setup.enroll_counter");
   });
 });

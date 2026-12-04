@@ -1,0 +1,42 @@
+[
+  {
+    "id": "setup:00000000-0000-4000-8000-0000000000c1:enroll_counter",
+    "kind": "setup.enroll_counter",
+    "where": "web",
+    "category": "setup",
+    "title": "Install PharmaCeylon POS and enroll your first counter",
+    "detail": "Download the desktop app and enroll a counter for this branch.",
+    "reference": "Get started",
+    "status": "to_do",
+    "href": "/settings/counters",
+    "action": "Continue setup",
+    "createdAt": "2026-11-30T00:00:00.000Z",
+    "dueAt": null,
+    "owner": "Workspace owner",
+    "mine": false,
+    "approval": false,
+    "blocked": false,
+    "overdue": false,
+    "priority": 2
+  },
+  {
+    "id": "setup:00000000-0000-4000-8000-0000000000c1:opening_inventory",
+    "kind": "setup.opening_inventory",
+    "where": "web",
+    "category": "setup",
+    "title": "Confirm your opening stock",
+    "detail": "Check these figures against the shelves, then confirm them.",
+    "reference": "Get started",
+    "status": "to_do",
+    "href": "/get-started",
+    "action": "Open setup",
+    "createdAt": "2026-11-30T00:00:00.000Z",
+    "dueAt": null,
+    "owner": "Workspace owner",
+    "mine": false,
+    "approval": false,
+    "blocked": false,
+    "overdue": false,
+    "priority": 2
+  }
+]
