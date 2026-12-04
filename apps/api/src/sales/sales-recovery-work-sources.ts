@@ -41,7 +41,8 @@ export function saleIncidentWorkSource(tenantId: string, branchId: string): Pris
     WHERE r.tenant_id = ${tenantId}::uuid AND r.branch_id = ${branchId}::uuid
       AND r.kind = 'sale_incident'
       AND (
-        (r.status = 'accepted' AND ${salesRecoveryDailyWorkFreshSql("r.received_at")})
+        (r.status = 'accepted' AND ${salesRecoveryDailyWorkFreshSql("r.received_at")}
+          AND NOT EXISTS (SELECT 1 FROM offline_incident_review v WHERE v.support_record_id = r.id))
         OR (r.status = 'held' AND r.held_reason IN (${managerHeldReasons}))
       )`;
 }
@@ -104,5 +105,6 @@ export function collectedMoneyWorkSource(tenantId: string, branchId: string): Pr
     FROM offline_collected_payment p
       LEFT JOIN app_user u ON u.id = p.staff_user_id
     WHERE p.tenant_id = ${tenantId}::uuid AND p.branch_id = ${branchId}::uuid
-      AND ${salesRecoveryDailyWorkFreshSql("p.created_at")}`;
+      AND ${salesRecoveryDailyWorkFreshSql("p.created_at")}
+      AND NOT EXISTS (SELECT 1 FROM offline_collected_payment_resolution x WHERE x.payment_id = p.id)`;
 }

@@ -45,16 +45,23 @@ export function incidentNoteTabVisibility(status: "accepted" | "held"): Incident
     : { status: "accepted" };
 }
 
+/**
+ * The open tab is accepted notes nobody has reviewed yet (P6 #52); `reviewed` is the accepted notes
+ * a manager has closed. Held notes clear through verification, not review.
+ */
 export function incidentNotesWhere(
   tenantId: string,
   branchId: string,
-  status: "accepted" | "held",
+  status: "accepted" | "held" | "reviewed",
 ): Prisma.OfflineSupportRecordWhereInput {
+  const tab = status === "held" ? "held" : "accepted";
   return {
     tenantId,
     branchId,
     kind: "sale_incident",
-    ...incidentNoteTabVisibility(status),
+    ...incidentNoteTabVisibility(tab),
+    ...(status === "accepted" ? { incidentReview: null } : {}),
+    ...(status === "reviewed" ? { incidentReview: { isNot: null } } : {}),
   };
 }
 

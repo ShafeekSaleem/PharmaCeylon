@@ -776,6 +776,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/sales/collected-money/:paymentId/resolve",
+    "source": "apps/api/src/sales/sales-queues.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/sales/holds",
     "source": "apps/api/src/sales/sales.controller.ts"
   },
@@ -788,6 +793,11 @@
     "method": "POST",
     "path": "/api/v1/sales/holds/:id/recall",
     "source": "apps/api/src/sales/sales.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/sales/incident-notes/:recordId/review",
+    "source": "apps/api/src/sales/sales-queues.controller.ts"
   },
   {
     "method": "POST",

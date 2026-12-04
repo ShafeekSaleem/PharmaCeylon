@@ -9,6 +9,7 @@ import { RefundRequestsController } from "./refund-requests.controller";
 import { SalesQueuesController } from "./sales-queues.controller";
 import { RefundRequestsService } from "./refund-requests.service";
 import { SalesQueuesService } from "./sales-queues.service";
+import { SalesRecoveryResolutionService } from "./sales-recovery-resolution.service";
 import { SaleReadService } from "./sale-read.service";
 import { SalesController } from "./sales.controller";
 import { SalesService } from "./sales.service";
@@ -31,6 +32,7 @@ import { ClinicalModule } from "../clinical/clinical.module";
     ApproverCoSignService,
     RefundRequestsService,
     SalesQueuesService,
+    SalesRecoveryResolutionService,
   ],
   exports: [SaleReadService, RefundRequestsService, PharmacistApprovalService],
 })

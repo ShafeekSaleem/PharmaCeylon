@@ -77,7 +77,7 @@ export class SalesQueuesService {
     query: ListIncidentNotesQueryDto,
   ) {
     const { page, pageSize, skip } = this.page(query);
-    const noteStatus = query.status === "held" ? "held" : "accepted";
+    const noteStatus = query.status === "held" ? "held" : query.status === "reviewed" ? "reviewed" : "accepted";
     const where = incidentNotesWhere(user.tenantId, branchId, noteStatus);
     const order = query.sort === "recordedAt" ? { recordedAt: "desc" as const } : { receivedAt: "desc" as const };
     const search = query.q?.trim()
@@ -108,13 +108,14 @@ export class SalesQueuesService {
           receivedAt: true,
           recordedByUserId: true,
           saleCommandId: true,
+          incidentReview: { select: { reviewedBy: true, reviewedAt: true, note: true } },
         },
       }),
       this.prisma.offlineSupportRecord.count({ where: fullWhere }),
     ]);
     const terminalIds = [...new Set(rows.map((r) => r.terminalId))];
     const labels = await this.terminalLabels(user.tenantId, branchId, terminalIds);
-    const userIds = [...new Set(rows.map((r) => r.recordedByUserId).filter(Boolean))] as string[];
+    const userIds = [...new Set(rows.flatMap((r) => [r.recordedByUserId, r.incidentReview?.reviewedBy]).filter(Boolean))] as string[];
     const commandIds = [...new Set(rows.map((r) => r.saleCommandId).filter(Boolean))] as string[];
     const [people, sales] = await Promise.all([
       userIds.length
@@ -168,13 +169,15 @@ export class SalesQueuesService {
         receivedAt: true,
         recordedByUserId: true,
         saleCommandId: true,
+        incidentReview: { select: { reviewedBy: true, reviewedAt: true, note: true } },
       },
     });
     if (!row) throw new NotFoundException("Incident note not found");
     const labels = await this.terminalLabels(user.tenantId, branchId, [row.terminalId]);
-    const people = row.recordedByUserId
+    const personIds = [row.recordedByUserId, row.incidentReview?.reviewedBy].filter((id): id is string => !!id);
+    const people = personIds.length
       ? await this.prisma.appUser.findMany({
-          where: { tenantId: user.tenantId, id: row.recordedByUserId },
+          where: { tenantId: user.tenantId, id: { in: personIds } },
           select: { id: true, fullName: true },
         })
       : [];
@@ -209,6 +212,7 @@ export class SalesQueuesService {
       receivedAt: Date;
       recordedByUserId: string | null;
       saleCommandId: string | null;
+      incidentReview?: { reviewedBy: string; reviewedAt: Date; note: string } | null;
     },
     branchId: string,
     labels: Map<string, string>,
@@ -239,6 +243,16 @@ export class SalesQueuesService {
       sale: sale ? { id: sale.id, invoiceNo: sale.invoiceNo } : null,
       offlineCommandId: row.saleCommandId,
       href: sale ? `/sales/history/${sale.id}` : null,
+      review: row.incidentReview
+        ? {
+            reviewedBy: {
+              id: row.incidentReview.reviewedBy,
+              fullName: peopleById.get(row.incidentReview.reviewedBy) ?? "Unknown",
+            },
+            reviewedAt: row.incidentReview.reviewedAt.toISOString(),
+            note: row.incidentReview.note,
+          }
+        : null,
     };
   }
 
@@ -409,6 +423,11 @@ export class SalesQueuesService {
       tenantId: user.tenantId,
       branchId,
       ...(query.shiftId ? { shiftId: query.shiftId } : {}),
+      ...(query.status === "resolved"
+        ? { resolution: { isNot: null } }
+        : query.status === "all"
+          ? {}
+          : { resolution: null }),
     };
     const [rows, total] = await Promise.all([
       this.prisma.offlineCollectedPayment.findMany({
@@ -425,11 +444,12 @@ export class SalesQueuesService {
             },
           },
           shift: { select: { shiftNumber: true } },
+          resolution: true,
         },
       }),
       this.prisma.offlineCollectedPayment.count({ where }),
     ]);
-    const userIds = [...new Set(rows.map((r) => r.staffUserId))];
+    const userIds = [...new Set(rows.flatMap((r) => [r.staffUserId, r.resolution?.resolvedBy]).filter((id): id is string => !!id))];
     const reviewIds = [...new Set(rows.map((r) => r.settlement.reviewId))];
     const [people, reviews] = await Promise.all([
       this.prisma.appUser.findMany({
@@ -471,12 +491,13 @@ export class SalesQueuesService {
           },
         },
         shift: { select: { shiftNumber: true } },
+        resolution: true,
       },
     });
     if (!row) throw new NotFoundException("Collected payment not found");
     const [people, reviews] = await Promise.all([
       this.prisma.appUser.findMany({
-        where: { tenantId: user.tenantId, id: row.staffUserId },
+        where: { tenantId: user.tenantId, id: { in: [row.staffUserId, ...(row.resolution ? [row.resolution.resolvedBy] : [])] } },
         select: { id: true, fullName: true },
       }),
       this.prisma.offlineJournalReview.findMany({
@@ -509,6 +530,10 @@ export class SalesQueuesService {
       settlementId: string;
       commandId: string | null;
       settlement: { reviewId: string };
+      resolution?: {
+        id: string; kind: string; resolvedBy: string; resolvedAt: Date; note: string;
+        refundReference: string | null; saleId: string | null;
+      } | null;
     },
     peopleById: Map<string, string>,
     receiptByReview: Map<string, string | null>,
@@ -530,7 +555,20 @@ export class SalesQueuesService {
       journalReviewId: row.settlement.reviewId,
       offlineCommandId: row.commandId,
       receiptNumber: receiptByReview.get(row.settlement.reviewId) ?? null,
-      status: "unresolved" as const,
+      status: row.resolution ? ("resolved" as const) : ("unresolved" as const),
+      resolution: row.resolution
+        ? {
+            kind: row.resolution.kind,
+            resolvedBy: {
+              id: row.resolution.resolvedBy,
+              fullName: peopleById.get(row.resolution.resolvedBy) ?? "Unknown",
+            },
+            resolvedAt: row.resolution.resolvedAt.toISOString(),
+            note: row.resolution.note,
+            refundReference: row.resolution.refundReference,
+            saleId: row.resolution.saleId,
+          }
+        : null,
     };
   }
 
