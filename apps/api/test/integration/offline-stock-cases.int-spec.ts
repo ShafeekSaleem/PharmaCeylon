@@ -11,6 +11,7 @@ import type { RequestUser } from "../../src/security/interfaces/authenticated-re
 import { InventoryService } from "../../src/inventory/inventory.service";
 import { StockReadService } from "../../src/inventory/stock/stock-read.service";
 import { pendingOfflineTotals } from "../../src/inventory/stock/offline-pending";
+import { RefundRequestsService } from "../../src/sales/refund-requests.service";
 import { StockCasesController } from "../../src/stock-cases/stock-cases.controller";
 import { StockCasesService } from "../../src/stock-cases/stock-cases.service";
 import { CounterWorkService } from "../../src/terminal-commands/counter-work.service";
@@ -40,6 +41,7 @@ class OpenHours extends MandatoryOperationEvidence {
 }
 const approvals = new ManagementApprovalsService(access, audit);
 const cases = new StockCasesService(prisma as never, audit, access, approvals, stock);
+const refunds = new RefundRequestsService(prisma as never, audit, access, approvals, sales, stock);
 const authorization = new OperationAuthorizationService(access, trust, new OpenHours({} as never, {} as never), approvals);
 const operations = new SignedOperations({} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
   {} as never, {} as never, {} as never, {} as never, {} as never, cases);
@@ -556,5 +558,113 @@ describe("Inventory shows offline sales pending posting apart from posted stock 
     const after = await inventory.summary(c.fx.tenantId, branch(c));
     expect(after).toMatchObject({ pendingOfflineUnits: 5, pendingOfflineSales: 1,
       totalUnits: before.totalUnits, availableUnits: before.availableUnits });
+  });
+});
+
+
+/**
+ * P6 #52: online refunds and voids cannot restore, or deduct, the same units twice around an
+ * offline sale. While the sale's stock is pending the books never took its units off, so putting
+ * them back would invent stock; once a case settles it (posted, or linked to a count or write-off
+ * that already took them off), a refund restores exactly the units returned and no more.
+ */
+describe("refunds around an offline sale's stock case (P6 #52)", () => {
+  const owner = (c: Counter) => ({ ...c.owner, branchRoles: [{ branchId: branch(c), role: RoleName.owner, roleId: null }] }) as RequestUser;
+  const line = (c: Counter, qty: number) => [{ productId: c.fx.productId, batchId: c.batches.partition, qty }];
+  const refundLines = (c: Counter, qty: number) => ({ reasonCode: "damaged", items: line(c, qty) }) as never;
+  const refundRequests = (c: Counter) => prisma.saleRefundRequest.count({ where: { tenantId: c.fx.tenantId } });
+  const goodsReturns = (c: Counter) => prisma.goodsReturn.count({ where: { tenantId: c.fx.tenantId } });
+  const refundRows = (c: Counter) =>
+    prisma.stockLedger.aggregate({
+      where: { tenantId: c.fx.tenantId, batchId: c.batches.partition, movementType: { in: ["customer_return_in", "sale_refund_in", "sale_void_in"] } },
+      _sum: { qtyDelta: true },
+    }).then((r) => r._sum.qtyDelta ?? 0);
+  /** Prepares and executes one refund of `qty` units, as a browser caller does. */
+  const refund = async (c: Counter, saleId: string, qty: number) => {
+    const request = await refunds.prepare(c.owner, branch(c), saleId, refundLines(c, qty));
+    return refunds.execute(c.owner, branch(c), request.id, { approvalId: request.executionApprovalId ?? undefined } as never);
+  };
+
+  it("refuses a refund request, a till refund and a void while the sale's stock is pending, and moves nothing", async () => {
+    const c = await counter({ partition: 10 });
+    await onlineSale(c, c.batches.partition, 7);
+    const { ack } = await offlineSale(c, [[c.batches.partition, 5]]);
+    expect(await onHand(c.batches.partition)).toBe(3);
+
+    await expect(refunds.prepare(c.owner, branch(c), ack.saleId, refundLines(c, 1)))
+      .rejects.toMatchObject({ response: { code: "STOCK_POSTING_PENDING" } });
+    const access_ = await prisma.$transaction((t) => access.resolveLive(c.owner, branch(c), t));
+    await expect(sales.refundSale(c.fx.tenantId, branch(c), c.owner.userId, access_, ack.saleId, refundLines(c, 1)))
+      .rejects.toMatchObject({ response: { code: "STOCK_POSTING_PENDING" } });
+    await expect(sales.voidSale(c.fx.tenantId, branch(c), c.owner.userId, owner(c).branchRoles, ack.saleId, "test"))
+      .rejects.toMatchObject({ response: { code: "STOCK_POSTING_PENDING" } });
+
+    // Nothing was prepared, returned or restored, and the case is still open and blocking.
+    expect(await refundRequests(c)).toBe(0);
+    expect(await goodsReturns(c)).toBe(0);
+    expect(await refundRows(c)).toBe(0);
+    expect(await onHand(c.batches.partition)).toBe(3);
+    expect(await prisma.offlineStockDiscrepancy.findUniqueOrThrow({ where: { id: ack.reconciliationCaseId! } })).toMatchObject({ status: "open" });
+  });
+
+  it("once a count settles the sale, each refund restores only the units returned, up to what was sold", async () => {
+    const c = await counter({ partition: 10 });
+    await onlineSale(c, c.batches.partition, 7);
+    const { ack } = await offlineSale(c, [[c.batches.partition, 5]]);
+    const plan = await cases.prepare(c.manager, branch(c), ack.reconciliationCaseId!, { kind: "count_and_correct" });
+    await run(c, c.manager, await signedResolve(c, c.manager, plan.id, [{ batchId: c.batches.partition, countedQty: 0 }], plan.executionApprovalId));
+    // The shelf was empty: central equals the count, with the sale's 5 units off exactly once.
+    expect(await onHand(c.batches.partition)).toBe(0);
+
+    await refund(c, ack.saleId, 2);
+    expect(await onHand(c.batches.partition)).toBe(2);
+    // 3 of the 5 are still returnable: asking for 4 is refused and moves nothing.
+    await expect(refunds.prepare(c.owner, branch(c), ack.saleId, refundLines(c, 4))).rejects.toMatchObject({ status: 400 });
+    await refund(c, ack.saleId, 3);
+    expect(await onHand(c.batches.partition)).toBe(5);
+    await expect(refunds.prepare(c.owner, branch(c), ack.saleId, refundLines(c, 1))).rejects.toMatchObject({ status: 400 });
+    expect(await refundRows(c)).toBe(5);
+    expect(await onHand(c.batches.partition)).toBe(5);
+  });
+
+  it("a sale settled by linking a count that already took its units off refunds without touching that count", async () => {
+    const c = await counter({ partition: 10 });
+    await onlineSale(c, c.batches.partition, 7);
+    const { ack } = await offlineSale(c, [[c.batches.partition, 5]]);
+    const soldAt = (await prisma.sale.findUniqueOrThrow({ where: { id: ack.saleId } })).soldAt;
+    const countedAt = new Date(soldAt.getTime() + 60_000);
+    const stocktakeId = randomUUID();
+    await prisma.stocktake.create({
+      data: {
+        id: stocktakeId, tenantId: c.fx.tenantId, branchId: branch(c), stocktakeNumber: `ST-${stocktakeId.slice(0, 6)}`,
+        status: "approved", countedBy: c.manager.userId,
+        lines: { create: { tenantId: c.fx.tenantId, productId: c.fx.productId, batchId: c.batches.partition, systemQty: 3,
+          countedQty: 0, varianceQty: -3, status: "posted", countedAt, postedAt: countedAt } },
+      },
+    });
+    await prisma.stocktake.update({ where: { id: stocktakeId }, data: { status: "completed", postedAt: countedAt, completedAt: countedAt } });
+    await prisma.$transaction((t) => stock.issue(t,
+      { tenantId: c.fx.tenantId, branchId: branch(c), userId: c.manager.userId, referenceType: "stocktake", referenceId: stocktakeId },
+      [{ productId: c.fx.productId, batchId: c.batches.partition, qty: 3, movementType: StockMovementType.stocktake_out }]));
+    expect(await onHand(c.batches.partition)).toBe(0);
+
+    // Still pending until the case is resolved: the count took the units off, a refund can't yet.
+    await expect(refunds.prepare(c.owner, branch(c), ack.saleId, refundLines(c, 1)))
+      .rejects.toMatchObject({ response: { code: "STOCK_POSTING_PENDING" } });
+    const plan = await cases.prepare(c.manager, branch(c), ack.reconciliationCaseId!, {
+      kind: "link_existing_settlement", links: [{ batchId: c.batches.partition, source: "stocktake", stocktakeId }],
+    });
+    await run(c, c.manager, await signedResolve(c, c.manager, plan.id, [], plan.executionApprovalId));
+    // Linked, not posted: the sale never had a stock movement of its own.
+    expect(await prisma.stockLedger.count({ where: { tenantId: c.fx.tenantId, referenceId: ack.saleId } })).toBe(0);
+
+    await refund(c, ack.saleId, 2);
+    expect(await onHand(c.batches.partition)).toBe(2);
+    await refund(c, ack.saleId, 3);
+    expect(await onHand(c.batches.partition)).toBe(5);
+    await expect(refunds.prepare(c.owner, branch(c), ack.saleId, refundLines(c, 1))).rejects.toMatchObject({ status: 400 });
+    // The count and its settlement are untouched.
+    expect(await prisma.offlineStockSettlement.findFirstOrThrow({ where: { caseId: ack.reconciliationCaseId! } }))
+      .toMatchObject({ method: "linked", linkedStocktakeId: stocktakeId, postedQuantity: 0 });
   });
 });
