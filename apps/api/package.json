@@ -28,6 +28,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:seed": "prisma db seed",
     "seed:recent": "tsx prisma/seed-recent-activity.ts",
+    "seed:counters": "tsx prisma/seed-demo-counters.ts",
     "prisma:studio": "prisma studio",
     "test:import-recovery": "node scripts/test-import-recovery.mjs",
     "reconcile:stock": "node scripts/reconcile-stock.mjs"

@@ -45,7 +45,8 @@ ready-to-sell action at a live branch. `not_live` branches retain their current 
 readiness. No branch rollout state is changed and no installer link is fabricated.
 
 W8 remains open: real counter install/enrollment/staff/test-receipt UI, posting screens and a
-verified first desktop sale depend on W6/P2. Blank manual draft creation/product addition and
-demo offline/shift/reconciliation fixtures remain separate follow-ups. Editing an imported
+verified first desktop sale depend on W6/P2. Blank manual draft creation/product addition remains a separate follow-up. The demo seed
+(`npm run seed:counters`, see LOCAL_DEV.md) supplies a live branch with counters, shifts, offline sales
+and a discrepancy case. Editing an imported
 draft is available now; after stock is posted, normal counter corrections apply. Get-started
 suggests a first full stocktake a few weeks after go-live.

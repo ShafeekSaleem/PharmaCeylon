@@ -27,7 +27,7 @@ npm run prisma:migrate -w api
 npm run prisma:seed -w api
 ```
 
-The seed's history ends on the day it ran. To bring the demo up to date — sales, refunds,
+The seed's history ends on the day it ran. To bring the demo up to date — sales,
 orders through to delivery, invoice and payment, transfers, stocktakes, adjustments and supplier
 returns for the last few days, with today's items still waiting for approval — run:
 
@@ -38,6 +38,26 @@ npm run seed:recent -w api -- --days=14
 
 It goes through the real services with the clock set to each event, needs no running API, and
 skips anything it already created, so running it again later in the day only tops up today's sales.
+
+To demo PharmaCeylon POS, run this last:
+
+```bash
+npm run seed:counters -w api          # MAIN goes live; --days=6 for a longer run since go-live
+```
+
+It takes the Colombo — Main branch live a few days ago (Kandy stays on the web POS) and adds four
+enrolled counters and one waiting for its enrollment code, with staff prepared on each and a test
+receipt. Counter 1 is the offline counter. Every trading day since go-live has a shift per counter
+opened and closed with a counted drawer (two end short or over, with a note; today's are open), and
+the sales already on those days are attributed to the seller's counter. Yesterday Counter 1 loses
+its connection for 45 minutes: five offline sales are replayed through the real commit code, and the
+last sells more of a batch than central stock holds, so it waits in an open stock discrepancy case
+that blocks the batch. The demo till PIN is `SEED_PHARMACIST_POS_PIN` (default `1234`) for the
+cashiers, manager and pharmacist. Re-running it adds nothing.
+
+A live branch's tills, receiving and stock adjustments are counter work, so `seed:recent` leaves
+MAIN's web checkout and adjustments alone once it is live, and no longer creates parked carts or
+web refunds. Run `seed:recent` before `seed:counters`, not after.
 
 > **Prisma 7:** the API loads `DATABASE_URL` via `apps/api/prisma.config.ts` and Nest `ConfigModule`. The Prisma client uses the PostgreSQL driver adapter; ensure `DATABASE_URL` is set before `prisma db seed` or `nest start`.
 

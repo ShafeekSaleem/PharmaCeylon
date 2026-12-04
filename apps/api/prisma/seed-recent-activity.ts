@@ -18,8 +18,9 @@
  * to top up today's trading); a backdated document is only consistent when nothing after its
  * date existed yet, which is why each run plays its events strictly in time order.
  *
- * Today's till gets extra: parked carts (one waiting for a pharmacist) and a run of refunds at the
- * main branch, with shelf and held lines and a split-payment sale refunded back the way it was paid.
+ * A branch live on PharmaCeylon POS (W8 #70) is left alone at the till: the web refuses checkout,
+ * refunds and parked carts there, so those are counter work. Its sales, shifts, offline sales and
+ * discrepancy case come from `npm run seed:counters`, which should run after this script.
  *
  * Usage (from apps/api, API not required):
  *   npm run seed:recent                 # last 10 days
@@ -45,7 +46,6 @@ import { PinAlerts } from "../src/terminals/pin-alerts.service";
 import { PharmacistRegistrationService } from "../src/clinical/pharmacist-registration.service";
 import { PharmacistApprovalService } from "../src/sales/pharmacist-approval.service";
 import { SalesService } from "../src/sales/sales.service";
-import { HeldSalesService } from "../src/sales/held-sales.service";
 import { PurchasingService } from "../src/purchasing/purchasing.service";
 import { HeldDeliveryService } from "../src/purchasing/held-delivery.service";
 import { SupplierLedgerService } from "../src/purchasing/ledger/supplier-ledger.service";
@@ -156,7 +156,6 @@ const ledger = new SupplierLedgerService(prisma, audit);
 const transfers = new TransfersService(prisma, audit, stock);
 const stocktakes = new StocktakesService(prisma, audit, stock);
 const returns = new ReturnsService(prisma, audit, stock);
-const heldSales = new HeldSalesService(prisma);
 const inventory = new InventoryService(prisma, audit, stock, stockRead);
 const adjustments = new AdjustmentService(
   prisma, inventory, notifications, audit, access, new ManagementApprovalsService(access, audit),
@@ -239,6 +238,7 @@ async function lotsAt(branchId: string, onDay: Date, minDays = 45): Promise<Lot[
       batch: {
         expiryDate: { gt: horizon },
         needsExpiryReview: false,
+        saleBlocks: { none: { releasedAt: null } },
         product: { rangeStatus: "RANGED", isActive: true, isControlled: false, requiresPrescription: false },
       },
     },
@@ -276,8 +276,11 @@ function schedule(when: Date, label: string, run: () => Promise<unknown>) {
 
 const now = new RealDate();
 
+/** Branches live on PharmaCeylon POS (and not in a fallback): sales there are rung up at counters. */
+let liveBranchIds = new Set<string>();
+
 /**
- * How far today's till activity (sales, parked carts, refunds) is played. Normally now; with
+ * How far today's till activity (sales) is played. Normally now; with
  * --today-until=HH:MM a demo seeded early in the day still has a day's trading. Only the till
  * moves — orders, deliveries, transfers and the rest still stop at the real time.
  */
@@ -295,6 +298,10 @@ async function planSales(offset: number) {
   const day = dayAt(offset, 0);
   const weekend = day.getDay() === 0 || day.getDay() === 6;
   for (const b of branches) {
+    if (liveBranchIds.has(b.id)) {
+      count("Sales (live branch, at the counter)", "skipped");
+      continue;
+    }
     const rng = rngFor(`sales-${ymd(day)}-${b.code}`);
     let target = Math.round((dailySales[b.code] ?? 10) * (weekend ? 0.8 : 1) * (0.9 + rng() * 0.2));
     // Today only trades up to now (or --today-until).
@@ -357,211 +364,6 @@ async function planSales(offset: number) {
         );
         count("Sales", "ok");
       });
-    });
-  }
-}
-
-// ── Refunds ─────────────────────────────────────────────────────────────────
-
-const REASONS = ["wrong_item", "changed_mind", "damaged", "expired", "adverse_reaction"] as const;
-
-function planRefunds(offset: number) {
-  const day = dayAt(offset, 0);
-  const rng = rngFor(`refunds-${ymd(day)}`);
-  const plan = [
-    { code: pick(rng, ["MAIN", "BRANCH2"]), hour: 13 },
-    { code: pick(rng, ["MAIN", "NEGOMBO", "GALLE"]), hour: 18 },
-  ];
-  for (const p of plan) {
-    const when = dayAt(offset, p.hour, Math.floor(rng() * 50));
-    if (when > tillNow) continue;
-    schedule(when, `refund ${p.code}`, async () => {
-      const b = branch(p.code);
-      // The clock is deterministic, so this refund is recognised by the minute it was given.
-      const done = await prisma.goodsReturn.findFirst({
-        where: { tenantId, branchId: b.id, type: "customer", createdAt: { gte: when, lt: new RealDate(when.getTime() + 60_000) } },
-      });
-      if (done) return count("Refunds", "skipped");
-      const sale = await prisma.sale.findFirst({
-        where: {
-          tenantId,
-          branchId: b.id,
-          status: "posted",
-          soldAt: { gte: dayAt(offset - 2, 0), lt: when },
-          items: { every: { product: { isControlled: false, requiresPrescription: false } } },
-        },
-        include: { items: true },
-        orderBy: { soldAt: "desc" },
-        skip: Math.floor(rng() * 5),
-      });
-      if (!sale || sale.items.length === 0) return count("Refunds", "skipped");
-      const line = sale.items[0]!;
-      const reasonCode = pick(rng, REASONS);
-      const cashier = await actor(pick(rng, cashiersOf[b.code] ?? cashiersOf.MAIN!));
-      await sales.refundSale(tenantId, b.id, cashier.id, await accessFor(cashier, b.id), sale.id, {
-        reasonCode,
-        items: [
-          {
-            productId: line.productId,
-            batchId: line.batchId!,
-            qty: 1,
-            disposition: reasonCode === "damaged" || reasonCode === "expired" || reasonCode === "adverse_reaction" ? "quarantine" : "restock",
-          },
-        ],
-      } as never);
-      count("Refunds", "ok");
-    });
-  }
-}
-
-// ── Today at the till: parked carts and more refunds ─────────────────────────
-
-/** Carts parked at the main counters today, as a cashier labels them. */
-const TODAY_HOLDS = [
-  { code: "MAIN", hour: 9, minute: 40, label: "Mrs. Perera — fetching her card", lines: 2 },
-  { code: "MAIN", hour: 12, minute: 5, label: "Blue shirt", lines: 3 },
-  { code: "MAIN", hour: 15, minute: 25, label: "Mr. Fernando", lines: 1, forPharmacist: true },
-  { code: "MAIN", hour: 18, minute: 50, label: "Delivery rider — back in 10", lines: 2 },
-  { code: "BRANCH2", hour: 11, minute: 15, label: "Ms. Silva", lines: 2 },
-] as const;
-
-function planTodayHolds() {
-  const rng = rngFor(`holds-${ymd(dayAt(0, 0))}`);
-  for (const h of TODAY_HOLDS) {
-    const when = dayAt(0, h.hour, h.minute);
-    if (when > tillNow) continue;
-    schedule(when, `hold ${h.code}`, async () => {
-      const b = branch(h.code);
-      const done = await prisma.heldSale.findFirst({
-        where: { tenantId, branchId: b.id, label: h.label, createdAt: { gte: dayAt(0, 0) } },
-      });
-      if (done) return count("Held sales", "skipped");
-      // A cart waiting for the pharmacist holds a prescription item; the rest are over the counter.
-      const lots = h.forPharmacist ? await rxLotsAt(b.id) : await lotsAt(b.id, when);
-      if (lots.length === 0) return count("Held sales", "skipped");
-      const lines: Array<Record<string, unknown>> = [];
-      const used = new Set<string>();
-      for (let i = 0; i < h.lines; i++) {
-        const lot = pick(rng, lots);
-        if (used.has(lot.productId)) continue;
-        used.add(lot.productId);
-        lines.push({
-          key: `${lot.productId}:${lot.batchId}`,
-          productId: lot.productId,
-          batchId: lot.batchId,
-          qty: Math.min(lot.available, 1 + Math.floor(rng() * 2)),
-          unitPrice: Number(lot.sellingPrice),
-          discountPercent: 0,
-          addedAt: when.getTime() + i,
-        });
-      }
-      const total = lines.reduce((sum, l) => sum + (l.unitPrice as number) * (l.qty as number), 0);
-      const cashier = await actor(pick(rng, cashiersOf[b.code] ?? cashiersOf.MAIN!));
-      await heldSales.hold(tenantId, b.id, cashier.id, {
-        label: h.label,
-        itemCount: lines.length,
-        total: total.toFixed(2),
-        lines,
-        meta: {
-          mode: "retail",
-          customerId: null,
-          prescriptionId: null,
-          notes: null,
-          holdReason: h.forPharmacist ? "awaiting_pharmacist" : "parked",
-          needsPharmacist: Boolean(h.forPharmacist),
-        },
-      });
-      count("Held sales", "ok");
-    });
-  }
-}
-
-/** Sellable prescription-only lots at a branch, for a cart that waits for the pharmacist. */
-async function rxLotsAt(branchId: string): Promise<Lot[]> {
-  const rows = await prisma.batchStock.findMany({
-    where: {
-      tenantId,
-      branchId,
-      onHandQty: { gt: 0 },
-      batch: {
-        expiryDate: { gt: new RealDate(now.getTime() + 45 * 86_400_000) },
-        product: { rangeStatus: "RANGED", isActive: true, isControlled: false, requiresPrescription: true },
-      },
-    },
-    include: { batch: { include: { product: { select: { name: true } } } } },
-    take: 50,
-  });
-  return rows
-    .map((r) => ({
-      batchId: r.batchId,
-      productId: r.productId,
-      name: r.batch.product.name,
-      available: r.onHandQty - r.quarantinedQty - r.reservedQty,
-      sellingPrice: r.batch.sellingPrice,
-      costPrice: r.batch.costPrice,
-      expiry: r.batch.expiryDate,
-    }))
-    .filter((l) => l.available > 0 && Number(l.sellingPrice) > 0);
-}
-
-/**
- * Today's refunds at the main counter, on top of the two a day every branch gets: a whole sale
- * back on the shelf, a part refund with one line held, and a cash-and-card sale refunded as paid.
- */
-const TODAY_REFUNDS = [
-  { hour: 10, minute: 35, kind: "whole" },
-  { hour: 14, minute: 10, kind: "part-held" },
-  { hour: 16, minute: 45, kind: "split" },
-  { hour: 19, minute: 20, kind: "whole" },
-] as const;
-
-function planTodayRefunds() {
-  const rng = rngFor(`refunds-main-${ymd(dayAt(0, 0))}`);
-  for (const r of TODAY_REFUNDS) {
-    const when = dayAt(0, r.hour, r.minute);
-    if (when > tillNow) continue;
-    schedule(when, `refund MAIN`, async () => {
-      const b = branch("MAIN");
-      const done = await prisma.goodsReturn.findFirst({
-        where: { tenantId, branchId: b.id, type: "customer", createdAt: { gte: when, lt: new RealDate(when.getTime() + 60_000) } },
-      });
-      if (done) return count("Refunds (today, main)", "skipped");
-      const candidates = await prisma.sale.findMany({
-        where: {
-          tenantId,
-          branchId: b.id,
-          status: "posted",
-          soldAt: { gte: dayAt(-1, 0), lt: when },
-          items: { every: { product: { isControlled: false, requiresPrescription: false } } },
-        },
-        include: { items: true, payments: true },
-        orderBy: { soldAt: "desc" },
-        take: 40,
-      });
-      const fits = candidates.filter((sale) => {
-        const methods = new Set(sale.payments.filter((p) => p.amount.gt(0)).map((p) => p.method));
-        if (r.kind === "split") return methods.size > 1;
-        if (r.kind === "part-held") return sale.items.length > 1;
-        return sale.items.length > 0;
-      });
-      const sale = fits.length ? pick(rng, fits) : null;
-      if (!sale) return count("Refunds (today, main)", "skipped");
-      // A whole sale back is usually over the refund limit, so the manager gives those; the
-      // one-unit part refund stays with a cashier.
-      const giver = r.kind === "part-held" ? await actor(pick(rng, cashiersOf.MAIN!)) : await actor(managerOf.MAIN!);
-      const items =
-        r.kind === "part-held"
-          ? [
-              { productId: sale.items[0]!.productId, batchId: sale.items[0]!.batchId!, qty: 1, disposition: "restock" },
-              { productId: sale.items[1]!.productId, batchId: sale.items[1]!.batchId!, qty: 1, disposition: "quarantine" },
-            ]
-          : sale.items.map((it) => ({ productId: it.productId, batchId: it.batchId!, qty: it.qty, disposition: "restock" }));
-      const reasonCode = r.kind === "part-held" ? "damaged" : pick(rng, ["wrong_item", "changed_mind"] as const);
-      await sales.refundSale(tenantId, b.id, giver.id, await accessFor(giver, b.id), sale.id, {
-        reasonCode,
-        items,
-      } as never);
-      count("Refunds (today, main)", "ok");
     });
   }
 }
@@ -947,6 +749,8 @@ function planAdjustments(days: number) {
     const note = `Shelf check ${tag(day)}`;
     schedule(when, `adjust ${code}`, async () => {
       const b = branch(held ? "MAIN" : code);
+      // A live branch posts its adjustments at the counter, which the web refuses.
+      if (liveBranchIds.has(b.id)) return count("Adjustments (live branch, at the counter)", "skipped");
       const already = held
         ? await prisma.heldAdjustment.findFirst({ where: { tenantId, note } })
         : await prisma.stockLedger.findFirst({ where: { tenantId, reason: { contains: note } } });
@@ -1027,19 +831,26 @@ async function main() {
     select: { id: true, code: true, name: true },
     orderBy: { code: "asc" },
   });
+  liveBranchIds = new Set(
+    (
+      await prisma.branch.findMany({
+        where: { tenantId, desktopPosRollout: "live" },
+        select: { id: true, posFallbackEndsAt: true },
+      })
+    )
+      .filter((b) => !(b.posFallbackEndsAt && b.posFallbackEndsAt > now))
+      .map((b) => b.id),
+  );
   console.log(`Recent activity for ${tenant.displayName}: the last ${days} days through ${ymd(now)}`);
 
   for (let offset = -days + 1; offset <= 0; offset++) {
     await planSales(offset);
-    planRefunds(offset);
   }
   planPurchasing(days);
   planTransfers(days);
   planStocktakes();
   planAdjustments(days);
   planSupplierReturns();
-  planTodayHolds();
-  planTodayRefunds();
 
   // Events schedule follow-ups as they run, so keep draining in time order.
   let done = 0;
