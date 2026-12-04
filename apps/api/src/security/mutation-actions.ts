@@ -171,6 +171,10 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/sales/refund-requests/:id/approve": "management",
   "POST /api/v1/sales/refund-requests/:id/cancel": "management",
   "POST /api/v1/sales/refund-requests/:id/execute": "refund",
+  // P6 #52: records that a manager reviewed an incident note / accounted for collected card money.
+  // Moves no sale, stock, cash or card charge; the refund itself happens on the card machine.
+  "POST /api/v1/sales/incident-notes/:recordId/review": "management",
+  "POST /api/v1/sales/collected-money/:paymentId/resolve": "management",
   "POST /api/v1/sales/:id/void": "refund",
   "POST /api/v1/sales/checkout": "checkout",
   // P2: looks an earlier counter checkout up for someone other than its seller; seals a key that

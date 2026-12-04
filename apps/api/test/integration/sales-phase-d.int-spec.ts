@@ -19,6 +19,7 @@ import { ensureRbacSeed } from "../../prisma/rbac-seed";
 import { DailyWorkService } from "../../src/dashboard/daily-work.service";
 import { SaleReadService } from "../../src/sales/sale-read.service";
 import { SalesQueuesService } from "../../src/sales/sales-queues.service";
+import { SalesRecoveryResolutionService } from "../../src/sales/sales-recovery-resolution.service";
 import { NotificationsService } from "../../src/notifications/notifications.service";
 import { SALES_RECOVERY_DAILY_WORK_KINDS, SALES_RECOVERY_DAILY_WORK_MAX_AGE_DAYS } from "@pharmaceylon/shared";
 import { AccessService } from "../../src/security/access.service";
@@ -1517,3 +1518,112 @@ describe("sales recovery fetch by id over HTTP (W11 #145)", () => {
   });
 });
 
+
+describe("closing the recovery queues (P6 #52)", () => {
+  const resolutions = new SalesRecoveryResolutionService(prisma as never, audit);
+  const workFor = async () =>
+    (await new DailyWorkService(prisma as never, new AccessService(prisma as never, permissions as never) as never)
+      .get(ownerOn(main), main.fx.mainBranchId, { filter: "all", page: 1, pageSize: 100 })).items;
+  const rowsAround = async (c: Counter) => ({
+    sales: await prisma.sale.count({ where: { tenantId: c.fx.tenantId } }),
+    ledger: await prisma.stockLedger.count({ where: { tenantId: c.fx.tenantId } }),
+    cash: await prisma.tillCashMovement.count({ where: { tenantId: c.fx.tenantId } }),
+    payments: await prisma.salePayment.count({ where: { tenantId: c.fx.tenantId } }),
+  });
+
+  it("reviews an accepted incident note once: leaves the open queue and Daily work, changes nothing else", async () => {
+    const recordId = mainSecondAcceptedIncidentRecordId;
+    expect((await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, {})).items.map((r) => r.recordId)).toContain(recordId);
+    expect((await workFor()).map((i) => i.id)).toContain(`incident:${recordId}`);
+    const before = await rowsAround(main);
+
+    const first = await resolutions.reviewIncidentNote(ownerOn(main), main.fx.mainBranchId, recordId, "Spoke to the cashier; no loss");
+    expect(first).toMatchObject({ reviewedBy: main.owner.userId, note: "Spoke to the cashier; no loss", replayed: false });
+    // The same review again replays; a different note on a reviewed note is refused.
+    expect(await resolutions.reviewIncidentNote(ownerOn(main), main.fx.mainBranchId, recordId, "Spoke to the cashier; no loss"))
+      .toMatchObject({ id: first.id, replayed: true });
+    await expect(resolutions.reviewIncidentNote(ownerOn(main), main.fx.mainBranchId, recordId, "Different"))
+      .rejects.toMatchObject({ response: { code: "INCIDENT_ALREADY_REVIEWED" } });
+
+    const open = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, {});
+    expect(open.items.map((r) => r.recordId)).not.toContain(recordId);
+    const reviewed = await queues.incidentNotes(ownerOn(main), main.fx.mainBranchId, { status: "reviewed" });
+    expect(reviewed.items.find((r) => r.recordId === recordId)).toMatchObject({
+      review: { reviewedBy: { id: main.owner.userId }, note: "Spoke to the cashier; no loss" },
+    });
+    expect((await workFor()).map((i) => i.id)).not.toContain(`incident:${recordId}`);
+    expect(await rowsAround(main)).toEqual(before);
+    expect(await prisma.auditEvent.count({ where: { tenantId: main.fx.tenantId, eventName: "sale_incident.reviewed", entityName: "offline_support_record" } })).toBe(1);
+  });
+
+  it("won't review another branch's or tenant's note, a held note, or with an empty or card-number note", async () => {
+    await expect(resolutions.reviewIncidentNote(ownerOn(main), main.fx.mainBranchId, otherTenantAcceptedIncidentRecordId, "x")).rejects.toBeInstanceOf(NotFoundException);
+    await expect(resolutions.reviewIncidentNote(ownerOn(main), main.fx.mainBranchId, hiddenBranchIncidentRecordId, "x")).rejects.toBeInstanceOf(NotFoundException);
+    await expect(resolutions.reviewIncidentNote(ownerOn(main), main.fx.mainBranchId, mainAcceptedIncidentRecordId, "   ")).rejects.toThrow("Say what was done");
+    await expect(resolutions.reviewIncidentNote(ownerOn(main), main.fx.mainBranchId, mainAcceptedIncidentRecordId, "card 4111 1111 1111 1111")).rejects.toThrow("card number");
+  });
+
+  it("keeps a review and a resolution as recorded: the database refuses to change or delete them", async () => {
+    const review = await prisma.offlineIncidentReview.findFirstOrThrow({ where: { tenantId: main.fx.tenantId } });
+    await expect(prisma.offlineIncidentReview.update({ where: { id: review.id }, data: { note: "edited" } })).rejects.toThrow();
+    await expect(prisma.offlineIncidentReview.delete({ where: { id: review.id } })).rejects.toThrow();
+  });
+
+  it("resolves collected card money as refunded: needs the provider's refund reference, moves no money", async () => {
+    const paymentId = mainCollectedPaymentIds[0]!;
+    const before = await rowsAround(main);
+    expect((await workFor()).map((i) => i.id)).toContain(`collected_money:${paymentId}`);
+
+    await expect(resolutions.resolveCollectedMoney(ownerOn(main), main.fx.mainBranchId, paymentId, { kind: "refunded_to_customer", note: "Refunded" }))
+      .rejects.toThrow("provider's reference");
+    await expect(resolutions.resolveCollectedMoney(ownerOn(main), main.fx.mainBranchId, paymentId, { kind: "refunded_to_customer", note: "Refunded", refundReference: "4111111111111111" }))
+      .rejects.toThrow("card number");
+    const dto = { kind: "refunded_to_customer" as const, note: "Refunded on the card machine", refundReference: "RFND-9001" };
+    const first = await resolutions.resolveCollectedMoney(ownerOn(main), main.fx.mainBranchId, paymentId, dto);
+    expect(first).toMatchObject({ kind: "refunded_to_customer", refundReference: "RFND-9001", resolvedBy: main.owner.userId, replayed: false });
+    expect(await resolutions.resolveCollectedMoney(ownerOn(main), main.fx.mainBranchId, paymentId, dto)).toMatchObject({ id: first.id, replayed: true });
+    await expect(resolutions.resolveCollectedMoney(ownerOn(main), main.fx.mainBranchId, paymentId, { ...dto, refundReference: "RFND-OTHER" }))
+      .rejects.toMatchObject({ response: { code: "COLLECTED_MONEY_ALREADY_RESOLVED" } });
+
+    expect((await queues.collectedMoney(ownerOn(main), main.fx.mainBranchId, {})).items.map((r) => r.id)).not.toContain(paymentId);
+    const resolved = await queues.collectedMoney(ownerOn(main), main.fx.mainBranchId, { status: "resolved" });
+    expect(resolved.items.find((r) => r.id === paymentId)).toMatchObject({ status: "resolved", resolution: { kind: "refunded_to_customer", refundReference: "RFND-9001" } });
+    expect((await queues.collectedMoneyByPaymentId(ownerOn(main), main.fx.mainBranchId, paymentId)).status).toBe("resolved");
+    expect((await workFor()).map((i) => i.id)).not.toContain(`collected_money:${paymentId}`);
+    expect(await rowsAround(main)).toEqual(before);
+    expect(await prisma.auditEvent.count({ where: { tenantId: main.fx.tenantId, eventName: "collected_money.resolved", entityId: paymentId } })).toBe(1);
+  });
+
+  it("resolves collected card money as applied to a sale only when that sale took this very charge", async () => {
+    const paymentId = mainCollectedPaymentIds[1]!;
+    const payment = await prisma.offlineCollectedPayment.findUniqueOrThrow({ where: { id: paymentId } });
+    const batchId = await createStockedBatch(prisma, stock, main.fx, { qty: 5 });
+    const makeSale = (reference: string | null, amount: string, status: "posted" | "voided" = "posted") =>
+      prisma.sale.create({ data: {
+        tenantId: main.fx.tenantId, branchId: main.fx.mainBranchId, invoiceNo: `RES-${randomUUID().slice(0, 6)}`, status,
+        subtotal: amount, grandTotal: amount, amountPaid: amount, soldBy: main.fx.clerkId,
+        items: { create: { tenantId: main.fx.tenantId, productId: main.fx.productId, batchId, qty: 1, unitPrice: amount, lineTotal: amount } },
+        payments: { create: { tenantId: main.fx.tenantId, method: PaymentMethod.card, amount, reference } },
+      } });
+    const ok = (saleId: string) => resolutions.resolveCollectedMoney(ownerOn(main), main.fx.mainBranchId, paymentId, { kind: "applied_to_sale", note: "Re-sold at the counter", saleId });
+
+    await expect(ok(randomUUID())).rejects.toThrow("live sale");
+    await expect(ok((await makeSale(payment.providerReference, "15.00", "voided")).id)).rejects.toThrow("live sale");
+    await expect(ok((await makeSale("SOMETHING-ELSE", "15.00")).id)).rejects.toThrow("provider reference");
+    await expect(ok((await makeSale(payment.providerReference, "20.00")).id)).rejects.toThrow("provider reference");
+    await expect(resolutions.resolveCollectedMoney(ownerOn(main), main.fx.mainBranchId, paymentId, { kind: "applied_to_sale", note: "x" }))
+      .rejects.toThrow("Name the sale");
+    expect(await prisma.offlineCollectedPaymentResolution.count({ where: { paymentId } })).toBe(0);
+
+    const sale = await makeSale(payment.providerReference, "15.00");
+    expect(await ok(sale.id)).toMatchObject({ kind: "applied_to_sale", saleId: sale.id, replayed: false });
+    expect(await ok(sale.id)).toMatchObject({ replayed: true });
+    expect(mainCollectedPaymentIds.length).toBeGreaterThan(1);
+  });
+
+  it("is scoped: another tenant's or branch's payment is not found", async () => {
+    const dto = { kind: "refunded_to_customer" as const, note: "x", refundReference: "R-1" };
+    await expect(resolutions.resolveCollectedMoney(ownerOn(main), main.fx.mainBranchId, otherTenantCollectedPaymentId, dto)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(resolutions.resolveCollectedMoney(ownerOn(main), main.fx.mainBranchId, hiddenBranchCollectedPaymentId, dto)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});

@@ -29,6 +29,8 @@ export type SaleIncidentNoteRow = {
   sale: { id: string; invoiceNo: string } | null;
   offlineCommandId: string | null;
   href: string | null;
+  /** P6 #52: set once a manager has reviewed the note; the note itself is unchanged. */
+  review?: { reviewedBy: { id: string; fullName: string }; reviewedAt: string; note: string } | null;
 };
 
 export type PaymentRecoveryRow = {
@@ -66,5 +68,19 @@ export type CollectedMoneyRow = {
   journalReviewId: string;
   offlineCommandId: string | null;
   receiptNumber: string | null;
-  status: "unresolved";
+  /** P6 #52: `resolved` once a manager has accounted for the charge. */
+  status: "unresolved" | "resolved";
+  resolution?: CollectedMoneyResolution | null;
+};
+
+export type CollectedMoneyResolutionKind = "refunded_to_customer" | "applied_to_sale";
+
+/** How collected card money was accounted for. Records it; the refund itself is on the card machine. */
+export type CollectedMoneyResolution = {
+  kind: CollectedMoneyResolutionKind;
+  resolvedBy: { id: string; fullName: string };
+  resolvedAt: string;
+  note: string;
+  refundReference: string | null;
+  saleId: string | null;
 };

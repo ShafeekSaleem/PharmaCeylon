@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
@@ -8,8 +8,11 @@ import {
   ListCollectedMoneyQueryDto,
   ListIncidentNotesQueryDto,
   ListPaymentRecoveryQueryDto,
+  ResolveCollectedMoneyDto,
+  ReviewIncidentNoteDto,
 } from "./dto/sales-queues-query.dto";
 import { SalesQueuesService } from "./sales-queues.service";
+import { SalesRecoveryResolutionService } from "./sales-recovery-resolution.service";
 
 /**
  * Back-office read queues for offline incidents, card payment recovery and collected-not-sold money
@@ -18,7 +21,10 @@ import { SalesQueuesService } from "./sales-queues.service";
 @ApiTags("sales")
 @Controller("sales")
 export class SalesQueuesController {
-  constructor(private readonly queues: SalesQueuesService) {}
+  constructor(
+    private readonly queues: SalesQueuesService,
+    private readonly resolutions: SalesRecoveryResolutionService,
+  ) {}
 
   @ApiOperation({ summary: "Sale incident notes awaiting review at this branch" })
   @RequirePermission("tenant.management")
@@ -88,5 +94,33 @@ export class SalesQueuesController {
     @Param("paymentId", ParseUUIDPipe) paymentId: string,
   ) {
     return this.queues.collectedMoneyByPaymentId(user, branchId, paymentId);
+  }
+
+  @ApiOperation({
+    summary: "Mark an accepted incident note reviewed (records the review; changes no sale, stock or cash)",
+  })
+  @RequirePermission("tenant.management")
+  @Post("incident-notes/:recordId/review")
+  reviewIncidentNote(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("recordId", ParseUUIDPipe) recordId: string,
+    @Body() body: ReviewIncidentNoteDto,
+  ) {
+    return this.resolutions.reviewIncidentNote(user, branchId, recordId, body.note);
+  }
+
+  @ApiOperation({
+    summary: "Resolve collected card money: refunded on the card machine, or applied to a sale (records it; moves no money)",
+  })
+  @RequirePermission("tenant.management")
+  @Post("collected-money/:paymentId/resolve")
+  resolveCollectedMoney(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("paymentId", ParseUUIDPipe) paymentId: string,
+    @Body() body: ResolveCollectedMoneyDto,
+  ) {
+    return this.resolutions.resolveCollectedMoney(user, branchId, paymentId, body);
   }
 }

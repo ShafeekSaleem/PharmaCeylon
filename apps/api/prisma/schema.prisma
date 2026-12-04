@@ -1156,6 +1156,8 @@ model OfflineSupportRecord {
   receivedByUserId   String    @map("received_by_user_id") @db.Uuid
   enrollment         TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict, map: "offline_support_record_enrollment_fkey")
 
+  incidentReview     OfflineIncidentReview?
+
   @@unique([tenantId, enrollmentId, recordId])
   @@index([tenantId, enrollmentId, attemptId])
   @@index([tenantId, branchId, status])
@@ -3779,6 +3781,8 @@ model OfflineCollectedPayment {
   settlement        OfflineJournalSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "offline_collected_payment_settlement_fkey")
   shift             TillShift?               @relation(fields: [tenantId, shiftId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "offline_collected_payment_shift_fkey")
 
+  resolution        OfflineCollectedPaymentResolution?
+
   @@unique([settlementId, paymentIndex])
   @@index([tenantId, branchId, createdAt])
   @@index([tenantId, shiftId])
@@ -4090,4 +4094,47 @@ model OfflineCounterRestore {
   @@index([tenantId, branchId, status])
   @@index([tenantId, enrollmentId, status])
   @@map("offline_counter_restore")
+}
+
+/// P6 #52: a manager's review of an accepted offline incident note. A note is evidence; reviewing it
+/// changes no sale, receipt, stock or cash. One row per support record, kept as recorded.
+model OfflineIncidentReview {
+  id              String   @id @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  branchId        String   @map("branch_id") @db.Uuid
+  supportRecordId String   @unique @map("support_record_id") @db.Uuid
+  reviewedBy      String   @map("reviewed_by") @db.Uuid
+  reviewedAt      DateTime @default(now()) @map("reviewed_at")
+  note            String   @db.VarChar(500)
+
+  supportRecord OfflineSupportRecord @relation(fields: [supportRecordId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "offline_incident_review_support_record_fkey")
+
+  @@index([tenantId, branchId, reviewedAt])
+  @@map("offline_incident_review")
+}
+
+enum OfflineCollectedPaymentResolutionKind {
+  refunded_to_customer
+  applied_to_sale
+}
+
+/// P6 #52: how card money collected on a sale that was not honoured was accounted for. The card
+/// refund itself happens on the card machine or provider portal; this records that it did (with the
+/// provider's reference), or the sale the charge was applied to. Posts no sale, stock or cash.
+model OfflineCollectedPaymentResolution {
+  id              String                                @id @db.Uuid
+  tenantId        String                                @map("tenant_id") @db.Uuid
+  branchId        String                                @map("branch_id") @db.Uuid
+  paymentId       String                                @unique @map("payment_id") @db.Uuid
+  kind            OfflineCollectedPaymentResolutionKind
+  resolvedBy      String                                @map("resolved_by") @db.Uuid
+  resolvedAt      DateTime                              @default(now()) @map("resolved_at")
+  note            String                                @db.VarChar(500)
+  refundReference String?                               @map("refund_reference") @db.VarChar(64)
+  saleId          String?                               @map("sale_id") @db.Uuid
+
+  payment OfflineCollectedPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "offline_collected_payment_resolution_payment_fkey")
+
+  @@index([tenantId, branchId, resolvedAt])
+  @@map("offline_collected_payment_resolution")
 }
