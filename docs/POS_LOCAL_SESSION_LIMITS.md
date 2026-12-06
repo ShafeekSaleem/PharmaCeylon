@@ -69,3 +69,16 @@ and work session, against which approval, with which attendance proof.
 
 Related: API_CONTRACT.md "Limits (accepted for v1, D-P2a)", POS_P2_IMPLEMENTATION.md D-P2a,
 POS_V1_CONTRACT.md revised D10.
+
+## What the web shows (P6 #52, W3/W9)
+
+- **Prepared staff:** each person's Users page lists the counters they are prepared on and whether
+  a PIN change means they need preparing again (`preparedCounters`).
+- **Counter sync and stock cases:** the Counters page shows each counter's last upload, where its
+  journal stopped, and open stock cases (`GET /terminals/offline-journal/sync-status`).
+- **Cash by shift:** the Counters page's "Cash by shift" panel reads the W10 report
+  (`GET /reports/shift-cash?days=14`, `reports.view`): expected, counted and difference per shift,
+  and which shifts were opened through an offline counter. Figures are as of each counter's last
+  sync; a counter that is offline holds more, and its own screen shows that.
+- Nothing on these pages enables, extends or approves an offline operation. That is decided on the
+  counter from a signed grant prepared online.

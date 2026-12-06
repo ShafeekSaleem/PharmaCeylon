@@ -6,6 +6,7 @@ import type {
   TerminalEnrollmentCodeView,
 } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
+import type { ShiftCashReportResponse } from "../../reports/lib/types";
 
 const json = (body: unknown): RequestInit => ({
   method: "POST",
@@ -22,6 +23,8 @@ export const countersApi = {
     ),
   /** P5 #51: how far each counter's offline journal has reached the server, with the branch's timezone. */
   journalStatus: () => apiJson<CounterJournalSyncStatus>("/terminals/offline-journal/sync-status"),
+  /** P6 #52 (W9): the W10 shift and cash report for this branch, last 14 days (`reports.view`). */
+  shiftCash: () => apiJson<ShiftCashReportResponse>("/reports/shift-cash?days=14"),
   createCounter: (label: string) =>
     apiJson<TerminalCounterView>("/terminals/counters", json({ label })),
   updateCounter: (registerId: string, changes: { label?: string; isActive?: boolean }) =>
