@@ -3,10 +3,14 @@
 import Link from "next/link";
 import { branchTime } from "@/lib/branch-time";
 import { formatMoney } from "@/lib/money";
-import type { ShiftCashReportResponse, ShiftCashRow } from "../../reports/lib/types";
+import type {
+  ShiftCashReportResponse,
+  ShiftCashRow,
+} from "../../reports/lib/types";
 import css from "./counters.module.css";
 
-const lkr = (minor: number | null) => (minor === null ? "—" : formatMoney(minor / 100));
+const lkr = (minor: number | null) =>
+  minor === null ? "—" : formatMoney(minor / 100);
 
 /** "Short LKR 50.00", "Over LKR 20.00" or "Balanced", for a closed shift's count against expected. */
 export function varianceText(minor: number | null): string {
@@ -42,25 +46,33 @@ export function ShiftCashPanel({
         Cash by shift
       </h3>
       <p className={css.muted}>
-        As of each counter&apos;s last sync. A counter that is offline may hold shifts and sales that
-        are not here yet; they appear when it reconnects. This page only reports them. Selling
-        offline, offline approvals and cash handling are done on the counter, within what was
-        prepared for that person while online.
+        As of each counter&apos;s last sync. A counter that is offline may hold
+        shifts and sales that are not here yet; they appear when it reconnects.
+        This page only reports them. Selling offline, offline approvals and cash
+        handling are done on the counter, within what was prepared for that
+        person while online.
       </p>
       {failed ? (
         <p className={css.muted}>
-          Couldn&apos;t read shift cash. It needs access to reports; reload to try again.
+          Couldn&apos;t read shift cash. It needs access to reports; reload to
+          try again.
         </p>
       ) : view === null ? (
         <p className={css.muted}>Checking…</p>
       ) : view.shifts.length === 0 ? (
-        <p className={css.muted}>No shifts at this branch in the last {view.days} days.</p>
+        <p className={css.muted}>
+          No shifts at this branch in the last {view.days} days.
+        </p>
       ) : (
         <>
           <p>
-            {view.kpis.openShifts} open · {different.length} closed with a difference · net difference{" "}
-            <strong>{varianceText(view.kpis.netVarianceMinor)}</strong> over {view.days} days
-            {view.kpis.offlineShifts > 0 ? ` · ${view.kpis.offlineShifts} through an offline counter` : ""}
+            {view.kpis.openShifts} open · {different.length} closed with a
+            difference · net difference{" "}
+            <strong>{varianceText(view.kpis.netVarianceMinor)}</strong> over{" "}
+            {view.days} days
+            {view.kpis.offlineShifts > 0
+              ? ` · ${view.kpis.offlineShifts} through an offline counter`
+              : ""}
           </p>
           <table className={css.shiftTable}>
             <thead>
@@ -79,20 +91,28 @@ export function ShiftCashPanel({
                 <tr key={s.shiftId}>
                   <td>
                     {s.shiftNumber}
-                    {s.openedOffline ? <span className={css.rowHint}> · opened offline</span> : null}
+                    {s.openedOffline ? (
+                      <span className={css.rowHint}> · opened offline</span>
+                    ) : null}
                   </td>
                   <td>{s.counterLabel}</td>
                   <td>{s.staff.name}</td>
-                  <td>{branchTime(new Date(s.openedAt).getTime(), zone, now)}</td>
+                  <td>
+                    {branchTime(new Date(s.openedAt).getTime(), zone, now)}
+                  </td>
                   {s.status === "open" ? (
-                    <td colSpan={3}>Open — counted cash appears when it closes</td>
+                    <td colSpan={3}>
+                      Open — counted cash appears when it closes
+                    </td>
                   ) : (
                     <>
                       <td>{lkr(s.expectedCashMinor)}</td>
                       <td>{lkr(s.countedCashMinor)}</td>
                       <td>
                         {varianceText(s.varianceMinor)}
-                        {s.varianceNote ? <div className={css.rowHint}>{s.varianceNote}</div> : null}
+                        {s.varianceNote ? (
+                          <div className={css.rowHint}>{s.varianceNote}</div>
+                        ) : null}
                       </td>
                     </>
                   )}
@@ -101,7 +121,8 @@ export function ShiftCashPanel({
             </tbody>
           </table>
           <p className={css.rowHint}>
-            Full detail by staff and counter is in <Link href="/reports">Reports</Link>.
+            Full detail by staff and counter is in{" "}
+            <Link href="/reports">Reports</Link>.
           </p>
         </>
       )}
