@@ -179,6 +179,29 @@ export async function loadDailyWorkRequesters(
     );
   }
 
+  if (byPrefix.has("payout")) {
+    const ids = byPrefix.get("payout")!;
+    const rows = await prisma.supplierCashPayout.findMany({
+      where: { tenantId: tenant, id: { in: ids } },
+      select: { id: true, requestedBy: true },
+    });
+    const userIds = [...new Set(rows.map((row) => row.requestedBy))];
+    const users = await prisma.appUser.findMany({
+      where: { tenantId: tenant, id: { in: userIds } },
+      select: { id: true, fullName: true },
+    });
+    const userMap = new Map(users.map((user) => [user.id, user.fullName]));
+    await attach(
+      "payout",
+      rows
+        .map((row) => {
+          const name = userMap.get(row.requestedBy);
+          return name ? { sourceId: row.id, id: row.requestedBy, name } : null;
+        })
+        .filter((row): row is { sourceId: string; id: string; name: string } => row !== null),
+    );
+  }
+
   if (byPrefix.has("hold")) {
     const ids = byPrefix.get("hold")!;
     const rows = await prisma.heldSale.findMany({
