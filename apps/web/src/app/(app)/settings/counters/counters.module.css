@@ -410,6 +410,6 @@
 .shiftTable td {
   text-align: left;
   padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid var(--border, #e5e7eb);
+  border-bottom: 1px solid var(--pc-border);
   vertical-align: top;
 }
