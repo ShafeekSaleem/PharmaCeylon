@@ -94,7 +94,7 @@ const ROLE_COPY: Record<
 const VIEW_CHIPS: Array<{ key: WorkFilter; label: string }> = [
   { key: "all", label: "All work" },
   { key: "approvals", label: "Needs my decision" },
-  { key: "mine", label: "Assigned to me" },
+  { key: "mine", label: "My work" },
   { key: "overdue", label: "Overdue" },
   { key: "blocked", label: "Blocked" },
   { key: "counter", label: "At the counter" },
@@ -917,6 +917,10 @@ export function DailyWorkWorkspace({
           asOf={asOf}
           onClose={() => setDrawerItem(null)}
           onSwitchBranch={switchToBranch}
+          onItemUpdated={(next) => {
+            setDrawerItem(next);
+            work.reload();
+          }}
         />
       ) : null}
     </section>

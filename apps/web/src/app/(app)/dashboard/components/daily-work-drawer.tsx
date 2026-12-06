@@ -11,6 +11,7 @@ import {
 } from "../lib/daily-work-derivations";
 import { formatWorkDeadline, updatedLabel } from "../lib/daily-work-deadline";
 import { pillToneClass } from "../lib/daily-work-client-filters";
+import { DailyWorkAssignPanel } from "./daily-work-assign-panel";
 import css from "./daily-work.module.css";
 
 type Props = {
@@ -21,6 +22,7 @@ type Props = {
   asOf: string;
   onClose: () => void;
   onSwitchBranch: (branchId: string) => void;
+  onItemUpdated: (item: DailyWorkItem) => void;
 };
 
 export function DailyWorkDrawer({
@@ -31,6 +33,7 @@ export function DailyWorkDrawer({
   asOf,
   onClose,
   onSwitchBranch,
+  onItemUpdated,
 }: Props) {
   const readOnly = item.branchId != null && item.branchId !== activeBranchId;
   const branchName = item.branchName ?? activeBranchName;
@@ -49,7 +52,11 @@ export function DailyWorkDrawer({
         <header>
           <div className={css.eyebrow}>
             {item.reference}
-            <button type="button" className={css.clearFilters} onClick={onClose}>
+            <button
+              type="button"
+              className={css.clearFilters}
+              onClick={onClose}
+            >
               Close ×
             </button>
           </div>
@@ -61,9 +68,7 @@ export function DailyWorkDrawer({
             >
               {readOnly ? "View only" : "Active"}
             </span>
-            <span
-              className={`${css.pill} ${pillToneClass(reason.tone, css)}`}
-            >
+            <span className={`${css.pill} ${pillToneClass(reason.tone, css)}`}>
               {reason.label}
             </span>
             <span
@@ -93,7 +98,9 @@ export function DailyWorkDrawer({
             <dt>Deadline</dt>
             <dd>
               {deadline.primary}
-              <span className={css.deadlineSecondary}>{deadline.secondary}</span>
+              <span className={css.deadlineSecondary}>
+                {deadline.secondary}
+              </span>
             </dd>
           </div>
           <div>
@@ -130,17 +137,17 @@ export function DailyWorkDrawer({
             {item.action}
           </button>
         </div>
+        {readOnly ? null : (
+          <DailyWorkAssignPanel item={item} onUpdated={onItemUpdated} />
+        )}
         <div className={css.drawerLocked}>
-          <button type="button" className={css.taskAction} disabled>
-            Assign
-          </button>
           <button type="button" className={css.taskAction} disabled>
             Escalate
           </button>
           <button type="button" className={css.taskAction} disabled>
             Snooze
           </button>
-          <p className={css.note}>Assign, escalate and snooze come later.</p>
+          <p className={css.note}>Escalate and snooze come later.</p>
         </div>
         <footer className={css.footer}>
           <span>
