@@ -30,23 +30,32 @@ describe("Daily work supplier cash payouts", () => {
   }
 
   let seq = 0;
+  /** One open payout per supplier and branch is a database rule, so each row gets its own supplier. */
   async function payout(
     fx: TenantFixture,
     status: SupplierCashPayoutStatus,
     opts: { approval?: boolean; branchId?: string } = {},
   ) {
     seq += 1;
+    const supplier = await prisma.supplier.create({
+      data: { tenantId: fx.tenantId, code: `PAY-${seq}-${randomUUID().slice(0, 4)}`, name: `Payout supplier ${seq}` },
+    });
     return prisma.supplierCashPayout.create({
       data: {
         tenantId: fx.tenantId,
         branchId: opts.branchId ?? fx.mainBranchId,
-        supplierId: fx.supplierId,
+        supplierId: supplier.id,
         payoutNumber: `PAY-${seq}-${randomUUID().slice(0, 4)}`,
         status,
         amount: "1500.00",
         paidOn: new Date(),
         requestedBy: fx.clerkId,
         executionApprovalId: opts.approval ? randomUUID() : null,
+        // The table's shape check ties these columns to the status.
+        ...(status === SupplierCashPayoutStatus.executed
+          ? { supplierPaymentId: randomUUID(), executedBy: fx.managerId, executedAt: new Date() }
+          : {}),
+        ...(status === SupplierCashPayoutStatus.cancelled ? { cancelledAt: new Date() } : {}),
       },
     });
   }
