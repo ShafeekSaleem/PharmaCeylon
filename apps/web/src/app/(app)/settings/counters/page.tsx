@@ -35,6 +35,8 @@ import { CounterDefaultsCard } from "./counter-defaults-card";
 import { nearDuplicateOf } from "./counter-names";
 import { newestVersion } from "./counter-status";
 import { DesktopReleasePanel } from "./desktop-release-panel";
+import type { ShiftCashReportResponse } from "../../reports/lib/types";
+import { ShiftCashPanel } from "./shift-cash-panel";
 import {
   chooseBlocker,
   mayAuthorize,
@@ -154,6 +156,8 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
   const [revoking, setRevoking] = useState<string | null>(null);
   const [journal, setJournal] = useState<CounterJournalSyncStatus | null>(null);
   const [journalFailed, setJournalFailed] = useState(false);
+  const [shiftCash, setShiftCash] = useState<ShiftCashReportResponse | null>(null);
+  const [shiftCashFailed, setShiftCashFailed] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
   const [edit, setEdit] = useState<CounterEdit | null>(null);
   // W6 #68 Phase C: the branch's offline counter and any authorization waiting at a counter.
@@ -221,6 +225,13 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
       },
       () => setJournalFailed(true),
     );
+    const shiftRead = countersApi.shiftCash().then(
+      (view) => {
+        setShiftCash(view);
+        setShiftCashFailed(false);
+      },
+      () => setShiftCashFailed(true),
+    );
     try {
       const [list, codeList] = await Promise.all([
         countersApi.counters(showInactive),
@@ -231,7 +242,7 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
     } catch (err) {
       setError(message(err, "Couldn't load the counters."));
     }
-    await Promise.all([journalRead, readOffline()]);
+    await Promise.all([journalRead, shiftRead, readOffline()]);
   }, [showInactive, readOffline]);
   useEffect(() => {
     void load();
@@ -377,6 +388,7 @@ function Counters({ adding, onAddClose }: { adding: boolean; onAddClose: () => v
             onRevokeCode={(codeId) => void revokeCode(codeId)}
           />
         ))}
+        {counters ? <ShiftCashPanel view={shiftCash} failed={shiftCashFailed} /> : null}
         {counters ? (
           <DesktopReleasePanel view={release} failed={releaseFailed} counters={counters} />
         ) : null}

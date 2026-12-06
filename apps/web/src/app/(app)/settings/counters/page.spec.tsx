@@ -117,6 +117,7 @@ const status = (...enrollments: CounterJournalSyncView[]): CounterJournalSyncSta
 let journal: CounterJournalSyncStatus | Error = status(synced);
 
 // W6 #68 Phase C: the branch's offline counter (revised D13).
+const noShifts = { days: 14, timeZone: "Asia/Colombo", shifts: [], kpis: { openShifts: 0, shiftsWithVariance: 0, netVarianceMinor: 0 } };
 const noOffline: OfflineAssignmentView = {
   branchId: "branch-1",
   nomination: null,
@@ -149,6 +150,7 @@ beforeEach(() => {
     if (path === "/terminals/enrollment-codes") return Promise.resolve([code]);
     if (path === "/terminals/offline-journal/sync-status")
       return journal instanceof Error ? Promise.reject(journal) : Promise.resolve(journal);
+    if (path.startsWith("/reports/shift-cash")) return Promise.resolve(noShifts);
     return Promise.reject(new Error(path));
   });
 });
@@ -573,6 +575,7 @@ describe("the offline counter's card (W6 #68 Phase C)", () => {
     offlineView = nominatedHere;
     (apiJson as jest.Mock).mockImplementation((path: string) => {
       if (path === "/terminals/offline-counter") return Promise.reject(new Error("down"));
+      if (path.startsWith("/reports/shift-cash")) return Promise.resolve(noShifts);
       if (path === "/terminals/counters") return Promise.resolve([enrolled]);
       if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
       if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
@@ -620,6 +623,7 @@ describe("lost computers (W6 #68)", () => {
         ]);
       if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
       if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
+      if (path.startsWith("/reports/shift-cash")) return Promise.resolve(noShifts);
       return Promise.resolve(path === "/terminals/desktop-release" ? { release: null } : noOffline);
     });
     render(<CountersSettingsPage />);
@@ -651,6 +655,7 @@ describe("lost computers (W6 #68)", () => {
         ]);
       if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
       if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
+      if (path.startsWith("/reports/shift-cash")) return Promise.resolve(noShifts);
       return Promise.resolve(path === "/terminals/desktop-release" ? { release: null } : noOffline);
     });
     render(<CountersSettingsPage />);
@@ -699,6 +704,7 @@ describe("the PharmaCeylon POS installer (W6 #68)", () => {
         ]);
       if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
       if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
+      if (path.startsWith("/reports/shift-cash")) return Promise.resolve(noShifts);
       return Promise.resolve(path === "/terminals/desktop-release" ? published : noOffline);
     });
     render(<CountersSettingsPage />);
@@ -1082,6 +1088,7 @@ describe("choosing the offline counter (W6 #68 Phase C, revised D13)", () => {
       if (path === "/terminals/enrollment-codes") return Promise.resolve([]);
       if (path === "/terminals/offline-journal/sync-status") return Promise.resolve(status(synced));
       if (path === "/terminals/desktop-release") return Promise.resolve({ release: null });
+      if (path.startsWith("/reports/shift-cash")) return Promise.resolve(noShifts);
       return Promise.resolve(offlineView);
     });
     render(<CountersSettingsPage />);

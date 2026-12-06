@@ -400,3 +400,16 @@
 .staffName {
   font-weight: 500;
 }
+
+.shiftTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.shiftTable th,
+.shiftTable td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--pc-border);
+  vertical-align: top;
+}
