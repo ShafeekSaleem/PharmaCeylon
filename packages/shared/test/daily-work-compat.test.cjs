@@ -66,3 +66,68 @@ test("each setup kind maps from exactly one required readiness task", () => {
   assert.equal(SETUP_TASK_DAILY_WORK_KIND.prepare_staff, undefined);
   assert.equal(SETUP_TASK_DAILY_WORK_KIND.choose_offline_counter, undefined);
 });
+
+const assignment = JSON.parse(
+  fs.readFileSync(path.join(fixtureDir, "daily-work-items-w11-assignment.json"), "utf8"),
+);
+
+/** Fields every DailyWorkItem carried before W11 assignment (#306); old builds read only these. */
+const PRE_ASSIGNMENT_FIELDS = Object.keys(baseline[0]);
+
+test("assignment rows keep every field older builds read, unchanged in type", () => {
+  for (const row of assignment.items) {
+    assert.equal(isDailyWorkKind(row.kind), true);
+    for (const field of PRE_ASSIGNMENT_FIELDS) {
+      assert.ok(field in row, `missing ${field}`);
+    }
+    assert.equal(typeof row.priority, "number");
+  }
+});
+
+test("assignment fields are additive and internally consistent", () => {
+  const added = [
+    "team",
+    "priorityAuto",
+    "priorityOverride",
+    "requester",
+    "assignee",
+    "assignedBy",
+    "assignedAt",
+    "assignmentVersion",
+    "canAssign",
+  ];
+  for (const row of assignment.items) {
+    for (const field of added) assert.ok(field in row, `missing ${field}`);
+    // Effective priority is the override when set, else the automatic one.
+    assert.equal(row.priority, row.priorityOverride ? row.priorityOverride.level : row.priorityAuto);
+    if (row.priorityOverride) assert.ok(row.priorityOverride.reason.length > 0);
+    // An unassigned row has no assigner, no timestamp, and a team row is never "mine".
+    if (!row.assignee) {
+      assert.equal(row.assignedBy, null);
+      assert.equal(row.assignedAt, null);
+    }
+    if (row.team) assert.equal(row.mine, false);
+  }
+});
+
+test("candidate and conflict bodies keep their wire shape", () => {
+  const reasons = [
+    "requester_cannot_approve",
+    "missing_permission",
+    "account_disabled",
+    "no_branch_role",
+  ];
+  for (const c of assignment.assigneeCandidates) {
+    assert.deepEqual(Object.keys(c).sort(), ["eligible", "id", "name", "reason", "role"]);
+    assert.equal(c.eligible, c.reason === null);
+    if (c.reason !== null) assert.ok(reasons.includes(c.reason));
+  }
+  assert.equal(assignment.conflict.code, "assignment_conflict");
+  assert.deepEqual(Object.keys(assignment.conflict).sort(), [
+    "assignee",
+    "assignmentVersion",
+    "code",
+    "priority",
+    "priorityOverride",
+  ]);
+});

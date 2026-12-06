@@ -1,0 +1,94 @@
+{
+  "items": [
+    {
+      "id": "po:00000000-0000-4000-8000-000000000002",
+      "kind": "purchase_order.approve",
+      "where": "web",
+      "category": "purchasing",
+      "title": "Review purchase order",
+      "detail": "Demo supplier",
+      "reference": "PO-1002",
+      "status": "pending_approval",
+      "href": "/purchasing?po=00000000-0000-4000-8000-000000000002",
+      "action": "Review order",
+      "createdAt": "2026-12-01T08:00:00.000Z",
+      "dueAt": null,
+      "owner": "Asha Perera",
+      "mine": false,
+      "team": false,
+      "approval": true,
+      "blocked": false,
+      "overdue": false,
+      "priorityAuto": 2,
+      "priorityOverride": {
+        "level": 0,
+        "reason": "Stock out tomorrow",
+        "setBy": { "id": "00000000-0000-4000-8000-0000000000a1", "name": "Owner" },
+        "setAt": "2026-12-04T09:30:00.000Z"
+      },
+      "priority": 0,
+      "requester": { "id": "00000000-0000-4000-8000-0000000000b1", "name": "Ravi Silva" },
+      "assignee": {
+        "id": "00000000-0000-4000-8000-0000000000a2",
+        "name": "Asha Perera",
+        "role": "manager"
+      },
+      "assignedBy": { "id": "00000000-0000-4000-8000-0000000000a1", "name": "Owner" },
+      "assignedAt": "2026-12-04T09:31:00.000Z",
+      "assignmentVersion": 2,
+      "canAssign": true
+    },
+    {
+      "id": "po:00000000-0000-4000-8000-000000000003",
+      "kind": "purchase_order.approve",
+      "where": "web",
+      "category": "purchasing",
+      "title": "Review purchase order",
+      "detail": "Demo supplier",
+      "reference": "PO-1003",
+      "status": "pending_approval",
+      "href": "/purchasing?po=00000000-0000-4000-8000-000000000003",
+      "action": "Review order",
+      "createdAt": "2026-12-02T08:00:00.000Z",
+      "dueAt": null,
+      "owner": "Branch approvers",
+      "mine": false,
+      "team": true,
+      "approval": true,
+      "blocked": false,
+      "overdue": false,
+      "priorityAuto": 1,
+      "priorityOverride": null,
+      "priority": 1,
+      "requester": null,
+      "assignee": null,
+      "assignedBy": null,
+      "assignedAt": null,
+      "assignmentVersion": 0,
+      "canAssign": false
+    }
+  ],
+  "assigneeCandidates": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000a2",
+      "name": "Asha Perera",
+      "role": "manager",
+      "eligible": true,
+      "reason": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000b1",
+      "name": "Ravi Silva",
+      "role": "cashier",
+      "eligible": false,
+      "reason": "requester_cannot_approve"
+    }
+  ],
+  "conflict": {
+    "code": "assignment_conflict",
+    "assignmentVersion": 3,
+    "assignee": null,
+    "priority": 2,
+    "priorityOverride": null
+  }
+}
