@@ -414,7 +414,7 @@ try {
           ["all", "All"],
         ]
       : [
-          ["mine", "Assigned to me"],
+          ["mine", "My work"],
           ["approvals", "Needs my decision"],
           ["overdue", "Overdue"],
           ["all", "All work"],
