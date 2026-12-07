@@ -6,6 +6,7 @@ export type HealthStatus = {
   timestamp: string;
 };
 export * from "./dashboard";
+export * from "./daily-work-coverage";
 export * from "./terminal-contracts";
 export * from "./operation-policy";
 export * from "./pos-resilience-contracts";

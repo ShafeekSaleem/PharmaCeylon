@@ -163,6 +163,24 @@ Rules that follow from this:
 - Escalate (`daily_work.escalated`, decided 7 Dec 2026) and snooze follow the same pattern: an
   audited `daily_work.*` event with a reason, never a change to the document.
 
+## Contract fixtures and surface coverage (W11 #145)
+
+Clients upgrade at different times, so every addition to the Daily work wire shape is additive and
+pinned by a fixture in `packages/shared/fixtures/`:
+
+| Fixture | Pins | Read by |
+| --- | --- | --- |
+| `daily-work-items-baseline.json` | Fields every build reads | shared node tests |
+| `daily-work-items-w11-sales-recovery.json`, `daily-work-items-w8-setup.json` | Kinds older builds must ignore | shared node tests |
+| `daily-work-items-w11-assignment.json` | Assignment, priority override, candidates, 409 body | shared node tests |
+| `daily-work-w11-escalate-snooze-overview.json` | `snoozedUntil`, Escalate, `cannot_snooze` / `already_escalated` bodies, `GET /dashboard/work/web-count`, the `scope=branches` response and its filter params | shared node tests, web workspace spec, desktop counter-work spec |
+
+`DAILY_WORK_SURFACE_COVERAGE` (`packages/shared/src/daily-work-coverage.ts`) says, per kind, what
+each surface does: the web and phone browser list every kind; the desktop runs the counter-work
+kinds (`COUNTER_WORK_DAILY_KIND`, screens in `docs/COUNTER_WORK_COVERAGE.md`) and shows the rest
+only as "N tasks need you on the web"; native mobile is planned for after v1 (P8 #104). A shared
+test fails if a new kind has no row, or if the desktop column drifts from the counter-work map.
+
 ## Not delivered by this plan
 
 This is not a new generic approval engine, unrestricted cross-branch action API, offline approval

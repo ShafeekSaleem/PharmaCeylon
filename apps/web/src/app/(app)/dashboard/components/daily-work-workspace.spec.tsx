@@ -438,3 +438,34 @@ describe("filtered incomplete banner follow-ups (#304 review)", () => {
     expect(screen.queryByText(/Filtered results may be incomplete/i)).not.toBeInTheDocument();
   });
 });
+
+it("renders the shared W11 overview fixture (contract compatibility)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require("node:fs") as typeof import("node:fs");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const path = require("node:path") as typeof import("node:path");
+  const fixture = JSON.parse(
+    fs.readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../../../../packages/shared/fixtures/daily-work-w11-escalate-snooze-overview.json",
+      ),
+      "utf8",
+    ),
+  );
+  mockedWork.mockReturnValue({
+    data: fixture.overview,
+    error: null,
+    loading: false,
+    page: 1,
+    filter: "all",
+    category: "",
+    reload: jest.fn(),
+    setPage: jest.fn(),
+    selectFilter: jest.fn(),
+    selectCategory: jest.fn(),
+  });
+  render(<DailyWorkWorkspace role="owner" branchId="b1" refreshKey={null} overview />);
+  expect(screen.getAllByText(/PO-1012/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/Showing 2 of 3 branches/)).toBeInTheDocument();
+});
