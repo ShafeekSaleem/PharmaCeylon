@@ -33,6 +33,7 @@ const STEP_PERMISSION_BY_KIND: Partial<Record<DailyWorkKind, string>> = {
   "offline_stock_case.review": "inventory.resolve_stock_cases",
   "offline_stock_case.resolve": "inventory.manage",
   "offline_journal.review": "sales.review_offline_entries",
+  "offline_permission.renew": "tenant.management",
   "supplier_cash_payout.approve": "purchasing.approve",
   "supplier_cash_payout.execute": "suppliers.pay",
   "counter_mismatch.review": "purchasing.approve",

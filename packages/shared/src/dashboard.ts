@@ -68,6 +68,8 @@ export const DAILY_WORK_KINDS = [
   "offline_stock_case.review",
   "offline_stock_case.resolve",
   "offline_journal.review",
+  // W9 #71: the offline counter's signed permission is about to end, or has, without renewing.
+  "offline_permission.renew",
   "supplier_cash_payout.approve",
   "supplier_cash_payout.execute",
   // P6 #52 decision 1: the counter says an approved document doesn't match.

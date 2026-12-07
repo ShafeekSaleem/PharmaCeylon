@@ -25,6 +25,7 @@ import { acceptedJournalState, issueOfflineAuthority } from "../../src/terminals
 import { verifyStockSnapshot } from "../../src/terminals/stock-snapshot";
 import { TerminalTrustService } from "../../src/terminals/terminal-trust.service";
 import { boundedCanonical, sha256 } from "../../src/terminals/terminal-wire";
+import { offlinePermissionWorkSource } from "../../src/terminals/offline-permission-work-source";
 import { terminalDevice } from "../fixtures/terminal-device";
 import { createPrisma, createTenant, daysFromToday, type TenantFixture } from "./fixtures";
 
@@ -501,3 +502,47 @@ async function retainJournalReview(identity: TerminalIdentity, sequence: bigint,
     },
   });
 }
+
+/** W9 #71: Daily work's `offline_permission.renew` rows, read straight from the source query. */
+describe("offline permission renewal work (W9 #71)", () => {
+  type Row = { id: string; kind: string; status: string; priority_auto: number };
+  const rows = (at: number) =>
+    prisma.$queryRaw<Row[]>`
+      WITH work (id, kind, category, title, detail, reference, status, href, action, created_at, due_at, owner, source_mine, approval, blocked, priority_auto)
+        AS (${offlinePermissionWorkSource(fx.tenantId, fx.mainBranchId, new Date(at))})
+      SELECT id, kind, status, priority_auto FROM work`;
+
+  it("lists the offline counter only once its newest permission is about to end, or has", async () => {
+    const counter = await nominatedCounterAfterReplacement();
+    const { grant } = await issue(counter, randomUUID());
+    const ends = grant.payload.expiresAt;
+
+    expect(await rows(ends - 3 * 3_600_000)).toEqual([]);
+    expect(await rows(ends - 3_600_000)).toEqual([
+      expect.objectContaining({ id: `offline-permission:${counter.enrollmentId}`, kind: "offline_permission.renew", status: "ending", priority_auto: 1 }),
+    ]);
+    expect(await rows(ends + 60_000)).toEqual([expect.objectContaining({ status: "ended", priority_auto: 0 })]);
+  });
+
+  it("follows the newest permission, and stops while offline selling is off", async () => {
+    const counter = await nominatedCounterAfterReplacement();
+    const first = await issue(counter, randomUUID());
+    const renewed = await issue(counter, randomUUID());
+    expect(renewed.grant.payload.expiresAt).toBeGreaterThanOrEqual(first.grant.payload.expiresAt);
+    expect(await rows(renewed.grant.payload.expiresAt - 3 * 3_600_000)).toEqual([]);
+
+    const branch = await prisma.branch.findUniqueOrThrow({ where: { id: fx.mainBranchId }, select: { counterPolicy: true } });
+    await prisma.branch.update({
+      where: { id: fx.mainBranchId },
+      data: { counterPolicy: { ...defaultCounterPolicy(), offlineEnabled: false } as unknown as Prisma.InputJsonValue },
+    });
+    try {
+      expect(await rows(renewed.grant.payload.expiresAt + 60_000)).toEqual([]);
+    } finally {
+      await prisma.branch.update({
+        where: { id: fx.mainBranchId },
+        data: { counterPolicy: branch.counterPolicy as Prisma.InputJsonValue },
+      });
+    }
+  });
+});
