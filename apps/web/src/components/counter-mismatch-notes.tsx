@@ -28,7 +28,13 @@ function what(report: CounterMismatchReport) {
   const label = COUNTER_MISMATCH_PROBLEM_LABEL[report.problem];
   const count =
     report.countedQty == null ? "" : `: ${report.countedQty} ${report.countUnit ?? "units"}`;
-  return `${report.lineLabel ?? "Not on the delivery note"} · ${label}${count}`;
+  // What the counter typed on the line: the batch and expiry actually on the stock.
+  const found = [
+    report.foundBatchNo ? `batch ${report.foundBatchNo}` : null,
+    report.foundExpiry ? `expiry ${new Date(`${report.foundExpiry}T00:00:00`).toLocaleDateString(DISPLAY_LOCALE, { dateStyle: "medium" })}` : null,
+  ].filter(Boolean);
+  const foundText = found.length ? `: found ${found.join(", ")}` : "";
+  return `${report.lineLabel ?? "Not on the delivery note"} · ${label}${count}${foundText}`;
 }
 
 /**

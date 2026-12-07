@@ -2,9 +2,11 @@ import { Type } from "class-transformer";
 import {
   IsIn,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   Min,
   ValidateIf,
@@ -60,6 +62,16 @@ export class ReportCounterMismatchDto {
   @IsInt()
   @Min(0)
   countedQty!: number | null;
+
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsString()
+  @MaxLength(64)
+  foundBatchNo?: string | null;
+
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  foundExpiry?: string | null;
 
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()

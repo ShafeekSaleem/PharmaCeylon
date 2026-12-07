@@ -9,7 +9,7 @@ function report(over: Partial<CounterMismatchReport> = {}): CounterMismatchRepor
   return {
     id: "r1", kind: "prepared_receipt", documentId: "pr-1", reference: "PO-1", approvalId: "ev", documentVersion: 3,
     line: { index: 0 }, lineLabel: "Augmentin 625mg", problem: "fewer_arrived", countedQty: 8, countUnit: "packs",
-    note: "2 packs come Monday", status: "open", holding: true,
+    foundBatchNo: null, foundExpiry: null, note: "2 packs come Monday", status: "open", holding: true,
     reported: { name: "Sachini R.", at: "2026-11-20T08:00:00.000Z" }, dismissed: null, dismissNote: null, ...over,
   };
 }
@@ -43,4 +43,13 @@ it("shows nothing for reports a corrected approval replaced, and no answer witho
   render(<CounterMismatchNotes kind="transfer_receive" documentId="t1" canAnswer={false} />);
   expect(await screen.findByText(/can still receive what arrived/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Mark as read" })).toBeNull();
+});
+
+it("says which batch and expiry the counter found on the line (UI1 #205)", async () => {
+  jest.mocked(apiJson).mockResolvedValueOnce([
+    report({ problem: "different_batch_or_expiry", countedQty: null, countUnit: null, note: null,
+      foundBatchNo: "B2291", foundExpiry: "2027-08-31" }),
+  ]);
+  render(<CounterMismatchNotes kind="prepared_receipt" documentId="pr-1" canAnswer />);
+  expect(await screen.findByText(/Different batch or expiry: found batch B2291, expiry/)).toBeTruthy();
 });

@@ -238,3 +238,111 @@ export function buildReceiveBody(
 
 export const unitsCounted = (lines: ReadonlyArray<CounterWorkTransferLine>, counts: ReceiveCounts) =>
   openTransferLines(lines).reduce((n, l) => n + (Number(countFor(l, counts) ?? 0) || 0), 0);
+
+// ── Changing a delivery line at the counter (UI1 #205) ─────────────────────────────────────
+//
+// The counter types what actually arrived on a line: how many, which batch, which expiry.
+// Nothing on the document changes here. Each difference goes to the approver as a report on
+// that line, the delivery is held until they correct it or keep it as approved, and only then
+// can it be posted, so stock still only ever moves as an approver agreed.
+
+/** What the person typed on a line; starts as the line as approved. */
+export type LineEdit = Readonly<{ arrived: string; batchNo: string; expiry: string }>;
+
+/** The quantity a line is counted in: packs where it was prepared in packs, else every unit. */
+export function lineArrivedExpected(line: CounterWorkReceiptLine): number {
+  return line.packs ?? line.receivedQty + line.freeQty + line.damagedQty;
+}
+
+export function lineEditStart(line: CounterWorkReceiptLine): LineEdit {
+  return {
+    arrived: String(lineArrivedExpected(line)),
+    batchNo: line.batchNo ?? "",
+    expiry: line.expiryDate ?? "",
+  };
+}
+
+export type LineEditDiff = Readonly<{
+  /** The count, when it differs from the approved one. */
+  arrived: number | null;
+  /** The batch number, when it differs. */
+  batchNo: string | null;
+  /** The expiry, when it differs (`YYYY-MM-DD`). */
+  expiry: string | null;
+  /** Why it can't be sent yet, or null. */
+  issue: string | null;
+}>;
+
+/** What differs from the line as approved; all null when nothing does. */
+export function lineEditDiff(line: CounterWorkReceiptLine, edit: LineEdit): LineEditDiff {
+  const raw = edit.arrived.trim();
+  const batch = edit.batchNo.trim();
+  const expiry = edit.expiry.trim();
+  let issue: string | null = null;
+  let arrived: number | null = null;
+  if (!/^\d{1,7}$/.test(raw)) issue = "Enter how many arrived.";
+  else if (Number(raw) !== lineArrivedExpected(line)) arrived = Number(raw);
+  const batchChanged = batch !== (line.batchNo ?? "");
+  const expiryChanged = expiry !== (line.expiryDate ?? "");
+  if (batchChanged && !batch) issue ??= "Enter the batch number on the stock.";
+  if (expiryChanged && !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) issue ??= "Enter the expiry on the stock.";
+  return {
+    arrived,
+    batchNo: batchChanged && batch ? batch : null,
+    expiry: expiryChanged && expiry ? expiry : null,
+    issue,
+  };
+}
+
+/** The line was changed from what was approved (including a change not yet valid). */
+export function lineEditChanged(line: CounterWorkReceiptLine, edit: LineEdit | undefined): boolean {
+  if (!edit) return false;
+  const start = lineEditStart(line);
+  return (
+    edit.arrived.trim() !== start.arrived ||
+    edit.batchNo.trim() !== start.batchNo ||
+    edit.expiry.trim() !== start.expiry
+  );
+}
+
+/**
+ * The reports a changed line sends: one for the count (fewer or more arrived) and one for the
+ * batch or expiry, each pinned to the approval and version on screen. `keyFor` gives each its
+ * idempotency key, so a resend after a lost answer returns the same report.
+ */
+export function lineEditReports(
+  detail: CounterWorkDetail,
+  line: CounterWorkReceiptLine,
+  edit: LineEdit,
+  keyFor: (problem: CounterMismatchProblem) => string,
+): CounterMismatchInput[] {
+  const kind = mismatchKindOf(detail);
+  const version = detail.approval.currentVersion;
+  if ((kind !== "prepared_receipt" && kind !== "held_delivery") || version === null) return [];
+  const diff = lineEditDiff(line, edit);
+  if (diff.issue) return [];
+  const base = {
+    kind,
+    documentId: detail.id,
+    approvalId: detail.approval.evidenceId,
+    documentVersion: version,
+    line: { index: line.index },
+    note: null,
+  } as const;
+  const out: CounterMismatchInput[] = [];
+  if (diff.arrived !== null) {
+    const problem = diff.arrived < lineArrivedExpected(line) ? "fewer_arrived" : "more_arrived";
+    out.push({ ...base, problem, countedQty: diff.arrived, idempotencyKey: keyFor(problem) });
+  }
+  if (diff.batchNo !== null || diff.expiry !== null) {
+    out.push({
+      ...base,
+      problem: "different_batch_or_expiry",
+      countedQty: null,
+      foundBatchNo: diff.batchNo,
+      foundExpiry: diff.expiry,
+      idempotencyKey: keyFor("different_batch_or_expiry"),
+    });
+  }
+  return out;
+}

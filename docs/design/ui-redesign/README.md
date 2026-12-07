@@ -280,6 +280,15 @@ The counter's Counter work page, built to the redesign canvas's "POS Counter wor
 - **No repeated "Next:" note** for work this counter can finish; it shows only for kinds whose counter screen is still to come.
 - Screenshots: `screenshots/pr-counter-work/`, from the real page on fixture answers (`?page=work&state=ready|stale|offline`, `scripts/capture-work-redesign.mjs`, four of seven lines checked), at 1366 × 768 and 1024 × 640, light and dark, before and after.
 
+### Counter work: typing over a delivery line
+
+Shafeek decided the receiving checklist should have the canvas's editable fields after all. What arrived, the batch and the expiry can be typed over on each line of a prepared receipt or held delivery. The document never changes at the counter:
+
+- A changed line shows **Changed**, can't be ticked, and has **Send** and **Undo**. Post receiving waits ("Send the changed line to the approver, or undo it.") until every change is sent or undone.
+- **Send** raises reports on that line, pinned to the approval and version on screen: "Fewer arrived" or "More arrived" with the count, and "Different batch or expiry" with the batch and expiry typed (`foundBatchNo`, `foundExpiry`, new on the report; either one stands in for the note). As before, an open report holds the delivery until the approver corrects it or keeps it as approved, and the approver sees "found batch B2291, expiry …" on the web.
+- Offline, or when the approval changed, the lines stay read-only. The Short? button is gone where the line can be typed over, since typing the count does the same.
+- Screenshots: `screenshots/pr-counter-edits/`, the ready fixture with one line typed over (`STATES=edited` in `scripts/capture-work-redesign.mjs`), at 1366 × 768 and 1024 × 640, light and dark. The before is `screenshots/pr-counter-work/work-ready-*-after.png`.
+
 ## Desktop: Stock (restyle only)
 
 - **Units read as words.** The catalogue often writes units in capitals ("BOTTLE"), which the page pluralised as "BOTTLEs". `unitWord` now lowers an all-capitals word and pluralises plain words ("3 bottles", "2 boxes"), while measures such as mL and IU keep their case and take no plural.

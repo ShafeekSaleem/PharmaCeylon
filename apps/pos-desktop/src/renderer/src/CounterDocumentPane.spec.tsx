@@ -75,13 +75,21 @@ const openForm = () => {
 };
 
 describe("the approved lines", () => {
-  it("shows the delivery as approved, read-only", async () => {
-    await open();
+  it("shows the delivery as approved, read-only where the counter can't report", async () => {
+    await open(false);
     expect(screen.getByText("Box of 96")).toBeTruthy();
     expect(screen.getByText("B-1")).toBeTruthy();
-    // The only field is the jump-to-line search: the counter never edits a line.
+    // Offline, the only field is the jump-to-line search.
     expect(screen.getAllByRole("textbox").map((t) => t.getAttribute("aria-label"))).toEqual(["Find a line"]);
     expect(pos.counterWorkDetail).toHaveBeenCalledWith({ kind: "prepared_receipt", id: id(1) });
+  });
+
+  it("starts each line's arrived, batch and expiry at what was approved", async () => {
+    await open();
+    expect((screen.getByRole("textbox", { name: "Arrived (packs): Panadol 500mg" }) as HTMLInputElement).value).toBe("10");
+    expect((screen.getByRole("textbox", { name: "Arrived (units): Amoxil 250mg" }) as HTMLInputElement).value).toBe("20");
+    expect((screen.getByRole("textbox", { name: "Batch: Panadol 500mg" }) as HTMLInputElement).value).toBe("B-1");
+    expect((screen.getByLabelText("Expiry: Panadol 500mg") as HTMLInputElement).value).toBe("2028-04-30");
   });
 
   it("says so when the lines cannot be read, and lets the person try again", async () => {
@@ -286,13 +294,45 @@ describe("posting the receiving", () => {
     expect(screen.getByText(/Reported · fewer arrived/)).toBeTruthy();
   });
 
-  it("opens the report on a line from its Short? button, with fewer arrived chosen", async () => {
+  it("sends a line typed over to the approver as reports, and holds Post until it is sent or undone", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "Report Amoxil 250mg short" }));
-    const form = screen.getByRole("form", { name: DOESNT_MATCH });
-    expect(within(form).getByRole("radio", { name: "Fewer arrived" }).getAttribute("aria-checked")).toBe("true");
-    expect((within(form).getByRole("combobox") as HTMLSelectElement).value).toBe("1");
-    expect(pos.reportCounterMismatch).not.toHaveBeenCalled();
+    tick("Panadol 500mg");
+    tick("Amoxil 250mg");
+    fireEvent.change(screen.getByRole("textbox", { name: "Arrived (packs): Panadol 500mg" }), { target: { value: "8" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Batch: Panadol 500mg" }), { target: { value: "B-7" } });
+    fireEvent.change(screen.getByLabelText("Expiry: Panadol 500mg"), { target: { value: "2027-12-31" } });
+    // A changed line is not checked, and Post says why it waits.
+    expect((screen.getByRole("checkbox", { name: "Checked: Panadol 500mg" }) as HTMLInputElement).checked).toBe(false);
+    expect(post().disabled).toBe(true);
+    expect(document.getElementById("post-why")?.textContent).toBe("Send the changed line to the approver, or undo it.");
+
+    // Undo puts the line back as approved, and its tick returns.
+    fireEvent.click(screen.getByRole("button", { name: "Undo the change to Panadol 500mg" }));
+    expect((screen.getByRole("textbox", { name: "Batch: Panadol 500mg" }) as HTMLInputElement).value).toBe("B-1");
+    expect((screen.getByRole("checkbox", { name: "Checked: Panadol 500mg" }) as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Arrived (packs): Panadol 500mg" }), { target: { value: "8" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Batch: Panadol 500mg" }), { target: { value: "B-7" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the change to Panadol 500mg to the approver" }));
+    await waitFor(() => expect(pos.reportCounterMismatch).toHaveBeenCalledTimes(2));
+    const sent = pos.reportCounterMismatch!.mock.calls.map((c) => c[0] as Record<string, unknown>);
+    expect(sent[0]).toMatchObject({
+      kind: "prepared_receipt", documentId: id(1), approvalId: id(90), documentVersion: 3,
+      line: { index: 0 }, problem: "fewer_arrived", countedQty: 8, note: null,
+    });
+    expect(sent[1]).toMatchObject({
+      line: { index: 0 }, problem: "different_batch_or_expiry", countedQty: null, foundBatchNo: "B-7", foundExpiry: null,
+    });
+    expect(sent[0]!.idempotencyKey).not.toBe(sent[1]!.idempotencyKey);
+    await waitFor(() => expect(onReported).toHaveBeenCalled());
+  });
+
+  it("won't send a change with no count or batch", async () => {
+    await open();
+    fireEvent.change(screen.getByRole("textbox", { name: "Arrived (units): Amoxil 250mg" }), { target: { value: "" } });
+    const send = screen.getByRole("button", { name: "Send the change to Amoxil 250mg to the approver" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(send.title).toBe("Enter how many arrived.");
   });
 
   it("jumps to a line by its batch label or product name, and says when nothing matches", async () => {
