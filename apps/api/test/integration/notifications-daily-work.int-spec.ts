@@ -1,0 +1,139 @@
+import { randomUUID } from "node:crypto";
+import { DesktopPosRollout, RoleName } from "@prisma/client";
+import { addDays, businessToday } from "../../src/common/business-date.util";
+import { DailyWorkService } from "../../src/dashboard/daily-work.service";
+import { NotificationsService } from "../../src/notifications/notifications.service";
+import { AccessService } from "../../src/security/access.service";
+import type { RequestUser } from "../../src/security/interfaces/authenticated-request.interface";
+import { PermissionsService } from "../../src/security/permissions.service";
+import { createPrisma, createTenant, type TenantFixture } from "./fixtures";
+
+/**
+ * W9 #71 / W11 #145: notifications read the same Daily work model as the dashboard, so they
+ * follow its eligibility (self-approval blocks), stages (one notice per task stage, retired when
+ * the stage changes) and placement (no second notice for counter work).
+ */
+describe("Notifications follow Daily work", () => {
+  const prisma = createPrisma();
+  afterAll(async () => prisma.$disconnect());
+
+  const permissions = new PermissionsService(prisma as never, { get: () => 0 } as never);
+  const work = new DailyWorkService(prisma as never, new AccessService(prisma as never, permissions));
+  // A fresh service per read: the real one skips a re-scan within 20 seconds for the same person.
+  const notifications = () => new NotificationsService(prisma as never, permissions, work);
+
+  const manager = (fx: TenantFixture): RequestUser => ({
+    userId: fx.managerId,
+    tenantId: fx.tenantId,
+    email: "notify@it.test",
+    fullName: "Manager",
+    authMethod: "cookie",
+    branchRoles: [{ branchId: fx.mainBranchId, role: RoleName.manager, roleId: null as never }],
+  });
+
+  async function setup(label: string, opts: { live?: boolean } = {}) {
+    const fx = await createTenant(prisma, label);
+    await prisma.userBranchRole.create({
+      data: { tenantId: fx.tenantId, branchId: fx.mainBranchId, userId: fx.managerId, role: RoleName.manager, roleId: null },
+    });
+    // Nobody may approve their own requests, so the manager's own order is blocked for them.
+    await prisma.tenantSettings.upsert({
+      where: { tenantId: fx.tenantId },
+      create: { tenantId: fx.tenantId, selfApprovalRoleKeys: [] },
+      update: { selfApprovalRoleKeys: [] },
+    });
+    if (opts.live)
+      await prisma.branch.update({
+        where: { id: fx.mainBranchId, tenantId: fx.tenantId },
+        data: { desktopPosRollout: DesktopPosRollout.live, desktopPosLiveAt: new Date() },
+      });
+    return fx;
+  }
+
+  async function open(fx: TenantFixture) {
+    await notifications().list(manager(fx), fx.mainBranchId, { status: "all", take: 100 });
+    return prisma.notification.findMany({
+      where: {
+        tenantId: fx.tenantId,
+        recipientUserId: fx.managerId,
+        source: "operational_scan",
+        dedupeKey: { contains: ":work:" },
+        resolvedAt: null,
+      },
+      orderBy: { dedupeKey: "asc" },
+    });
+  }
+
+  const po = (fx: TenantFixture, status: "pending_approval" | "issued", createdBy: string, expectedOn?: Date) =>
+    prisma.purchaseOrder.create({
+      data: {
+        tenantId: fx.tenantId, branchId: fx.mainBranchId, supplierId: fx.supplierId,
+        poNumber: `NT-${randomUUID().slice(0, 6)}`, status, createdBy, expectedOn,
+      },
+    });
+
+  it("notifies a decision the viewer may make and not one blocked by the self-approval rule", async () => {
+    const fx = await setup("notify-decisions");
+    const theirs = await po(fx, "pending_approval", fx.clerkId);
+    await po(fx, "pending_approval", fx.managerId);
+
+    const rows = await open(fx);
+    expect(rows.map((r) => r.dedupeKey)).toEqual([
+      `operational:${fx.mainBranchId}:work:po:${theirs.id}:purchase_order.approve`,
+    ]);
+    expect(rows[0]).toMatchObject({ actionHref: `/purchasing?po=${theirs.id}`, requiresAction: true });
+  });
+
+  it("notifies an outgoing transfer request to the sending branch", async () => {
+    const fx = await setup("notify-new-decisions");
+    const transfer = await prisma.transfer.create({
+      data: {
+        tenantId: fx.tenantId, fromBranchId: fx.mainBranchId, toBranchId: fx.otherBranchId,
+        transferNumber: `NT-${randomUUID().slice(0, 6)}`, status: "requested", requestedBy: fx.clerkId,
+      },
+    });
+    const rows = await open(fx);
+    expect(rows.map((r) => r.dedupeKey)).toContain(
+      `operational:${fx.mainBranchId}:work:transfer:${transfer.id}:transfer.approve`,
+    );
+  });
+
+  it("retires the decision notice when the task moves to its next stage", async () => {
+    const fx = await setup("notify-stage");
+    const order = await po(fx, "pending_approval", fx.clerkId);
+    expect((await open(fx)).map((r) => r.dedupeKey)).toEqual([
+      `operational:${fx.mainBranchId}:work:po:${order.id}:purchase_order.approve`,
+    ]);
+    await prisma.purchaseOrder.update({ where: { id: order.id }, data: { status: "issued" } });
+    // Issued, not overdue: nothing to tell anyone yet.
+    expect(await open(fx)).toEqual([]);
+  });
+
+  it("notifies receiving only once an order is overdue", async () => {
+    const fx = await setup("notify-overdue");
+    await po(fx, "issued", fx.clerkId, addDays(businessToday("Asia/Colombo"), 3));
+    const late = await po(fx, "issued", fx.clerkId, addDays(businessToday("Asia/Colombo"), -1));
+    expect((await open(fx)).map((r) => r.dedupeKey)).toEqual([
+      `operational:${fx.mainBranchId}:work:po:${late.id}:purchase_order.receive`,
+    ]);
+  });
+
+  it("raises one notice for an incoming transfer, at the web and at a live branch", async () => {
+    for (const live of [false, true]) {
+      const fx = await setup(`notify-transfer-in-${live}`, { live });
+      const transfer = await prisma.transfer.create({
+        data: {
+          tenantId: fx.tenantId, fromBranchId: fx.otherBranchId, toBranchId: fx.mainBranchId,
+          transferNumber: `NT-${randomUUID().slice(0, 6)}`, status: "in_transit", requestedBy: fx.clerkId,
+        },
+      });
+      await notifications().list(manager(fx), fx.mainBranchId, { status: "all", take: 100 });
+      const all = await prisma.notification.findMany({
+        where: { tenantId: fx.tenantId, recipientUserId: fx.managerId, entityId: transfer.id, resolvedAt: null },
+      });
+      expect(all).toHaveLength(1);
+      expect(all[0].dedupeKey).toBe(`operational:${fx.mainBranchId}:work:transfer:${transfer.id}:transfer.receive`);
+      expect(all[0].title.startsWith("Approved — waiting at the counter")).toBe(live);
+    }
+  });
+});
