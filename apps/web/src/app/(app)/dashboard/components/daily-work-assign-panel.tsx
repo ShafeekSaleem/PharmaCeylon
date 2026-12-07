@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type {
   DailyWorkAssigneeCandidate,
+  DailyWorkAssignmentConflict,
   DailyWorkItem,
 } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
@@ -28,7 +29,22 @@ type Props = {
   onUpdated: (item: DailyWorkItem) => void;
 };
 
-type Conflict = { assignmentVersion?: number };
+/** The 409 body: the server's current assignment state for this task. */
+type Conflict = Partial<Omit<DailyWorkAssignmentConflict, "code">>;
+
+/**
+ * The item as the server now has it after a conflict. Every field the 409 carries replaces
+ * ours, so the drawer shows the other person's change and a retry is made against it rather
+ * than silently overwriting it under the new version.
+ */
+export function mergeConflict(item: DailyWorkItem, conflict: Conflict): DailyWorkItem {
+  const next = { ...item };
+  if (conflict.assignmentVersion !== undefined) next.assignmentVersion = conflict.assignmentVersion;
+  if (conflict.assignee !== undefined) next.assignee = conflict.assignee;
+  if (conflict.priority !== undefined) next.priority = conflict.priority;
+  if (conflict.priorityOverride !== undefined) next.priorityOverride = conflict.priorityOverride;
+  return next;
+}
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -87,8 +103,8 @@ export function DailyWorkAssignPanel({ item, onUpdated }: Props) {
       setError(errorText(err));
       const conflict = err instanceof ApiError ? (err.body as Conflict | null) : null;
       if (conflict?.assignmentVersion !== undefined) {
-        // Stale: let the parent reload through a no-op update of the same item.
-        onUpdated({ ...item, assignmentVersion: conflict.assignmentVersion });
+        // Stale: show the server's current assignee and priority, not ours.
+        onUpdated(mergeConflict(item, conflict));
       }
     } finally {
       setBusy(false);

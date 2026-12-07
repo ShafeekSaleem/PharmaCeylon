@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { RoleName, SupplierCashPayoutStatus } from "@prisma/client";
+import { DesktopPosRollout, RoleName, SupplierCashPayoutStatus } from "@prisma/client";
 import { DailyWorkService } from "../../src/dashboard/daily-work.service";
+import { NotificationsService } from "../../src/notifications/notifications.service";
 import { AccessService } from "../../src/security/access.service";
 import type { RequestUser } from "../../src/security/interfaces/authenticated-request.interface";
 import { PermissionsService } from "../../src/security/permissions.service";
@@ -109,5 +110,98 @@ describe("Daily work supplier cash payouts", () => {
     await payout(fx, SupplierCashPayoutStatus.approved, { approval: true });
 
     expect(await payoutItems(fx, asUser(fx, fx.clerkId, RoleName.cashier))).toEqual([]);
+  });
+
+  async function goLive(fx: TenantFixture) {
+    await prisma.branch.update({
+      where: { id: fx.mainBranchId, tenantId: fx.tenantId },
+      data: { desktopPosRollout: DesktopPosRollout.live, desktopPosLiveAt: new Date() },
+    });
+  }
+
+  it("places a payable payout under At the counter at a live branch, and approval on the web", async () => {
+    const fx = await createTenant(prisma, "dw-payout-live");
+    await giveRole(fx, fx.managerId, RoleName.manager);
+    await goLive(fx);
+    const prepared = await payout(fx, SupplierCashPayoutStatus.prepared);
+    const ready = await payout(fx, SupplierCashPayoutStatus.approved, { approval: true });
+    const manager = asUser(fx, fx.managerId, RoleName.manager);
+
+    const all = await payoutItems(fx, manager);
+    expect(all.find((i) => i.id === `payout:${ready.id}`)).toMatchObject({
+      kind: "supplier_cash_payout.execute",
+      where: "counter",
+    });
+    expect(all.find((i) => i.id === `payout:${prepared.id}`)).toMatchObject({
+      kind: "supplier_cash_payout.approve",
+      where: "web",
+    });
+
+    const counter = await work.get(manager, fx.mainBranchId, { filter: "counter", page: 1, pageSize: 50 });
+    const counterPayouts = counter.items.filter((i) => i.kind.startsWith("supplier_cash_payout."));
+    expect(counterPayouts.map((i) => i.id)).toEqual([`payout:${ready.id}`]);
+    expect(counter.counts.counter).toBeGreaterThanOrEqual(1);
+  });
+
+  it("keeps a payable payout on the web before the branch goes live", async () => {
+    const fx = await createTenant(prisma, "dw-payout-not-live");
+    await giveRole(fx, fx.managerId, RoleName.manager);
+    const ready = await payout(fx, SupplierCashPayoutStatus.approved, { approval: true });
+    const manager = asUser(fx, fx.managerId, RoleName.manager);
+
+    const [item] = await payoutItems(fx, manager);
+    expect(item).toMatchObject({ id: `payout:${ready.id}`, where: "web" });
+    const counter = await work.get(manager, fx.mainBranchId, { filter: "counter", page: 1, pageSize: 50 });
+    expect(counter.items.filter((i) => i.kind.startsWith("supplier_cash_payout."))).toEqual([]);
+  });
+
+  describe("notifications", () => {
+    const notifications = () => new NotificationsService(prisma as never, permissions, work as never);
+
+    async function payoutNotifications(fx: TenantFixture, who: RequestUser) {
+      await notifications().list(who, fx.mainBranchId, { status: "all", take: 100 });
+      return prisma.notification.findMany({
+        where: {
+          tenantId: fx.tenantId,
+          recipientUserId: who.userId,
+          branchId: fx.mainBranchId,
+          source: "operational_scan",
+          dedupeKey: { contains: ":work:payout:" },
+          resolvedAt: null,
+        },
+      });
+    }
+
+    it("tells someone who may pay suppliers that an approved payout waits at the counter", async () => {
+      const fx = await createTenant(prisma, "dw-payout-notify");
+      await giveRole(fx, fx.managerId, RoleName.manager);
+      await goLive(fx);
+      const ready = await payout(fx, SupplierCashPayoutStatus.approved, { approval: true });
+
+      const rows = await payoutNotifications(fx, asUser(fx, fx.managerId, RoleName.manager));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        dedupeKey: `operational:${fx.mainBranchId}:work:payout:${ready.id}:supplier_cash_payout.execute`,
+        entityType: "supplier_cash_payout",
+        entityId: ready.id,
+        requiresAction: true,
+      });
+      expect(rows[0].title).toBe(`Approved — waiting at the counter · ${ready.payoutNumber}`);
+    });
+
+    it("raises nothing before the branch is live or for staff who cannot pay suppliers", async () => {
+      const notLive = await createTenant(prisma, "dw-payout-notify-off");
+      await giveRole(notLive, notLive.managerId, RoleName.manager);
+      await payout(notLive, SupplierCashPayoutStatus.approved, { approval: true });
+      expect(
+        await payoutNotifications(notLive, asUser(notLive, notLive.managerId, RoleName.manager)),
+      ).toEqual([]);
+
+      const live = await createTenant(prisma, "dw-payout-notify-cashier");
+      await giveRole(live, live.clerkId, RoleName.cashier);
+      await goLive(live);
+      await payout(live, SupplierCashPayoutStatus.approved, { approval: true });
+      expect(await payoutNotifications(live, asUser(live, live.clerkId, RoleName.cashier))).toEqual([]);
+    });
   });
 });

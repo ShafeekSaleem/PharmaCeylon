@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { DailyWorkItem } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
-import { DailyWorkAssignPanel } from "./daily-work-assign-panel";
+import { ApiError } from "@/lib/api-error";
+import { DailyWorkAssignPanel, mergeConflict } from "./daily-work-assign-panel";
 
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 const mockedApi = jest.mocked(apiJson);
@@ -58,4 +59,77 @@ it("needs a reason before saving a priority change", async () => {
     target: { value: "Stock out tomorrow" },
   });
   expect(save).toBeEnabled();
+});
+
+it("on a conflict, shows the other person's assignee and priority under the new version", async () => {
+  const onUpdated = jest.fn();
+  const other = { id: "u1", name: "Asha", role: "manager" };
+  const override = { level: 0, reason: "Stock out", setBy: { id: "u9", name: "Owner" }, setAt: "2026-12-06T10:00:00Z" };
+  mockedApi.mockRejectedValueOnce(
+    new ApiError("Conflict", 409, {
+      code: "assignment_conflict",
+      assignmentVersion: 5,
+      assignee: other,
+      priority: 0,
+      priorityOverride: override,
+    }),
+  );
+  render(<DailyWorkAssignPanel item={item} onUpdated={onUpdated} />);
+  await screen.findByRole("option", { name: /Asha/ });
+  fireEvent.change(screen.getByLabelText("Priority"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Reason for priority change"), {
+    target: { value: "Supplier is late" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save priority" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Someone else just changed this task/);
+  expect(onUpdated).toHaveBeenCalledWith({
+    ...item,
+    assignmentVersion: 5,
+    assignee: other,
+    priority: 0,
+    priorityOverride: override,
+  });
+});
+
+it("a retry after a conflict is made against the refreshed state", async () => {
+  const other = { id: "u1", name: "Asha", role: "manager" };
+  let current: DailyWorkItem = item;
+  const onUpdated = jest.fn((next: DailyWorkItem) => {
+    current = next;
+  });
+  mockedApi.mockRejectedValueOnce(
+    new ApiError("Conflict", 409, {
+      code: "assignment_conflict",
+      assignmentVersion: 5,
+      assignee: other,
+      priority: 2,
+      priorityOverride: null,
+    }),
+  );
+  const { rerender } = render(<DailyWorkAssignPanel item={current} onUpdated={onUpdated} />);
+  await screen.findByRole("option", { name: /Asha/ });
+  fireEvent.change(screen.getByLabelText("Assigned to"), { target: { value: "u1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save assignment" }));
+  await screen.findByRole("alert");
+  rerender(<DailyWorkAssignPanel item={current} onUpdated={onUpdated} />);
+
+  // The picker now shows the server's assignee, so saving the same person is not offered.
+  expect(screen.getByLabelText("Assigned to")).toHaveValue("u1");
+  expect(screen.getByRole("button", { name: "Save assignment" })).toBeDisabled();
+
+  mockedApi.mockResolvedValueOnce({ ...current, assignee: null, assignmentVersion: 6 });
+  fireEvent.change(screen.getByLabelText("Assigned to"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Unassign" }));
+  await waitFor(() => expect(mockedApi).toHaveBeenCalledTimes(3));
+  expect(JSON.parse(String(mockedApi.mock.calls[2][1]?.body))).toEqual({
+    assigneeId: null,
+    expectedVersion: 5,
+  });
+});
+
+describe("mergeConflict", () => {
+  it("keeps fields the conflict body leaves out", () => {
+    expect(mergeConflict(item, { assignmentVersion: 9 })).toEqual({ ...item, assignmentVersion: 9 });
+  });
 });

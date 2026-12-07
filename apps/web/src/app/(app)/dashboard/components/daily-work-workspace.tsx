@@ -220,8 +220,13 @@ export function DailyWorkWorkspace({
 
   const loadedItemCount = data?.items.length ?? 0;
   const serverItemTotal = data?.total ?? 0;
+  // Hidden while a reload is in flight (the old N would flash) and when the truncated banner
+  // already says the same thing (#304 review follow-ups, W11 #145).
   const filteredResultsIncomplete =
-    clientFilterMode && loadedItemCount < serverItemTotal;
+    clientFilterMode &&
+    !work.loading &&
+    !data?.truncated &&
+    loadedItemCount < serverItemTotal;
 
   const { regularItems, blockedItems } = useMemo(() => {
     if (work.filter === "blocked") {

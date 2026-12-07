@@ -52,11 +52,7 @@ export function DailyWorkDrawer({
         <header>
           <div className={css.eyebrow}>
             {item.reference}
-            <button
-              type="button"
-              className={css.clearFilters}
-              onClick={onClose}
-            >
+            <button type="button" className={css.clearFilters} onClick={onClose}>
               Close ×
             </button>
           </div>
@@ -68,7 +64,9 @@ export function DailyWorkDrawer({
             >
               {readOnly ? "View only" : "Active"}
             </span>
-            <span className={`${css.pill} ${pillToneClass(reason.tone, css)}`}>
+            <span
+              className={`${css.pill} ${pillToneClass(reason.tone, css)}`}
+            >
               {reason.label}
             </span>
             <span
@@ -98,9 +96,7 @@ export function DailyWorkDrawer({
             <dt>Deadline</dt>
             <dd>
               {deadline.primary}
-              <span className={css.deadlineSecondary}>
-                {deadline.secondary}
-              </span>
+              <span className={css.deadlineSecondary}>{deadline.secondary}</span>
             </dd>
           </div>
           <div>
