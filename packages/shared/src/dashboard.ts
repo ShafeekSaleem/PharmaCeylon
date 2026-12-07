@@ -168,7 +168,38 @@ export type DailyWorkItem = {
   canAssign: boolean;
   /** Present on counter physical steps such as `batch.expiry_review` (#173). */
   counterExecution?: DailyWorkCounterExecution;
+  /**
+   * W11 #145: when the viewer snoozed this task, the time it comes back (ISO). Only rows listed
+   * with `snoozed=only` carry one; snoozed rows are otherwise left out of the viewer's list.
+   */
+  snoozedUntil?: string | null;
 };
+
+/**
+ * W11 #145 (decision 7 Dec 2026): kinds nobody may snooze, because they are recovery work that
+ * must stay in sight. Blocked and overdue tasks can't be snoozed either, whatever their kind.
+ */
+export const UNSNOOZABLE_DAILY_WORK_KINDS = [
+  "sale_incident.review",
+  "payment_recovery.review",
+  "collected_money.review",
+  "offline_stock_case.review",
+  "offline_stock_case.resolve",
+  "offline_journal.review",
+  "offline_permission.renew",
+] as const satisfies readonly DailyWorkKind[];
+
+/** The furthest ahead a snooze may end: 3 days. */
+export const DAILY_WORK_SNOOZE_MAX_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** Whether the viewer may snooze this task now (the server checks again). */
+export function canSnoozeDailyWorkItem(item: Pick<DailyWorkItem, "kind" | "blocked" | "overdue">): boolean {
+  return (
+    !item.blocked &&
+    !item.overdue &&
+    !(UNSNOOZABLE_DAILY_WORK_KINDS as readonly string[]).includes(item.kind)
+  );
+}
 
 export type DailyWorkAssigneeCandidate = {
   id: string;
@@ -217,6 +248,8 @@ export type DailyWorkResponse = {
   branchName: string;
   /** The branch is live on desktop POS (fallback included), so physical steps are counter work. */
   counterLive: boolean;
+  /** W11 #145: how many tasks the viewer has snoozed here, left out of everything above. */
+  snoozed?: number;
   /** Set when `GET /dashboard/work?scope=branches` returns the multi-branch overview. */
   scope?: "branches";
   /** Per-branch table counts and load status in overview mode. */

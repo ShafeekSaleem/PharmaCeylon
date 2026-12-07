@@ -71,6 +71,11 @@ export class DailyWorkQueryDto {
   ])
   category?: WorkCategory;
 
+  /** W11 #145: `only` lists just the tasks the viewer snoozed (they are left out otherwise). */
+  @IsOptional()
+  @IsIn(["only"])
+  snoozed?: "only";
+
   @Type(() => Number)
   @IsInt()
   @Min(1)

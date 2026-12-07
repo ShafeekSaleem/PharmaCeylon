@@ -84,6 +84,11 @@ const WORK_NOTIFICATION: Record<
   setup: { category: NotificationCategory.system, enabled: "systemEnabled" },
 };
 
+/** The notification category (and preference) a Daily work category's notices use. */
+export function workNotificationCategory(category: WorkCategory): NotificationCategory {
+  return WORK_NOTIFICATION[category].category;
+}
+
 /** Decisions that notify the people who may make them (W9 #71 / W11 #145). */
 export const NOTIFIED_DECISION_KINDS = [
   "purchase_order.approve",

@@ -12,6 +12,8 @@ import {
 import { formatWorkDeadline, updatedLabel } from "../lib/daily-work-deadline";
 import { pillToneClass } from "../lib/daily-work-client-filters";
 import { DailyWorkAssignPanel } from "./daily-work-assign-panel";
+import { DailyWorkEscalatePanel } from "./daily-work-escalate-panel";
+import { DailyWorkSnoozePanel } from "./daily-work-snooze-panel";
 import css from "./daily-work.module.css";
 
 type Props = {
@@ -136,15 +138,12 @@ export function DailyWorkDrawer({
         {readOnly ? null : (
           <DailyWorkAssignPanel item={item} onUpdated={onItemUpdated} />
         )}
-        <div className={css.drawerLocked}>
-          <button type="button" className={css.taskAction} disabled>
-            Escalate
-          </button>
-          <button type="button" className={css.taskAction} disabled>
-            Snooze
-          </button>
-          <p className={css.note}>Escalate and snooze come later.</p>
-        </div>
+        {readOnly ? null : (
+          <DailyWorkEscalatePanel item={item} onUpdated={onItemUpdated} />
+        )}
+        {readOnly ? null : (
+          <DailyWorkSnoozePanel item={item} timezone={timezone} onUpdated={onItemUpdated} />
+        )}
         <footer className={css.footer}>
           <span>
             {readOnly ? `Read only · ${branchName}` : `Acting · ${branchName}`}

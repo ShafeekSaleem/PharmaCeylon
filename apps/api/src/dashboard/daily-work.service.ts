@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
   DEFAULT_DAILY_WORK_SNAPSHOT_CAP,
+  UNSNOOZABLE_DAILY_WORK_KINDS,
   type DailyWorkBranchSummary,
   type DailyWorkKind,
   type DailyWorkResponse,
@@ -83,6 +84,8 @@ export class DailyWorkService {
       /** Return every row matching the active list filter (for cross-branch merge). */
       snapshot?: boolean;
       snapshotCap?: number;
+      /** Keep tasks the viewer snoozed (look-ups by id, which must find them to un-snooze). */
+      includeSnoozed?: boolean;
     } = {},
   ): Promise<DailyWorkResponse> {
     const pageSize = opts.pageSize ?? query.pageSize ?? PAGE_SIZE;
@@ -419,6 +422,7 @@ export class DailyWorkService {
         pageSize,
         counts: emptyWorkCounts(),
         categories: {},
+        snoozed: 0,
         asOf: now.toISOString(),
         timezone,
         branchName: branch.name,
@@ -447,6 +451,15 @@ export class DailyWorkService {
     // The search follows the "Refund or invoice number" placeholder: reference and detail only. `title` is a fixed
     // per-kind phrase ("Approve prepared refund"), so matching it made "refund" or "approve" hit every row.
     // Category counts below come from source_scope, so they follow kind / q on purpose; the dashboard sends neither.
+    // W11 #145: the viewer's own snoozes. `snoozed=only` lists just those. Look-ups by id and
+    // module pending views (`kind`, e.g. Sales → Pending approvals) keep them: snooze hides a task
+    // from Daily work, not from the module that owns the document.
+    const unsnoozable = Prisma.join([...UNSNOOZABLE_DAILY_WORK_KINDS]);
+    const snoozeScope = opts.includeSnoozed || (query.kind && query.snoozed !== "only")
+      ? Prisma.sql`true`
+      : query.snoozed === "only"
+        ? Prisma.sql`snoozed`
+        : Prisma.sql`NOT snoozed`;
     const sourceScope = Prisma.sql`${query.kind ? Prisma.sql`kind = ${query.kind}` : Prisma.sql`true`} AND ${
       opts.kinds
         ? opts.kinds.length
@@ -462,6 +475,7 @@ export class DailyWorkService {
         total: number;
         counts: DailyWorkResponse["counts"];
         categories: Partial<Record<WorkCategory, number>>;
+        snoozed: number;
       }>
     >(Prisma.sql`
       WITH work (id, kind, category, title, detail, reference, status, href, action, created_at, due_at, owner, source_mine, approval, blocked, priority_auto)
@@ -485,7 +499,14 @@ export class DailyWorkService {
           ON s.tenant_id = ${tenant}::uuid AND s.branch_id = ${branchId}::uuid AND s.item_id = w.id
       ),
       classified AS (SELECT *, COALESCE(due_at <= ${now}::timestamp, false) AS overdue, ${place} AS place FROM joined),
-      source_scope AS (SELECT * FROM classified WHERE ${sourceScope}),
+      marked AS (
+        SELECT c.*, z.until AS snoozed_until,
+          COALESCE(z.until > ${now}::timestamp AND NOT c.blocked AND NOT c.overdue AND c.kind NOT IN (${unsnoozable}), false) AS snoozed
+        FROM classified c
+        LEFT JOIN daily_work_snooze z ON z.tenant_id = ${tenant}::uuid AND z.branch_id = ${branchId}::uuid
+          AND z.item_id = c.id AND z.user_id = ${uid}::uuid
+      ),
+      source_scope AS (SELECT * FROM marked WHERE ${sourceScope} AND ${snoozeScope}),
       scoped AS (SELECT * FROM source_scope WHERE ${category}),
       filtered AS (SELECT * FROM scoped WHERE ${filter}),
       page AS (SELECT * FROM filtered ORDER BY blocked ASC, overdue DESC, priority, (approval AND NOT blocked) DESC,
@@ -504,14 +525,16 @@ export class DailyWorkService {
         'priorityOverrideLevel', priority_override_level, 'priorityReason', priority_reason,
         'prioritySetByUserId', priority_set_by_user_id,
         'prioritySetAt', CASE WHEN priority_set_at IS NULL THEN NULL ELSE to_char(priority_set_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END,
-        'assignmentVersion', assignment_version
+        'assignmentVersion', assignment_version,
+        'snoozedUntil', CASE WHEN snoozed THEN to_char(snoozed_until, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE NULL END
       )) FROM page), '[]'::jsonb) AS items,
       (SELECT count(*)::int FROM filtered) AS total,
       (SELECT jsonb_build_object('all', count(*), 'mine', count(*) FILTER (WHERE mine), 'team', count(*) FILTER (WHERE team),
         'approvals', count(*) FILTER (WHERE approval AND NOT blocked), 'overdue', count(*) FILTER (WHERE overdue),
         'counter', count(*) FILTER (WHERE place = 'counter'),
         'blocked', count(*) FILTER (WHERE blocked)) FROM scoped) AS counts,
-      COALESCE((SELECT jsonb_object_agg(category, n) FROM (SELECT category, count(*)::int n FROM source_scope GROUP BY category) c), '{}'::jsonb) AS categories`);
+      COALESCE((SELECT jsonb_object_agg(category, n) FROM (SELECT category, count(*)::int n FROM source_scope GROUP BY category) c), '{}'::jsonb) AS categories,
+      (SELECT count(*)::int FROM marked WHERE snoozed AND ${sourceScope}) AS snoozed`);
     const items = await this.hydrateItems(
       result.items as RawDailyWorkRow[],
       user,
@@ -676,7 +699,7 @@ export class DailyWorkService {
       user,
       branchId,
       { filter: "all", page: 1, pageSize: 25 },
-      { snapshot: true },
+      { snapshot: true, includeSnoozed: true },
     );
     return response.items.find((row) => row.id === itemId);
   }

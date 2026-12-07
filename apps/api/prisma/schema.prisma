@@ -552,6 +552,7 @@ model Tenant {
   dashboardLayouts        DashboardLayout[]
   productImports          ProductImport[]
   dailyWorkItemStates     DailyWorkItemState[]
+  dailyWorkSnoozes        DailyWorkSnooze[]
 
   @@map("tenant")
 }
@@ -647,6 +648,7 @@ model Branch {
   hoursExtensions    BranchHoursExtension[]
   offlineDelegations OfflineTerminalDelegation[]
   dailyWorkItemStates DailyWorkItemState[]
+  dailyWorkSnoozes    DailyWorkSnooze[]
   quickKeys          BranchQuickKeys?
 
   @@unique([tenantId, id])
@@ -1607,6 +1609,7 @@ model AppUser {
   dailyWorkAssignments     DailyWorkItemState[]     @relation("DailyWorkAssignee")
   dailyWorkAssignedBy      DailyWorkItemState[]     @relation("DailyWorkAssignedBy")
   dailyWorkPrioritySets    DailyWorkItemState[]     @relation("DailyWorkPrioritySetBy")
+  dailyWorkSnoozes         DailyWorkSnooze[]
   prescriptionsCreated     Prescription[]           @relation("PrescriptionCreator")
   prescriptionsChecked     Prescription[]           @relation("PrescriptionChecker")
   heldSales                HeldSale[]               @relation("HeldSaleHolder")
@@ -4162,4 +4165,25 @@ model OfflineCollectedPaymentResolution {
 
   @@index([tenantId, branchId, resolvedAt])
   @@map("offline_collected_payment_resolution")
+}
+
+/// W11 #145 (decision 7 Dec 2026): one person's snooze of one Daily work task at one branch.
+/// Hides the task from that person's own list until `until` (at most 3 days ahead). Blocked,
+/// overdue and recovery tasks ignore it. Never touches the document or anyone else's list.
+model DailyWorkSnooze {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  itemId    String   @map("item_id") @db.VarChar(128)
+  userId    String   @map("user_id") @db.Uuid
+  until     DateTime
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id])
+  branch Branch  @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  user   AppUser @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, branchId, itemId, userId], map: "daily_work_snooze_tenant_branch_item_user_key")
+  @@index([tenantId, branchId, userId], map: "daily_work_snooze_tenant_branch_user_idx")
+  @@map("daily_work_snooze")
 }

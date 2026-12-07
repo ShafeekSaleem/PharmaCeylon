@@ -220,8 +220,23 @@
     "source": "apps/api/src/dashboard/dashboard.controller.ts"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/dashboard/work/:itemId/escalate",
+    "source": "apps/api/src/dashboard/daily-work-escalation.controller.ts"
+  },
+  {
     "method": "PUT",
     "path": "/api/v1/dashboard/work/:itemId/priority",
+    "source": "apps/api/src/dashboard/dashboard.controller.ts"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/dashboard/work/:itemId/snooze",
+    "source": "apps/api/src/dashboard/dashboard.controller.ts"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/dashboard/work/:itemId/snooze",
     "source": "apps/api/src/dashboard/dashboard.controller.ts"
   },
   {

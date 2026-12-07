@@ -8,6 +8,10 @@ import {
   UnprocessableEntityException,
 } from "@nestjs/common";
 import { Prisma, RoleName } from "@prisma/client";
+import {
+  DAILY_WORK_SNOOZE_MAX_MS,
+  UNSNOOZABLE_DAILY_WORK_KINDS,
+} from "@pharmaceylon/shared";
 import type {
   DailyWorkAssigneeCandidate,
   DailyWorkAuditHistoryEntry,
@@ -24,7 +28,12 @@ import { DailyWorkService } from "./daily-work.service";
 import { dailyWorkStepPermission } from "./daily-work-kind-permissions";
 import { enrichDailyWorkItems, type RawDailyWorkRow } from "./daily-work-enrichment";
 import { ownerLabelsForTeamWork } from "./daily-work-team";
-import type { DailyWorkAssignmentDto, DailyWorkPriorityDto } from "./dto/daily-work-assignment.dto";
+import type {
+  DailyWorkAssignmentDto,
+  DailyWorkEscalateDto,
+  DailyWorkPriorityDto,
+  DailyWorkSnoozeDto,
+} from "./dto/daily-work-assignment.dto";
 
 const PRIORITY_REASON_MAX = 500;
 
@@ -285,6 +294,147 @@ export class DailyWorkAssignmentService {
       },
     );
     return this.presentItem(user, branchId, item, stateAfter);
+  }
+
+  /**
+   * W11 #145 (decision 7 Dec 2026): anyone who can see a task at their active branch may escalate
+   * it, the assignee and the requester included. It raises the task to urgent with the reason and
+   * is audited as `daily_work.escalated`; the caller then notifies the branch's owners and
+   * managers. It never approves, executes or changes the requester. A task already set to urgent
+   * by hand is refused as `already_escalated`, so nobody is notified twice for one task.
+   */
+  async escalate(
+    user: RequestUser,
+    branchId: string,
+    itemId: string,
+    dto: DailyWorkEscalateDto,
+  ): Promise<DailyWorkItem> {
+    const item = await this.requireItem(user, branchId, itemId);
+    const reason = (dto.reason ?? "").trim();
+    if (!reason) throw new BadRequestException("reason is required to escalate");
+    if (reason.length > PRIORITY_REASON_MAX) throw new BadRequestException("reason is too long");
+    const stateAfter = await this.writeState(
+      user,
+      branchId,
+      itemId,
+      item,
+      dto.expectedVersion,
+      async (tx, state, previousVersion) => {
+        if (state?.priorityOverride === 0) {
+          throw new HttpException(
+            { code: "already_escalated", message: "This task is already marked urgent." },
+            HttpStatus.CONFLICT,
+          );
+        }
+        const row = await this.upsertState(tx, user, branchId, itemId, item, state, previousVersion, {
+          priorityOverride: 0,
+          priorityReason: reason,
+          prioritySetBy: user.userId,
+          prioritySetAt: new Date(),
+        });
+        await this.audit.log(
+          {
+            tenantId: user.tenantId,
+            branchId,
+            actorUserId: user.userId,
+            eventName: "daily_work.escalated",
+            entityName: "daily_work_item",
+            entityId: row.id,
+            payload: {
+              from: state?.priorityOverride ?? null,
+              to: 0,
+              reason,
+              branchId,
+              previousVersion,
+              itemId,
+            },
+          },
+          tx,
+        );
+        return row;
+      },
+    );
+    return this.presentItem(user, branchId, item, stateAfter);
+  }
+
+  /**
+   * W11 #145 (decision 7 Dec 2026): hide a task from the caller's own list until `until`, at most
+   * 3 days ahead. Personal: nobody else's list changes and the document is untouched. Blocked,
+   * overdue and recovery tasks can't be snoozed, and one that becomes overdue comes back early.
+   */
+  async snooze(
+    user: RequestUser,
+    branchId: string,
+    itemId: string,
+    dto: DailyWorkSnoozeDto,
+  ): Promise<DailyWorkItem> {
+    const item = await this.requireItem(user, branchId, itemId);
+    const why = item.blocked
+      ? "blocked"
+      : item.overdue
+        ? "overdue"
+        : (UNSNOOZABLE_DAILY_WORK_KINDS as readonly string[]).includes(item.kind)
+          ? "recovery"
+          : null;
+    if (why) throw new UnprocessableEntityException({ code: "cannot_snooze", reason: why });
+    const until = new Date(dto.until);
+    const now = Date.now();
+    if (Number.isNaN(until.getTime()) || until.getTime() <= now) {
+      throw new BadRequestException("until must be in the future");
+    }
+    if (until.getTime() > now + DAILY_WORK_SNOOZE_MAX_MS) {
+      throw new BadRequestException("A task can be snoozed for at most 3 days");
+    }
+    const where = {
+      tenantId_branchId_itemId_userId: { tenantId: user.tenantId, branchId, itemId, userId: user.userId },
+    };
+    await this.prisma.$transaction(async (tx) => {
+      const row = await tx.dailyWorkSnooze.upsert({
+        where,
+        create: { tenantId: user.tenantId, branchId, itemId, userId: user.userId, until },
+        update: { until },
+      });
+      await this.audit.log(
+        {
+          tenantId: user.tenantId,
+          branchId,
+          actorUserId: user.userId,
+          eventName: "daily_work.snoozed",
+          entityName: "daily_work_snooze",
+          entityId: row.id,
+          payload: { itemId, until: until.toISOString(), branchId },
+        },
+        tx,
+      );
+    });
+    return { ...item, snoozedUntil: until.toISOString() };
+  }
+
+  /** Bring a snoozed task back to the caller's list now. A task that isn't snoozed is a no-op. */
+  async unsnooze(user: RequestUser, branchId: string, itemId: string): Promise<DailyWorkItem> {
+    const item = await this.requireItem(user, branchId, itemId);
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.dailyWorkSnooze.findUnique({
+        where: {
+          tenantId_branchId_itemId_userId: { tenantId: user.tenantId, branchId, itemId, userId: user.userId },
+        },
+      });
+      if (!existing) return;
+      await tx.dailyWorkSnooze.deleteMany({ where: { tenantId: user.tenantId, id: existing.id } });
+      await this.audit.log(
+        {
+          tenantId: user.tenantId,
+          branchId,
+          actorUserId: user.userId,
+          eventName: "daily_work.unsnoozed",
+          entityName: "daily_work_snooze",
+          entityId: existing.id,
+          payload: { itemId, until: existing.until.toISOString(), branchId },
+        },
+        tx,
+      );
+    });
+    return { ...item, snoozedUntil: null };
   }
 
   async getHistory(
