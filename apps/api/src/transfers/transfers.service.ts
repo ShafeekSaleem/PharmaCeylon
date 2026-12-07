@@ -25,6 +25,7 @@ import { transferApprovalReview } from "../security/transfer-approval-material";
 import type { CommandProvenance } from "../terminals/command-provenance";
 import { denied } from "../terminals/terminal-wire";
 import { CreateTransferDto } from "./dto/create-transfer.dto";
+import { claimStockRequestForTransfer } from "./stock-requests/stock-requests.service";
 import { ApproveTransferDto, DispatchTransferDto } from "./dto/approve-transfer.dto";
 import { ReceiveTransferDto } from "./dto/receive-transfer.dto";
 import type { CloseShortTransferDto } from "./dto/close-short-transfer.dto";
@@ -45,6 +46,8 @@ const TRANSFER_LIST_INCLUDE = {
   requester: { select: { id: true, fullName: true } },
   approver: { select: { id: true, fullName: true } },
   receiver: { select: { id: true, fullName: true } },
+  /** Who asked for it, when another branch's request started it ("asked by Nimal P."). */
+  stockRequest: { select: { id: true, requestedAt: true, requester: { select: { id: true, fullName: true } } } },
 } as const;
 
 type TransferLineForStock = {
@@ -335,6 +338,20 @@ export class TransfersService {
         include: { items: true },
       });
 
+      // Sent on another branch's request ("Request transfer"): the request is answered by this
+      // transfer, or the whole create rolls back if it was already answered or cancelled.
+      if (dto.stockRequestId) {
+        await claimStockRequestForTransfer(tx, {
+          tenantId,
+          stockRequestId: dto.stockRequestId,
+          fromBranchId,
+          toBranchId: dto.toBranchId,
+          productIds: dto.items.map((l) => l.productId),
+          transferId: created.id,
+          userId,
+        });
+      }
+
       let approvalId: string | null = null;
       if (selfApproves) {
         const doc = await this.approvals.preview(tx, user, fromBranchId, "transfer.ship", created.id);
@@ -380,6 +397,7 @@ export class TransfersService {
             approvalWaived: autoApprove && !selfApproves,
             approvalId,
             transferNumber: created.transferNumber,
+            stockRequestId: dto.stockRequestId ?? null,
           },
         },
         tx,

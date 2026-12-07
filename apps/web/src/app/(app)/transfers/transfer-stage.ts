@@ -154,7 +154,8 @@ export function routeLine(row: TransferListItem, direction: Direction): string {
   const lead = direction === "in" ? "Coming in" : direction === "out" ? "Going out" : "Between other branches";
   const stage = transferStage(row.status);
   let detail: string | null = null;
-  if (stage === "awaiting_approval") detail = `asked by ${row.requester.fullName}`;
+  // Sent on another branch's request: the person who asked is the one to name.
+  if (stage === "awaiting_approval") detail = `asked by ${(row.stockRequest?.requester ?? row.requester).fullName}`;
   else if (stage === "ready_to_send") {
     const d = shortDate(row.approvedAt);
     detail = d ? `approved ${d}` : "approved";

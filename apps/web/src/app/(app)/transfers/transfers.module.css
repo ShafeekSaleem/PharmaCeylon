@@ -263,3 +263,116 @@
   color: var(--pc-foreground);
   text-decoration: underline;
 }
+
+/* "Request transfer" (#205 Phase 4): requests between branches, above the stage pipeline. */
+.requestPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--pc-alert-warning-border);
+  border-radius: var(--pc-radius-md, 10px);
+  background: var(--pc-alert-warning-bg);
+}
+
+.requestTitle {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--pc-foreground);
+}
+
+.requestList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.requestRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid color-mix(in srgb, var(--pc-alert-warning-border) 60%, transparent);
+}
+
+.requestRow:first-child {
+  border-top: 0;
+}
+
+.requestRowFocus {
+  outline: 2px solid var(--pc-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--pc-radius-sm);
+}
+
+.requestText {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.requestWhat {
+  font-weight: 600;
+  color: var(--pc-foreground);
+}
+
+.requestMeta {
+  font-size: 0.8rem;
+  color: var(--pc-muted-fg);
+}
+
+.requestDeclined {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--pc-alert-error-text);
+}
+
+.requestActions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.requestPrimary {
+  height: 2rem;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-primary);
+  color: var(--pc-btn-primary-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.requestPrimary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.requestLink {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--pc-primary);
+  cursor: pointer;
+}
+
+.requestReason {
+  height: 2rem;
+  min-width: 14rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+}

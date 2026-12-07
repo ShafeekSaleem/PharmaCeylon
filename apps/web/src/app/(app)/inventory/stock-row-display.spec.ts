@@ -122,6 +122,27 @@ describe("Inventory row wording", () => {
     expect(nextStep(row(), { canOrder: false })?.label).toBe("View batches");
     expect(nextStep(row({ stockStatus: "out", batchCount: 0 }), { canOrder: false })).toBeNull();
   });
+
+  it("asks another branch that has some before ordering (#205 Phase 4)", () => {
+    const helped = row({
+      stockStatus: "out",
+      otherBranches: [{ branchId: "b2", name: "Colombo — Main", available: 40 }],
+    });
+    expect(nextStep(helped, { canOrder: true, canRequest: true })).toEqual({ label: "Request transfer", request: true });
+    // Without the right to request, ordering is still the step.
+    expect(nextStep(helped, { canOrder: true, canRequest: false })?.label).toBe("Add to order");
+    // Nobody else has any: order it.
+    expect(nextStep(row({ stockStatus: "out" }), { canOrder: true, canRequest: true })?.label).toBe("Add to order");
+    // Already asked: say who, and offer nothing twice.
+    expect(nextStep(helped, { canOrder: true, canRequest: true, askedBranch: "Colombo — Main" })).toEqual({
+      label: "Asked Colombo",
+      asked: true,
+    });
+    // An expired batch on the shelf still comes first.
+    expect(nextStep({ ...helped, expiredBatchCount: 1 }, { canOrder: true, canRequest: true })?.label).toBe(
+      "Review expired",
+    );
+  });
 });
 
 describe("stock chips", () => {

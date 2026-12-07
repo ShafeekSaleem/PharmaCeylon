@@ -35,6 +35,11 @@ type StockTableProps = {
   canOrder?: boolean;
   /** The user can see another branch's stock (works at more than one, or owns the business). */
   showOtherBranches?: boolean;
+  /** May ask another branch for stock: "Request transfer" leads on short rows others can help with. */
+  canRequest?: boolean;
+  /** Open requests this branch made, product id → the branch asked. */
+  askedByProduct?: ReadonlyMap<string, string>;
+  onRequest?: (row: StockRow) => void;
   onSort: (key: StockSortKey, dir: SortDir | null) => void;
   onPageChange: (page: number) => void;
   onOpen: (row: StockRow) => void;
@@ -53,6 +58,9 @@ export function StockTable({
   canAdjust,
   canOrder = false,
   showOtherBranches = true,
+  canRequest = false,
+  askedByProduct,
+  onRequest,
   onSort,
   onPageChange,
   onOpen,
@@ -178,10 +186,30 @@ export function StockTable({
         width: "170px",
         align: "right",
         render: (row) => {
-          const step = nextStep(row, { canOrder });
+          const step = nextStep(row, {
+            canOrder,
+            canRequest: canRequest && showOtherBranches && !!onRequest,
+            askedBranch: askedByProduct?.get(row.productId) ?? null,
+          });
+          const canAsk =
+            canRequest && showOtherBranches && !!onRequest && !askedByProduct?.has(row.productId) &&
+            (row.otherBranches ?? []).some((b) => b.available > 0);
           return (
             <div className={css.nextStepCell}>
-              {step ? (
+              {step && "request" in step ? (
+                <button
+                  type="button"
+                  className={css.nextStepLink}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRequest?.(row);
+                  }}
+                >
+                  {step.label}
+                </button>
+              ) : step && "asked" in step ? (
+                <span className={css.nextStepNote}>{step.label}</span>
+              ) : step ? (
                 <Link
                   href={step.href}
                   className={css.nextStepLink}
@@ -202,6 +230,7 @@ export function StockTable({
                     label: "Movement history",
                     onClick: () => router.push(`/inventory/movements?productId=${row.productId}`),
                   },
+                  ...(canAsk ? [{ label: "Request transfer", onClick: () => onRequest?.(row) }] : []),
                   ...(canAdjust
                     ? [{ label: "Adjust stock", onClick: () => onAdjust(row), separated: true }]
                     : []),
@@ -212,7 +241,7 @@ export function StockTable({
         },
       },
     ],
-    [canAdjust, canOrder, onAdjust, onOpen, router, showOtherBranches],
+    [askedByProduct, canAdjust, canOrder, canRequest, onAdjust, onOpen, onRequest, router, showOtherBranches],
   );
 
   return (

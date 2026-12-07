@@ -32,6 +32,7 @@ import {
 import { InventorySubnav } from "./components/inventory-subnav";
 import { PendingOfflineSummary } from "./components/pending-offline";
 import { ProductStockSheet } from "./components/product-stock-sheet";
+import { RequestTransferModal } from "./components/request-transfer-modal";
 import { StockTable, type StockSortKey } from "./components/stock-table";
 import { PAGE_SIZE } from "./constants";
 import { useInventoryAccess } from "./hooks/use-inventory-access";
@@ -40,7 +41,7 @@ import css from "./inventory.module.css";
 import type { StockAttention, StockRow, StockView } from "./types";
 import { formatCompactMoney, stockStatusLabel } from "./utils";
 import { stockChipFor, type StockChipId } from "./stock-chips";
-import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, type StockRequestView } from "@pharmaceylon/shared";
 
 /** "Show" filter: the attention buckets plus products with no batches at this branch. */
 type ShowFilter = "all" | StockAttention | "no_batches";
@@ -78,6 +79,8 @@ function StockOverviewContent() {
   const canResolveStockCases = permissionKeys.includes("inventory.resolve_stock_cases");
   const canAdjust = access.canAdjustIn || access.canWriteOff;
   const canOrder = permissionKeys.includes("purchasing.manage") && access.canViewCost;
+  // "Request transfer" (#205 Phase 4): ask another branch for stock; the API checks the same key.
+  const canRequest = permissionKeys.includes("transfers.manage");
   const canStocktake = hasStocktakeWriteAccess(user, branchId);
   // Other branches are worth a column only when the user can see one: an owner, or someone
   // who works at more than one branch.
@@ -86,6 +89,27 @@ function StockOverviewContent() {
     (user.branchRoles.some((role) => role.role === "owner") ||
       new Set(user.branchRoles.map((role) => role.branchId)).size > 1);
   const productMeta = useProductMeta();
+
+  // Requests this branch has open with other branches: the row says who was asked instead of
+  // offering "Request transfer" twice.
+  const [requestRow, setRequestRow] = useState<StockRow | null>(null);
+  const [openRequests, setOpenRequests] = useState<StockRequestView[]>([]);
+  const loadOpenRequests = useCallback(() => {
+    if (!branchId || !seesOtherBranches) {
+      setOpenRequests([]);
+      return;
+    }
+    apiJson<StockRequestView[]>("/stock-requests?direction=in")
+      .then(setOpenRequests)
+      .catch(() => setOpenRequests([]));
+  }, [branchId, seesOtherBranches]);
+  useEffect(() => {
+    loadOpenRequests();
+  }, [loadOpenRequests]);
+  const askedByProduct = useMemo(
+    () => new Map(openRequests.filter((r) => r.status === "open").map((r) => [r.product.id, r.fromBranch.name])),
+    [openRequests],
+  );
 
   const productIdFilter = searchParams.get("productId");
   const initialView = searchParams.get("view");
@@ -523,6 +547,9 @@ function StockOverviewContent() {
         canAdjust={canAdjust}
         canOrder={canOrder}
         showOtherBranches={seesOtherBranches}
+        canRequest={canRequest}
+        askedByProduct={askedByProduct}
+        onRequest={setRequestRow}
         onSort={(key, dir) => setSort(dir ? { key, dir } : { key: "name", dir: "asc" })}
         onPageChange={setPage}
         onOpen={openSheet}
@@ -541,6 +568,16 @@ function StockOverviewContent() {
         access={access}
         onClose={() => setSheetProductId(null)}
         onAdjust={(productId, batchId) => openAdjustment(productId, batchId ?? "")}
+      />
+
+      <RequestTransferModal
+        row={requestRow}
+        onClose={() => setRequestRow(null)}
+        onRequested={(made) => {
+          setRequestRow(null);
+          setOpenRequests((prev) => [made, ...prev]);
+          refresh(`Asked ${made.fromBranch.name} for ${made.qty} × ${made.product.name}. You'll be told when they answer.`);
+        }}
       />
 
       <AdjustmentModal

@@ -1,4 +1,4 @@
-import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, shouldOfferStockRequest } from "@pharmaceylon/shared";
 import type { StockRow, StockStatus } from "./types";
 
 /**
@@ -94,16 +94,37 @@ export function otherBranchesCell(row: StockRow): { name: string; detail: string
   };
 }
 
-export type NextStep = { label: string; href: string };
+export type NextStep =
+  | { label: string; href: string }
+  /** "Request transfer": opens the request form on this page. */
+  | { label: string; request: true }
+  /** Already asked another branch: says who, and offers nothing twice. */
+  | { label: string; asked: true };
 
 /**
- * The one thing to do about a row. An expired batch on the shelf comes first; then a short
- * shelf is ordered (where the user may order); otherwise the batches are the next place to look.
+ * The one thing to do about a row. An expired batch on the shelf comes first; then a short shelf
+ * another branch can help with is requested from it (or says who was already asked); otherwise a
+ * short shelf is ordered (where the user may order); otherwise the batches are the next place to look.
  */
-export function nextStep(row: StockRow, opts: { canOrder: boolean }): NextStep | null {
+export function nextStep(
+  row: StockRow,
+  opts: { canOrder: boolean; canRequest?: boolean; askedBranch?: string | null },
+): NextStep | null {
   const id = encodeURIComponent(row.productId);
   if (row.expiredBatchCount > 0) {
     return { label: "Review expired", href: `/inventory/batches?productId=${id}&expired=1` };
+  }
+  if (opts.askedBranch) {
+    return { label: `Asked ${opts.askedBranch.split(/\s+[—-]\s+/)[0]}`, asked: true };
+  }
+  if (
+    shouldOfferStockRequest({
+      stockStatus: row.stockStatus,
+      otherBranchesAvailable: (row.otherBranches ?? []).map((b) => b.available),
+      canRequest: !!opts.canRequest,
+    })
+  ) {
+    return { label: "Request transfer", request: true };
   }
   const short: StockStatus[] = ["low", "out"];
   if (short.includes(row.stockStatus) && opts.canOrder) {
