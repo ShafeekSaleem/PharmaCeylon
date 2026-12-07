@@ -1090,13 +1090,18 @@ describe("ReportsService.salesByPaymentMethod", () => {
 
 describe("ReportsService.returnsAndDiscounts", () => {
   const tenantId = "tenant-1";
-  let prisma: { goodsReturn: { findMany: jest.Mock }; saleItem: { findMany: jest.Mock; groupBy: jest.Mock } };
+  let prisma: {
+    goodsReturn: { findMany: jest.Mock };
+    saleItem: { findMany: jest.Mock; groupBy: jest.Mock };
+    appUser: { findMany: jest.Mock };
+  };
   let service: ReportsService;
 
   beforeEach(() => {
     prisma = {
       goodsReturn: { findMany: jest.fn().mockResolvedValue([]) },
       saleItem: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
+      appUser: { findMany: jest.fn().mockResolvedValue([]) },
     };
     service = new ReportsService(prisma as never, {} as unknown as CategoryTaxonomyService, mockSalesReportScope());
   });
@@ -1109,6 +1114,37 @@ describe("ReportsService.returnsAndDiscounts", () => {
         where: expect.objectContaining({ tenantId, type: "customer", status: "completed", branchId: "branch-1" }),
       }),
     );
+  });
+
+  it("says who let discounts through and where refunds were paid out (W10 #72)", async () => {
+    const now = new Date();
+    const line = (amount: number, soldBy: string, discountApprovedBy: string | null) => ({
+      productId: "p1",
+      discountAmount: new Prisma.Decimal(amount),
+      product: { sku: "SKU1", name: "Product 1" },
+      sale: { id: `s-${amount}`, soldAt: now, offlineCommandId: null, soldBy, discountApprovedBy },
+    });
+    prisma.saleItem.findMany.mockResolvedValueOnce([
+      line(5, "cashier", null),
+      line(20, "manager", "manager"),
+      line(30, "cashier", "manager"),
+    ]);
+    prisma.goodsReturn.findMany.mockResolvedValue([
+      { id: "r1", reason: "Damaged", amount: new Prisma.Decimal(40), createdAt: now, saleId: "s1", shiftId: "shift-1", approvedBy: "manager", items: [] },
+      { id: "r2", reason: "Damaged", amount: new Prisma.Decimal(15), createdAt: now, saleId: "s2", shiftId: null, approvedBy: null, items: [] },
+    ]);
+    prisma.appUser.findMany.mockResolvedValue([{ id: "manager", fullName: "Asha Perera" }]);
+
+    const result = await service.returnsAndDiscounts(tenantId, null, 30);
+
+    expect(result.discountAuthority).toEqual({
+      withinLimit: 5,
+      sellerAuthority: 20,
+      approvedByOthers: 30,
+      approvers: [{ userId: "manager", name: "Asha Perera", amount: 30, lines: 1 }],
+    });
+    expect(result.returnPlaces).toEqual({ counter: { count: 1, value: 40 }, web: { count: 1, value: 15 } });
+    expect(result.returnApprovers).toEqual([{ userId: "manager", name: "Asha Perera", count: 1, value: 40 }]);
   });
 
   it("sums totalReturnValue only from whatever the (now completed-only) query returns", async () => {
@@ -3368,6 +3404,7 @@ describe("ReportsService.stocktakesReport", () => {
     stocktakeLine: { findMany: jest.Mock };
     batch: { findMany: jest.Mock };
     product: { findMany: jest.Mock };
+    saleItem: { findMany: jest.Mock };
   };
   let taxonomy: { primaryCommercialCategoryByProductIds: jest.Mock };
   let service: ReportsService;
@@ -3462,12 +3499,37 @@ describe("ReportsService.stocktakesReport", () => {
       stocktakeLine: { findMany: jest.fn().mockResolvedValue([]) },
       batch: { findMany: jest.fn().mockResolvedValue([]) },
       product: { findMany: jest.fn().mockResolvedValue([]) },
+      saleItem: { findMany: jest.fn().mockResolvedValue([]) },
     };
     taxonomy = { primaryCommercialCategoryByProductIds: jest.fn().mockResolvedValue(new Map()) };
     service = new ReportsService(
       prisma as never,
       taxonomy as unknown as CategoryTaxonomyService,
       mockSalesReportScope(),
+    );
+  });
+
+  it("flags a short line whose batch sold offline before the count but synced after it (W10 #72)", async () => {
+    const countedAt = daysAgo(5);
+    mockLines([lineRow({ id: "l1", batchId: "b1", systemQty: 10, countedQty: 7, varianceQty: -3, countedAt })]);
+    prisma.saleItem.findMany.mockResolvedValue([
+      // sold an hour before the count, accepted a day later: explains 2 of the 3 missing units
+      { batchId: "b1", qty: 2, sale: { branchId: "branch-1", soldAt: new Date(countedAt.getTime() - 3_600_000), createdAt: daysAgo(4) } },
+      // sold after the count: the count already did not include it, so it explains nothing
+      { batchId: "b1", qty: 5, sale: { branchId: "branch-1", soldAt: new Date(countedAt.getTime() + 3_600_000), createdAt: daysAgo(4) } },
+    ]);
+
+    const result = await service.stocktakesReport(tenantId, "branch-1", 30);
+
+    expect(result.discrepancies[0]!.offlineSoldBeforeCountQty).toBe(2);
+    expect(result.insights.map((i) => i.key)).toContain("offlineSalesAfterCount");
+    expect(prisma.saleItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          tenantId,
+          sale: expect.objectContaining({ tenantId, offlineCommandId: { not: null } }),
+        }),
+      }),
     );
   });
 

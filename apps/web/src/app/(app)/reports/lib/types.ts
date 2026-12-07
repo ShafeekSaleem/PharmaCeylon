@@ -462,6 +462,8 @@ export type StocktakeDiscrepancyRow = {
   stocktakeDate: string;
   isRepeatDiscrepancy: boolean;
   status: string;
+  /** W10 #72: units sold offline before the count but synced after it (still in the expected qty). */
+  offlineSoldBeforeCountQty?: number;
 };
 
 export type StocktakesInsight = { key: string; title: string; description: string; countLabel: string };
@@ -695,6 +697,16 @@ export type ReturnsDiscountsResponse = {
   topDiscountLeakage: DiscountLeakageRow[];
   topReturnedProducts: ReturnedProductRow[];
   trend: Array<{ date: string; returnValue: number; discountAmount: number }>;
+  /** W10 #72: who let discounts through (within the counter limit, the seller's own authority, or
+   *  another person's approval) and where refunds were paid out. */
+  discountAuthority?: {
+    withinLimit: number;
+    sellerAuthority: number;
+    approvedByOthers: number;
+    approvers: Array<{ userId: string; name: string; amount: number; lines: number }>;
+  };
+  returnPlaces?: { counter: { count: number; value: number }; web: { count: number; value: number } };
+  returnApprovers?: Array<{ userId: string; name: string; count: number; value: number }>;
 };
 
 export type SalesByHourResponse = {
