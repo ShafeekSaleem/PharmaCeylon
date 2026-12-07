@@ -192,6 +192,10 @@ export class InventoryController {
       rangeStatus: rangeStatus === "all" ? "all" : "RANGED",
       sort: sort === "onHand" || sort === "available" ? sort : "name",
       dir: dir === "desc" ? "desc" : "asc",
+    }, {
+      // Same scope as a product's stock detail: branches the user works at too, every branch
+      // for an owner, none for a PIN-opened counter login.
+      otherBranchIds: otherBranchScope(user),
     });
   }
 
@@ -205,17 +209,12 @@ export class InventoryController {
     @Param("productId", ParseUUIDPipe) productId: string,
   ) {
     const access = await this.access.resolve(user, branchId);
-    const isOwner = user.branchRoles.some((entry) => entry.role === RoleName.owner);
     return this.inventory.productStock(user.tenantId, branchId, productId, {
       canViewCost: access.has("costs.view"),
       // Other branches' stock is shown only where the user works too; owners see every branch.
       // A PIN-opened counter login gets none here: the counter shows other branches as bands
       // only, from `branch-availability`, so no other branch's quantities reach it.
-      accessibleBranchIds: user.counter
-        ? []
-        : isOwner
-          ? "all"
-          : [...new Set(user.branchRoles.map((entry) => entry.branchId))],
+      accessibleBranchIds: otherBranchScope(user),
     });
   }
 
@@ -394,4 +393,11 @@ export class InventoryController {
     const access = await this.access.resolve(user, branchId);
     return this.adjustments.writeOffSummary(user.tenantId, branchId, access.has("costs.view"));
   }
+}
+
+/** Other branches whose stock a user may see: owners every branch, a counter login none. */
+function otherBranchScope(user: RequestUser): string[] | "all" {
+  if (user.counter) return [];
+  if (user.branchRoles.some((entry) => entry.role === RoleName.owner)) return "all";
+  return [...new Set(user.branchRoles.map((entry) => entry.branchId))];
 }

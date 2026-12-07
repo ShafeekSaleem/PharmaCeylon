@@ -352,6 +352,8 @@ describe("Security Guards", () => {
           "tenant-1",
           "b1",
           expect.objectContaining({ q: "augm", attention: "quarantined" }),
+          // A counter login sees no other branch's quantities in the list either.
+          { otherBranchIds: [] },
         );
       });
 

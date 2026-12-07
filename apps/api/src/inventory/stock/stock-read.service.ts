@@ -124,11 +124,31 @@ export class StockReadService {
     branchIds: readonly string[];
     today: Date;
   }): Promise<Array<{ branchId: string; onHand: number; available: number }>> {
-    if (opts.branchIds.length === 0) return [];
+    const rows = await this.totalsByProductAndBranch({
+      tenantId: opts.tenantId,
+      productIds: [opts.productId],
+      branchIds: opts.branchIds,
+      today: opts.today,
+    });
+    return rows.map(({ branchId, onHand, available }) => ({ branchId, onHand, available }));
+  }
+
+  /**
+   * On hand and available per product per branch, for a page of products at once: the
+   * Inventory list's "Other branches" column reads it for every row in one statement.
+   */
+  async totalsByProductAndBranch(opts: {
+    tenantId: string;
+    productIds: readonly string[];
+    branchIds: readonly string[];
+    today: Date;
+  }): Promise<Array<{ productId: string; branchId: string; onHand: number; available: number }>> {
+    if (opts.branchIds.length === 0 || opts.productIds.length === 0) return [];
     const rows = await this.prisma.$queryRaw<
-      Array<{ branch_id: string; on_hand: bigint; available: bigint }>
+      Array<{ product_id: string; branch_id: string; on_hand: bigint; available: bigint }>
     >`
-      SELECT bs.branch_id,
+      SELECT bs.product_id,
+             bs.branch_id,
              SUM(bs.on_hand_qty) AS on_hand,
              SUM(CASE
                    WHEN b.expiry_date >= ${opts.today}::date AND NOT b.needs_expiry_review
@@ -138,11 +158,12 @@ export class StockReadService {
       FROM batch_stock bs
       JOIN batch b ON b.id = bs.batch_id
       WHERE bs.tenant_id = ${opts.tenantId}::uuid
-        AND bs.product_id = ${opts.productId}::uuid
+        AND bs.product_id = ANY(${[...opts.productIds]}::uuid[])
         AND bs.branch_id = ANY(${[...opts.branchIds]}::uuid[])
-      GROUP BY bs.branch_id
+      GROUP BY bs.product_id, bs.branch_id
     `;
     return rows.map((row) => ({
+      productId: row.product_id,
       branchId: row.branch_id,
       onHand: Number(row.on_hand),
       available: Number(row.available),

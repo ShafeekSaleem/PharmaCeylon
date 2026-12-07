@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/alert";
 import {
@@ -62,6 +63,16 @@ export default function StocktakesPage() {
   useEffect(() => {
     setPage(1);
   }, [search, statusFilter]);
+
+  // Inventory's "Start a stocktake" lands here with the new-stocktake form open.
+  // Read from the location rather than useSearchParams, which would need a Suspense boundary.
+  const router = useRouter();
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("action") !== "create") return;
+    if (!canWrite) return;
+    setCreateOpen(true);
+    router.replace("/stocktakes");
+  }, [canWrite, router]);
 
   const summary = useMemo(() => {
     let draft = 0;

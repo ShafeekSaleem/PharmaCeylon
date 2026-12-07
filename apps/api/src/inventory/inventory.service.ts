@@ -713,6 +713,13 @@ export class InventoryService {
     tenantId: string,
     branchId: string,
     query: StockListQuery = {},
+    opts: {
+      /**
+       * Branches whose sellable stock the caller may see beside each row ("Other branches"):
+       * "all" for owners, the user's own branches otherwise, none for a counter login.
+       */
+      otherBranchIds?: readonly string[] | "all";
+    } = {},
   ) {
     const skip = Math.max(0, query.skip ?? 0);
     const take = Math.min(Math.max(1, query.take ?? 50), 200);
@@ -836,7 +843,7 @@ export class InventoryService {
     const page = matched.slice(skip, skip + take);
     const pageIds = page.map((row) => row.product.id);
 
-    const [lastMoves, pageRelations, nextExpiries, pendingOffline] = await Promise.all([
+    const [lastMoves, pageRelations, nextExpiries, pendingOffline, otherBranches] = await Promise.all([
       pageIds.length === 0
         ? Promise.resolve([])
         : this.prisma.stockLedger.findMany({
@@ -881,6 +888,7 @@ export class InventoryService {
           }),
       // Offline sales still pending posting, shown apart from posted stock (W5 #67).
       pendingOfflineUnits(this.prisma, tenantId, branchId, "productId", pageIds),
+      this.otherBranchStock(tenantId, branchId, pageIds, opts.otherBranchIds ?? [], today),
     ]);
     const nextExpiryByProduct = new Map(
       nextExpiries.map((row) => [
@@ -923,12 +931,56 @@ export class InventoryService {
         lastMovementAt: last?.at ?? null,
         lastMovementType: last?.type ?? null,
         nextExpiry: nextExpiryByProduct.get(row.product.id) ?? null,
+        /** Other branches with sellable units, most first; only branches the caller may see. */
+        otherBranches: otherBranches.get(row.product.id) ?? [],
         product: { ...row.product, ...relations },
       };
     });
 
     // The window "near expiry" was counted against, so a list can say "within 30 days".
     return { items, total, skip, take, expiryWarningDays };
+  }
+
+  /**
+   * Sellable units of each product at the other branches the caller may see, for the
+   * Inventory list's "Other branches" column. Branches with nothing to sell are left out, so an
+   * empty list reads as "None in stock" rather than a row of zeros.
+   */
+  private async otherBranchStock(
+    tenantId: string,
+    branchId: string,
+    productIds: readonly string[],
+    branchScope: readonly string[] | "all",
+    today: Date,
+  ): Promise<Map<string, Array<{ branchId: string; name: string; available: number }>>> {
+    const result = new Map<string, Array<{ branchId: string; name: string; available: number }>>();
+    if (productIds.length === 0 || (branchScope !== "all" && branchScope.length === 0)) return result;
+    const branches = await this.prisma.branch.findMany({
+      where: {
+        tenantId,
+        isActive: true,
+        id: { not: branchId, ...(branchScope === "all" ? {} : { in: [...branchScope] }) },
+      },
+      select: { id: true, name: true },
+    });
+    if (branches.length === 0) return result;
+    const nameById = new Map(branches.map((b) => [b.id, b.name]));
+    const rows = await this.stockRead.totalsByProductAndBranch({
+      tenantId,
+      productIds,
+      branchIds: branches.map((b) => b.id),
+      today,
+    });
+    for (const row of rows) {
+      if (row.available <= 0) continue;
+      const list = result.get(row.productId) ?? [];
+      list.push({ branchId: row.branchId, name: nameById.get(row.branchId) ?? "", available: row.available });
+      result.set(row.productId, list);
+    }
+    for (const list of result.values()) {
+      list.sort((a, b) => b.available - a.available || a.name.localeCompare(b.name));
+    }
+    return result;
   }
 
   async summary(
@@ -970,14 +1022,19 @@ export class InventoryService {
     let skuCount = 0;
     let lowStock = 0;
     let outOfStock = 0;
+    // Product counts for the list's quick filters, over the same products the list shows.
+    let expiredProducts = 0;
+    let reservedProducts = 0;
+    let noBatchProducts = 0;
     for (const product of activeProducts) {
       skuCount += 1;
-      const status = resolveStockStatus(
-        totals.get(product.id)?.available ?? 0,
-        product.reorderLevel,
-      );
+      const t = totals.get(product.id);
+      const status = resolveStockStatus(t?.available ?? 0, product.reorderLevel);
       if (status === "low") lowStock += 1;
       if (status === "out") outOfStock += 1;
+      if (t && t.expiredBatchCount > 0) expiredProducts += 1;
+      if (t && t.reserved > 0) reservedProducts += 1;
+      if (!t || t.batchCount <= 0) noBatchProducts += 1;
     }
 
     let totalUnits = 0;
@@ -1053,9 +1110,12 @@ export class InventoryService {
       nearExpiry,
       nearExpiryProducts,
       expired,
+      expiredProducts,
       expiredUnits,
       quarantinedUnits,
       quarantinedProducts,
+      reservedProducts,
+      noBatchProducts,
       reservedUnits,
       openReservations,
       // Offline sales still pending posting: not in totalUnits or availableUnits (W5 #67).
