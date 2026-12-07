@@ -1,8 +1,13 @@
-import type { DailyWorkItem, WorkCategory } from "@pharmaceylon/shared";
+import {
+  dailyWorkUrgency,
+  type DailyWorkItem,
+  type DailyWorkUrgency,
+  type WorkCategory,
+} from "@pharmaceylon/shared";
 import { priorityReason, taskStage, type TaskStage } from "./daily-work-derivations";
 import type { PriorityReasonTone } from "./daily-work-derivations";
 
-export type DailyWorkUrgency = "overdue" | "due_today" | "urgent" | "later";
+export type { DailyWorkUrgency };
 
 export type DailyWorkClientFilters = {
   modules: WorkCategory[];
@@ -32,15 +37,7 @@ function urgencyForItem(
   asOf: string,
   timezone: string,
 ): DailyWorkUrgency {
-  if (item.overdue) return "overdue";
-  if (item.priority === 0) return "urgent";
-  if (item.dueAt) {
-    const day = (iso: string) =>
-      new Date(iso).toLocaleDateString("en-CA", { timeZone: timezone });
-    if (day(item.dueAt) === day(asOf)) return "due_today";
-    if (new Date(item.dueAt) > new Date(asOf)) return "later";
-  }
-  return "later";
+  return dailyWorkUrgency(item, asOf, timezone);
 }
 
 /** Slice a filtered list for client-side paging. */

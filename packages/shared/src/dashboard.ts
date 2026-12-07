@@ -7,6 +7,16 @@ export type WorkCategory =
   | "inventory"
   /** W8 #70: required get-started steps, supplied by the setup-readiness service. */
   | "setup";
+/** Every `WorkCategory`, for validating the `category` and `modules` query params. */
+export const WORK_CATEGORIES_FOR_FILTER = [
+  "purchasing",
+  "transfers",
+  "returns",
+  "stocktakes",
+  "counter",
+  "inventory",
+  "setup",
+] as const satisfies readonly WorkCategory[];
 export type WorkFilter =
   | "all"
   | "mine"
@@ -372,3 +382,59 @@ export type DashboardStockMetrics = {
   controlledNearExpiry: number;
   controlledAttention: number;
 };
+
+/**
+ * W11 #145: the stage a task is at, for the Stage filter. Shared so the cross-branch overview can
+ * filter on the server with the same rule the web shows.
+ */
+export const DAILY_WORK_TASK_STAGES = [
+  "blocked",
+  "recovery",
+  "needs_preparation",
+  "pending_decision",
+  "ready",
+] as const;
+export type DailyWorkTaskStage = (typeof DAILY_WORK_TASK_STAGES)[number];
+
+const RECOVERY_STAGE_KINDS: readonly string[] = [
+  ...SALES_RECOVERY_DAILY_WORK_KINDS,
+  "offline_stock_case.review",
+  "offline_journal.review",
+  "offline_permission.renew",
+];
+
+export function dailyWorkTaskStage(
+  item: Pick<DailyWorkItem, "blocked" | "kind" | "status" | "approval">,
+): DailyWorkTaskStage {
+  if (item.blocked) return "blocked";
+  if (RECOVERY_STAGE_KINDS.includes(item.kind)) return "recovery";
+  if (
+    item.kind.endsWith(".draft") ||
+    item.kind.endsWith(".prepare") ||
+    item.status.includes("draft") ||
+    item.status.includes("prepare")
+  ) {
+    return "needs_preparation";
+  }
+  if (item.approval || item.kind.endsWith(".approve")) return "pending_decision";
+  return "ready";
+}
+
+/** W11 #145: the Urgency filter's buckets. */
+export const DAILY_WORK_URGENCIES = ["overdue", "due_today", "urgent", "later"] as const;
+export type DailyWorkUrgency = (typeof DAILY_WORK_URGENCIES)[number];
+
+/** Which urgency bucket a task falls in, with "today" in the branch's time zone. */
+export function dailyWorkUrgency(
+  item: Pick<DailyWorkItem, "overdue" | "priority" | "dueAt">,
+  asOf: string,
+  timezone: string,
+): DailyWorkUrgency {
+  if (item.overdue) return "overdue";
+  if (item.priority === 0) return "urgent";
+  if (item.dueAt) {
+    const day = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: timezone });
+    if (day(item.dueAt) === day(asOf)) return "due_today";
+  }
+  return "later";
+}

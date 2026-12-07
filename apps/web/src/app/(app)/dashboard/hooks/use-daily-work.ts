@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   DailyWorkResponse,
+  DailyWorkTaskStage,
+  DailyWorkUrgency,
   WorkCategory,
   WorkFilter,
 } from "@pharmaceylon/shared";
@@ -14,6 +16,10 @@ export type UseDailyWorkOptions = {
   branchIds?: string[];
   /** Load one large server page (for client-side filter + paging). */
   loadFullPage?: boolean;
+  /** W11 #145: overview filters, sent to the server with `scope=branches`. */
+  modules?: readonly WorkCategory[];
+  stages?: readonly DailyWorkTaskStage[];
+  urgencies?: readonly DailyWorkUrgency[];
 };
 
 export function useDailyWork(
@@ -81,6 +87,9 @@ export function useDailyWork(
       if (options.branchIds?.length) {
         params.set("branchIds", options.branchIds.join(","));
       }
+      if (options.modules?.length) params.set("modules", options.modules.join(","));
+      if (options.stages?.length) params.set("stages", options.stages.join(","));
+      if (options.urgencies?.length) params.set("urgencies", options.urgencies.join(","));
     }
     void apiJson<DailyWorkResponse>(`/dashboard/work?${params}`, {
       signal: controller.signal,
@@ -120,6 +129,9 @@ export function useDailyWork(
     options?.scope,
     options?.branchIds?.join(","),
     options?.loadFullPage,
+    options?.modules?.join(","),
+    options?.stages?.join(","),
+    options?.urgencies?.join(","),
   ]);
 
   return {

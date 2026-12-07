@@ -34,4 +34,13 @@ describe("DashboardController.getWork", () => {
     expect(work.get).toHaveBeenCalledWith(user, "b-1", expect.anything());
     expect(work.getBranchesScope).not.toHaveBeenCalled();
   });
+
+  it("refuses overview filters without scope=branches (W11 #145)", () => {
+    const work = { get: jest.fn(), getBranchesScope: jest.fn() };
+    const controller = new DashboardController({} as never, work as never, {} as never, {} as never);
+    expect(() =>
+      controller.getWork(user, "b-1", { filter: "all", page: 1, modules: ["purchasing"] }),
+    ).toThrow(/scope=branches/);
+    expect(work.get).not.toHaveBeenCalled();
+  });
 });

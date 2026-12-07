@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Put, Query } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, Put, Query } from "@nestjs/common";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { DailyWorkAssignmentService } from "./daily-work-assignment.service";
 import { DailyWorkService } from "./daily-work.service";
+import { overviewFiltersActive } from "./daily-work-filter";
 import {
   DailyWorkAssignmentDto,
   DailyWorkPriorityDto,
@@ -44,6 +45,11 @@ export class DashboardController {
   ) {
     if (query.scope === "branches") {
       return this.work.getBranchesScope(user, branchId, query);
+    }
+    if (overviewFiltersActive(query)) {
+      throw new BadRequestException(
+        "modules, stages and urgencies are overview filters: send them with scope=branches.",
+      );
     }
     return this.work.get(user, branchId, query);
   }

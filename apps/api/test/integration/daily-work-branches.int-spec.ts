@@ -90,6 +90,41 @@ describe("Daily work cross-branch scope", () => {
     expect(summaryTotal).toBe(2);
   });
 
+  it("applies Module, Stage and Urgency filters on the server without flagging truncation", async () => {
+    const fx = await createTenant(prisma, "dw-narrow");
+    const roles = [
+      { branchId: fx.mainBranchId, role: RoleName.owner },
+      { branchId: fx.otherBranchId, role: RoleName.owner },
+    ];
+    await assignRoles(fx, fx.ownerId, roles);
+    await pendingPo(fx, fx.mainBranchId, "NAR-A");
+    await pendingPo(fx, fx.otherBranchId, "NAR-B");
+    const user = requestUser(fx, fx.ownerId, roles);
+    const read = (extra: object) =>
+      workService().getBranchesScope(user, fx.mainBranchId, {
+        filter: "all",
+        page: 1,
+        pageSize: 25,
+        ...extra,
+      });
+
+    const purchasing = await read({ modules: ["purchasing"], stages: ["pending_decision"] });
+    expect(purchasing.items.map((row) => row.reference).sort()).toEqual(["NAR-A", "NAR-B"]);
+    expect(purchasing.total).toBe(2);
+    expect(purchasing.truncated).toBe(false);
+
+    const transfers = await read({ modules: ["transfers"] });
+    expect(transfers.items).toHaveLength(0);
+    expect(transfers.total).toBe(0);
+    // Chip counts stay the view's counts; only the list narrows.
+    expect(transfers.counts.all).toBe(2);
+    expect(transfers.truncated).toBe(false);
+
+    const overdue = await read({ urgencies: ["overdue"] });
+    expect(overdue.items).toHaveLength(0);
+    expect(overdue.truncated).toBe(false);
+  });
+
   it("flags truncation when the snapshot cap is below scoped counts", async () => {
     const fx = await createTenant(prisma, "dw-trunc");
     await assignRoles(fx, fx.ownerId, [{ branchId: fx.mainBranchId, role: RoleName.owner }]);

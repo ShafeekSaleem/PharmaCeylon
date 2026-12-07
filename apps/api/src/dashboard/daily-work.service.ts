@@ -30,7 +30,13 @@ import {
   buildNotIncludedBranches,
   resolveBranchScope,
 } from "./daily-work-branches-scope";
-import { earliestDueAt, isWorkScopeTruncated, matchesWorkFilter } from "./daily-work-filter";
+import {
+  earliestDueAt,
+  isWorkScopeTruncated,
+  matchesOverviewFilters,
+  matchesWorkFilter,
+  overviewFiltersActive,
+} from "./daily-work-filter";
 import { counterKinds } from "./daily-work-kinds";
 import { sortDailyWorkItems } from "./daily-work-sort";
 import { DailyWorkQueryDto } from "./dto/daily-work-query.dto";
@@ -594,6 +600,15 @@ export class DailyWorkService {
     const mergedCategories: Partial<Record<WorkCategory, number>> = {};
     let latestAsOf = new Date(0).toISOString();
     const listFilter = query.filter;
+    const overviewFilters = {
+      modules: query.modules,
+      stages: query.stages,
+      urgencies: query.urgencies,
+    };
+    const narrowing = overviewFiltersActive(overviewFilters);
+    // Rows the active view chip matched before the Module/Stage/Urgency filters, so a narrowed
+    // list is not mistaken for a capped one.
+    let loadedForFilter = 0;
 
     for (const branchId of scopedIds) {
       if (!branchIncludedInOverview(user, branchId)) {
@@ -607,7 +622,14 @@ export class DailyWorkService {
           { snapshot: true, snapshotCap },
         );
         const filtered = snapshot.items.filter((item) => matchesWorkFilter(item, listFilter));
-        const tagged = filtered.map((item) => ({
+        loadedForFilter += filtered.length;
+        const branchZone = safeTimeZone(snapshot.timezone);
+        const narrowed = narrowing
+          ? filtered.filter((item) =>
+              matchesOverviewFilters(item, overviewFilters, snapshot.asOf, branchZone),
+            )
+          : filtered;
+        const tagged = narrowed.map((item) => ({
           ...item,
           branchId,
           branchName: snapshot.branchName,
@@ -661,7 +683,7 @@ export class DailyWorkService {
     const offset = (query.page - 1) * pageSize;
     const pageItems = sorted.slice(offset, offset + pageSize);
     const scopeTruncated =
-      sorted.length < mergedCounts[listFilter] ||
+      loadedForFilter < mergedCounts[listFilter] ||
       summaries.some((row) => row.status === "ok" && row.truncated);
 
     const active = await this.prisma.branch.findFirst({

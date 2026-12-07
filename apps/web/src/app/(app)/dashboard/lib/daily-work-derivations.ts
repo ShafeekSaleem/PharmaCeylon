@@ -1,8 +1,9 @@
 import {
   DAILY_WORK_STEP_PERMISSIONS,
   DISPLAY_LOCALE,
-  SALES_RECOVERY_DAILY_WORK_KINDS,
+  dailyWorkTaskStage,
   type DailyWorkItem,
+  type DailyWorkTaskStage,
   type WorkCategory,
 } from "@pharmaceylon/shared";
 
@@ -13,12 +14,7 @@ export type PriorityReasonTone =
   | "neutral"
   | "accent";
 
-export type TaskStage =
-  | "blocked"
-  | "recovery"
-  | "needs_preparation"
-  | "pending_decision"
-  | "ready";
+export type TaskStage = DailyWorkTaskStage;
 
 export type PriorityReason = {
   label: string;
@@ -143,28 +139,9 @@ export function priorityReason(
   return { label: "In progress", tone: "neutral" };
 }
 
+/** Task stage for the Stage filter; the rule is shared with the API's overview filter. */
 export function taskStage(item: DailyWorkItem): TaskStage {
-  if (item.blocked) return "blocked";
-  if (
-    (SALES_RECOVERY_DAILY_WORK_KINDS as readonly string[]).includes(item.kind) ||
-    item.kind === "offline_stock_case.review" ||
-    item.kind === "offline_journal.review" ||
-    item.kind === "offline_permission.renew"
-  ) {
-    return "recovery";
-  }
-  if (
-    item.kind.endsWith(".draft") ||
-    item.kind.endsWith(".prepare") ||
-    item.status.includes("draft") ||
-    item.status.includes("prepare")
-  ) {
-    return "needs_preparation";
-  }
-  if (item.approval || item.kind.endsWith(".approve")) {
-    return "pending_decision";
-  }
-  return "ready";
+  return dailyWorkTaskStage(item);
 }
 
 export const TASK_STAGE_LABELS: Record<TaskStage, string> = {

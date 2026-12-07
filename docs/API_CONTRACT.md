@@ -1681,6 +1681,16 @@ error). Omitted `branchIds` means every branch the user may access. **`x-branch-
 required** — it supplies the response's active-branch `timezone`, `branchName` and `counterLive`, not
 the merge scope. Only **`isActive: true`** tenant branches are considered.
 
+**Overview filters (W11 #145).** `modules` (`WorkCategory` values), `stages` (`blocked`,
+`recovery`, `needs_preparation`, `pending_decision`, `ready`) and `urgencies` (`overdue`,
+`due_today`, `urgent`, `later`) narrow the merged list on the server, each comma-separated or
+repeated; a row matches when it is in any listed value of each sent param. Stage and urgency use
+the shared `dailyWorkTaskStage` / `dailyWorkUrgency` rules the web shows, with "today" in the
+row's own branch time zone. They narrow `items` and `total` only: `counts`, `categories` and
+`branches[].counts` stay the view's, and a narrowed list is not `truncated`. Unknown values →
+**400**; sending any of them without `scope=branches` → **400** (single-branch Daily work filters
+the loaded rows in the browser).
+
 | Eligibility | **403** when |
 | --- | --- |
 | Owner | Never for role alone; still needs **≥ 2 distinct** branches where the user holds **owner or manager** on at least one role row (overview-eligible). |

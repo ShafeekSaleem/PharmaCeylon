@@ -153,6 +153,10 @@ export function DailyWorkWorkspace({
   const { permissionKeys, hasLoadedOnce } = usePermissions();
   const mayManage = permissionKeys.includes("tenant.management");
   const clientFilterMode = clientFiltersActive(clientFilters);
+  // W11 #145: the cross-branch overview filters Module / Stage / Urgency on the server, so every
+  // matching row across all branches is paged. Single-branch Daily work still filters the loaded
+  // rows in the browser.
+  const localFilterMode = clientFilterMode && !overview;
 
   const work = useDailyWork(
     branchId,
@@ -165,16 +169,20 @@ export function DailyWorkWorkspace({
           branchIds: clientFilters.branchIds.length
             ? clientFilters.branchIds
             : undefined,
-          loadFullPage: clientFilterMode,
+          modules: clientFilters.modules,
+          stages: clientFilters.stages,
+          urgencies: clientFilters.urgencies,
         }
       : clientFilterMode
         ? { loadFullPage: clientFilterMode }
         : undefined,
   );
 
+  const { setPage: setServerPage } = work;
   useEffect(() => {
     setClientPage(1);
-  }, [clientFilters, work.filter]);
+    if (overview) setServerPage(1);
+  }, [clientFilters, overview, setServerPage, work.filter]);
 
   const data = useMemo(
     () =>
@@ -206,24 +214,25 @@ export function DailyWorkWorkspace({
 
   const clientFilteredAll = useMemo(() => {
     if (!data) return [];
+    if (!localFilterMode) return data.items;
     return applyClientFilters(data.items, clientFilters, asOf, timezone);
-  }, [asOf, clientFilters, data, timezone]);
+  }, [asOf, clientFilters, data, localFilterMode, timezone]);
 
   const listItems = useMemo(() => {
-    if (!clientFilterMode) return clientFilteredAll;
+    if (!localFilterMode) return clientFilteredAll;
     return pageClientFilteredItems(clientFilteredAll, clientPage, WORK_PAGE_SIZE);
-  }, [clientFilterMode, clientFilteredAll, clientPage]);
+  }, [localFilterMode, clientFilteredAll, clientPage]);
 
-  const listTotal = clientFilterMode ? clientFilteredAll.length : (data?.total ?? 0);
-  const listPage = clientFilterMode ? clientPage : work.page;
-  const listPageSize = clientFilterMode ? WORK_PAGE_SIZE : (data?.pageSize ?? WORK_PAGE_SIZE);
+  const listTotal = localFilterMode ? clientFilteredAll.length : (data?.total ?? 0);
+  const listPage = localFilterMode ? clientPage : work.page;
+  const listPageSize = localFilterMode ? WORK_PAGE_SIZE : (data?.pageSize ?? WORK_PAGE_SIZE);
 
   const loadedItemCount = data?.items.length ?? 0;
   const serverItemTotal = data?.total ?? 0;
   // Hidden while a reload is in flight (the old N would flash) and when the truncated banner
   // already says the same thing (#304 review follow-ups, W11 #145).
   const filteredResultsIncomplete =
-    clientFilterMode &&
+    localFilterMode &&
     !work.loading &&
     !data?.truncated &&
     loadedItemCount < serverItemTotal;
@@ -700,8 +709,8 @@ export function DailyWorkWorkspace({
 
           {data?.truncated ? (
             <div className={css.bannerWarn} role="status">
-              More work exists than this page can list. Counts and filters apply to
-              the loaded page only until server-side filters ship.
+              More work exists than Daily work can load at once. Counts and filters
+              cover the loaded tasks only.
             </div>
           ) : null}
           {filteredResultsIncomplete ? (
@@ -864,7 +873,7 @@ export function DailyWorkWorkspace({
                     type="button"
                     disabled={work.loading || listPage <= 1}
                     onClick={() =>
-                      clientFilterMode
+                      localFilterMode
                         ? setClientPage(listPage - 1)
                         : work.setPage(listPage - 1)
                     }
@@ -875,7 +884,7 @@ export function DailyWorkWorkspace({
                     type="button"
                     disabled={work.loading || listPage * listPageSize >= listTotal}
                     onClick={() =>
-                      clientFilterMode
+                      localFilterMode
                         ? setClientPage(listPage + 1)
                         : work.setPage(listPage + 1)
                     }

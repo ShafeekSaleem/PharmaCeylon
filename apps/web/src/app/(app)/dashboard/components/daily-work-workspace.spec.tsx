@@ -152,7 +152,7 @@ it("shows the truncated banner when the overview response is capped", () => {
     />,
   );
   expect(
-    screen.getByText(/More work exists than this page can list/i),
+    screen.getByText(/More work exists than Daily work can load at once/i),
   ).toBeInTheDocument();
 });
 
@@ -207,11 +207,10 @@ function makePurchasingItems(count: number): DailyWorkItem[] {
   }));
 }
 
-it("shows filtered incomplete banner when client filters run on a partial load", () => {
+it("shows filtered incomplete banner when single-branch client filters run on a partial load", () => {
   const loaded = makePurchasingItems(100);
   const capped: DailyWorkResponse = {
     ...response,
-    scope: "branches",
     items: loaded,
     total: 120,
     pageSize: 100,
@@ -234,7 +233,7 @@ it("shows filtered incomplete banner when client filters run on a partial load",
       role="manager"
       branchId="b1"
       refreshKey={null}
-      overview
+      overview={false}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Filters" }));
@@ -249,6 +248,45 @@ it("shows filtered incomplete banner when client filters run on a partial load",
       /Filtered results may be incomplete: only the first 100 of 120 items were loaded/i,
     ),
   ).toBeInTheDocument();
+});
+
+it("sends overview filters to the server and pages the server's result (W11 #145)", () => {
+  const page: DailyWorkResponse = {
+    ...response,
+    scope: "branches",
+    items: makePurchasingItems(8),
+    total: 120,
+    pageSize: 8,
+    truncated: false,
+    counts: { ...response.counts, all: 300 },
+  };
+  mockedWork.mockReturnValue({
+    data: page,
+    error: null,
+    loading: false,
+    page: 1,
+    filter: "all",
+    category: "",
+    reload: jest.fn(),
+    setPage: jest.fn(),
+    selectFilter: jest.fn(),
+    selectCategory: jest.fn(),
+  });
+  render(
+    <DailyWorkWorkspace role="manager" branchId="b1" refreshKey={null} overview />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  const panel = screen.getByRole("dialog", { name: "Filters" });
+  const moduleSelect = within(panel)
+    .getByRole("group", { name: "Module" })
+    .querySelector("select")!;
+  fireEvent.change(moduleSelect, { target: { value: "purchasing" } });
+  fireEvent.click(within(panel).getByRole("button", { name: "Apply" }));
+  const options = mockedWork.mock.calls.at(-1)?.[4];
+  expect(options).toMatchObject({ scope: "branches", modules: ["purchasing"] });
+  expect(options?.loadFullPage).toBeFalsy();
+  expect(screen.getByText(/1–8 of 120 tasks/)).toBeInTheDocument();
+  expect(screen.queryByText(/Filtered results may be incomplete/i)).not.toBeInTheDocument();
 });
 
 it("does not show filtered incomplete banner without client filters on a partial load", () => {
@@ -396,7 +434,7 @@ describe("filtered incomplete banner follow-ups (#304 review)", () => {
 
   it("shows only the truncated banner when the response is capped", () => {
     renderFiltered({ truncated: true });
-    expect(screen.getByText(/More work exists than this page can list/i)).toBeInTheDocument();
+    expect(screen.getByText(/More work exists than Daily work can load at once/i)).toBeInTheDocument();
     expect(screen.queryByText(/Filtered results may be incomplete/i)).not.toBeInTheDocument();
   });
 });
