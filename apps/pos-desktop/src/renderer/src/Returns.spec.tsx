@@ -136,9 +136,11 @@ describe("Returns: finding the sale", () => {
     expect(within(card).getByText("Card · Visa •• 4417")).toBeTruthy();
     expect(within(card).getByText(/1 earlier, on 30 Oct/)).toBeTruthy();
     expect(within(card).getByText("071 482 0937")).toBeTruthy();
-    // Panadol was refunded in full earlier: nothing left to return.
-    expect(within(row("Panadol 500mg Tablets")).getByText("None left")).toBeTruthy();
-    expect(within(row("Panadol 500mg Tablets")).getByText(/Refunded 30 Oct/)).toBeTruthy();
+    // Panadol was refunded in full earlier: no row of its own, one line saying why.
+    expect(screen.queryByLabelText("Panadol 500mg Tablets", { selector: "div" })).toBeNull();
+    expect(screen.getByText(/can't be returned/).parentElement!.textContent).toBe(
+      "1 line can't be returned. Panadol 500mg Tablets ×2 was refunded on 30 Oct.",
+    );
     // Nothing comes back until the cashier says so.
     expect(screen.getByText(/coming back/).textContent).toBe("0 items · 0 units coming back");
   });
@@ -212,13 +214,20 @@ describe("Returns: finding the sale", () => {
 });
 
 describe("Returns: choosing what comes back", () => {
-  it("holds prescription items for inspection by default and restocks the rest", async () => {
+  it("locks prescription items to quarantine, and sends the rest to the shelf", async () => {
     await renderReturns();
     await findByInvoice();
 
-    expect(within(row("Losartan 50mg Tablets")).getByText("Quarantine if returned")).toBeTruthy();
+    expect(within(row("Losartan 50mg Tablets")).getByText("Prescription items always")).toBeTruthy();
+    const lockedShelf = within(row("Losartan 50mg Tablets")).getByRole("button", { name: "Shelf" }) as HTMLButtonElement;
+    expect(lockedShelf.disabled).toBe(true);
     fireEvent.click(within(row("Losartan 50mg Tablets")).getByText("0"));
     fireEvent.click(within(row("Losartan 50mg Tablets")).getByRole("button", { name: "One more" }));
+    expect(
+      within(row("Losartan 50mg Tablets")).getByRole("button", { name: /Quarantine/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    // S can't move it to the shelf either.
+    press("s");
     expect(
       within(row("Losartan 50mg Tablets")).getByRole("button", { name: /Quarantine/ }).getAttribute("aria-pressed"),
     ).toBe("true");
@@ -227,19 +236,34 @@ describe("Returns: choosing what comes back", () => {
     fireEvent.click(row("Accu-Chek Active Strips ×50"));
     press("+");
     expect(
-      within(row("Accu-Chek Active Strips ×50")).getByRole("button", { name: /Restock/ }).getAttribute("aria-pressed"),
+      within(row("Accu-Chek Active Strips ×50")).getByRole("button", { name: "Shelf" }).getAttribute("aria-pressed"),
     ).toBe("true");
-    // Q sends the selected line to quarantine instead, R puts it back.
+    // Q sends the selected line to quarantine instead, S puts it back on the shelf.
     press("q");
     expect(
       within(row("Accu-Chek Active Strips ×50")).getByRole("button", { name: /Quarantine/ }).getAttribute("aria-pressed"),
     ).toBe("true");
-    press("r");
+    press("s");
     expect(
-      within(row("Accu-Chek Active Strips ×50")).getByRole("button", { name: /Restock/ }).getAttribute("aria-pressed"),
+      within(row("Accu-Chek Active Strips ×50")).getByRole("button", { name: "Shelf" }).getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(screen.getByText(/1 back on the shelf/)).toBeTruthy();
-    expect(screen.getByText(/1 to quarantine, awaiting inspection/)).toBeTruthy();
+    expect(
+      screen.getByText(/goes back on the shelf/).textContent,
+    ).toBe("1 unit goes back on the shelf. 1 unit goes to quarantine for the pharmacist to inspect.");
+  });
+
+  it("says why the refund button is disabled", async () => {
+    await renderReturns();
+    const why = () => document.getElementById("refund-why")?.textContent ?? null;
+    expect(why()).toBe("Find the sale first.");
+    await findByInvoice();
+    expect(why()).toBe("Choose what comes back first.");
+    fireEvent.click(row("Accu-Chek Active Strips ×50"));
+    press("+");
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "other" } });
+    expect(why()).toBe("Add a note to say what \u201cOther\u201d was.");
+    fireEvent.change(screen.getByLabelText(/Note/), { target: { value: "Doctor changed it" } });
+    expect(why()).toBeNull();
   });
 
   it("never returns more than is left, and A takes everything still returnable", async () => {
@@ -265,9 +289,9 @@ describe("Returns: choosing what comes back", () => {
     press("+");
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "damaged" } });
     fireEvent.change(screen.getByLabelText(/Note/), { target: { value: "Box crushed" } });
-    expect(screen.getByText("Back to the original card")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Card/ }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /Cash\s*From the drawer/ }));
-    expect(screen.getByText("Cash from the drawer")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cash\s*From the drawer/ }).getAttribute("aria-pressed")).toBe("true");
 
     press("F12");
     await act(async () => undefined);
@@ -458,7 +482,7 @@ describe("Returns: a manager co-signs over the limit", () => {
       value: { status: "awaiting_approval", refundRequestId: id(40), requestNumber: "RFR-13", amount: "6300.00" },
     }));
     await overTheLimit();
-    fireEvent.click(screen.getByRole("button", { name: "Send it for approval on the web" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send to web instead" }));
     await act(async () => undefined);
     expect(pos.submitReturn).toHaveBeenCalledWith(expect.not.objectContaining({ coSign: expect.anything() }));
     expect(screen.getByRole("status").textContent).toContain("Sent for approval as RFR-13");
