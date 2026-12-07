@@ -42,7 +42,7 @@ describe("Daily work with a custom role", () => {
     fx = await createTenant(prisma, "dw-custom-role");
     await prisma.permission.createMany({
       skipDuplicates: true,
-      data: ["purchasing.view", "purchasing.receive"].map((key) => ({ key, module: "purchasing", label: key, description: key })),
+      data: ["purchasing.view", "purchasing.receive", "transfers.view", "inventory.view", "stocktakes.use", "returns.view"].map((key) => ({ key, module: "purchasing", label: key, description: key })),
     });
     const role = await prisma.role.create({
       data: {
@@ -84,6 +84,28 @@ describe("Daily work with a custom role", () => {
   it("leaves out what the role may not do, so Team never widens access", async () => {
     const res = await work.get(receiver(), fx.mainBranchId, { filter: "all", page: 1 }, { snapshot: true });
     expect(res.items.map((i) => i.id)).not.toContain(approveId);
+  });
+
+  it("gives a view-only custom role no Team work: every source needs an action permission", async () => {
+    const viewer = await prisma.role.create({
+      data: {
+        tenantId: fx.tenantId,
+        key: `viewer-${randomUUID().slice(0, 6)}`,
+        name: "Viewer",
+        permissions: {
+          create: ["purchasing.view", "transfers.view", "inventory.view", "returns.view"].map((permissionKey) => ({
+            tenantId: fx.tenantId,
+            permissionKey,
+          })),
+        },
+      },
+    });
+    await prisma.userBranchRole.create({
+      data: { tenantId: fx.tenantId, branchId: fx.mainBranchId, userId: fx.ownerId, role: RoleName.custom, roleId: viewer.id },
+    });
+    const res = await work.get(asUser(fx.ownerId, RoleName.custom, viewer.id), fx.mainBranchId, { filter: "all", page: 1 }, { snapshot: true });
+    expect(res.items).toEqual([]);
+    expect(res.counts.team).toBe(0);
   });
 
   it("offers the custom-role person as an assignee only for steps their permissions cover", async () => {
