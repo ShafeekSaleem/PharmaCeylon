@@ -1,0 +1,255 @@
+/* Settings › Quick keys (UI1 #205). Tokens only. */
+
+.branchRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.muted {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.card {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.head,
+.row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 120px 170px 120px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.head {
+  height: 34px;
+  background: var(--ui-surface-raised);
+  border-bottom: 1px solid var(--ui-line);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.right {
+  text-align: right;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row,
+.emptyRow,
+.addRow {
+  min-height: 58px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.list > li:last-child {
+  border-bottom: 0;
+}
+
+.emptyRow,
+.addRow {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.addRow {
+  align-items: start;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.kbd,
+.kbdEmpty {
+  justify-self: start;
+  padding: 3px 7px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 6px;
+  background: var(--ui-surface-sunken);
+  font: 600 0.75rem/1.2 inherit;
+  color: var(--ui-text);
+}
+
+.kbdEmpty {
+  border-style: dashed;
+  background: none;
+  color: var(--ui-text-muted);
+}
+
+.addRow .kbdEmpty {
+  margin-top: 30px;
+}
+
+.product {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.product b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.product small {
+  font-size: 0.8rem;
+  color: var(--ui-text-muted);
+}
+
+.warn,
+.danger {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.warn {
+  background: var(--ui-warn-soft);
+  border: 1px solid var(--ui-warn-line);
+  color: var(--ui-warn-ink);
+}
+
+.danger {
+  background: var(--ui-danger-soft);
+  border: 1px solid var(--ui-danger-line);
+  color: var(--ui-danger-ink);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.iconBtn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 7px;
+  background: var(--ui-surface);
+  color: var(--ui-text-2);
+  cursor: pointer;
+}
+
+.iconBtn:disabled {
+  border-color: var(--ui-line);
+  color: var(--ui-text-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.addLabel {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.input {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 8px;
+  background: var(--ui-field);
+  color: var(--ui-text);
+  font: inherit;
+}
+
+.results {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-surface);
+}
+
+.result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ui-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.result:hover,
+.result:focus-visible {
+  background: var(--ui-selected);
+}
+
+.resultName {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.rx {
+  padding: 0 5px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.footer > p {
+  flex: 1;
+}
+
+@media (max-width: 720px) {
+  .card {
+    overflow-x: auto;
+  }
+
+  .head,
+  .row {
+    min-width: 600px;
+  }
+
+  .footer {
+    flex-wrap: wrap;
+  }
+}

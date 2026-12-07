@@ -116,6 +116,19 @@ describe("QuickKeysService", () => {
     ]);
   });
 
+  it("describes an unsaved list beside the saved version", async () => {
+    const { service } = setup({
+      row: { productIds: [p(1)], version: 2, updatedAt: new Date("2026-12-07T09:00:00Z") },
+      batches: [batch(3, "12.50", 7)],
+    });
+    const view = await service.get(tenantId, branchId, [p(3), p(1), p(3)]);
+    expect(view.version).toBe(2);
+    expect(view.keys.map((k) => [k.productId, k.sellingPrice, k.problem])).toEqual([
+      [p(3), "12.50", null],
+      [p(1), null, "out_of_stock"],
+    ]);
+  });
+
   it("lets the branch's manager save the first list, and audits it with the change", async () => {
     const { service, tx, audit } = setup();
     const saved = await service.update(actor(RoleName.manager), branchId, {

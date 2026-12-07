@@ -7,6 +7,7 @@ import {
   IconCloudOff,
   IconCreditCard,
   IconHome,
+  IconKeyboard,
   IconLock,
   IconMail,
   IconMapPin,
@@ -285,6 +286,16 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
       "offline counter journal",
       "sign off",
     ],
+  },
+
+  {
+    href: "/settings/quick-keys",
+    label: "Quick keys",
+    description: "Six products each branch's counters add with Ctrl + 1–6",
+    group: "counter",
+    icon: (s) => <IconKeyboard size={s} />,
+    adminOnly: true,
+    keywords: ["quick keys", "shortcut", "ctrl", "favourite products", "empty sale", "sell page"],
   },
 
   // ── Stock & buying ──

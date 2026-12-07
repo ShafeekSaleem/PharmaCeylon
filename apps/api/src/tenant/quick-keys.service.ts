@@ -58,15 +58,20 @@ export class QuickKeysService {
     private readonly audit: AuditService,
   ) {}
 
-  async get(tenantId: string, branchId: string): Promise<QuickKeysView> {
+  /**
+   * The saved list, or with `draft` an unsaved one described the same way (price, stock, problem)
+   * beside the saved version, so the settings form can show a key before it is saved.
+   */
+  async get(tenantId: string, branchId: string, draft?: string[]): Promise<QuickKeysView> {
     await this.findBranch(tenantId, branchId);
     const row = await this.prisma.branchQuickKeys.findUnique({
       where: { tenantId_branchId: { tenantId, branchId } },
       select: { productIds: true, version: true, updatedAt: true },
     });
+    const ids = draft ? [...new Set(draft.map((id) => id.toLowerCase()))].slice(0, MAX_QUICK_KEYS) : null;
     return {
       branchId,
-      keys: await this.describe(tenantId, branchId, row?.productIds ?? []),
+      keys: await this.describe(tenantId, branchId, ids ?? row?.productIds ?? []),
       version: row?.version ?? 0,
       updatedAt: row?.updatedAt.toISOString() ?? null,
     };

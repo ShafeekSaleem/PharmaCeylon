@@ -87,6 +87,8 @@ describe("settings menu (UI1 #205)", () => {
       ["Receipts", "/settings/receipts"],
       ["Payments", "/settings/payments"],
       ["Offline selling", "/settings/offline-selling"],
+      // UI1 #205 decision 2: quick keys are chosen per branch here.
+      ["Quick keys", "/settings/quick-keys"],
     ]);
     // The old routes redirect, and the menu marks the page they land on.
     expect(settingsItemFor("/settings/main")?.label).toBe("Counters");
