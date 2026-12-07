@@ -254,6 +254,19 @@ The counter's Cash & shift page, built to the redesign canvas's "POS Cash and sh
 - **One sale, one time.** Cash sales show "08:10 to 14:30", or one time when there is a single sale. Totals carry Rs.
 - Screenshots: `screenshots/pr-cash-shift/`, from the real page on fixture answers (`?page=cash&state=close|long|open`, `scripts/capture-cash.mjs`), drawer counted Rs 5 short, at 1366 × 768 and 1024 × 640, light and dark, before and after.
 
+## Desktop: Returns
+
+The counter's Returns page, built to the redesign canvas's "POS Returns" screen. Behaviour, the server calls and the refund rules are unchanged.
+
+- **Three numbered steps.** "1 Find the sale", "2 Choose what comes back" and "3 Refund to customer" head the three panels. From web and Today stay as tabs of the first panel. The customer strip over the lines is gone: the found-sale card already names them, and the refund-method buttons say where the money goes.
+- **Lines that can't come back are one row.** A line with nothing left to return no longer gets a row of its own; one row under the lines says how many and why ("1 line can't be returned. Panadol 500mg Tablets ×2 was refunded on 30 Oct.").
+- **Shelf / Quarantine on every line.** The switch shows on each returnable line, quiet until something comes back. "Restock" is now "Shelf", with S as its key (R still works). Prescription and controlled items are locked to quarantine: Shelf is disabled on those lines and the reason sits under the switch ("Prescription items always").
+- **Where the stock goes, before confirming.** One sentence above the refund button: "1 unit goes back on the shelf. 1 unit goes to quarantine for the pharmacist to inspect." The per-line breakdown in the refund panel is gone, since each line shows its own refund.
+- **Manager PIN only over the limit, directly above the button,** with "Send to web instead" in the block. The two always-on notes about quarantine and the limit at the bottom of the find panel are gone; the page says each where it applies.
+- **The refund button says why it is disabled:** "Find the sale first.", "Choose what comes back first.", "Add a note to say what “Other” was." or "Waiting for Dilini's PIN."
+- **1024 × 640:** the refund panel tightens (smaller total, shorter method buttons and refund button) so the summary, the limit block and the button stay in view.
+- Screenshots: `screenshots/pr-returns/`, from the real page on fixture answers (`?page=returns&state=empty|refund`, `scripts/capture-returns.mjs`), at 1366 × 768 and 1024 × 640, light and dark, before and after.
+
 ## Not done yet
 
 These items in #205 come in later PRs:

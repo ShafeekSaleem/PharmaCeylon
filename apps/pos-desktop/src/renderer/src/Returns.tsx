@@ -40,6 +40,9 @@ import {
   refundTotalMinor,
   type Choice,
   type Disposition,
+  cantReturnText,
+  lockedToQuarantine,
+  stockEffectText,
 } from "./returns-model";
 import s from "./Sell.module.css";
 import { minor, money } from "./sell-model";
@@ -62,14 +65,6 @@ function expiry(date: string | null) {
   if (!date) return null;
   const [year, month] = date.split("-");
   return `Exp ${month}/${year}`;
-}
-
-function daysAgo(at: Date, now: Date) {
-  const start = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((start(now) - start(at)) / 86_400_000);
-  if (days <= 0) return "today";
-  return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
 const dayMonth = (at: Date) => dayMonthYear(at).replace(/ \d{4}$/, "");
@@ -149,7 +144,6 @@ export function Returns({
   /** The items list takes focus once a sale opens, so +, −, R, Q and A reach it rather than
    * typing into the search, where letters and "-" belong to invoice numbers. */
   const linesRef = useRef<HTMLDivElement>(null);
-  const now = new Date();
 
   // ---- loading ----
   const loadWeb = useCallback(() => {
@@ -285,7 +279,8 @@ export function Returns({
     setOutcome(null);
   };
   const setDisposition = (line: ReturnLine, disposition: Disposition) => {
-    if (waiting) return;
+    // Prescription and controlled items always go to quarantine; their Shelf is locked.
+    if (waiting || (disposition === "restock" && lockedToQuarantine(line))) return;
     setChoices((current) => ({
       ...current,
       [lineKey(line)]: { ...choice(line), disposition },
@@ -446,7 +441,7 @@ export function Returns({
     },
     { repeat: true },
   );
-  // + / − change the selected line's quantity; R and Q choose where it goes; A takes everything.
+  // + / − change the selected line's quantity; S (or R) and Q choose where it goes; A takes everything.
   // Not while typing in a field (the note, the search), where they are letters.
   useKeyBinding(
     ["Plus", "Minus"],
@@ -456,7 +451,7 @@ export function Returns({
     },
     { repeat: true },
   );
-  useKeyBinding(["R", "r"], () => {
+  useKeyBinding(["S", "s", "R", "r"], () => {
     if (!selectedLine || choice(selectedLine).qty === 0) return false;
     setDisposition(selectedLine, "restock");
   });
@@ -741,23 +736,6 @@ export function Returns({
         </button>
       )}
 
-      <div className={r.rules}>
-        <div>
-          <Icon name="info" />
-          <span>
-            Prescription and controlled items go to quarantine for a pharmacist
-            to inspect.
-          </span>
-        </div>
-        <div>
-          <Icon name="info" />
-          <span>
-            {sale?.refundLimit
-              ? `Refunds of Rs ${money(minor(sale.refundLimit))} or more need a manager's approval on the web.`
-              : "Refunds over the pharmacy's limit need a manager's approval on the web."}
-          </span>
-        </div>
-      </div>
     </>
   );
 
@@ -862,6 +840,7 @@ export function Returns({
     const sel = key === selected;
     const none = line.remainingQty === 0;
     const lastRefund = sale?.earlierRefunds.at(-1);
+    const locked = lockedToQuarantine(line);
     return (
       <div
         key={key}
@@ -950,41 +929,35 @@ export function Returns({
             <span className={r.zero}>0</span>
           )}
         </div>
-        <div>
-          {c.qty > 0 ? (
-            <span className={r.cond} role="group" aria-label={`Where ${line.name} goes`}>
-              <button
-                type="button"
-                aria-pressed={c.disposition === "restock"}
-                className={cx(c.disposition === "restock" && r.onOk)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDisposition(line, "restock");
-                }}
-              >
-                {c.disposition === "restock" && <Icon name="check" />}
-                Restock
-              </button>
-              <button
-                type="button"
-                aria-pressed={c.disposition === "quarantine"}
-                className={cx(c.disposition === "quarantine" && r.onQ)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDisposition(line, "quarantine");
-                }}
-              >
-                {c.disposition === "quarantine" && <Icon name="alert-triangle" />}
-                Quarantine
-              </button>
-            </span>
-          ) : (
-            <span className={r.condNa}>
-              {!none && c.disposition === "quarantine"
-                ? "Quarantine if returned"
-                : "—"}
-            </span>
-          )}
+        <div className={cx(r.goes, c.qty === 0 && r.goesIdle)}>
+          <span className={r.cond} role="group" aria-label={`Where ${line.name} goes`}>
+            <button
+              type="button"
+              aria-pressed={c.disposition === "restock"}
+              className={cx(c.disposition === "restock" && r.onOk)}
+              disabled={locked !== null}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelected(key);
+                setDisposition(line, "restock");
+              }}
+            >
+              Shelf
+            </button>
+            <button
+              type="button"
+              aria-pressed={c.disposition === "quarantine"}
+              className={cx(c.disposition === "quarantine" && r.onQ)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelected(key);
+                setDisposition(line, "quarantine");
+              }}
+            >
+              Quarantine
+            </button>
+          </span>
+          {locked && <small className={r.why}>{locked}</small>}
         </div>
         <span className={cx(s.am, s.r)}>
           {c.qty > 0 ? money(Math.round(lineRefundMinor(line, c.qty))) : "—"}
@@ -993,14 +966,26 @@ export function Returns({
     );
   };
 
-  const asPaid = chosenMethod?.method === undefined;
-  const methodPill = sale
-    ? asPaid
-      ? sale.payments.some((p) => p.method === "card")
-        ? "Back to the original card"
-        : "Back as paid"
-      : "Cash from the drawer"
-    : null;
+  const returnable = lines.filter((line) => line.remainingQty > 0);
+  const cantReturn = sale ? cantReturnText(sale, dayMonth) : null;
+  const effectText = stockEffectText(
+    restocked.reduce((n, l) => n + choice(l).qty, 0),
+    held.reduce((n, l) => n + choice(l).qty, 0),
+  );
+  // Why the refund button is disabled, said under it.
+  const refundWhy = busy
+    ? null
+    : !sale
+      ? "Find the sale first."
+      : units === 0
+        ? "Choose what comes back first."
+        : noteNeeded
+          ? "Add a note to say what \u201cOther\u201d was."
+          : askManager && !coSign
+            ? approver
+              ? `Waiting for ${approver.fullName.split(" ")[0]}'s ${approver.hasPin ? "PIN" : "password"}.`
+              : "Waiting for a manager to approve it."
+            : null;
 
   let primaryLabel = `Refund Rs ${money(totalMinor)}`;
   // With nobody here to co-sign, the button sends it to the web; otherwise it waits for the PIN.
@@ -1012,7 +997,12 @@ export function Returns({
         {/* ---------- find ---------- */}
         <section className={cx(ui.panel, r.find)} aria-label="Find a sale">
           <div className={ui.ph}>
-            <h2>Returns</h2>
+            <h2 className={r.stepH}>
+              <span className={r.stepNo} aria-hidden="true">
+                1
+              </span>
+              Find the sale
+            </h2>
             <span className={ui.grow} />
             <span className={cx(ui.pill, ui.neutral)}>Online only</span>
           </div>
@@ -1053,7 +1043,12 @@ export function Returns({
         {/* ---------- items to return ---------- */}
         <section className={cx(ui.panel, r.ticket)} aria-label="Items to return">
           <div className={ui.ph}>
-            <h2>Items to return</h2>
+            <h2 className={r.stepH}>
+              <span className={r.stepNo} aria-hidden="true">
+                2
+              </span>
+              Choose what comes back
+            </h2>
             {sale && <span className={cx(ui.mono, ui.muted)}>{sale.invoiceNo}</span>}
             <span className={ui.grow} />
             {sale && (
@@ -1071,38 +1066,12 @@ export function Returns({
           </div>
           {sale ? (
             <>
-              <div className={s.cust}>
-                {sale.customer ? (
-                  <Avatar
-                    id={sale.customer.phone ?? sale.customer.fullName}
-                    name={sale.customer.fullName}
-                  />
-                ) : (
-                  <span className={s.walkIn}>
-                    <Icon name="user" />
-                  </span>
-                )}
-                <div>
-                  <b>{sale.customer?.fullName ?? "Walk-in customer"}</b>
-                  <small>
-                    Bought {dayMonth(new Date(sale.soldAt))},{" "}
-                    {daysAgo(new Date(sale.soldAt), now)} · paid by{" "}
-                    {[...new Set(sale.payments.map((p) => p.method))]
-                      .map((m) => (METHOD_LABELS[m] ?? m).toLowerCase())
-                      .join(" and ") || "—"}
-                  </small>
-                </div>
-                <span className={ui.grow} />
-                {methodPill && units > 0 && (
-                  <span className={cx(ui.pill, ui.info)}>{methodPill}</span>
-                )}
-              </div>
               <div className={cx(s.thead, r.r6)}>
                 <span>#</span>
                 <span>Item</span>
                 <span className={s.c}>Sold</span>
-                <span className={s.c}>Return</span>
-                <span>Condition</span>
+                <span className={s.c}>Returning</span>
+                <span>Goes to</span>
                 <span className={s.r}>Refund</span>
               </div>
               <div
@@ -1111,7 +1080,19 @@ export function Returns({
                 tabIndex={-1}
                 aria-label="Lines on the sale"
               >
-                {lines.map(lineRow)}
+                {returnable.map(lineRow)}
+                {cantReturn && (
+                  <div className={r.cant}>
+                    <Icon name="info" />
+                    <span>
+                      <b>
+                        {sale.lines.length - returnable.length} line
+                        {sale.lines.length - returnable.length === 1 ? "" : "s"} can&apos;t be returned.
+                      </b>{" "}
+                      {cantReturn}
+                    </span>
+                  </div>
+                )}
               </div>
               <div className={s.ticketFoot}>
                 <span>
@@ -1124,7 +1105,7 @@ export function Returns({
                     <KeyHint keys="Minus" small /> qty
                   </span>
                   <span>
-                    <KeyHint keys="R" small /> restock
+                    <KeyHint keys="S" small /> shelf
                   </span>
                   <span>
                     <KeyHint keys="Q" small /> quarantine
@@ -1148,22 +1129,16 @@ export function Returns({
         {/* ---------- refund ---------- */}
         <section className={cx(ui.panel, s.pay, r.refund)} aria-label="Refund">
           <div>
-            <div className={s.dueL}>Refund to customer</div>
+            <h2 className={cx(s.dueL, r.stepL)}>
+              <span className={r.stepNo} aria-hidden="true">
+                3
+              </span>
+              Refund to customer
+            </h2>
             <div className={s.dueV}>
               <small>Rs</small>
               {money(totalMinor)}
             </div>
-            {coming.length > 0 && sale && (
-              <dl className={s.brk}>
-                {coming.map((line) => (
-                  <FragmentRow
-                    key={lineKey(line)}
-                    label={`${line.name} ×${choice(line).qty}`}
-                    value={money(Math.round(lineRefundMinor(line, choice(line).qty)))}
-                  />
-                ))}
-              </dl>
-            )}
           </div>
           <div className={ui.f}>
             <label htmlFor="ret-reason">Reason</label>
@@ -1220,121 +1195,8 @@ export function Returns({
               </div>
             </div>
           )}
-          {over && sale?.refundLimit && (
-            <div className={r.appr} role="group" aria-label="Refund limit">
-              <div className={r.apprH}>
-                <Icon name="shield-check" />
-                Over the Rs {money(minor(sale.refundLimit))} refund limit
-              </div>
-              {mayApprove ? (
-                <p>You approve it as you refund it, and it&apos;s recorded as approved by you.</p>
-              ) : approvers === null ? (
-                <p>Finding who can approve it here…</p>
-              ) : approvers.length === 0 ? (
-                <p>
-                  Nobody else here can approve refunds. A manager approves it on the web; then it
-                  waits under From web, ready to refund here.
-                </p>
-              ) : (
-                <>
-                  {approvers.map((a) => {
-                    const on = a.userId === approverId;
-                    const how = a.hasPin ? "ready on this counter" : "approves with their login password";
-                    return (
-                      <div
-                        key={a.userId}
-                        className={cx(r.apprRow, on && r.apprOn)}
-                        onClick={() => {
-                          if (on) return;
-                          setApproverId(a.userId);
-                          setPin("");
-                          window.setTimeout(() => pinRef.current?.focus(), 0);
-                        }}
-                      >
-                        <Avatar id={a.userId} name={a.fullName} />
-                        <div>
-                          <b>{a.fullName}</b>
-                          <small>{on ? how : "Choose to approve instead"}</small>
-                        </div>
-                        <span className={ui.grow} />
-                        {on &&
-                          (a.hasPin ? (
-                            <div className={r.dots}>
-                              {Array.from({ length: Math.max(6, pin.length) }, (_, i) => (
-                                <i key={i} className={i < pin.length ? r.dotOn : undefined} />
-                              ))}
-                              <input
-                                ref={pinRef}
-                                type="password"
-                                inputMode="numeric"
-                                autoComplete="off"
-                                aria-label={`${a.fullName}'s PIN`}
-                                value={pin}
-                                maxLength={8}
-                                onChange={(e) => {
-                                  setPin(e.target.value.replace(/\D/g, ""));
-                                  setCoSignError(null);
-                                }}
-                              />
-                            </div>
-                          ) : (
-                            <input
-                              ref={pinRef}
-                              type="password"
-                              autoComplete="off"
-                              className={cx(ui.in, r.password)}
-                              aria-label={`${a.fullName}'s login password`}
-                              value={pin}
-                              maxLength={128}
-                              onChange={(e) => {
-                                setPin(e.target.value);
-                                setCoSignError(null);
-                              }}
-                            />
-                          ))}
-                      </div>
-                    );
-                  })}
-                  {coSignError && (
-                    <p role="alert" className={ui.badText}>
-                      {coSignError}
-                      {waiting ? ` ${waiting.requestNumber} is prepared and waiting; nothing was refunded.` : ""}
-                    </p>
-                  )}
-                  <p className={r.alt}>
-                    Not here?{" "}
-                    <button
-                      type="button"
-                      className={r.altBtn}
-                      onClick={() => void refund(true)}
-                      disabled={!canRefund}
-                    >
-                      Send it for approval on the web
-                    </button>
-                  </p>
-                </>
-              )}
-            </div>
-          )}
-          {coming.length > 0 && (
-            <div className={r.effect}>
-              {restocked.length > 0 && (
-                <span className={r.effOk}>
-                  <i />
-                  {restocked.reduce((n, l) => n + choice(l).qty, 0)} back on the
-                  shelf
-                </span>
-              )}
-              {held.length > 0 && (
-                <span className={r.effQ}>
-                  <i />
-                  {held.reduce((n, l) => n + choice(l).qty, 0)} to quarantine,
-                  awaiting inspection
-                </span>
-              )}
-            </div>
-          )}
           <div className={s.payActions}>
+            {effectText && <p className={r.effect}>{effectText}</p>}
             {outcome?.status === "refunded" && (
               <div role="status" className={cx(ui.note, r.done)}>
                 <Icon name="check-circle" />
@@ -1371,31 +1233,121 @@ export function Returns({
                 {error}
               </p>
             )}
-            {noteNeeded && units > 0 && (
-              <p className={ui.muted}>Add a note to say what &ldquo;Other&rdquo; was.</p>
+            {over && sale?.refundLimit && (
+              <div className={r.appr} role="group" aria-label="Refund limit">
+                <div className={r.apprH}>
+                  <Icon name="shield-check" />
+                  Over the Rs {money(minor(sale.refundLimit))} refund limit
+                </div>
+                {mayApprove ? (
+                  <p>You approve it as you refund it, and it&apos;s recorded as approved by you.</p>
+                ) : approvers === null ? (
+                  <p>Finding who can approve it here…</p>
+                ) : approvers.length === 0 ? (
+                  <p>
+                    Nobody else here can approve refunds. A manager approves it on the web; then it
+                    waits under From web, ready to refund here.
+                  </p>
+                ) : (
+                  <>
+                    {approvers.map((a) => {
+                      const on = a.userId === approverId;
+                      const how = a.hasPin ? "ready on this counter" : "approves with their login password";
+                      return (
+                        <div
+                          key={a.userId}
+                          className={cx(r.apprRow, on && r.apprOn)}
+                          onClick={() => {
+                            if (on) return;
+                            setApproverId(a.userId);
+                            setPin("");
+                            window.setTimeout(() => pinRef.current?.focus(), 0);
+                          }}
+                        >
+                          <Avatar id={a.userId} name={a.fullName} />
+                          <div>
+                            <b>{a.fullName}</b>
+                            <small>{on ? how : "Choose to approve instead"}</small>
+                          </div>
+                          <span className={ui.grow} />
+                          {on &&
+                            (a.hasPin ? (
+                              <div className={r.dots}>
+                                {Array.from({ length: Math.max(6, pin.length) }, (_, i) => (
+                                  <i key={i} className={i < pin.length ? r.dotOn : undefined} />
+                                ))}
+                                <input
+                                  ref={pinRef}
+                                  type="password"
+                                  inputMode="numeric"
+                                  autoComplete="off"
+                                  aria-label={`${a.fullName}'s PIN`}
+                                  value={pin}
+                                  maxLength={8}
+                                  onChange={(e) => {
+                                    setPin(e.target.value.replace(/\D/g, ""));
+                                    setCoSignError(null);
+                                  }}
+                                />
+                              </div>
+                            ) : (
+                              <input
+                                ref={pinRef}
+                                type="password"
+                                autoComplete="off"
+                                className={cx(ui.in, r.password)}
+                                aria-label={`${a.fullName}'s login password`}
+                                value={pin}
+                                maxLength={128}
+                                onChange={(e) => {
+                                  setPin(e.target.value);
+                                  setCoSignError(null);
+                                }}
+                              />
+                            ))}
+                        </div>
+                      );
+                    })}
+                    {coSignError && (
+                      <p role="alert" className={ui.badText}>
+                        {coSignError}
+                        {waiting ? ` ${waiting.requestNumber} is prepared and waiting; nothing was refunded.` : ""}
+                      </p>
+                    )}
+                    <p className={r.alt}>
+                      Not here?{" "}
+                      <button
+                        type="button"
+                        className={r.altBtn}
+                        onClick={() => void refund(true)}
+                        disabled={!canRefund}
+                      >
+                        Send to web instead
+                      </button>
+                    </p>
+                  </>
+                )}
+              </div>
             )}
             <button
               type="button"
               className={cx(ui.btn, ui.primary, s.xl)}
               onClick={() => void refund()}
               disabled={!canSubmit}
+              aria-describedby={refundWhy ? "refund-why" : undefined}
             >
               <Icon name="rotate-ccw" />
               {busy ? "Refunding…" : primaryLabel}
               <KeyHint keys="F12" onPrimary small />
             </button>
+            {refundWhy && (
+              <p id="refund-why" className={r.why}>
+                {refundWhy}
+              </p>
+            )}
           </div>
         </section>
       </div>
     </div>
-  );
-}
-
-function FragmentRow({ label, value }: { label: string; value: string }) {
-  return (
-    <>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </>
   );
 }

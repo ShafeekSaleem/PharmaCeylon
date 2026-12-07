@@ -188,3 +188,41 @@ export function aroundAmount(amount: string): { minTotal: string; maxTotal: stri
     maxTotal: (value + spread).toFixed(2),
   };
 }
+
+/**
+ * Prescription and controlled medicines that come back from a patient always go to quarantine for
+ * a pharmacist to inspect (UI1 #205): the line's switch is locked there, and this is the reason it
+ * shows. Null: the cashier chooses.
+ */
+export function lockedToQuarantine(line: ReturnLine): string | null {
+  if (line.isControlled) return "Controlled items always";
+  if (line.requiresPrescription) return "Prescription items always";
+  return null;
+}
+
+/**
+ * The lines with nothing left to return, as one sentence for the collapsed row: "Panadol 500mg
+ * Tablets ×2 was refunded on 30 Oct." Null when every line can still come back.
+ */
+export function cantReturnText(sale: ReturnSale, dayMonth: (at: Date) => string): string | null {
+  const done = sale.lines.filter((line) => line.remainingQty === 0);
+  if (!done.length) return null;
+  const names = done.map((line) => `${line.name} ×${line.soldQty}`);
+  const list =
+    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const days = [...new Set(sale.earlierRefunds.map((x) => dayMonth(new Date(x.createdAt))))];
+  const when = days.length === 1 ? ` on ${days[0]}` : " earlier";
+  return `${list} ${done.length === 1 ? "was" : "were"} refunded${when}.`;
+}
+
+/** Where the stock goes, as the sentence shown before the refund is confirmed. */
+export function stockEffectText(shelfUnits: number, quarantineUnits: number): string | null {
+  const unit = (n: number) => `${n} unit${n === 1 ? "" : "s"}`;
+  const parts = [
+    shelfUnits ? `${unit(shelfUnits)} ${shelfUnits === 1 ? "goes" : "go"} back on the shelf.` : null,
+    quarantineUnits
+      ? `${unit(quarantineUnits)} ${quarantineUnits === 1 ? "goes" : "go"} to quarantine for the pharmacist to inspect.`
+      : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" ") : null;
+}

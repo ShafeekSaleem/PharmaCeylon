@@ -2,6 +2,9 @@ import { describe, expect, it } from "@jest/globals";
 import type { ReturnLine, ReturnSale } from "../../shared/ipc-contract";
 import {
   aroundAmount,
+  cantReturnText,
+  lockedToQuarantine,
+  stockEffectText,
   defaultDisposition,
   everything,
   initialChoices,
@@ -66,5 +69,47 @@ describe("returns model", () => {
     expect(aroundAmount("7000")).toEqual({ minTotal: "6650.00", maxTotal: "7350.00" });
     expect(aroundAmount("100")).toEqual({ minTotal: "90.00", maxTotal: "110.00" });
     expect(aroundAmount("")).toBeNull();
+  });
+});
+
+describe("returns model: the redesigned page (UI1 #205)", () => {
+  const dm = (at: Date) => `${at.getUTCDate()} Oct`;
+
+  it("locks prescription and controlled lines to quarantine, with the reason", () => {
+    expect(lockedToQuarantine(line(1, { requiresPrescription: true }))).toBe("Prescription items always");
+    expect(lockedToQuarantine(line(1, { isControlled: true, requiresPrescription: true }))).toBe(
+      "Controlled items always",
+    );
+    expect(lockedToQuarantine(line(1))).toBeNull();
+  });
+
+  it("says in one sentence which lines can't come back, and when they were refunded", () => {
+    expect(cantReturnText(sale(), dm)).toBeNull();
+    const one = sale({
+      lines: [line(1), line(2, { name: "Panadol", soldQty: 2, remainingQty: 0 })],
+      earlierRefunds: [{ returnNumber: "RF-1", amount: "10.00", createdAt: "2026-10-30T05:00:00.000Z" }],
+    });
+    expect(cantReturnText(one, dm)).toBe("Panadol ×2 was refunded on 30 Oct.");
+    const several = sale({
+      lines: [
+        line(1, { name: "A", soldQty: 1, remainingQty: 0 }),
+        line(2, { name: "B", soldQty: 2, remainingQty: 0 }),
+        line(3, { name: "C", soldQty: 3, remainingQty: 0 }),
+      ],
+      earlierRefunds: [
+        { returnNumber: "RF-1", amount: "10.00", createdAt: "2026-10-30T05:00:00.000Z" },
+        { returnNumber: "RF-2", amount: "10.00", createdAt: "2026-10-31T05:00:00.000Z" },
+      ],
+    });
+    expect(cantReturnText(several, dm)).toBe("A ×1, B ×2 and C ×3 were refunded earlier.");
+  });
+
+  it("says where the stock goes before the refund", () => {
+    expect(stockEffectText(0, 0)).toBeNull();
+    expect(stockEffectText(1, 0)).toBe("1 unit goes back on the shelf.");
+    expect(stockEffectText(0, 3)).toBe("3 units go to quarantine for the pharmacist to inspect.");
+    expect(stockEffectText(2, 1)).toBe(
+      "2 units go back on the shelf. 1 unit goes to quarantine for the pharmacist to inspect.",
+    );
   });
 });
