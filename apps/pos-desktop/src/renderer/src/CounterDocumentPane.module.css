@@ -108,7 +108,7 @@
 }
 
 .count {
-  width: 80px;
+  width: 64px;
   text-align: right;
 }
 
@@ -285,4 +285,29 @@
   .toCheck {
     display: none;
   }
+}
+
+/* Typing over a delivery line (UI1 #205). */
+.editStack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.editBatch,
+.editExpiry {
+  width: 9.5em;
+}
+
+/* A changed line: its state, then Send and Undo stacked, so the row stays inside the panel. */
+.changedState {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.changedActions {
+  display: flex;
+  gap: 4px;
 }

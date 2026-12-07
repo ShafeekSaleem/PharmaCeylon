@@ -37,7 +37,8 @@ const sizes = [
   { width: 1366, height: 768 },
   { width: 1024, height: 640 },
 ];
-const states = ["ready", "stale", "offline"];
+// "edited" is the ready delivery with one line typed over (a count, batch and expiry that differ).
+const states = (process.env.STATES ?? "ready,stale,offline,edited").split(",");
 
 if (!existsSync(join(dist, "screenshot.html"))) {
   console.error(`Missing ${dist}/screenshot.html — run npm run build:screenshot -w pos-desktop first`);
@@ -56,15 +57,23 @@ for (const { width, height } of sizes) {
     for (const state of states) {
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
       const page = await context.newPage();
-      await page.goto(`http://127.0.0.1:${port}/screenshot.html?theme=${theme}&page=work&state=${state}`, {
+      const fixture = state === "edited" ? "ready" : state;
+      await page.goto(`http://127.0.0.1:${port}/screenshot.html?theme=${theme}&page=work&state=${fixture}`, {
         waitUntil: "networkidle",
       });
-      await page.waitForSelector(`[data-screenshot-work="${state}"]`);
+      await page.waitForSelector(`[data-screenshot-work="${fixture}"]`);
       await page.waitForTimeout(450);
-      if (state === "ready") {
+      if (fixture === "ready") {
         // Five of the seven lines checked, as someone part-way through the delivery.
         const boxes = page.getByRole("checkbox");
         for (let i = 0; i < 5; i++) if (i !== 1) await boxes.nth(i).check();
+        if (state === "edited") {
+          // The second line arrived short, on another batch: typed over on the line.
+          const arrived = page.getByRole("textbox", { name: /^Arrived/ }).nth(1);
+          const current = Number(await arrived.inputValue());
+          await arrived.fill(String(Math.max(0, current - 2)));
+          await page.getByRole("textbox", { name: /^Batch/ }).nth(1).fill("B2291");
+        }
         // Checking scrolls the panel; show it from its title, as a person opening it would.
         await page.evaluate(() => document.querySelectorAll("section").forEach((el) => (el.scrollTop = 0)));
         await page.waitForTimeout(100);

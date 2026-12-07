@@ -90,6 +90,8 @@ function toReport(row: Row, byId: Map<string, string>, holding: boolean): Counte
     problem: row.problem,
     countedQty: row.countedQty,
     countUnit: row.countUnit === "packs" || row.countUnit === "units" ? row.countUnit : null,
+    foundBatchNo: row.foundBatchNo ?? null,
+    foundExpiry: row.foundExpiry ? row.foundExpiry.toISOString().slice(0, 10) : null,
     note: row.note,
     status: row.status,
     holding,
@@ -201,7 +203,13 @@ export class CounterMismatchService {
     if (!COUNTER_MISMATCH_PROBLEMS_BY_KIND[dto.kind].includes(dto.problem))
       throw new BadRequestException(`"${dto.problem}" is not a choice here.`);
     const note = dto.note?.trim() || null;
-    if (NEEDS_NOTE.has(dto.problem) && !note)
+    const foundBatchNo = dto.foundBatchNo?.trim() || null;
+    const foundExpiry = dto.foundExpiry ?? null;
+    if ((foundBatchNo !== null || foundExpiry !== null) && dto.problem !== "different_batch_or_expiry")
+      throw new BadRequestException("A batch or expiry goes with \"Different batch or expiry\" only.");
+    // A batch or expiry typed on the line says what was found, so it stands in for the note.
+    const foundSaysIt = foundBatchNo !== null || foundExpiry !== null;
+    if (NEEDS_NOTE.has(dto.problem) && !note && !foundSaysIt)
       throw new BadRequestException("Add a note saying what you found.");
     const counted = dto.countedQty ?? null;
     if (COUNTER_MISMATCH_NEEDS_COUNT.includes(dto.problem) && counted === null)
@@ -252,6 +260,8 @@ export class CounterMismatchService {
             problem: dto.problem,
             countedQty: counted,
             countUnit,
+            foundBatchNo,
+            foundExpiry: foundExpiry ? new Date(`${foundExpiry}T00:00:00Z`) : null,
             note,
             reportedBy: userId,
           },
@@ -279,6 +289,8 @@ export class CounterMismatchService {
               problem: created.problem,
               countedQty: counted,
               countUnit,
+              foundBatchNo,
+              foundExpiry,
               holdsApproval: COUNTER_MISMATCH_HOLDS[dto.kind],
             },
           },

@@ -818,6 +818,13 @@ const counterMismatchInputSchema = z.object({
     "cannot_pick",
   ]),
   countedQty: z.number().int().min(0).max(1_000_000).nullable(),
+  /** "Different batch or expiry": what is on the stock, typed on the line (UI1 #205). */
+  foundBatchNo: z.string().trim().min(1).max(64).nullable().optional(),
+  foundExpiry: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   note: z.string().trim().max(500).nullable(),
   idempotencyKey: uuid,
 });

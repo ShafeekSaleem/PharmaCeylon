@@ -714,6 +714,13 @@ export type ReportCounterMismatchBody = Readonly<{
   problem: CounterMismatchProblem;
   /** Required for the problems in `COUNTER_MISMATCH_NEEDS_COUNT`; packs where the line has packs. */
   countedQty: number | null;
+  /**
+   * "Different batch or expiry" only: what is on the stock, when the counter typed it on the
+   * line. Either one stands in for the note.
+   */
+  foundBatchNo?: string | null;
+  /** `YYYY-MM-DD`. */
+  foundExpiry?: string | null;
   note: string | null;
 }>;
 
@@ -733,6 +740,10 @@ export type CounterMismatchReport = Readonly<{
   problem: CounterMismatchProblem;
   countedQty: number | null;
   countUnit: "packs" | "units" | null;
+  /** The batch and expiry the counter found, for "Different batch or expiry". */
+  foundBatchNo: string | null;
+  /** `YYYY-MM-DD`. */
+  foundExpiry: string | null;
   note: string | null;
   status: "open" | "dismissed";
   /** Open, and the approval it was raised against is still the document's (nothing replaced it). */

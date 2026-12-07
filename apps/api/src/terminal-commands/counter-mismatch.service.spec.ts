@@ -38,7 +38,7 @@ function setup(detail: object, opts: { has?: (p: string) => boolean; canSelfAppr
   const row = (data: Record<string, unknown>) => ({
     id: "r1", tenantId: "t1", branchId: "b1", status: "open", reportedAt: new Date("2026-11-20T08:00:00Z"),
     dismissedBy: null, dismissedAt: null, dismissNote: null, lineRef: null, lineLabel: null, countedQty: null,
-    countUnit: null, note: null, ...data,
+    countUnit: null, foundBatchNo: null, foundExpiry: null, note: null, ...data,
   });
   const tx = {
     counterMismatchReport: {
@@ -117,6 +117,23 @@ describe("counter mismatch reports (P6 #52 decision 1)", () => {
     await bad({ problem: "different_batch_or_expiry", countedQty: null, note: null });
     await bad({ kind: "transfer_ship", approvalId: EV, documentVersion: 1, line: { transferItemId: ITEM },
       problem: "cannot_pick", countedQty: 6 }, transferDetail("transfer_ship"));
+  });
+
+  it("takes the batch and expiry typed on the line in place of a note (UI1 #205)", async () => {
+    const { service, created } = setup(receiptDetail());
+    const report = await service.report(user, "b1", body({
+      problem: "different_batch_or_expiry", countedQty: null, note: null,
+      foundBatchNo: " B2291 ", foundExpiry: "2027-08-31",
+    }));
+    expect(created[0]).toMatchObject({
+      problem: "different_batch_or_expiry", foundBatchNo: "B2291", foundExpiry: new Date("2027-08-31T00:00:00Z"), note: null,
+    });
+    expect(report).toMatchObject({ foundBatchNo: "B2291", foundExpiry: "2027-08-31" });
+    // Only that problem carries them.
+    const other = setup(receiptDetail());
+    await expect(other.service.report(user, "b1", body({ foundBatchNo: "B2291" })))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(other.created).toHaveLength(0);
   });
 
   it("takes something not on the delivery note with no line, described in the note", async () => {

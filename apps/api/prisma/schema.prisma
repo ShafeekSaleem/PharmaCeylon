@@ -3340,6 +3340,9 @@ model CounterMismatchReport {
   /// What the counter counted, in `countUnit`.
   countedQty      Int?                   @map("counted_qty")
   countUnit       String?                @map("count_unit") @db.VarChar(8)
+  /// "Different batch or expiry": the batch number and expiry the counter found on the line.
+  foundBatchNo    String?                @map("found_batch_no") @db.VarChar(64)
+  foundExpiry     DateTime?              @map("found_expiry") @db.Date
   note            String?                @db.VarChar(500)
   status          CounterMismatchStatus  @default(open)
   reportedBy      String                 @map("reported_by") @db.Uuid
