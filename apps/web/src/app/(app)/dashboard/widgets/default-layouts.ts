@@ -37,8 +37,8 @@ function buildDefaultLayout(
 // Keep the default page focused. Additional supported widgets remain available through Customize.
 const DEFAULT_KEYS: Record<DashboardRole, string[]> = {
   // Counter work is a queue group and payment mix is a fixed card, so neither repeats here (#205).
-  owner: ["owner.ai-insights", "owner.top-suppliers"],
-  manager: ["manager.top-products-today", "manager.ai-insights"],
+  owner: ["counter.status", "owner.ai-insights", "owner.top-suppliers"],
+  manager: ["counter.status", "manager.top-products-today", "manager.ai-insights"],
   pharmacist: [
     "pharmacist.dispensing-throughput",
     "pharmacist.controlled-drug-activity",

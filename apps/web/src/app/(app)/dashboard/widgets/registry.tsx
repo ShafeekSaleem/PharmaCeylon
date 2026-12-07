@@ -39,6 +39,7 @@ import { InventoryClerkStockWatchWidget } from "./inventory-clerk-stock-watch";
 import { InventoryClerkStocktakesWidget } from "./inventory-clerk-stocktakes";
 import { InventoryClerkAiInsightsWidget } from "./inventory-clerk-ai-insights";
 import { CounterWaitingWidget } from "./counter-waiting";
+import { CounterStatusWidget } from "./counter-status";
 import type { WidgetDef } from "./types";
 import { isFixedWidget } from "../lib/fixed-layout";
 import type { DashboardRole } from "../lib/dashboard-role";
@@ -60,6 +61,17 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     width: "narrow",
     rows: 16,
     component: CounterWaitingWidget,
+  },
+
+  {
+    key: "counter.status",
+    title: "Counters",
+    // W9 #71: counter health, last sync, fallback, stock cases and cash variance by shift.
+    roles: ["owner", "manager"],
+    category: "Operations",
+    width: "narrow",
+    rows: 16,
+    component: CounterStatusWidget,
   },
 
   // ── Owner ──

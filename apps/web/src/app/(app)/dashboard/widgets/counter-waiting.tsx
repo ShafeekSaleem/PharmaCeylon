@@ -18,7 +18,7 @@ export function asOfLabel(asOf: string, timezone: string): string {
  * W9 #71: jobs waiting at this branch's counter — approved documents to post, deliveries to
  * receive, counts to enter. Fed by the daily-work API's `counter` filter, so a new approved
  * document type appears here as soon as the API registers it. Counter health (online, offline,
- * last sync) is not shown: P2/P5 don't report it yet.
+ * last sync) is on the Counters card (`counter-status.tsx`).
  */
 export function CounterWaitingWidget({ data }: { data: DashboardData }) {
   const work = useDailyWork(data.branchId, data.lastUpdatedAt, "counter");

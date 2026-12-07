@@ -1,5 +1,6 @@
 "use client";
 
+import { useBranchRollout } from "@/lib/branch-rollout";
 import { useEffect, useState } from "react";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 import {
@@ -69,6 +70,7 @@ export function DashboardHeader({
   // `formatRelativeTime` reads Date.now() at render time, so without something to force a
   // re-render the "Updated Xm ago" text just freezes at whatever it said on the last actual
   // data refresh — a dashboard left open for ten minutes would still read "Just now".
+  const { rollout } = useBranchRollout();
   const [, forceTick] = useState(0);
   useEffect(() => {
     if (!lastUpdatedAt) return;
@@ -81,7 +83,11 @@ export function DashboardHeader({
     : lastUpdatedAt
       ? `Updated ${formatRelativeTime(lastUpdatedAt).toLowerCase()}`
       : null;
-  const description = [branchLabel, `${formatRoleLabel(role)} view`, updated]
+  // W9 #71: at a branch selling from PharmaCeylon POS the server only has what each counter has
+  // synced; an offline counter's sales arrive later and count on the time they were made.
+  const counterFreshness =
+    rollout && rollout.state !== "not_live" ? "Counter sales as of last sync" : null;
+  const description = [branchLabel, `${formatRoleLabel(role)} view`, updated, counterFreshness]
     .filter(Boolean)
     .join(" · ");
 
