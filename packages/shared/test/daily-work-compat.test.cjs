@@ -131,3 +131,85 @@ test("candidate and conflict bodies keep their wire shape", () => {
     "priorityOverride",
   ]);
 });
+
+const w11 = JSON.parse(
+  fs.readFileSync(path.join(fixtureDir, "daily-work-w11-escalate-snooze-overview.json"), "utf8"),
+);
+const {
+  DAILY_WORK_STEP_PERMISSIONS,
+  DAILY_WORK_TASK_STAGES,
+  DAILY_WORK_URGENCIES,
+  WORK_CATEGORIES_FOR_FILTER,
+  canSnoozeDailyWorkItem,
+  dailyWorkTaskStage,
+  dailyWorkUrgency,
+} = require("../dist/dashboard.js");
+const { DAILY_WORK_SURFACE_COVERAGE } = require("../dist/daily-work-coverage.js");
+const { COUNTER_WORK_DAILY_KIND } = require("../dist/counter-work.js");
+
+const ASSIGNMENT_FIELDS = Object.keys(assignment.items[0]);
+
+test("snooze and escalate rows keep every field assignment-era builds read", () => {
+  for (const row of [w11.snoozedItem, w11.escalatedItem, ...w11.overview.items]) {
+    for (const field of ASSIGNMENT_FIELDS) assert.ok(field in row, `missing ${field}`);
+    assert.equal(isDailyWorkKind(row.kind), true);
+  }
+  assert.equal(typeof w11.snoozedItem.snoozedUntil, "string");
+  assert.equal(w11.escalatedItem.priorityOverride.level, 0);
+  assert.equal(w11.escalatedItem.priority, 0);
+  assert.ok(w11.escalatedItem.priorityOverride.reason.length > 0);
+});
+
+test("refusal bodies and the desktop web-task count keep their wire shape", () => {
+  assert.deepEqual(Object.keys(w11.snoozeRefusal).sort(), ["code", "reason"]);
+  assert.ok(["blocked", "overdue", "recovery"].includes(w11.snoozeRefusal.reason));
+  assert.equal(w11.escalateConflict.code, "already_escalated");
+  assert.deepEqual(Object.keys(w11.webTaskCount).sort(), ["asOf", "count"]);
+  assert.equal(w11.webTaskCountCapped.truncated, true);
+});
+
+test("overview response is additive and its rows carry their branch", () => {
+  const o = w11.overview;
+  assert.equal(o.scope, "branches");
+  for (const row of o.items) assert.ok(row.branchId && row.branchName);
+  for (const b of o.branches) {
+    assert.ok(["ok", "error"].includes(b.status));
+    assert.equal(typeof b.truncated, "boolean");
+    if (b.status === "error") assert.equal(b.counts.all, 0);
+  }
+  assert.equal(typeof o.truncated, "boolean");
+  for (const n of o.notIncluded) assert.deepEqual(Object.keys(n).sort(), ["branchId", "branchName", "reason", "role"]);
+  const q = new URLSearchParams(w11.overviewQuery);
+  for (const m of q.get("modules").split(",")) assert.ok(WORK_CATEGORIES_FOR_FILTER.includes(m));
+  for (const s of q.get("stages").split(",")) assert.ok(DAILY_WORK_TASK_STAGES.includes(s));
+  for (const u of q.get("urgencies").split(",")) assert.ok(DAILY_WORK_URGENCIES.includes(u));
+});
+
+test("stage, urgency and snooze rules give the fixture rows the expected answers", () => {
+  assert.equal(dailyWorkTaskStage(w11.escalatedItem), "pending_decision");
+  assert.equal(dailyWorkUrgency(w11.escalatedItem, "2026-12-07T09:00:00.000Z", "Asia/Colombo"), "urgent");
+  assert.equal(canSnoozeDailyWorkItem(w11.snoozedItem), true);
+  assert.equal(canSnoozeDailyWorkItem({ ...w11.snoozedItem, overdue: true }), false);
+  assert.equal(canSnoozeDailyWorkItem({ ...w11.snoozedItem, kind: "sale_incident.review" }), false);
+});
+
+test("every kind has a step permission and a surface coverage row", () => {
+  for (const kind of DAILY_WORK_KINDS) {
+    assert.equal(typeof DAILY_WORK_STEP_PERMISSIONS[kind], "string", kind);
+    const c = DAILY_WORK_SURFACE_COVERAGE[kind];
+    assert.ok(c, kind);
+    assert.equal(c.web, "available");
+    assert.equal(c.mobileNative, "planned");
+  }
+});
+
+test("the desktop runs exactly the counter-work kinds and counts the rest", () => {
+  const counter = new Set(Object.values(COUNTER_WORK_DAILY_KIND));
+  for (const kind of DAILY_WORK_KINDS) {
+    assert.equal(
+      DAILY_WORK_SURFACE_COVERAGE[kind].desktop,
+      counter.has(kind) ? "available" : "count_only",
+      kind,
+    );
+  }
+});

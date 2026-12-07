@@ -1045,6 +1045,12 @@ function registerIpc(
             );
           return stock.permissions();
         }),
+      counterWebTaskCount: () =>
+        act(logger, "counterWebTaskCount", () => {
+          if (!counterWork)
+            throw new ActionFailure("NOT_READY", "The counter is still starting.");
+          return counterWork.webTaskCount();
+        }),
       heldWriteOffsAtCounter: () =>
         act(logger, "heldWriteOffsAtCounter", () => {
           if (!counterWork)

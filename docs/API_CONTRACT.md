@@ -1673,12 +1673,23 @@ renders Sri Lanka time.
 [merge commit `3afd1aad`](https://github.com/ShafeekSaleem/PharmaCeylon/commit/3afd1aad1216c799484f52bb8895057354b287fe)).**
 `GET /dashboard/work?scope=branches` merges owner/manager-visible work across branches. Only
 `scope=branches` is accepted; any other `scope` value → **400**. Optional `branchIds`:
-comma-separated UUID v4 values (repeated ids in the list are accepted), at most
+comma-separated UUID v4 values, or the parameter repeated (`branchIds=a&branchIds=b`); a duplicate
+id is accepted and counted once. At most
 **`DAILY_WORK_SCOPE_BRANCH_IDS_MAX` (50)** from `@pharmaceylon/shared`; malformed UUIDs or more than
 50 ids → **400**. Ids outside the tenant or branches the user has no role on are **ignored** (not an
 error). Omitted `branchIds` means every branch the user may access. **`x-branch-id` is still
 required** — it supplies the response's active-branch `timezone`, `branchName` and `counterLive`, not
 the merge scope. Only **`isActive: true`** tenant branches are considered.
+
+**Overview filters (W11 #145).** `modules` (`WorkCategory` values), `stages` (`blocked`,
+`recovery`, `needs_preparation`, `pending_decision`, `ready`) and `urgencies` (`overdue`,
+`due_today`, `urgent`, `later`) narrow the merged list on the server, each comma-separated or
+repeated; a row matches when it is in any listed value of each sent param. Stage and urgency use
+the shared `dailyWorkTaskStage` / `dailyWorkUrgency` rules the web shows, with "today" in the
+row's own branch time zone. They narrow `items` and `total` only: `counts`, `categories` and
+`branches[].counts` stay the view's, and a narrowed list is not `truncated`. Unknown values →
+**400**; sending any of them without `scope=branches` → **400** (single-branch Daily work filters
+the loaded rows in the browser).
 
 | Eligibility | **403** when |
 | --- | --- |
@@ -1708,8 +1719,9 @@ list). Top-level `counts` and `categories` sum successful branch snapshots. Each
 **`truncated` vs load errors.** Each branch snapshot loads up to **`DEFAULT_DAILY_WORK_SNAPSHOT_CAP`
 (10,000)** rows on the **unfiltered** branch snapshot (`filter=all`) **before** the overview applies
 the request `filter`. Top-level and per-branch `truncated` become `true` when that cap leaves fewer
-rows loaded than the scope's counts for the active filter — then **`total` can be a lower bound** vs
-`counts[filter]`. A branch with **`status: "error"`** (snapshot load failed) is logged server-side
+rows loaded than the scope's counts for the active filter, **or** whenever the cap was hit at all
+(conservative: even if every row of the active filter happened to load). Then **`total` can be a
+lower bound** vs `counts[filter]`. A branch with **`status: "error"`** (snapshot load failed) is logged server-side
 (`tenantId`, `branchId`, error name and stack), **never returned** to clients, omitted from merged
 `items` and merged totals, and is **not** truncation. Failed rows still appear in `branches[]` with
 empty counts, **`earliestDueAt: null`**, and **`timezone: null`** when the branch row could not be
@@ -1719,7 +1731,15 @@ loaded.
 `ORDER BY blocked ASC, overdue DESC, priority, (approval AND NOT blocked) DESC, mine DESC, due_at
 ASC, created_at, id`), with **`priority` effective** as above: **non-blocked first, blocked last**,
 then **overdue**, then manual/automatic priority, then approval rows the caller may act on, then
-`mine`, `dueAt`, `createdAt`, `id`. The overview is **read-only** — assignment fields are visible but
+`mine`, `dueAt`, `createdAt`, `id`. Exact ties only: the merge compares timestamps in milliseconds
+and ids with `localeCompare`, while SQL uses microseconds and the database collation, so two rows
+with identical keys down to the millisecond may swap order between single-branch and overview.
+
+**Sales recovery in the overview.** Each branch snapshot is the same `get()` read, so the
+7-day rule applies per branch: accepted incident notes and unresolved collected money older than
+`SALES_RECOVERY_DAILY_WORK_MAX_AGE_DAYS` (7) days after `recorded_at` / `collected_at` drop out of Daily work
+(the Sales recovery queues still list them; see Sales lifecycle). Recovery kinds need
+`tenant.management` at that branch, and payment recovery rows are capped at 500 per branch. The overview is **read-only** — assignment fields are visible but
 writes require switching to the item's branch; it never approves, posts, or executes.
 
 ## Global search

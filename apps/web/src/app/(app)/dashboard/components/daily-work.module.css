@@ -459,6 +459,20 @@
   .footer {
     padding: 0.7rem 0.85rem;
   }
+  /* W11 #145 mobile web: on a phone the task table scrolls sideways with the task column kept in
+     view, instead of squeezing every column into 390px. */
+  .table {
+    min-width: 44rem;
+  }
+  .table th:first-child,
+  .table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 11rem;
+    background: var(--pc-card-bg);
+    box-shadow: 1px 0 0 var(--pc-border), inset 0 -1px 0 var(--pc-border);
+  }
 }
 
 .status {

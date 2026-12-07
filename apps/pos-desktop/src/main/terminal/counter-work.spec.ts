@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ApiError, type ApiSession } from "../api/api-client";
 import { CounterWorkService } from "./counter-work";
@@ -101,6 +103,32 @@ describe("counter work from the server", () => {
   it("passes other failures on, so the page keeps the list it had", async () => {
     const { work } = service(() => new ApiError(0, "NETWORK", "offline"));
     await expect(work.list()).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe("tasks waiting on the web (W11 #145)", () => {
+  it("reads the signed-in person's count for this branch", async () => {
+    const { work, calls } = service(() => ({ count: 2, asOf: "2026-12-07T10:00:00.000Z" }));
+    await expect(work.webTaskCount()).resolves.toEqual({ count: 2, asOf: "2026-12-07T10:00:00.000Z" });
+    expect(calls).toContainEqual({ method: "GET", path: "/dashboard/work/web-count", branchId });
+  });
+
+  it("reads the shared wire samples, capped or not (contract fixture)", async () => {
+    const fixture = JSON.parse(
+      readFileSync(
+        resolve(__dirname, "../../../../../packages/shared/fixtures/daily-work-w11-escalate-snooze-overview.json"),
+        "utf8",
+      ),
+    );
+    for (const body of [fixture.webTaskCount, fixture.webTaskCountCapped]) {
+      const { work } = service(() => body);
+      await expect(work.webTaskCount()).resolves.toEqual({ count: body.count, asOf: body.asOf });
+    }
+  });
+
+  it("answers null from a server without the route, so the page shows no number", async () => {
+    const { work } = service(() => new ApiError(404, "NOT_FOUND", "Cannot GET"));
+    await expect(work.webTaskCount()).resolves.toBeNull();
   });
 });
 

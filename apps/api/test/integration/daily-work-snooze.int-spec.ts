@@ -125,4 +125,29 @@ describe("Daily work snooze", () => {
       assignment.snooze(as(fx.managerId), fx.mainBranchId, ok, { until: inHours(-1) }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it("counts the counter's web tasks: mine and decisions I may make, not snoozed ones (desktop)", async () => {
+    const fx2 = await createTenant(prisma, "dw-web-count");
+    await prisma.userBranchRole.create({
+      data: { tenantId: fx2.tenantId, branchId: fx2.mainBranchId, userId: fx2.managerId, role: RoleName.manager, roleId: null },
+    });
+    const me: RequestUser = {
+      userId: fx2.managerId, tenantId: fx2.tenantId, email: "c@it.test", fullName: "Counter", authMethod: "cookie",
+      branchRoles: [{ branchId: fx2.mainBranchId, role: RoleName.manager, roleId: null as never }],
+    };
+    const mk = (status: "draft" | "pending_approval" | "issued", createdBy: string) =>
+      prisma.purchaseOrder.create({
+        data: {
+          tenantId: fx2.tenantId, branchId: fx2.mainBranchId, supplierId: fx2.supplierId,
+          poNumber: `WC-${randomUUID().slice(0, 6)}`, status, createdBy,
+        },
+      });
+    await mk("draft", fx2.managerId); // mine
+    const decision = await mk("pending_approval", fx2.clerkId); // a decision I may make
+    await mk("issued", fx2.clerkId); // team receiving work, not mine: not counted
+    expect((await work.webTaskCount(me, fx2.mainBranchId)).count).toBe(2);
+
+    await assignment.snooze(me, fx2.mainBranchId, `po:${decision.id}`, { until: inHours(1) });
+    expect((await work.webTaskCount(me, fx2.mainBranchId)).count).toBe(1);
+  });
 });

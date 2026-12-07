@@ -1,0 +1,250 @@
+{
+  "_comment": "W11 #145 wire samples for clients: personal snooze, Escalate, the desktop web-task count and the cross-branch overview. Every field here is additive to daily-work-items-w11-assignment.json.",
+  "snoozedItem": {
+    "id": "po:00000000-0000-4000-8000-000000000010",
+    "kind": "purchase_order.approve",
+    "where": "web",
+    "category": "purchasing",
+    "title": "Review purchase order",
+    "detail": "Demo supplier",
+    "reference": "PO-1010",
+    "status": "pending_approval",
+    "href": "/purchasing?po=00000000-0000-4000-8000-000000000002",
+    "action": "Review order",
+    "createdAt": "2026-12-01T08:00:00.000Z",
+    "dueAt": null,
+    "owner": "Asha Perera",
+    "mine": false,
+    "team": false,
+    "approval": true,
+    "blocked": false,
+    "overdue": false,
+    "priorityAuto": 2,
+    "priorityOverride": null,
+    "priority": 2,
+    "requester": {
+      "id": "00000000-0000-4000-8000-0000000000b1",
+      "name": "Ravi Silva"
+    },
+    "assignee": {
+      "id": "00000000-0000-4000-8000-0000000000a2",
+      "name": "Asha Perera",
+      "role": "manager"
+    },
+    "assignedBy": {
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "name": "Owner"
+    },
+    "assignedAt": "2026-12-04T09:31:00.000Z",
+    "assignmentVersion": 2,
+    "canAssign": true,
+    "snoozedUntil": "2026-12-08T03:30:00.000Z"
+  },
+  "escalatedItem": {
+    "id": "po:00000000-0000-4000-8000-000000000011",
+    "kind": "purchase_order.approve",
+    "where": "web",
+    "category": "purchasing",
+    "title": "Review purchase order",
+    "detail": "Demo supplier",
+    "reference": "PO-1011",
+    "status": "pending_approval",
+    "href": "/purchasing?po=00000000-0000-4000-8000-000000000002",
+    "action": "Review order",
+    "createdAt": "2026-12-01T08:00:00.000Z",
+    "dueAt": null,
+    "owner": "Asha Perera",
+    "mine": false,
+    "team": false,
+    "approval": true,
+    "blocked": false,
+    "overdue": false,
+    "priorityAuto": 2,
+    "priorityOverride": {
+      "level": 0,
+      "reason": "Supplier closes at noon",
+      "setBy": {
+        "id": "00000000-0000-4000-8000-0000000000a2",
+        "name": "Asha Perera"
+      },
+      "setAt": "2026-12-07T09:00:00.000Z"
+    },
+    "priority": 0,
+    "requester": {
+      "id": "00000000-0000-4000-8000-0000000000b1",
+      "name": "Ravi Silva"
+    },
+    "assignee": {
+      "id": "00000000-0000-4000-8000-0000000000a2",
+      "name": "Asha Perera",
+      "role": "manager"
+    },
+    "assignedBy": {
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "name": "Owner"
+    },
+    "assignedAt": "2026-12-04T09:31:00.000Z",
+    "assignmentVersion": 2,
+    "canAssign": true
+  },
+  "snoozeRefusal": {
+    "code": "cannot_snooze",
+    "reason": "overdue"
+  },
+  "escalateConflict": {
+    "code": "already_escalated",
+    "message": "This task is already marked urgent."
+  },
+  "webTaskCount": {
+    "count": 4,
+    "asOf": "2026-12-07T09:00:00.000Z"
+  },
+  "webTaskCountCapped": {
+    "count": 10000,
+    "asOf": "2026-12-07T09:00:00.000Z",
+    "truncated": true
+  },
+  "overview": {
+    "items": [
+      {
+        "id": "po:00000000-0000-4000-8000-000000000012",
+        "kind": "purchase_order.approve",
+        "where": "web",
+        "category": "purchasing",
+        "title": "Review purchase order",
+        "detail": "Demo supplier",
+        "reference": "PO-1012",
+        "status": "pending_approval",
+        "href": "/purchasing?po=00000000-0000-4000-8000-000000000002",
+        "action": "Review order",
+        "createdAt": "2026-12-01T08:00:00.000Z",
+        "dueAt": null,
+        "owner": "Asha Perera",
+        "mine": false,
+        "team": false,
+        "approval": true,
+        "blocked": false,
+        "overdue": false,
+        "priorityAuto": 2,
+        "priorityOverride": {
+          "level": 0,
+          "reason": "Stock out tomorrow",
+          "setBy": {
+            "id": "00000000-0000-4000-8000-0000000000a1",
+            "name": "Owner"
+          },
+          "setAt": "2026-12-04T09:30:00.000Z"
+        },
+        "priority": 0,
+        "requester": {
+          "id": "00000000-0000-4000-8000-0000000000b1",
+          "name": "Ravi Silva"
+        },
+        "assignee": {
+          "id": "00000000-0000-4000-8000-0000000000a2",
+          "name": "Asha Perera",
+          "role": "manager"
+        },
+        "assignedBy": {
+          "id": "00000000-0000-4000-8000-0000000000a1",
+          "name": "Owner"
+        },
+        "assignedAt": "2026-12-04T09:31:00.000Z",
+        "assignmentVersion": 2,
+        "canAssign": true,
+        "branchId": "00000000-0000-4000-8000-0000000000c2",
+        "branchName": "Galle"
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "pageSize": 8,
+    "counts": {
+      "all": 3,
+      "mine": 1,
+      "team": 0,
+      "approvals": 3,
+      "overdue": 0,
+      "counter": 0,
+      "blocked": 0
+    },
+    "categories": {
+      "purchasing": 3
+    },
+    "asOf": "2026-12-07T09:00:00.000Z",
+    "timezone": "Asia/Colombo",
+    "branchName": "Kandy",
+    "counterLive": false,
+    "snoozed": 1,
+    "scope": "branches",
+    "branches": [
+      {
+        "branchId": "00000000-0000-4000-8000-0000000000c1",
+        "branchName": "Kandy",
+        "timezone": "Asia/Colombo",
+        "counterLive": false,
+        "counts": {
+          "all": 2,
+          "mine": 1,
+          "team": 0,
+          "approvals": 2,
+          "overdue": 0,
+          "counter": 0,
+          "blocked": 0
+        },
+        "earliestDueAt": null,
+        "asOf": "2026-12-07T09:00:00.000Z",
+        "status": "ok",
+        "truncated": false
+      },
+      {
+        "branchId": "00000000-0000-4000-8000-0000000000c2",
+        "branchName": "Galle",
+        "timezone": "Asia/Colombo",
+        "counterLive": true,
+        "counts": {
+          "all": 1,
+          "mine": 0,
+          "team": 0,
+          "approvals": 1,
+          "overdue": 0,
+          "counter": 0,
+          "blocked": 0
+        },
+        "earliestDueAt": null,
+        "asOf": "2026-12-07T08:59:00.000Z",
+        "status": "ok",
+        "truncated": false
+      },
+      {
+        "branchId": "00000000-0000-4000-8000-0000000000c3",
+        "branchName": "Matara",
+        "timezone": null,
+        "counterLive": false,
+        "counts": {
+          "all": 0,
+          "mine": 0,
+          "team": 0,
+          "approvals": 0,
+          "overdue": 0,
+          "counter": 0,
+          "blocked": 0
+        },
+        "earliestDueAt": null,
+        "asOf": "2026-12-07T09:00:00.000Z",
+        "status": "error",
+        "truncated": false
+      }
+    ],
+    "notIncluded": [
+      {
+        "branchId": "00000000-0000-4000-8000-0000000000c4",
+        "branchName": "Jaffna",
+        "role": "cashier",
+        "reason": "Cashiers can use Daily work at one branch; the overview is for owners and managers."
+      }
+    ],
+    "truncated": false
+  },
+  "overviewQuery": "scope=branches&modules=purchasing&stages=pending_decision&urgencies=due_today,later"
+}

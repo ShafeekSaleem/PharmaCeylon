@@ -543,6 +543,26 @@ export class CounterWorkService {
     };
   }
 
+  /**
+   * W11 #145 (decision 7 Dec 2026): how many management tasks wait on the web for the person
+   * signed in here. A number only; the counter never sees their titles. `null` when the server
+   * predates the route or the check failed, so the page shows nothing rather than a wrong 0.
+   */
+  async webTaskCount(): Promise<{ count: number; asOf: string } | null> {
+    const branchId = this.branchId();
+    try {
+      const res = await this.deps.api.request<{ count: number; asOf: string }>(
+        "GET",
+        "/dashboard/work/web-count",
+        { branchId },
+      );
+      return { count: res.count, asOf: res.asOf };
+    } catch (error) {
+      if (error instanceof ApiError) return null;
+      throw error;
+    }
+  }
+
   /** All held write-off rows the counter may read (for detail panes and post pin). */
   async heldWriteOffsAtCounter(): Promise<HeldWriteOffAtCounter[]> {
     return this.heldWriteOffRows();
