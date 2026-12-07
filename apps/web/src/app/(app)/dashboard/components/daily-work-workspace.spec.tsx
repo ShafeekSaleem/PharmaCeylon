@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { DailyWorkItem, DailyWorkResponse } from "@pharmaceylon/shared";
 import { DailyWorkWorkspace } from "./daily-work-workspace";
 import { useDailyWork } from "../hooks/use-daily-work";
+import w11Fixture from "@pharmaceylon/shared/fixtures/daily-work-w11-escalate-snooze-overview.json";
 
 jest.mock("@/lib/permissions", () => ({
   usePermissions: () => ({ permissionKeys: ["tenant.management"], hasLoadedOnce: true }),
@@ -440,21 +441,8 @@ describe("filtered incomplete banner follow-ups (#304 review)", () => {
 });
 
 it("renders the shared W11 overview fixture (contract compatibility)", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const fs = require("node:fs") as typeof import("node:fs");
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const path = require("node:path") as typeof import("node:path");
-  const fixture = JSON.parse(
-    fs.readFileSync(
-      path.resolve(
-        __dirname,
-        "../../../../../../../packages/shared/fixtures/daily-work-w11-escalate-snooze-overview.json",
-      ),
-      "utf8",
-    ),
-  );
   mockedWork.mockReturnValue({
-    data: fixture.overview,
+    data: w11Fixture.overview as unknown as DailyWorkResponse,
     error: null,
     loading: false,
     page: 1,
