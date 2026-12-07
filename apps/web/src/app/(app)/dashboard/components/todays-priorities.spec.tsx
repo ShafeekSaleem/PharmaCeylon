@@ -548,3 +548,38 @@ it("says when the queue holds more than one read could fetch", () => {
   render(<TodaysPriorities data={dataBase} refreshKey={null} />);
   expect(screen.getByText(`1–8 of ${WORK_FETCH_SIZE}+ tasks`)).toBeInTheDocument();
 });
+
+it("marks a request the viewer may not approve as needing another approver (W9 #71)", () => {
+  const blockedRow = {
+    id: "po:1",
+    kind: "purchase_order.approve",
+    where: "web",
+    category: "purchasing",
+    title: "Review purchase order",
+    detail: "Demo supplier",
+    reference: "PO-1",
+    status: "pending_approval",
+    href: "/purchasing?po=1",
+    action: "Review order",
+    createdAt: "2026-11-16T08:00:00Z",
+    dueAt: null,
+    owner: "You",
+    mine: true,
+    team: false,
+    approval: true,
+    blocked: true,
+    overdue: false,
+    priority: 2,
+  } as unknown as DailyWorkItem;
+  mockedWork.mockReturnValue({
+    ...workBase,
+    data: {
+      ...workBase.data,
+      items: [blockedRow],
+      total: 1,
+      counts: { ...workBase.data.counts, all: 1, blocked: 1 },
+    },
+  } as never);
+  render(<TodaysPriorities data={dataBase} refreshKey={null} counterLive={false} />);
+  expect(screen.getByText("Needs another approver")).toBeInTheDocument();
+});

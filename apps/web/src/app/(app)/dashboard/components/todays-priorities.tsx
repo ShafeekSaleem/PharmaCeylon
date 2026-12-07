@@ -359,9 +359,13 @@ export function TodaysPriorities({
       title: item.title,
       reference: item.reference,
       detail: item.detail,
-      lateness: workData
-        ? workLateness(item, workData.timezone, workData.asOf)
-        : undefined,
+      // W9 #71 / W11 #145: a request the viewer raised and may not approve themselves says so,
+      // as the Daily work page's Blocked section does, instead of reading as theirs to decide.
+      lateness: item.blocked
+        ? { text: "Needs another approver", tone: "soon" }
+        : workData
+          ? workLateness(item, workData.timezone, workData.asOf)
+          : undefined,
       href: dashboardHref(item.href, posHidden),
       action: item.action,
     });
