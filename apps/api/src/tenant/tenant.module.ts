@@ -21,6 +21,8 @@ import { TenantSettingsController } from "./tenant-settings.controller";
 import { TenantSettingsService } from "./tenant-settings.service";
 import { TenantAppearanceController } from "./tenant-appearance.controller";
 import { TenantAppearanceService } from "./tenant-appearance.service";
+import { QuickKeysController } from "./quick-keys.controller";
+import { QuickKeysService } from "./quick-keys.service";
 
 @Module({
   imports: [AuthModule, UploadsModule, NotificationsModule],
@@ -33,6 +35,7 @@ import { TenantAppearanceService } from "./tenant-appearance.service";
     CounterAlertsController,
     CounterGrantSettingsController,
     TenantAppearanceController,
+    QuickKeysController,
   ],
   providers: [
     TenantService,
@@ -44,6 +47,7 @@ import { TenantAppearanceService } from "./tenant-appearance.service";
     CounterAlertsService,
     CounterGrantSettingsService,
     TenantAppearanceService,
+    QuickKeysService,
   ],
 })
 export class TenantModule {}

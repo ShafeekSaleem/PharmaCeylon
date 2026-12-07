@@ -647,11 +647,33 @@ model Branch {
   hoursExtensions    BranchHoursExtension[]
   offlineDelegations OfflineTerminalDelegation[]
   dailyWorkItemStates DailyWorkItemState[]
+  quickKeys          BranchQuickKeys?
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@index([tenantId])
   @@map("branch")
+}
+
+/// Quick keys (Epic UI1 #205, decision 2): up to six products a branch's counters add with
+/// Ctrl + 1–6 on an empty sale, in key order. Chosen by a manager or owner of the branch. No row =
+/// no quick keys. Counters read the list with the product list, so a change reaches them at the
+/// next refresh.
+model BranchQuickKeys {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  branchId        String   @map("branch_id") @db.Uuid
+  /// Position i is Ctrl + (i + 1). At most six, no repeats (checked in code and by the table).
+  productIds      String[] @map("product_ids") @db.Uuid
+  /// Bumped on every save; a save names the version it was based on.
+  version         Int      @default(1)
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  branch          Branch   @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([tenantId, branchId])
+  @@map("branch_quick_keys")
 }
 
 /// An online-approved business extension: extra selling time on top of the routine schedule for
