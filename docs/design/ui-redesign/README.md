@@ -240,6 +240,20 @@ Decision 2: up to six products per branch that the counters add with Ctrl + 1–
 - **On the counter:** the keys sit above "Sold recently", two to a row (three at 1024 × 640, where the second line gives way). Ctrl + n, or a click, adds the product exactly as Enter adds a search result, so stock and prescription checks are the same; a key that can't add its product says why. Ctrl + n works from the search field and during a sale, but not while a sale is being completed.
 - Screenshots: `screenshots/pr-quick-keys/` (the counter's empty sale with six keys, one out of stock, at 1440 × 900, 1366 × 768 and 1024 × 640, light and dark). The web page was checked by its tests only: this environment can't run the API.
 
+## Desktop: Cash & shift
+
+The counter's Cash & shift page, built to the redesign canvas's "POS Cash and shift" screen.
+
+- **The count is the main column.** Counting the drawer sits on the left, the widest panel. Counted, Should be and the difference sit in the panel's footer with the close buttons, so they stay in view while the rows scroll at 1024 × 640. They update as each row is typed, and the difference ("Short by" or "Over by", in rupees) is the largest figure. Opening a shift uses the same three figures against the last close.
+- **Expected cash as a sum.** "Why the drawer should hold Rs …" lists the opening count, cash sales (net of change), any cash paid in, each cash refund and each pay-out, and ends on Expected in drawer (`cash-shift-model.ts`). With no refunds or pay-outs it says so on one line. If the counter's own figure includes sales the server's summary doesn't have yet, the gap is its own line ("Saved on this counter, not yet on the server"), so the lines always add up to the figure the count is checked against.
+- **No repeated totals.** The four figure tiles and the separate "Cash in and out" log are gone: both were the same numbers as the sum. Takings this shift keeps sales by payment method (or by hour). Cash refunds appear once, in the sum; only refunds paid back another way are listed under takings. "Waiting to be paid out" shows only when a payout is waiting.
+- **The header says what you are doing:** "Close shift S-0412" with whose shift, their role and when it opened, the sync state and Print X report beside the tabs. With no shift it reads "Open your shift".
+- **Long-open shift.** At 13 hours or more (the same stand-in for "longer than a working day" as Sell) an amber strip says how long, that the count now covers more than one day's sales, and that closing starts the next shift from a fresh count. The counter doesn't hold the branch's trading hours.
+- **A note is needed when the count is off.** The "What happened?" field appears once the count differs and the close buttons wait for it. A count that matches needs no note. The buttons say why they are disabled ("Count the drawer to close.", or the manager's reason and PIN when closing for someone else).
+- **Close for the day and Close and hand over** are both full buttons side by side; Ctrl + Enter is Close and hand over, as before.
+- **One sale, one time.** Cash sales show "08:10 to 14:30", or one time when there is a single sale. Totals carry Rs.
+- Screenshots: `screenshots/pr-cash-shift/`, from the real page on fixture answers (`?page=cash&state=close|long|open`, `scripts/capture-cash.mjs`), drawer counted Rs 5 short, at 1366 × 768 and 1024 × 640, light and dark, before and after.
+
 ## Not done yet
 
 These items in #205 come in later PRs:

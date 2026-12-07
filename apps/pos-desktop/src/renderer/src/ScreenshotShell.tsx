@@ -20,6 +20,13 @@ import {
   type WorkShotState,
 } from "./ScreenshotCounterWork";
 
+import { CashShiftPage } from "./CashShift";
+import {
+  cashShotShift,
+  cashShotState,
+  installCashFixture,
+  type CashShotState,
+} from "./ScreenshotCash";
 import { OfflineCounter } from "./OfflineCounter";
 import { Sell } from "./Sell";
 import {
@@ -177,8 +184,12 @@ if (sellShot) installSellFixture();
 const offline = offlineShot(window.location.search);
 if (offline) installOfflineFixture(offline);
 
+const cashShot = cashShotState(window.location.search);
+if (cashShot) installCashFixture();
+
 export function ScreenshotShell() {
   if (offline) return <OfflineShot otherTill={offline.otherTill} />;
+  if (cashShot) return <CashShot state={cashShot} />;
   if (workShot) return <WorkShot state={workShot} />;
   if (sellShot) return <SellShot state={sellShot} />;
   return (
@@ -285,6 +296,58 @@ function SellShot({ state: shot }: { state: SellShotState }) {
             printer={printer}
             info={info}
             shift={sellShift}
+          />
+        </div>
+      </div>
+    </KeyMapProvider>
+  );
+}
+
+/** The shell around the real Cash & shift page, with fixture data (UI1 #205). */
+function CashShot({ state: shot }: { state: CashShotState }) {
+  const [shiftState, setShiftState] = useState(() => cashShotShift(shot));
+  const statusShift = shiftState.current ?? shift;
+  return (
+    <KeyMapProvider map={screenshotKeys}>
+      <div
+        className={shell.win}
+        data-screenshot-shell
+        data-screenshot-cash={shot}
+      >
+        <TitleBar state={state} api={api} journal={journal} />
+        <div className={shell.work}>
+          <div className={shell.frame}>
+            <Rail
+              page="cash"
+              onPage={() => undefined}
+              workCount={0}
+              showWork
+              session={session}
+              personOpen={false}
+              onPerson={() => undefined}
+              onLock={() => undefined}
+            />
+            <main className={shell.content}>
+              <div className={shell.page}>
+                <KeyScope active>
+                  <CashShiftPage
+                    device={state}
+                    shift={shiftState}
+                    onShift={setShiftState}
+                    printer={printer}
+                  />
+                </KeyScope>
+              </div>
+            </main>
+          </div>
+          <StatusBar
+            state={state}
+            api={api}
+            journal={journal}
+            offlineBackup={readyUntilBackup()}
+            printer={printer}
+            info={info}
+            shift={statusShift}
           />
         </div>
       </div>

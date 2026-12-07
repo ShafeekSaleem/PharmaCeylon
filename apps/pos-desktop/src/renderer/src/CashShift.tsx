@@ -26,7 +26,9 @@ import { invoke } from "./invoke";
 import { Icon, type IconName } from "./Icon";
 import { KeyHint } from "./KeyHint";
 import { clickSubmit, useKeyBinding } from "./keymap";
+import { closeNeedsNote, expectedCashLines } from "./cash-shift-model";
 import { cardStage } from "./offline-records-model";
+import { durationText, longOpenShiftHours } from "./sell-empty-model";
 import { minor, money } from "./sell-model";
 import { Avatar } from "./Shell";
 import { ROLE_LABELS } from "./SignIn";
@@ -134,7 +136,10 @@ export function DrawerTable({
               onFocus={() => setFocused(row.key)}
               onBlur={() => setFocused((current) => (current === row.key ? null : current))}
               onChange={(event) =>
-                onChange({ ...entry, [row.key]: event.target.value.replace(/[^\d]/g, "").slice(0, 6) })
+                onChange({
+                  ...entry,
+                  [row.key]: event.target.value.replace(/[^\d]/g, "").slice(0, 6),
+                })
               }
             />
             <span className={styles.am}>{money(rowAmountMinor(row, raw))}</span>
@@ -145,72 +150,44 @@ export function DrawerTable({
   );
 }
 
-/** The shift open on this till: who, since when, and the drawer's figures. */
-export function ShiftCard({
-  shift,
-  role,
-  actions,
-}: {
-  shift: LocalShift;
-  /** The shift owner's role at this counter, as the lock screen shows it. */
-  role?: string | null;
-  actions?: ReactNode;
-}) {
-  const summary = shift.summary;
-  const paidOut = summary ? summary.cashRefundsMinor + summary.cashPaidOutMinor : null;
-  const cashSales = summary?.takingsByMethod.find((m) => m.method === "cash")?.saleCount ?? 0;
-  const refunds = summary?.refunds.filter((r) => r.paidBack.some((p) => p.method === "cash")).length ?? 0;
-  const payouts = summary?.cashMovements.filter((m) => m.direction === "out").length ?? 0;
+/**
+ * Why the drawer should hold what it does (UI1 #205): the opening count and every cash movement
+ * since, as one sum that ends on the expected cash the count is checked against.
+ */
+function ExpectedCash({ shift }: { shift: LocalShift }) {
+  const lines = expectedCashLines(shift);
   return (
-    <div className={cx(ui.panel, styles.shiftCard)}>
-      <div className={styles.shiftH}>
-        <Avatar id={shift.staffUserId} name={shift.staffName} />
-        <div>
-          <b>
-            {shiftName(shift)} · {shift.staffName}
-          </b>
-          <small>
-            {role ? `${role} · opened` : "Opened"} {time(new Date(shift.openedAt))} with Rs{" "}
-            {money(shift.openingCashMinor)} counted · {soFar(shift.openedAt)}
-          </small>
-        </div>
-        <div className={styles.right}>
-          <SyncPill shift={shift} />
-          {actions}
-        </div>
+    <section aria-label="Expected cash" className={cx(ui.panel, styles.sum)}>
+      <div className={ui.ph}>
+        <h2>Why the drawer should hold Rs {money(shift.expectedCashMinor)}</h2>
       </div>
-      <div className={cx(ui.tiles, styles.tiles)}>
-        <div className={ui.tile}>
-          <small>Opening cash</small>
-          <b>{money(shift.openingCashMinor)}</b>
-          <span>
-            Counted by {shortName(shift.staffName).split(" ")[0]}, {time(new Date(shift.openedAt))}
-          </span>
-        </div>
-        <div className={ui.tile}>
-          <small>Cash taken</small>
-          <b>{summary ? `+${money(summary.cashTakenMinor - summary.changeGivenMinor)}` : "—"}</b>
-          <span>
-            {cashSales} cash {cashSales === 1 ? "sale" : "sales"}
-          </span>
-        </div>
-        <div className={ui.tile}>
-          <small>Cash paid out</small>
-          <b>{paidOut === null ? "—" : paidOut ? `−${money(paidOut)}` : money(0)}</b>
-          <span>
-            {[
-              `${refunds} ${refunds === 1 ? "refund" : "refunds"}`,
-              ...(payouts ? [`${payouts} supplier ${payouts === 1 ? "payout" : "payouts"}`] : []),
-            ].join(" · ")}
-          </span>
-        </div>
-        <div className={cx(ui.tile, styles.main)}>
-          <small>Expected in drawer</small>
-          <b>{money(shift.expectedCashMinor)}</b>
-          <span>What the count should show</span>
-        </div>
+      <ul className={styles.sumList}>
+        {lines.map((line) => (
+          <li key={line.key} className={styles.sumRow}>
+            <div>
+              <b>{line.label}</b>
+              <small>{line.detail}</small>
+            </div>
+            <span
+              className={cx(
+                styles.sumAmt,
+                line.kind === "in" && styles.pos,
+                line.kind === "out" && styles.neg,
+                line.kind === "none" && styles.muted,
+              )}
+            >
+              {line.kind === "start"
+                ? money(line.amountMinor)
+                : `${line.amountMinor < 0 ? "−" : "+"} ${money(Math.abs(line.amountMinor))}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className={styles.sumTotal}>
+        <b>Expected in drawer</b>
+        <span>Rs {money(shift.expectedCashMinor)}</span>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -228,7 +205,9 @@ function OpenShift({
   const { busy, error, run } = useAction();
   const count = counted(entry) ? drawerCount(entry) : null;
   const ready = Boolean(count) && /^\d{4,8}$/.test(pin) && !busy;
-  useKeyBinding("Ctrl+Enter", () => clickSubmit(form.current), { enabled: ready });
+  useKeyBinding("Ctrl+Enter", () => clickSubmit(form.current), {
+    enabled: ready,
+  });
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -239,33 +218,14 @@ function OpenShift({
   }
 
   const handedOver = lastClosed?.closingCashCountMinor ?? null;
-  const differs = count && handedOver !== null && count.totalMinor !== handedOver;
   return (
     <form ref={form} className={cx(ui.panel, styles.count)} onSubmit={submit}>
       <div className={styles.cntH}>
-        <div className={ui.eyebrow}>Open your shift</div>
         <h2>Count the drawer</h2>
         <p>Count every note and coin you start with. It&apos;s your shift&apos;s opening cash.</p>
       </div>
       <DrawerTable entry={entry} onChange={setEntry} disabled={busy} autoFocus />
-      <div className={styles.tot3}>
-        <div>
-          <small>Counted</small>
-          <b>{count ? money(count.totalMinor) : "—"}</b>
-        </div>
-        <div>
-          <small>Last close</small>
-          <b>{handedOver === null ? "—" : money(handedOver)}</b>
-        </div>
-        <div className={cx(differs && styles.short)}>
-          <small>Difference</small>
-          <b>
-            {count && handedOver !== null
-              ? `${count.totalMinor - handedOver < 0 ? "−" : count.totalMinor > handedOver ? "+" : ""}${money(Math.abs(count.totalMinor - handedOver))}`
-              : "—"}
-          </b>
-        </div>
-      </div>
+      <CountTotals counted={count?.totalMinor ?? null} expected={handedOver} expectedLabel="Last close" />
       <div className={cx(ui.f, styles.field)}>
         <label htmlFor="shift-pin">Your PIN</label>
         <input
@@ -282,9 +242,7 @@ function OpenShift({
       </div>
       <div className={styles.offl}>
         <Icon name="info" />
-        <span>
-          A different count from the last close is fine: both stay on record.
-        </span>
+        <span>A different count from the last close is fine: both stay on record.</span>
       </div>
       <div className={styles.err}>
         <ErrorLine error={error} />
@@ -320,9 +278,7 @@ function LastClose({ shift }: { shift: LocalShift }) {
           <span>Closed</span>
           <b>
             {shift.closedAt ? time(new Date(shift.closedAt)) : "—"}
-            {shift.closedByName && shift.closedByName !== shift.staffName
-              ? ` by ${shift.closedByName}`
-              : ""}
+            {shift.closedByName && shift.closedByName !== shift.staffName ? ` by ${shift.closedByName}` : ""}
           </b>
         </div>
         <div>
@@ -360,7 +316,12 @@ const METHODS: Record<string, { label: string; icon: IconName; tone: string; not
   cash: { label: "Cash", icon: "banknote", tone: "emerald" },
   card: { label: "Card", icon: "credit-card", tone: "blue" },
   mobile_wallet: { label: "Mobile wallet", icon: "smartphone", tone: "violet" },
-  credit: { label: "On account", icon: "user", tone: "amber", note: "Customer credit" },
+  credit: {
+    label: "On account",
+    icon: "user",
+    tone: "amber",
+    note: "Customer credit",
+  },
 };
 const method = (key: string) => METHODS[key] ?? { label: key, icon: "receipt" as IconName, tone: "accent" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -370,8 +331,10 @@ const itemsText = (items: ShiftSummary["refunds"][number]["items"]) =>
 /** Takings this shift: by how it was paid (with refunds), or by the branch's clock hour. */
 function Takings({ summary }: { summary: ShiftSummary | null }) {
   const [byHour, setByHour] = useState(false);
+  // Cash refunds are lines of the drawer's sum already; only refunds paid back another way show here.
+  const otherRefunds = summary?.refunds.filter((r) => !r.paidBack.some((p) => p.method === "cash")) ?? [];
   return (
-    <div className={ui.panel}>
+    <section aria-label="Takings" className={cx(ui.panel, styles.takings)}>
       <div className={ui.ph}>
         <h2>Takings this shift</h2>
         <span className={ui.grow} />
@@ -394,11 +357,13 @@ function Takings({ summary }: { summary: ShiftSummary | null }) {
             const hour = Number(h.hour.slice(11, 13));
             return (
               <div key={h.hour} className={cx(styles.pmRow, styles.hourRow)}>
-                <span className={styles.hour}>
-                  {String(hour).padStart(2, "0")}:00
-                </span>
+                <span className={styles.hour}>{String(hour).padStart(2, "0")}:00</span>
                 <span className={styles.bar} aria-hidden="true">
-                  <i style={{ width: `${Math.max(2, (h.totalMinor / top) * 100)}%` }} />
+                  <i
+                    style={{
+                      width: `${Math.max(2, (h.totalMinor / top) * 100)}%`,
+                    }}
+                  />
                 </span>
                 <span className={styles.n}>{plural(h.saleCount, "sale")}</span>
                 <span className={styles.a}>{money(h.totalMinor)}</span>
@@ -429,19 +394,19 @@ function Takings({ summary }: { summary: ShiftSummary | null }) {
               <span />
               <b>Sales</b>
               <span className={styles.n}>{plural(summary.saleCount, "sale")}</span>
-              <span className={styles.a}>{money(summary.salesTotalMinor)}</span>
+              <span className={styles.a}>Rs {money(summary.salesTotalMinor)}</span>
             </div>
           </div>
-          {summary.refunds.length > 0 && (
+          {otherRefunds.length > 0 && (
             <>
-              <div className={styles.pmSub}>Refunds</div>
+              <div className={styles.pmSub}>Refunds not paid in cash</div>
               <div className={styles.pm}>
-                {summary.refunds.map((r, i) => {
+                {otherRefunds.map((r, i) => {
                   const look = method(r.paidBack[0]?.method ?? "cash");
                   return (
                     <div
                       key={r.goodsReturnId}
-                      className={cx(styles.pmRow, i === summary.refunds.length - 1 && styles.last)}
+                      className={cx(styles.pmRow, i === otherRefunds.length - 1 && styles.last)}
                     >
                       <span className={styles.qi} style={{ ["--c" as string]: TONE.rose }}>
                         <Icon name={look.icon} />
@@ -463,96 +428,52 @@ function Takings({ summary }: { summary: ShiftSummary | null }) {
           )}
         </>
       )}
-    </div>
+    </section>
   );
 }
 
-/** Every movement of cash in and out of the drawer this shift. */
-function CashLog({ shift }: { shift: LocalShift }) {
-  const summary = shift.summary;
-  const cashRefunds =
-    summary?.refunds.filter((r) => r.paidBack.some((p) => p.method === "cash")) ?? [];
-  const cashSales = summary?.takingsByMethod.find((m) => m.method === "cash");
-  const net = summary ? summary.cashTakenMinor - summary.changeGivenMinor : 0;
+/**
+ * Counted, Should be and the difference, which updates as each row is typed and is the largest
+ * figure: what the person closing needs to see.
+ */
+function CountTotals({
+  counted,
+  expected,
+  expectedLabel = "Should be",
+}: {
+  counted: number | null;
+  expected: number | null;
+  expectedLabel?: string;
+}) {
+  const variance = counted !== null && expected !== null ? counted - expected : null;
   return (
-    <div className={ui.panel}>
-      <div className={ui.ph}>
-        <h2>Cash in and out of the drawer</h2>
+    <div className={styles.tot3}>
+      <div>
+        <small>Counted</small>
+        <b>{counted === null ? "—" : `Rs ${money(counted)}`}</b>
       </div>
-      <div className={styles.log}>
-        <div className={styles.lgr}>
-          <span className={styles.qi} style={{ ["--c" as string]: TONE.accent }}>
-            <Icon name="wallet" />
-          </span>
-          <div>
-            <b>Opening count</b>
-            <small>
-              {time(new Date(shift.openedAt))} · {shortName(shift.staffName)}
-              {shift.openingCount.length ? ` · ${describeCount(shift.openingCount)}` : ""}
-            </small>
-          </div>
-          <span className={styles.a}>{money(shift.openingCashMinor)}</span>
-        </div>
-        {summary?.cashMovements.map((m) => (
-          <div key={m.id} className={styles.lgr}>
-            <span
-              className={styles.qi}
-              style={{ ["--c" as string]: m.direction === "out" ? TONE.indigo : TONE.emerald }}
-            >
-              <Icon name={m.referenceType === "supplier_payment" ? "truck" : "wallet"} />
-            </span>
-            <div>
-              <b>{m.reason}</b>
-              <small>
-                {time(new Date(m.at))}
-                {m.recordedBy ? ` · ${shortName(m.recordedBy.fullName)}` : ""}
-              </small>
-            </div>
-            <span className={cx(styles.a, m.direction === "out" ? styles.neg : styles.pos)}>
-              {m.direction === "out" ? "−" : "+"}
-              {money(m.amountMinor)}
-            </span>
-          </div>
-        ))}
-        {cashRefunds.map((r) => (
-          <div key={r.goodsReturnId} className={styles.lgr}>
-            <span className={styles.qi} style={{ ["--c" as string]: TONE.rose }}>
-              <Icon name="rotate-ccw" />
-            </span>
-            <div>
-              <b>Cash refund · {r.returnNumber}</b>
-              <small>
-                {time(new Date(r.at))}
-                {r.processedBy ? ` · ${shortName(r.processedBy.fullName)}` : ""}
-                {r.items.length
-                  ? r.items.every((item) => item.disposition === "quarantine")
-                    ? " · held for inspection"
-                    : " · back on the shelf"
-                  : ""}
-              </small>
-            </div>
-            <span className={cx(styles.a, styles.neg)}>
-              −{money(r.paidBack.filter((p) => p.method === "cash").reduce((n, p) => n + p.amountMinor, 0))}
-            </span>
-          </div>
-        ))}
-        {summary && cashSales && (
-          <div className={styles.lgr}>
-            <span className={styles.qi} style={{ ["--c" as string]: TONE.emerald }}>
-              <Icon name="banknote" />
-            </span>
-            <div>
-              <b>Cash sales</b>
-              <small>
-                {summary.firstSaleAt && summary.lastSaleAt
-                  ? `${time(new Date(summary.firstSaleAt))} to ${time(new Date(summary.lastSaleAt))} · `
-                  : ""}
-                {plural(cashSales.saleCount, "sale")}, change given
-              </small>
-            </div>
-            <span className={cx(styles.a, styles.pos)}>+{money(net)}</span>
-          </div>
+      <div>
+        <small>{expectedLabel}</small>
+        <b>{expected === null ? "—" : `Rs ${money(expected)}`}</b>
+      </div>
+      <div
+        className={cx(
+          styles.diff,
+          variance !== null && variance < 0 && styles.short,
+          variance !== null && variance > 0 && styles.over,
         )}
+        role="status"
+      >
+        <small>
+          {variance === null
+            ? "Difference"
+            : variance === 0
+              ? "Matches"
+              : variance < 0
+                ? "Short by"
+                : "Over by"}
+        </small>
+        <b>{variance === null ? "—" : `Rs ${money(Math.abs(variance))}`}</b>
       </div>
     </div>
   );
@@ -590,7 +511,17 @@ function ClosePanel({
   const expected = shift.expectedCashMinor;
   const variance = count ? count.totalMinor - expected : null;
   const pinOk = /^\d{4,8}$/.test(pin);
-  const ready = Boolean(count) && !busy && (mine || (pinOk && reason.trim() !== ""));
+  const needsNote = closeNeedsNote(variance);
+  const noteOk = !needsNote || note.trim() !== "";
+  const ready = Boolean(count) && noteOk && !busy && (mine || (pinOk && reason.trim() !== ""));
+  // Why the close buttons are disabled. A missing note is said by its own field.
+  const why = !count
+    ? "Count the drawer to close."
+    : !mine && reason.trim() === ""
+      ? "Say why you're closing it for them."
+      : !mine && !pinOk
+        ? "Enter your PIN to close it for them."
+        : null;
   const nextPerson = others.find((p) => p.staffUserId === next) ?? null;
 
   function close(handover: boolean) {
@@ -601,7 +532,7 @@ function ClosePanel({
       () =>
         window.pos.closeShift({
           count,
-          ...(note.trim() ? { varianceNote: note.trim() } : {}),
+          ...(needsNote && note.trim() ? { varianceNote: note.trim() } : {}),
           ...(mine ? {} : { assistance: { pin: entered, reason: reason.trim() } }),
         }),
       (state) => {
@@ -610,7 +541,9 @@ function ClosePanel({
       },
     );
   }
-  useKeyBinding("Ctrl+Enter", () => close(true), { enabled: ready && shift.status === "open" });
+  useKeyBinding("Ctrl+Enter", () => close(true), {
+    enabled: ready && shift.status === "open",
+  });
 
   if (shift.status === "closing") return <PendingClose device={device} shift={shift} onShift={onShift} />;
 
@@ -624,15 +557,8 @@ function ClosePanel({
       }}
     >
       <div className={styles.cntH}>
-        <div className={ui.eyebrow}>
-          Close {shift.shiftNumber ? `shift ${shift.shiftNumber}` : "this shift"}
-          {mine ? "" : ` for ${shift.staffName.split(" ")[0]}`}
-        </div>
-        <h2>Count the drawer</h2>
-        <p>
-          Count every note and coin. Any difference stays on record, even if the next person counts
-          something else.
-        </p>
+        <h2>Count the drawer{mine ? "" : ` for ${shift.staffName.split(" ")[0]}`}</h2>
+        <p>Type how many of each. Tab moves down. Any difference stays on record.</p>
       </div>
       {shift.error && shift.sync === "failed" && (
         <div className={cx(ui.note, ui.noteBad, styles.inset)} role="alert">
@@ -643,32 +569,6 @@ function ClosePanel({
         </div>
       )}
       <DrawerTable entry={entry} onChange={setEntry} disabled={busy} />
-      <div className={styles.tot3}>
-        <div>
-          <small>Counted</small>
-          <b>{count ? money(count.totalMinor) : "—"}</b>
-        </div>
-        <div>
-          <small>Expected</small>
-          <b>{money(expected)}</b>
-        </div>
-        <div className={cx(variance !== null && variance < 0 && styles.short, variance !== null && variance > 0 && styles.over)}>
-          <small>{variance === null || variance === 0 ? "Difference" : variance < 0 ? "Short" : "Over"}</small>
-          <b>{variance === null ? "—" : signed(variance)}</b>
-        </div>
-      </div>
-      <div className={cx(ui.f, styles.field)}>
-        <label htmlFor="close-note">Note on the difference</label>
-        <input
-          id="close-note"
-          className={ui.in}
-          maxLength={500}
-          value={note}
-          placeholder={variance ? "What might explain it" : "Optional"}
-          disabled={busy}
-          onChange={(event) => setNote(event.target.value)}
-        />
-      </div>
       {mine ? (
         others.length > 0 && (
           <label className={styles.ho}>
@@ -733,30 +633,61 @@ function ClosePanel({
         <Icon name="info" />
         <span>
           {mine
-            ? "The close is saved on this counter first and shows \"not yet synced\" until the server confirms it."
+            ? 'The close is saved on this counter first and shows "not yet synced" until the server confirms it.'
             : `${shift.staffName} stays on the record as the shift's owner, and you as the person who closed it.`}
         </span>
       </div>
       <div className={styles.err}>
         <ErrorLine error={error} />
       </div>
-      <div className={ui.dfoot}>
-        {mine && (
-          <button
-            type="button"
-            className={cx(ui.btn, ui.ghost, ui.lg)}
-            disabled={!ready}
-            onClick={() => close(false)}
-          >
-            End of day
-          </button>
+      <div className={styles.closeFoot}>
+        <CountTotals counted={count?.totalMinor ?? null} expected={expected} />
+        {needsNote && (
+          <div className={cx(ui.f, styles.noteField)}>
+            <label htmlFor="close-note">
+              What happened? <span className={styles.hint}>Needed when the count is off</span>
+            </label>
+            <input
+              id="close-note"
+              className={ui.in}
+              maxLength={500}
+              value={note}
+              placeholder="e.g. gave Rs 5 too much change"
+              aria-required
+              aria-invalid={note.trim() === "" || undefined}
+              disabled={busy}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </div>
         )}
-        <span className={ui.grow} />
-        <button type="submit" className={cx(ui.btn, ui.primary, ui.lg)} disabled={!ready}>
-          <Icon name="lock" />
-          {mine ? "Close shift and hand over" : "Close their shift"}
-          <KeyHint keys="Ctrl+Enter" onPrimary small />
-        </button>
+        {why && (
+          <p id="close-why" className={styles.closeWhy}>
+            {why}
+          </p>
+        )}
+        <div className={styles.closeBtns}>
+          {mine && (
+            <button
+              type="button"
+              className={cx(ui.btn, ui.outline, ui.lg, styles.closeDay)}
+              disabled={!ready}
+              aria-describedby={why ? "close-why" : undefined}
+              onClick={() => close(false)}
+            >
+              Close for the day
+            </button>
+          )}
+          <button
+            type="submit"
+            className={cx(ui.btn, ui.primary, ui.lg, styles.closeMain)}
+            disabled={!ready}
+            aria-describedby={why ? "close-why" : undefined}
+          >
+            <Icon name="lock" />
+            {mine ? "Close and hand over" : "Close their shift"}
+            <KeyHint keys="Ctrl+Enter" onPrimary small />
+          </button>
+        </div>
       </div>
     </form>
   );
@@ -776,31 +707,19 @@ function PendingClose({
   const { busy, error, run } = useAction();
   const closer = shift.closedByName ?? shift.staffName;
   const canSend = device.staffSession?.staffName === closer;
-  const variance = shift.closingCashCountMinor === null ? null : shift.closingCashCountMinor - shift.expectedCashMinor;
   return (
     <div className={cx(ui.panel, styles.count)}>
       <div className={styles.cntH}>
-        <div className={ui.eyebrow}>Close {shift.shiftNumber ? `shift ${shift.shiftNumber}` : "this shift"}</div>
+        <div className={ui.eyebrow}>
+          Close {shift.shiftNumber ? `shift ${shift.shiftNumber}` : "this shift"}
+        </div>
         <h2>Saved, not yet synced</h2>
         <p>
-          {closer} counted the drawer and closed this shift on this counter. The server hasn&apos;t
-          confirmed it yet; nothing is lost if the app restarts.
+          {closer} counted the drawer and closed this shift on this counter. The server hasn&apos;t confirmed
+          it yet; nothing is lost if the app restarts.
         </p>
       </div>
-      <div className={styles.tot3}>
-        <div>
-          <small>Counted</small>
-          <b>{shift.closingCashCountMinor === null ? "—" : money(shift.closingCashCountMinor)}</b>
-        </div>
-        <div>
-          <small>Expected</small>
-          <b>{money(shift.expectedCashMinor)}</b>
-        </div>
-        <div className={cx(variance !== null && variance < 0 && styles.short, variance !== null && variance > 0 && styles.over)}>
-          <small>{!variance ? "Difference" : variance < 0 ? "Short" : "Over"}</small>
-          <b>{variance === null ? "—" : signed(variance)}</b>
-        </div>
-      </div>
+      <CountTotals counted={shift.closingCashCountMinor} expected={shift.expectedCashMinor} />
       {shift.error && (
         <div className={cx(ui.note, ui.noteWarn, styles.inset)}>
           <Icon name="alert-triangle" />
@@ -908,13 +827,22 @@ function PastShifts({ active }: { active: boolean }) {
                   {row.varianceNote && <small>{row.varianceNote}</small>}
                 </td>
                 <td>{dayTime(row.openedAt)}</td>
-                <td>{row.closedAt ? dayTime(row.closedAt) : <span className={cx(ui.pill, ui.brand)}>Open</span>}</td>
+                <td>
+                  {row.closedAt ? dayTime(row.closedAt) : <span className={cx(ui.pill, ui.brand)}>Open</span>}
+                </td>
                 <td className={styles.num}>{money(row.openingCashMinor)}</td>
-                <td className={styles.num}>{row.expectedCashMinor === null ? "—" : money(row.expectedCashMinor)}</td>
+                <td className={styles.num}>
+                  {row.expectedCashMinor === null ? "—" : money(row.expectedCashMinor)}
+                </td>
                 <td className={styles.num}>
                   {row.closingCashCountMinor === null ? "—" : money(row.closingCashCountMinor)}
                 </td>
-                <td className={cx(styles.num, row.varianceMinor !== null && row.varianceMinor < 0 && styles.neg)}>
+                <td
+                  className={cx(
+                    styles.num,
+                    row.varianceMinor !== null && row.varianceMinor < 0 && styles.neg,
+                  )}
+                >
                   {row.varianceMinor === null ? "—" : signed(row.varianceMinor)}
                 </td>
               </tr>
@@ -951,54 +879,48 @@ function WaitingToBePaidOut({
     });
   }, [online]);
   useEffect(() => load(), [load]);
-  if (!online || rows === null) return null;
+  // Nothing waiting is nothing to say: the panel shows only when a payout is ready.
+  if (!online || !rows?.length) return null;
   return (
     <div className={cx(ui.panel, styles.waitingPaid)}>
       <div className={styles.pmSub}>Waiting to be paid out</div>
-      {!rows.length ? (
-        <p className={styles.wait}>
-          <b>Nothing waiting</b>
-          <small>Approved cash payouts from the web appear here.</small>
-        </p>
-      ) : (
-        <ul className={styles.waitingLog}>
-          {rows.map((row) => {
-            const isShort = payoutMinor(row.amount) > shift.expectedCashMinor;
-            const title = row.purchaseOrderNumber
-              ? `Supplier payout · ${row.purchaseOrderNumber}`
-              : `Supplier payout · ${row.payoutNumber}`;
-            return (
-              <li key={row.cashPayoutId}>
-                <button
-                  type="button"
-                  className={cx(styles.waitRow, isShort && styles.waitShort)}
-                  onClick={() => onOpen(row.cashPayoutId)}
-                >
-                  <span className={cx(ui.kind, styles.waitIcon)}>
-                    <Icon name="truck" />
-                  </span>
-                  <span className={styles.waitMain}>
-                    <b>{title}</b>
-                    <small>
-                      {row.supplierName ?? "Supplier"}
-                      {row.approvedBy ? ` · approved by ${shortName(row.approvedBy)}` : ""}
-                    </small>
-                    {isShort && (
-                      <span className={cx(ui.pill, ui.warn)}>
-                        <Icon name="alert-triangle" />
-                        Drawer is short
-                      </span>
-                    )}
-                  </span>
-                  <span className={cx(styles.waitAmt, isShort && styles.warnAmt)}>
-                    {money(payoutMinor(row.amount))}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ul className={styles.waitingLog}>
+        {rows.map((row) => {
+          const isShort = payoutMinor(row.amount) > shift.expectedCashMinor;
+          const title = row.purchaseOrderNumber
+            ? `Supplier payout · ${row.purchaseOrderNumber}`
+            : `Supplier payout · ${row.payoutNumber}`;
+          return (
+            <li key={row.cashPayoutId}>
+              <button
+                type="button"
+                className={cx(styles.waitRow, isShort && styles.waitShort)}
+                onClick={() => onOpen(row.cashPayoutId)}
+              >
+                <span className={cx(ui.kind, styles.waitIcon)}>
+                  <Icon name="truck" />
+                </span>
+                <span className={styles.waitMain}>
+                  <b>{title}</b>
+                  <small>
+                    {row.supplierName ?? "Supplier"}
+                    {row.approvedBy ? ` · approved by ${shortName(row.approvedBy)}` : ""}
+                  </small>
+                  {isShort && (
+                    <span className={cx(ui.pill, ui.warn)}>
+                      <Icon name="alert-triangle" />
+                      Drawer is short
+                    </span>
+                  )}
+                </span>
+                <span className={cx(styles.waitAmt, isShort && styles.warnAmt)}>
+                  {money(payoutMinor(row.amount))}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -1037,8 +959,9 @@ export function CardPaymentsToSortOut({
           <div>
             <b>Card payment to sort out · Rs {money(minor(attempt.amount))}</b>
             <small>
-              Started at {time(new Date(attempt.startedAt))} while offline: {cardStage(attempt).title.toLowerCase()}.
-              Settle it on This counter before this customer is charged again.
+              Started at {time(new Date(attempt.startedAt))} while offline:{" "}
+              {cardStage(attempt).title.toLowerCase()}. Settle it on This counter before this customer is
+              charged again.
             </small>
           </div>
           <button
@@ -1063,7 +986,9 @@ function XReportButton({ printer }: { printer: Printer | null | undefined }) {
     setState("printing");
     setError(null);
     try {
-      const result = await window.pos.printXReport({ printerName: printer.name });
+      const result = await window.pos.printXReport({
+        printerName: printer.name,
+      });
       if (!result.ok) setError(result.error.message);
       else if (!result.value.ok) setError(result.value.error ?? "The printer did not accept the job.");
       setState(result.ok && result.value.ok ? "done" : "idle");
@@ -1146,28 +1071,61 @@ export function CashShiftPage({
     setFocusId(id);
     setView("payout");
   };
+  const closing = view === "shift" && open && current.status === "open";
+  const longHours = closing ? longOpenShiftHours(current.openedAt, new Date()) : null;
+  const role = current
+    ? roleLabel(device.counterStaff.find((p) => p.staffUserId === current.staffUserId)?.role)
+    : null;
+  let title = "Cash & shift";
+  let sub = `The till at ${counter}. One shift is open on this till at a time; each person counts the cash when they start and finish.`;
+  if (view === "shift" && open) {
+    title =
+      current.status === "closing"
+        ? `${shiftName(current)} is closing`
+        : `Close ${current.shiftNumber ? `shift ${current.shiftNumber}` : "this shift"}`;
+    sub = [current.staffName, role, `opened ${dayTime(current.openedAt)}`].filter(Boolean).join(" · ");
+  } else if (view === "shift") {
+    title = "Open your shift";
+    sub = `The till at ${counter}. Count the drawer and enter your PIN to start selling.`;
+  }
   return (
     <div className={styles.page}>
-      <div className={ui.pageH}>
-        <div>
-          <h1>Cash &amp; shift</h1>
+      <div className={cx(ui.pageH, styles.head)}>
+        <div className={styles.headText}>
+          <h1>{title}</h1>
           <p>
-            The till at {counter}. One shift is open on this till at a time; each person counts the
-            cash when they start and finish.
+            {sub}
+            {view === "shift" && open && <span className={styles.soFar}> · {soFar(current.openedAt)}</span>}
           </p>
         </div>
-        <div className={cx(ui.seg, styles.seg)} role="group" aria-label="Show">
-          <button type="button" aria-pressed={view === "shift"} onClick={() => setView("shift")}>
-            This shift
-          </button>
-          <button type="button" aria-pressed={view === "payout"} onClick={() => setView("payout")}>
-            Pay out{payoutBadge > 0 ? <i>{payoutBadge}</i> : null}
-          </button>
-          <button type="button" aria-pressed={view === "past"} onClick={() => setView("past")}>
-            Past shifts
-          </button>
+        <div className={styles.headActions}>
+          {view === "shift" && open && <SyncPill shift={current} />}
+          {closing && <XReportButton printer={printer} />}
+          <div className={ui.seg} role="group" aria-label="Show">
+            <button type="button" aria-pressed={view === "shift"} onClick={() => setView("shift")}>
+              This shift
+            </button>
+            <button type="button" aria-pressed={view === "payout"} onClick={() => setView("payout")}>
+              Pay out{payoutBadge > 0 ? <i>{payoutBadge}</i> : null}
+            </button>
+            <button type="button" aria-pressed={view === "past"} onClick={() => setView("past")}>
+              Past shifts
+            </button>
+          </div>
         </div>
       </div>
+      {longHours !== null && (
+        <div className={cx(ui.note, ui.noteWarn, styles.longOpen)}>
+          <Icon name="clock" />
+          <div>
+            <b>Open for {durationText(longHours)}.</b>{" "}
+            <span className={styles.longWhy}>
+              A shift normally covers one working day, so this count covers more than one day&apos;s sales.
+            </span>{" "}
+            Close it, and the next shift starts from a fresh count.
+          </div>
+        </div>
+      )}
       {view === "payout" ? (
         <SupplierCashPayoutTab
           device={device}
@@ -1187,54 +1145,6 @@ export function CashShiftPage({
         <PastShifts active={active && view === "past"} />
       ) : (
         <div className={styles.body}>
-          <div className={styles.left}>
-            {open ? (
-              <ShiftCard
-                shift={current}
-                role={roleLabel(device.counterStaff.find((p) => p.staffUserId === current.staffUserId)?.role)}
-                actions={current.status === "open" && <XReportButton printer={printer} />}
-              />
-            ) : (
-              <div className={cx(ui.panel, styles.empty)}>
-                <span className={cx(ui.kind, styles.emptyIcon)}>
-                  <Icon name="wallet" />
-                </span>
-                <div>
-                  <b>
-                    {current?.status === "opening"
-                      ? "Your shift's opening isn't confirmed yet"
-                      : "No shift is open on this till"}
-                  </b>
-                  <small>
-                    {current?.status === "opening"
-                      ? "The server didn't answer. The counter checks again; open it again only if it's still not open."
-                      : "Selling starts when someone opens their shift with a cash count and their PIN."}
-                  </small>
-                </div>
-              </div>
-            )}
-            {open && !mine && current.status === "open" && (
-              <div className={ui.note}>
-                <Icon name="info" />
-                <div>
-                  <b>{shiftName(current)} is {current.staffName}&apos;s.</b> They count the drawer and
-                  close it before you open yours. If they aren&apos;t here, a manager closes it for
-                  them with their own PIN.
-                </div>
-              </div>
-            )}
-            {open && (
-              <>
-                <WaitingToBePaidOut shift={current} online={online} onOpen={openPayout} />
-                <div className={styles.two}>
-                  <Takings summary={current.summary} />
-                  <CashLog shift={current} />
-                </div>
-              </>
-            )}
-            {!current && shift?.lastClosed && <LastClose shift={shift.lastClosed} />}
-            <CardPaymentsToSortOut active={active && view === "shift"} onView={onOpenCardPayments} />
-          </div>
           {open ? (
             <ClosePanel
               key={current.workSessionId}
@@ -1246,6 +1156,34 @@ export function CashShiftPage({
           ) : (
             <OpenShift lastClosed={shift?.lastClosed ?? null} onShift={onShift} />
           )}
+          <div className={styles.side}>
+            {current?.status === "opening" && (
+              <div className={cx(ui.note, ui.noteWarn)}>
+                <Icon name="alert-triangle" />
+                <div>
+                  <b>Your shift&apos;s opening isn&apos;t confirmed yet.</b> The server didn&apos;t answer.
+                  The counter checks again; open it again only if it&apos;s still not open.
+                </div>
+              </div>
+            )}
+            {open && !mine && current.status === "open" && (
+              <div className={ui.note}>
+                <Icon name="info" />
+                <div>
+                  <b>
+                    {shiftName(current)} is {current.staffName}&apos;s.
+                  </b>{" "}
+                  They count the drawer and close it before you open yours. If they aren&apos;t here, a
+                  manager closes it for them with their own PIN.
+                </div>
+              </div>
+            )}
+            {open && <ExpectedCash shift={current} />}
+            {open && <Takings summary={current.summary} />}
+            {open && <WaitingToBePaidOut shift={current} online={online} onOpen={openPayout} />}
+            {!current && shift?.lastClosed && <LastClose shift={shift.lastClosed} />}
+            <CardPaymentsToSortOut active={active && view === "shift"} onView={onOpenCardPayments} />
+          </div>
         </div>
       )}
     </div>
@@ -1277,7 +1215,8 @@ export function ShiftGate({
       : "Count the drawer and enter your PIN on Cash & shift. Every sale goes on your shift.";
   } else if (current.status === "closing") {
     title = `${shiftName(current)} is closing`;
-    text = "Its close is saved on this counter and not yet confirmed. Selling starts again when a new shift is open.";
+    text =
+      "Its close is saved on this counter and not yet confirmed. Selling starts again when a new shift is open.";
   } else {
     title = `${current.staffName}'s shift is open on this till`;
     text = `${current.staffName.split(" ")[0]} continues it. To sell, they count the drawer and close it first, then you open your own. If they aren't here, a manager closes it for them.`;
