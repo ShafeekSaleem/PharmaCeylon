@@ -473,11 +473,13 @@ export class DailyWorkService {
           s.priority_set_at,
           COALESCE(s.version, 0) AS assignment_version,
           COALESCE(s.priority_override, w.priority_auto) AS priority,
-          (s.assignee_user_id = ${uid}::uuid OR (s.assignee_user_id IS NULL AND w.source_mine)) AS mine,
-          (NOT w.blocked AND NOT (s.assignee_user_id = ${uid}::uuid OR (s.assignee_user_id IS NULL AND w.source_mine)) AND (
+          -- Rows nobody has assigned have no state row, so s.* is NULL: COALESCE keeps mine/team
+          -- two-valued (NOT NULL is NULL, which used to leave every unassigned row out of Team).
+          COALESCE(s.assignee_user_id = ${uid}::uuid OR (s.assignee_user_id IS NULL AND w.source_mine), false) AS mine,
+          COALESCE(NOT w.blocked AND NOT COALESCE(s.assignee_user_id = ${uid}::uuid OR (s.assignee_user_id IS NULL AND w.source_mine), false) AND (
             (s.assignee_user_id IS NULL AND w.owner = ANY(${teamOwnerLabels}::text[]))
             OR (s.assignee_user_id IS NOT NULL AND s.assignee_user_id <> ${uid}::uuid AND s.assigned_by_user_id = ${uid}::uuid)
-          )) AS team
+          ), false) AS team
         FROM work w
         LEFT JOIN daily_work_item_state s
           ON s.tenant_id = ${tenant}::uuid AND s.branch_id = ${branchId}::uuid AND s.item_id = w.id
