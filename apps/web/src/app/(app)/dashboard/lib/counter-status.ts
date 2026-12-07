@@ -47,6 +47,9 @@ export type CounterStatusRow = Readonly<{
   openStockCases: number;
   /** Why a stopped journal stopped, for the tooltip. */
   detail: string | null;
+  /** Offline sales the counter held that the server hadn't accepted, as it last reported them.
+   * Null when it hasn't reported any (none waiting, or a desktop too old to say). */
+  unsyncedSales: Readonly<{ count: number; totalMinor: number; reportedAt: number }> | null;
 }>;
 
 function newest(...times: Array<number | null | undefined>): number | null {
@@ -103,6 +106,10 @@ export function counterStatusRows(
         detail: journal?.stoppedAt
           ? `Entry ${journal.stoppedAt.sequence} ${journal.stoppedAt.outcome} (${journal.stoppedAt.errorCode})`
           : null,
+        unsyncedSales:
+          counter.terminal?.unsyncedSales && counter.terminal.unsyncedSales.count > 0
+            ? counter.terminal.unsyncedSales
+            : null,
       };
     });
 }
@@ -113,4 +120,18 @@ export function shiftVariances(rows: readonly ShiftCashRow[], limit = 5): ShiftC
     .filter((r) => r.status === "closed" && (r.varianceMinor ?? 0) !== 0)
     .sort((a, b) => (b.closedAt ?? "").localeCompare(a.closedAt ?? ""))
     .slice(0, limit);
+}
+
+/** Every counter's unsent offline sales added up; null when none reported any. */
+export function unsyncedSalesTotal(
+  rows: readonly CounterStatusRow[],
+): { count: number; totalMinor: number; reportedAt: number } | null {
+  const reported = rows.flatMap((r) => (r.unsyncedSales ? [r.unsyncedSales] : []));
+  if (reported.length === 0) return null;
+  return {
+    count: reported.reduce((n, s) => n + s.count, 0),
+    totalMinor: reported.reduce((n, s) => n + s.totalMinor, 0),
+    // The oldest report is what the sum can be trusted as of.
+    reportedAt: Math.min(...reported.map((s) => s.reportedAt)),
+  };
 }

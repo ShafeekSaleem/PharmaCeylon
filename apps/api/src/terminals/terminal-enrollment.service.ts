@@ -4,10 +4,12 @@ import type {
   TerminalCounterView,
   TerminalEnrollmentCommand,
   TerminalEnrollmentStatusView,
+  TerminalHealthReport,
   TerminalIdentity,
   TerminalSessionCommand,
   WorkSessionIdentity,
 } from "@pharmaceylon/shared";
+import type { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { AccessService } from "../security/access.service";
@@ -75,7 +77,14 @@ export class TerminalEnrollmentService {
                   orderBy: { createdAt: "desc" },
                   take: 1,
                   include: {
-                    checkIn: { select: { lastSeenAt: true, appVersion: true } },
+                    checkIn: {
+                      select: {
+                        lastSeenAt: true,
+                        appVersion: true,
+                        health: true,
+                        healthReportedAt: true,
+                      },
+                    },
                   },
                 },
               },
@@ -263,6 +272,7 @@ export class TerminalEnrollmentService {
                   enrolledAt: enrollment?.createdAt.getTime() ?? null,
                   lastSeenAt: enrollment?.checkIn?.lastSeenAt.getTime() ?? null,
                   appVersion: enrollment?.checkIn?.appVersion ?? null,
+                  unsyncedSales: reportedUnsyncedSales(enrollment?.checkIn),
                   hasOpenSession: enrollment
                     ? signedIn.has(enrollment.id)
                     : false,
@@ -655,4 +665,21 @@ export class TerminalEnrollmentService {
   ): Promise<LocalAttendanceProofReceipt> {
     return this.attendance.record(user, branchId, raw);
   }
+}
+
+/** W9 #71: the unsent offline sales the counter's newest health report gave, when it gave them. */
+export function reportedUnsyncedSales(
+  checkIn:
+    | { health: Prisma.JsonValue | null; healthReportedAt: Date | null }
+    | null
+    | undefined,
+): { count: number; totalMinor: number; reportedAt: number } | null {
+  const health = checkIn?.health as Partial<TerminalHealthReport> | null | undefined;
+  const sales = health?.unsyncedSales;
+  if (!sales || !checkIn?.healthReportedAt) return null;
+  return {
+    count: sales.count,
+    totalMinor: sales.totalMinor,
+    reportedAt: checkIn.healthReportedAt.getTime(),
+  };
 }

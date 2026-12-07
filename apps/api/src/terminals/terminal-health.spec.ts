@@ -31,8 +31,17 @@ describe("parseHealthReport (W6 #68 Phase C)", () => {
     });
   });
 
+  it("keeps the unsent offline sales a newer desktop reports (W9 #71)", () => {
+    const report = { ...good, unsyncedSales: { count: 4, totalMinor: 98_050 } };
+    expect(parseHealthReport(report, now)).toEqual(report);
+    expect(parseHealthReport(good, now)).not.toHaveProperty("unsyncedSales");
+  });
+
   it.each([
     ["an extra key", { ...good, note: "hi" }],
+    ["unsent sales with an extra key", { ...good, unsyncedSales: { count: 1, totalMinor: 1, note: "x" } }],
+    ["a fractional unsent total", { ...good, unsyncedSales: { count: 1, totalMinor: 10.5 } }],
+    ["a negative unsent count", { ...good, unsyncedSales: { count: -1, totalMinor: 0 } }],
     [
       "an extra clock key",
       { ...good, clock: { trusted: true, anchoredAt: now, reason: "x" } },

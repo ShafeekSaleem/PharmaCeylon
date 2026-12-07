@@ -8,6 +8,7 @@ import type {
 } from "@pharmaceylon/shared";
 import { IconMonitor } from "@/components/icons";
 import { branchTime } from "@/lib/branch-time";
+import { formatMoney } from "@/lib/money";
 import { currentRollout, useBranchRollout } from "@/lib/branch-rollout";
 import { usePermissions } from "@/lib/permissions";
 import { countersApi } from "../../settings/counters/counters-api";
@@ -21,6 +22,7 @@ import {
   COUNTER_HEALTH_WARN,
   counterStatusRows,
   shiftVariances,
+  unsyncedSalesTotal,
 } from "../lib/counter-status";
 import css from "../dashboard.module.css";
 
@@ -68,6 +70,7 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
     null,
   );
   const stockCases = rows.reduce((sum, r) => sum + r.openStockCases, 0);
+  const unsynced = unsyncedSalesTotal(rows);
   const variances = loaded?.shiftCash ? shiftVariances(loaded.shiftCash.shifts) : [];
   const live = currentRollout(rollout);
 
@@ -125,6 +128,16 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
               </li>
             ))}
           </ul>
+          {unsynced ? (
+            <p className={css.muted} style={{ marginTop: "0.5rem" }} data-testid="unsynced-sales">
+              <strong>
+                {unsynced.count} offline {unsynced.count === 1 ? "sale" : "sales"} ·{" "}
+                {formatMoney(unsynced.totalMinor / 100)}
+              </strong>{" "}
+              waiting to upload (counter report: {lastHeardText(unsynced.reportedAt, zone).toLowerCase()}).
+              They aren&apos;t in the sales figures until they upload.
+            </p>
+          ) : null}
           {stockCases > 0 ? (
             <p className={css.muted} style={{ marginTop: "0.5rem" }}>
               <Link href="/inventory/stock-cases">
