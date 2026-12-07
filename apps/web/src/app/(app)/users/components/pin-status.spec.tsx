@@ -80,3 +80,28 @@ it("says a switched-off PIN needs their password, before any timed lock", () => 
   expect(screen.getByText("Switched off after too many wrong PINs")).toBeInTheDocument();
   expect(screen.getByText(/once they sign in with their password/)).toBeInTheDocument();
 });
+
+it("shows the last counter sign-in and the counters they are signed in at now (W3 #65)", () => {
+  render(
+    <PinStatus
+      security={security({
+        lastCounterSignIn: {
+          counterLabel: "Till 2",
+          branchName: "Kandy",
+          signedInAt: "2026-12-07T03:00:00.000Z",
+        },
+        counterSessions: [
+          { id: "ws1", counterLabel: "Till 2", branchName: "Kandy", signedInAt: "2026-12-07T03:00:00.000Z" },
+        ],
+      })}
+    />,
+  );
+  expect(screen.getByLabelText("Last counter sign-in")).toHaveTextContent("at Till 2 (Kandy)");
+  expect(screen.getByText(/Signed in now at/)).toHaveTextContent("Till 2");
+});
+
+it("says Never for someone who has not signed in at a counter", () => {
+  render(<PinStatus security={security({ lastCounterSignIn: null })} />);
+  expect(screen.getByLabelText("Last counter sign-in")).toHaveTextContent("Never");
+  expect(screen.queryByText(/Signed in now at/)).not.toBeInTheDocument();
+});

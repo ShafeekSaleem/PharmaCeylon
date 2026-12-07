@@ -1,3 +1,5 @@
+import { IS_PUBLIC_KEY } from "../security/decorators/public.decorator";
+import { DesktopReleaseController } from "./desktop-release.controller";
 import { readDesktopRelease } from "./desktop-release";
 
 const full = {
@@ -63,5 +65,13 @@ describe("readDesktopRelease (W6 #68)", () => {
       publishedAt: null,
     });
     expect(problems).toHaveLength(3);
+  });
+});
+
+describe("DesktopReleaseController (W3 #65)", () => {
+  it("is public, so the sign-in page can offer the download", () => {
+    expect(
+      Reflect.getMetadata(IS_PUBLIC_KEY, DesktopReleaseController.prototype.current),
+    ).toBe(true);
   });
 });

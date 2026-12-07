@@ -37,8 +37,34 @@ export function PinStatus({ security }: { security: SecurityInfo }) {
         ? "Set"
         : "Not set";
   const stale = preparedCounters.filter((c) => !c.current);
+  const signedInAt = security.counterSessions ?? [];
+  const last = security.lastCounterSignIn ?? null;
   return (
     <div style={{ marginBottom: "0.75rem" }} aria-label="PIN status">
+      <p style={{ margin: "0 0 0.35rem" }} aria-label="Last counter sign-in">
+        Last counter sign-in:{" "}
+        {last ? (
+          <>
+            <strong>{formatDisplayTime(last.signedInAt)}</strong>{" "}
+            <span className={css.mutedText}>
+              at {last.counterLabel} ({last.branchName})
+            </span>
+          </>
+        ) : (
+          <strong>Never</strong>
+        )}
+      </p>
+      {signedInAt.length > 0 ? (
+        <p style={{ margin: "0 0 0.35rem" }}>
+          Signed in now at{" "}
+          {signedInAt.map((c, i) => (
+            <span key={c.id}>
+              {i > 0 ? ", " : ""}
+              <strong>{c.counterLabel}</strong> <span className={css.mutedText}>({c.branchName})</span>
+            </span>
+          ))}
+        </p>
+      ) : null}
       <p style={{ margin: "0 0 0.35rem" }}>
         PIN: <strong>{state}</strong>
         {pin.isSet ? <span className={css.mutedText}> · version {pin.version}</span> : null}
@@ -405,7 +431,7 @@ export function ManageStaffModal({
           <ModalButton
             variant="secondary"
             onClick={() => setPendingAction("logout")}
-            data-tooltip="Sign this account out of every device immediately"
+            data-tooltip="Sign this account out of every browser and counter immediately"
           >
             <IconLogOut size={14} /> Force logout
           </ModalButton>
@@ -417,12 +443,12 @@ export function ManageStaffModal({
               disabled={!security.pin.isSet && !security.pin.isLocked && !security.pin.switchedOff}
               data-tooltip={
                 security.pin.switchedOff
-                  ? "Till PIN is switched off after too many wrong PINs — clear it so they set a new one"
+                  ? "PIN is switched off after too many wrong PINs — clear it so they set a new one"
                   : security.pin.isLocked
-                  ? `Till PIN is locked (${security.pin.failedAttempts} failed attempt${security.pin.failedAttempts === 1 ? "" : "s"}) — clear it so they can set a new one`
+                  ? `PIN is locked (${security.pin.failedAttempts} failed attempt${security.pin.failedAttempts === 1 ? "" : "s"}) — clear it so they can set a new one`
                   : security.pin.isSet
                     ? "PIN is set — clear it so they set a new one at the counter"
-                    : "No till PIN set yet"
+                    : "No PIN set yet"
               }
             >
               <IconLock size={14} /> Reset PIN
@@ -463,7 +489,7 @@ export function ManageStaffModal({
         open={pendingAction !== null}
         title={
           pendingAction === "logout"
-            ? "Sign out of every device?"
+            ? "Sign out of every browser and counter?"
             : pendingAction === "deactivate"
               ? "Deactivate this account?"
               : pendingAction === "reactivate"
@@ -502,7 +528,7 @@ export function ManageStaffModal({
       >
         <p>
           {pendingAction === "logout" &&
-            `Sign ${staff.fullName} out of every device? They'll need to log in again.`}
+            `Sign ${staff.fullName} out of every browser and counter? They'll need to sign in again. A counter they're signed in at locks; its shift and cash stay as they are.`}
           {pendingAction === "deactivate" &&
             `Deactivate ${staff.fullName}? They will be signed out immediately and won't be able to log in until reactivated.`}
           {pendingAction === "reactivate" &&

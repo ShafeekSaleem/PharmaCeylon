@@ -62,6 +62,10 @@ describe("AdminUsersService", () => {
       },
       session: { findMany: jest.fn() },
       terminalStaffPreparation: { findMany: jest.fn().mockResolvedValue([]) },
+      terminalStaffSession: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       $transaction: jest.fn((input: unknown) =>
         typeof input === "function"
           ? (input as (tx: unknown) => Promise<unknown>)(prisma)
@@ -72,7 +76,7 @@ describe("AdminUsersService", () => {
     userContext = { invalidate: jest.fn() } as unknown as UserContextService;
     authService = {
       revokeAllSessions: jest.fn().mockResolvedValue(undefined),
-      revokeTenantSessions: jest.fn().mockResolvedValue(undefined),
+      revokeTenantSessions: jest.fn().mockResolvedValue({ counterSessionsEnded: 0 }),
     };
     notifications = { notifyByPermission: jest.fn().mockResolvedValue(undefined) };
     service = new AdminUsersService(
@@ -501,6 +505,39 @@ describe("AdminUsersService", () => {
       );
     });
 
+    it("lists the counters they are signed in at and their last counter sign-in", async () => {
+      prisma.appUser.findFirst.mockResolvedValue({ posPinHash: "hash", posPinVersion: 1 });
+      prisma.session.findMany.mockResolvedValue([]);
+      const signedIn = new Date("2026-12-07T03:00:00Z");
+      const counter = { label: "Counter 1", branch: { name: "Main" } };
+      prisma.terminalStaffSession.findMany.mockResolvedValue([{ id: "ws1", openedAt: signedIn, counter }]);
+      prisma.terminalStaffSession.findFirst.mockResolvedValue({ openedAt: signedIn, counter });
+
+      const result = await service.getSecurity(tenantId, targetId);
+
+      expect(result.counterSessions).toEqual([
+        { id: "ws1", counterLabel: "Counter 1", branchName: "Main", signedInAt: signedIn },
+      ]);
+      expect(result.lastCounterSignIn).toEqual({
+        counterLabel: "Counter 1",
+        branchName: "Main",
+        signedInAt: signedIn,
+      });
+      expect(prisma.terminalStaffSession.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { tenantId, staffUserId: targetId, closedAt: null } }),
+      );
+    });
+
+    it("reports no last counter sign-in for someone who never used a counter", async () => {
+      prisma.appUser.findFirst.mockResolvedValue({ posPinHash: null });
+      prisma.session.findMany.mockResolvedValue([]);
+
+      const result = await service.getSecurity(tenantId, targetId);
+
+      expect(result.counterSessions).toEqual([]);
+      expect(result.lastCounterSignIn).toBeNull();
+    });
+
     it("reports isSet: false and isLocked: false for a user with no PIN", async () => {
       prisma.appUser.findFirst.mockResolvedValue({
         posPinHash: null,
@@ -593,12 +630,17 @@ describe("AdminUsersService", () => {
         userBranchRoles: [{ role: RoleName.cashier }],
       });
 
+      authService.revokeTenantSessions.mockResolvedValue({ counterSessionsEnded: 2 });
+
       const result = await service.forceLogout(tenantId, ownerId, true, targetId);
 
-      expect(result).toEqual({ ok: true });
+      expect(result).toEqual({ ok: true, counterSessionsEnded: 2 });
       expect(authService.revokeTenantSessions).toHaveBeenCalledWith(tenantId, targetId);
       expect(audit.log).toHaveBeenCalledWith(
-        expect.objectContaining({ eventName: "user.sessions.force_logout" }),
+        expect.objectContaining({
+          eventName: "user.sessions.force_logout",
+          payload: { counterSessionsEnded: 2 },
+        }),
       );
     });
 

@@ -1,14 +1,15 @@
 import { Controller, Get, Logger, UseFilters } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { ApiTags } from "@nestjs/swagger";
+import { Public } from "../security/decorators/public.decorator";
 import type { DesktopReleaseView } from "@pharmaceylon/shared";
 import { readDesktopRelease } from "./desktop-release";
 import { TerminalErrorFilter } from "./terminal-error.filter";
 
 /**
- * W6 #68: where to get PharmaCeylon POS for Windows. Readable by anyone signed in (no permission
- * key, like `GET /tenant/appearance`): it is the same public installer for every pharmacy, and
- * the Counters page, get-started and a cashier's profile all point at it.
+ * W6 #68: where to get PharmaCeylon POS for Windows. Public since W3 #65: it is the same public
+ * installer for every pharmacy (server configuration, nothing tenant-specific), and the sign-in
+ * page links to it as well as the Counters page, get-started and a cashier's profile.
  */
 @ApiTags("terminals")
 @UseFilters(TerminalErrorFilter)
@@ -33,6 +34,7 @@ export class DesktopReleaseController {
     this.view = view;
   }
 
+  @Public()
   @Get()
   current(): DesktopReleaseView {
     return this.view;

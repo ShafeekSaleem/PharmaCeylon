@@ -458,7 +458,7 @@ export class AdminUsersService {
     if (!target) throw new NotFoundException("User not found");
 
     const now = new Date();
-    const [sessions, preparations] = await Promise.all([
+    const [sessions, preparations, counterSignIns, lastCounterSignIn] = await Promise.all([
       this.prisma.session.findMany({
         where: { tenantId, userId: targetUserId, revokedAt: null, expiresAt: { gt: now } },
         orderBy: { lastUsedAt: "desc" },
@@ -484,6 +484,25 @@ export class AdminUsersService {
           },
         },
       }),
+      // W3 #65: counters they are signed in at right now (force logout ends these).
+      this.prisma.terminalStaffSession.findMany({
+        where: { tenantId, staffUserId: targetUserId, closedAt: null },
+        orderBy: { openedAt: "desc" },
+        select: {
+          id: true,
+          openedAt: true,
+          counter: { select: { label: true, branch: { select: { name: true } } } },
+        },
+      }),
+      // W3 #65: the last time they signed in at any counter, open or since ended.
+      this.prisma.terminalStaffSession.findFirst({
+        where: { tenantId, staffUserId: targetUserId },
+        orderBy: { openedAt: "desc" },
+        select: {
+          openedAt: true,
+          counter: { select: { label: true, branch: { select: { name: true } } } },
+        },
+      }),
     ]);
 
     const pinSet = Boolean(target.posPinHash);
@@ -507,12 +526,25 @@ export class AdminUsersService {
         current: pinSet && p.pinVersion === target.posPinVersion,
       })),
       sessions,
+      counterSessions: counterSignIns.map((c) => ({
+        id: c.id,
+        counterLabel: c.counter.label,
+        branchName: c.counter.branch.name,
+        signedInAt: c.openedAt,
+      })),
+      lastCounterSignIn: lastCounterSignIn
+        ? {
+            counterLabel: lastCounterSignIn.counter.label,
+            branchName: lastCounterSignIn.counter.branch.name,
+            signedInAt: lastCounterSignIn.openedAt,
+          }
+        : null,
     };
   }
 
   /**
    * Clears a staff member's POS till PIN so they can set a fresh one
-   * themselves at the till (Quick Actions → Till PIN) — this never sets a
+   * themselves when they next sign in at a counter — this never sets a
    * new PIN on their behalf, only unlocks/clears, same as a password reset.
    */
   async resetPosPin(
@@ -555,7 +587,7 @@ export class AdminUsersService {
     return { reset: true };
   }
 
-  /** Signs a staff member out of every device immediately. */
+  /** Signs a staff member out of every device and counter immediately. */
   async forceLogout(
     tenantId: string,
     actorUserId: string,
@@ -573,7 +605,8 @@ export class AdminUsersService {
       throw new ForbiddenException("Only an owner can modify another owner's account");
     }
 
-    await this.authService.revokeTenantSessions(tenantId, targetUserId);
+    // W3 #65: this also ends their counter sign-ins; those counters lock until someone signs in.
+    const { counterSessionsEnded } = await this.authService.revokeTenantSessions(tenantId, targetUserId);
 
     await this.audit.log({
       tenantId,
@@ -581,8 +614,9 @@ export class AdminUsersService {
       eventName: "user.sessions.force_logout",
       entityName: "app_user",
       entityId: targetUserId,
+      payload: { counterSessionsEnded },
     });
 
-    return { ok: true };
+    return { ok: true, counterSessionsEnded };
   }
 }

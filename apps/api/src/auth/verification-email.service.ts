@@ -5,6 +5,15 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 
+/**
+ * W3 #65: sales happen on the desktop app, PharmaCeylon POS, not in the browser. Plain text with
+ * no markup or user input, so the same sentence goes in the text and HTML parts.
+ */
+export const DESKTOP_APP_OWNER_TEXT =
+  "Counter sales run on PharmaCeylon POS, the Windows app. Once your pharmacy is set up, download it from Settings → Counters and install it on each counter computer.";
+export const DESKTOP_APP_STAFF_TEXT =
+  "If you work at the counter, you will sign in to PharmaCeylon POS, the Windows app on the pharmacy's counter computer, with this email and password, then choose your PIN there.";
+
 @Injectable()
 export class VerificationEmailService {
   private readonly logger = new Logger(VerificationEmailService.name);
@@ -24,13 +33,15 @@ export class VerificationEmailService {
       label: "Verification",
       text:
         `Hi ${input.firstName},\n\nYour PharmaCeylon verification code is ${input.code}.\n\n` +
-        `Enter it at ${webUrl}/verify-email. This code expires soon. If you did not request it, ignore this email.`,
+        `Enter it at ${webUrl}/verify-email. This code expires soon. If you did not request it, ignore this email.\n\n` +
+        DESKTOP_APP_OWNER_TEXT,
       html:
         `<p>Hi ${escapeHtml(input.firstName)},</p>` +
         "<p>Use this verification code to continue setting up your pharmacy:</p>" +
         `<p style="font-size:32px;font-weight:700;letter-spacing:8px">${input.code}</p>` +
         `<p>Enter it at <a href="${webUrl}/verify-email">PharmaCeylon</a>. This code expires soon.</p>` +
-        "<p>If you did not request it, ignore this email.</p>",
+        "<p>If you did not request it, ignore this email.</p>" +
+        `<p>${DESKTOP_APP_OWNER_TEXT}</p>`,
     });
   }
 
@@ -49,12 +60,14 @@ export class VerificationEmailService {
       label: "Invitation",
       text:
         `Hi ${input.fullName},\n\n${input.invitedByName} invited you to join ${input.pharmacyName} on PharmaCeylon.\n\n` +
-        `Accept your invitation: ${invitationUrl}\n\nThis invitation expires in 7 days.`,
+        `Accept your invitation: ${invitationUrl}\n\nThis invitation expires in 7 days.\n\n` +
+        DESKTOP_APP_STAFF_TEXT,
       html:
         `<p>Hi ${escapeHtml(input.fullName)},</p>` +
         `<p>${escapeHtml(input.invitedByName)} invited you to join <strong>${escapeHtml(input.pharmacyName)}</strong> on PharmaCeylon.</p>` +
         `<p><a href="${invitationUrl}" style="display:inline-block;padding:12px 20px;background:#0d9488;color:#fff;text-decoration:none;border-radius:8px">Accept invitation</a></p>` +
-        "<p>This invitation expires in 7 days.</p>",
+        "<p>This invitation expires in 7 days.</p>" +
+        `<p>${DESKTOP_APP_STAFF_TEXT}</p>`,
     });
   }
 
