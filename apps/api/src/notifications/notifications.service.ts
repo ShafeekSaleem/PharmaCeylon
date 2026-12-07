@@ -1104,7 +1104,8 @@ function telemetryNotification(
     actionLabel: alert.actionLabel,
     actionHref: alert.actionHref,
     entityType: `counter_alert.${alert.type}`,
-    entityId: alert.entityId,
+    // `Notification.entityId` is a uuid: branch-wide counts point at the branch.
+    entityId: alert.entityId ?? branchId,
     requiresAction: alert.severity !== "info",
   };
 }

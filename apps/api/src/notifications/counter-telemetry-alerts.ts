@@ -50,7 +50,8 @@ export type CounterTelemetryAlert = Readonly<{
   message: string;
   actionLabel: string;
   actionHref: string;
-  entityId: string;
+  /** The enrollment it is about; null for a branch-wide count (the branch stands in). */
+  entityId: string | null;
 }>;
 
 const minutes = (ms: number) => Math.max(1, Math.round(ms / 60_000));
@@ -117,7 +118,7 @@ export function counterTelemetryAlerts(facts: CounterTelemetryFacts): CounterTel
         "Offline sales took stock the server didn't have. The batches stay blocked until each case is resolved.",
       actionLabel: "Open stock cases",
       actionHref: "/inventory/stock-cases",
-      entityId: "stock-cases",
+      entityId: null,
     });
 
   if (facts.openIncidentNotes > 0)
@@ -129,7 +130,7 @@ export function counterTelemetryAlerts(facts: CounterTelemetryFacts): CounterTel
       message: "Staff recorded notes against offline sales. Review each and close it.",
       actionLabel: "Review notes",
       actionHref: "/sales?view=incident-notes",
-      entityId: "incident-notes",
+      entityId: null,
     });
 
   const offline = facts.offlineCounter;
