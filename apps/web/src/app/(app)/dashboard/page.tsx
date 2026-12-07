@@ -60,14 +60,21 @@ function DashboardWorkspace() {
   const [invitationAccepted, setInvitationAccepted] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    let consumed = false;
     if (params.get("setup") === "complete") {
       setSetupComplete(true);
       params.delete("setup");
+      consumed = true;
     }
     if (params.get("invitation") === "accepted") {
       setInvitationAccepted(true);
       params.delete("invitation");
+      consumed = true;
     }
+    // Rewrite the address only when a one-time flag was taken off it. This content remounts on
+    // every branch switch, while the switch itself is replacing the URL (dropping `work`); an
+    // unconditional rewrite here put the old `?work=branches` back whenever it ran second.
+    if (!consumed) return;
     const query = params.toString();
     window.history.replaceState(
       null,
