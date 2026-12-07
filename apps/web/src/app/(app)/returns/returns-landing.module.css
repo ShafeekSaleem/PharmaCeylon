@@ -58,7 +58,7 @@
 
 .primary {
   background: var(--pc-primary);
-  color: var(--pc-btn-primary-text, #fff);
+  color: var(--pc-btn-primary-text);
 }
 
 .secondary {
