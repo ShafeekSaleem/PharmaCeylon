@@ -93,7 +93,7 @@ const tab = (name: RegExp) =>
   within(screen.getByRole("group", { name: "Kind of work" })).getByRole("button", { name });
 
 describe("the counter work list", () => {
-  it("lists every kind with its reference, what it is and who approved it, newest first as given", async () => {
+  it("lists every kind by its next step, with its reference and what it is, newest first as given", async () => {
     const onCount = jest.fn();
     await renderWork({ onCount });
     const cards = within(queue()).getAllByRole("button");
@@ -101,11 +101,11 @@ describe("the counter work list", () => {
       "Receive goods", "Transfer in", "Refund", "Write-off",
     ]);
     expect(cards[0]!.textContent).toContain("Hemas Pharmaceuticals · 12 lines · Rs 184,320.00");
-    expect(cards[0]!.textContent).toContain("Approved by Dilini F.");
+    expect(cards[0]!.textContent).toContain("PO-2026-0187");
+    // Who approved it is said once, in the detail's trail line, not on every card.
+    expect(cards[0]!.textContent).not.toContain("Approved by");
     expect(cards[1]!.textContent).toContain("From Bambalapitiya · 6 lines");
-    expect(cards[1]!.textContent).toContain("Dispatched by Ashan K.");
     expect(cards[2]!.textContent).toContain("Rs 1,840.00 back to card");
-    expect(cards[2]!.textContent).toContain("Authorized by Dilini F.");
     expect(onCount).toHaveBeenLastCalledWith(4);
   });
 
@@ -146,21 +146,13 @@ describe("the counter work list", () => {
 });
 
 describe("the shared detail header", () => {
-  const trail = () => screen.getByRole("list", { name: /Who asked/ });
+  const trail = () => screen.getByLabelText("Who asked and who approved").textContent ?? "";
 
-  it("shows the requester, the approver with the approved version, and you", async () => {
+  it("shows the requester, the approver with the approved version, and you, on one line", async () => {
     await renderWork();
-    const steps = within(trail()).getAllByRole("listitem").map((li) => li.textContent);
-    expect(steps[0]).toContain("Requested");
-    expect(steps[0]).toContain("Kasun Jayasinghe");
-    expect(steps[1]).toContain("Approved · v3");
-    expect(steps[1]).toContain("Dilini Fernando");
-    expect(steps[2]).toContain("Receiving");
-    expect(steps[2]).toContain("You · Sachini Rathnayake");
-    expect(steps[2]).toContain("Counter 2 · at the counter · now");
-    expect(screen.getByRole("status").textContent).toBe(
-      "Matches the approved version — nothing has changed since approval.",
-    );
+    expect(trail()).toMatch(/^Requested by Kasun J\., \d+ \w+ · approved v3 by Dilini F\. on the web, \d+ \w+ · unchanged since approval · you, Sachini Rathnayake at Counter 2$/);
+    // A matching approval needs no note of its own.
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("says what changed since approval", async () => {
@@ -187,20 +179,19 @@ describe("the shared detail header", () => {
       approval: { evidenceId: null, approvedVersion: null, currentVersion: 1, state: "not_needed", changes: [] } })];
     await renderWork();
     expect(screen.getByRole("status").textContent).toBe("Opening stock from an import needs no approval.");
-    expect(within(trail()).getAllByRole("listitem")[1]!.textContent).toContain("Not needed");
+    expect(trail()).toContain("no approval needed");
   });
 
   it("shows a transfer in's dispatcher in the middle step", async () => {
     items = [transferIn];
     await renderWork();
-    const middle = within(trail()).getAllByRole("listitem")[1]!.textContent;
-    expect(middle).toContain("Dispatched");
-    expect(middle).toContain("Ashan Kumara");
+    expect(trail()).toContain("dispatched by Ashan K.");
   });
 
-  it("holds kinds whose screen isn't built yet, without an action", async () => {
+  it("names the next step above the title, without an action until the document loads", async () => {
     await renderWork();
-    expect(screen.getByText("Next: Receive goods")).toBeTruthy();
+    expect(screen.getAllByText("Receive goods").length).toBeGreaterThan(1);
+    expect(screen.queryByText(/^Next:/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Post|Refund now/ })).toBeNull();
   });
 });
@@ -237,7 +228,7 @@ describe("task state, next action and freshness (#172)", () => {
       },
     ];
     await renderWork();
-    expect(screen.getByText("Next: Book in held delivery")).toBeTruthy();
+    expect(screen.getAllByText("Book in held delivery").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /Post|Refund now/ })).toBeNull();
   });
 
@@ -414,7 +405,7 @@ describe("an offline sale's stock (P5 #51)", () => {
     const card = within(queue()).getByRole("button");
     expect(card.textContent).toContain("Offline sale stock");
     expect(card.textContent).toContain("Sale INV-2611-000042 · Paracetamol 500mg · 1 batch");
-    expect(screen.getByRole("status").textContent).toContain("Matches the approved version");
+    expect(screen.getByLabelText("Who asked and who approved").textContent).toContain("unchanged since approval");
     expect(screen.getByText(/Count every unit of each batch here/)).toBeTruthy();
 
     const settle = screen.getByRole("button", { name: /Settle stock/ }) as HTMLButtonElement;

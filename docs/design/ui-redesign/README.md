@@ -267,6 +267,19 @@ The counter's Returns page, built to the redesign canvas's "POS Returns" screen.
 - **1024 × 640:** the refund panel tightens (smaller total, shorter method buttons and refund button) so the summary, the limit block and the button stay in view.
 - Screenshots: `screenshots/pr-returns/`, from the real page on fixture answers (`?page=returns&state=empty|refund`, `scripts/capture-returns.mjs`), at 1366 × 768 and 1024 × 640, light and dark, before and after.
 
+## Desktop: Counter work
+
+The counter's Counter work page, built to the redesign canvas's "POS Counter work" screen. The rules are unchanged: the counter never edits a line, a mismatch report goes to the approver, and a report on a delivery or a dispatch holds it until the approver answers.
+
+- **Each card leads with what to do.** The title is the next step ("Book in held delivery", "Receive transfer", "Refund customer"), with the reference and what it is underneath and one status chip. The "Approved by …" line on every card is gone: it is said once, in the detail.
+- **Late work stands out.** A card shows its time today, else "3 days waiting". The counter has no due date for this work, so more than 2 days waiting is the stand-in for late, and only then is the age in red (`counter-work-display.ts`, `LATE_AFTER_DAYS`).
+- **The trail is one line.** "Requested by Kasun J., 29 Oct · approved v3 by Dilini F. on the web, 29 Oct · unchanged since approval · you, Sachini Rathnayake at Counter 2" replaces the three-step strip and the separate "Matches the approved version" note. A changed or withdrawn approval, or one that wasn't needed, still gets its own note.
+- **A delivery is a checklist.** Each line has its checkbox, Product, Batch, Expiry, Units (packs under), Free, Damaged and a Check column: "Checked", "To check" with a **Short?** button, or "Reported · fewer arrived". Short? opens the mismatch report already set to that line and "Fewer arrived"; nothing on the line changes at the counter. The canvas's editable received, batch and expiry fields are not built, because the counter doesn't change what was approved.
+- **Jump to a line.** "Scan a batch label or type a product" moves to the line with that batch number, else the first product whose name contains the text, and says when nothing matches. Receipt lines carry no barcode, so a product barcode does not find its line.
+- **Post sits in a bar that stays in view,** with "4 of 7 lines checked", a progress bar, how many lines are reported, and why Post is off beside the button ("Post receiving unlocks when all 7 lines are checked.", "Waiting for the approver: a line was reported as not matching.", the counter being offline, and so on). The same bar serves a transfer's pick list.
+- **No repeated "Next:" note** for work this counter can finish; it shows only for kinds whose counter screen is still to come.
+- Screenshots: `screenshots/pr-counter-work/`, from the real page on fixture answers (`?page=work&state=ready|stale|offline`, `scripts/capture-work-redesign.mjs`, four of seven lines checked), at 1366 × 768 and 1024 × 640, light and dark, before and after.
+
 ## Not done yet
 
 These items in #205 come in later PRs:

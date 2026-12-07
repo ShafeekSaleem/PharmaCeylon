@@ -79,7 +79,8 @@ describe("the approved lines", () => {
     await open();
     expect(screen.getByText("Box of 96")).toBeTruthy();
     expect(screen.getByText("B-1")).toBeTruthy();
-    expect(screen.queryByRole("textbox")).toBeNull();
+    // The only field is the jump-to-line search: the counter never edits a line.
+    expect(screen.getAllByRole("textbox").map((t) => t.getAttribute("aria-label"))).toEqual(["Find a line"]);
     expect(pos.counterWorkDetail).toHaveBeenCalledWith({ kind: "prepared_receipt", id: id(1) });
   });
 
@@ -265,6 +266,47 @@ describe("posting the receiving", () => {
     expect(await screen.findByText(/Posted\./)).toBeTruthy();
     expect(onReported).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /Post receiving/ })).toBeNull();
+  });
+
+  it("says beside Post why it is off, and counts the lines checked", async () => {
+    await open();
+    const why = () => document.getElementById("post-why")?.textContent;
+    expect(post().getAttribute("aria-describedby")).toBe("post-why");
+    expect(why()).toBe("Post receiving unlocks when all 2 lines are checked.");
+    expect(screen.getByText("0 of 2 lines checked")).toBeTruthy();
+    tick("Panadol 500mg");
+    expect(screen.getByText("1 of 2 lines checked")).toBeTruthy();
+    tick("Amoxil 250mg");
+    expect(why()).toBeUndefined();
+    cleanup();
+    detail = receipt({ mismatches: [{ id: id(72), problem: "fewer_arrived", holding: true, line: { index: 1 }, reported: { name: "S", at: null } }] });
+    await open();
+    expect(why()).toBe("Waiting for the approver: a line was reported as not matching.");
+    expect(screen.getByText("1 reported")).toBeTruthy();
+    expect(screen.getByText(/Reported · fewer arrived/)).toBeTruthy();
+  });
+
+  it("opens the report on a line from its Short? button, with fewer arrived chosen", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Report Amoxil 250mg short" }));
+    const form = screen.getByRole("form", { name: DOESNT_MATCH });
+    expect(within(form).getByRole("radio", { name: "Fewer arrived" }).getAttribute("aria-checked")).toBe("true");
+    expect((within(form).getByRole("combobox") as HTMLSelectElement).value).toBe("1");
+    expect(pos.reportCounterMismatch).not.toHaveBeenCalled();
+  });
+
+  it("jumps to a line by its batch label or product name, and says when nothing matches", async () => {
+    await open();
+    const find = screen.getByRole("textbox", { name: "Find a line" });
+    fireEvent.change(find, { target: { value: "b-2" } });
+    fireEvent.submit(find);
+    expect(document.activeElement?.id).toBe("receipt-check-1");
+    fireEvent.change(find, { target: { value: "panadol" } });
+    fireEvent.submit(find);
+    expect(document.activeElement?.id).toBe("receipt-check-0");
+    fireEvent.change(find, { target: { value: "B-9" } });
+    fireEvent.submit(find);
+    expect(screen.getByRole("status").textContent).toBe("No line on this delivery matches \u201cB-9\u201d.");
   });
 
   it("keeps a tick on a line a corrected version did not change, and drops it on one it did", async () => {

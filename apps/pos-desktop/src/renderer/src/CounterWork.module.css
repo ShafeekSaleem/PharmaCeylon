@@ -573,3 +573,19 @@
     display: none;
   }
 }
+
+.late {
+  color: var(--pos-bad-ink);
+  font-weight: 600;
+}
+
+.trailLine {
+  margin: 0;
+  padding: 0 20px;
+  font-size: 12.5px;
+  color: var(--pos-text-2);
+}
+
+.trailYou {
+  color: var(--pos-text-3);
+}
