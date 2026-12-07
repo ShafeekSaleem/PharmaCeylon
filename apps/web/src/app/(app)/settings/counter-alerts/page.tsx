@@ -129,8 +129,8 @@ export default function CounterAlertsSettingsPage() {
           </h2>
           <p className={css.cardDesc}>
             Staff receive an alert only at branches where they hold that role. Alerts appear in the
-            notification bell; counter alerts are being added there, so some types won&apos;t
-            arrive yet.
+            notification bell. Ones about a counter&apos;s state (offline, sync, permission, stock
+            update, stock cases, incident notes) clear themselves once the problem is fixed.
           </p>
           {view.policy.rules.map((rule) => {
             const { label, hint } = COUNTER_ALERT_LABELS[rule.type];

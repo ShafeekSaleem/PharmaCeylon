@@ -8,18 +8,21 @@ import {
 } from "@pharmaceylon/shared";
 
 /**
- * Counter alert types W9 can emit today. The rest wait for data that doesn't exist yet:
- * TODO(P2 #48 / P5 #51): counter_offline, snapshot_stale and sync_failed need counter telemetry
- * (heartbeat, stock-snapshot age, sync state); permission_expiring needs P3/P5's offline grants;
- * discrepancy_opened and incident_note need P5/P6's discrepancy cases and incident notes;
- * device_lost needs P2's report-lost / revoke flow. Their settings already exist (W7 #81), and
- * `NotificationsService.notifyCounterAlert` delivers any of them once a source calls it.
+ * Counter alert types W9 emits, all of them now. `fallback_changed`, `pin_switched_off` and
+ * `device_lost` are raised where they happen; the rest are conditions the operational
+ * notification scan reads from counter telemetry (`counter-telemetry-alerts.ts`).
  */
 export const EMITTED_COUNTER_ALERT_TYPES: readonly CounterAlertType[] = [
   "fallback_changed",
   "pin_switched_off",
   // W6 #68: Settings → Counters' Report lost (`LostDeviceAlerts`).
   "device_lost",
+  "counter_offline",
+  "permission_expiring",
+  "snapshot_stale",
+  "sync_failed",
+  "discrepancy_opened",
+  "incident_note",
 ];
 
 /** A stored policy that fails to parse is treated as the default rather than silencing alerts. */

@@ -24,6 +24,17 @@ import {
   counterAlertRecipients,
   counterAlertRule,
 } from "./counter-alert-recipients";
+import {
+  counterTelemetryAlerts,
+  type CounterTelemetryAlert,
+  type CounterTelemetryFacts,
+} from "./counter-telemetry-alerts";
+import {
+  journalStatusQuery,
+  journalSyncViews,
+  type JournalStatusRow,
+} from "../terminals/journal/counter-journal-status";
+import { incidentNotesWhere } from "../terminals/support-queue-predicates";
 import { PERMISSION_KEYS } from "../security/permission-catalog";
 import { PermissionsService } from "../security/permissions.service";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
@@ -50,6 +61,15 @@ type Preferences = NotificationPreference;
 
 /** "Fallback ending" (W7 counter alert `fallback_changed`) is raised this long before the end. */
 const FALLBACK_ENDING_NOTICE_MS = 2 * 3_600_000;
+/** Counter alert types raised from telemetry by the operational scan (`counterTelemetryAlerts`). */
+const COUNTER_TELEMETRY_TYPES: readonly CounterAlertType[] = [
+  "counter_offline",
+  "permission_expiring",
+  "snapshot_stale",
+  "sync_failed",
+  "discrepancy_opened",
+  "incident_note",
+];
 
 /** Daily-work categories that notify, and the preference that switches each off. */
 const WORK_NOTIFICATION: Record<
@@ -563,6 +583,10 @@ export class NotificationsService {
           rollout.fallback.endsAt,
         ),
       );
+    if (preferences.systemEnabled)
+      jobs.push(
+        this.counterTelemetryNotifications(user, branchId, branch.name),
+      );
     if (granted.has("inventory.view")) {
       if (preferences.inventoryEnabled)
         jobs.push(this.lowStockNotifications(tenantId, branchId));
@@ -900,30 +924,10 @@ export class NotificationsService {
   ): Promise<DesiredNotification[]> {
     if (new Date(endsAt).getTime() - Date.now() > FALLBACK_ENDING_NOTICE_MS)
       return [];
-    const roleIds = user.branchRoles.flatMap((entry) =>
-      entry.roleId ? [entry.roleId] : [],
-    );
-    const [settings, roles] = await Promise.all([
-      this.prisma.tenantSettings.findUnique({
-        where: { tenantId: user.tenantId },
-        select: { counterAlertPolicy: true },
-      }),
-      this.prisma.role.findMany({
-        where: { tenantId: user.tenantId, id: { in: roleIds } },
-        select: { id: true, key: true },
-      }),
+    const receives = await this.counterAlertTypesFor(user, branchId, [
+      "fallback_changed",
     ]);
-    const recipients = counterAlertRecipients(
-      counterAlertRule(settings?.counterAlertPolicy, "fallback_changed"),
-      user.branchRoles.map((entry) => ({
-        userId: user.userId,
-        branchId: entry.branchId,
-        role: entry.role,
-        roleKey: roles.find((role) => role.id === entry.roleId)?.key ?? null,
-      })),
-      branchId,
-    );
-    if (!recipients.includes(user.userId)) return [];
+    if (!receives.has("fallback_changed")) return [];
     return [
       {
         dedupeKey: `operational:${branchId}:counter-alert:fallback-ending:${endsAt}`,
@@ -940,6 +944,170 @@ export class NotificationsService {
       },
     ];
   }
+
+  /** Which of these counter alert types the tenant's policy sends this user at this branch. */
+  private async counterAlertTypesFor(
+    user: RequestUser,
+    branchId: string,
+    types: readonly CounterAlertType[],
+  ): Promise<Set<CounterAlertType>> {
+    const roleIds = user.branchRoles.flatMap((entry) =>
+      entry.roleId ? [entry.roleId] : [],
+    );
+    const [settings, roles] = await Promise.all([
+      this.prisma.tenantSettings.findUnique({
+        where: { tenantId: user.tenantId },
+        select: { counterAlertPolicy: true },
+      }),
+      this.prisma.role.findMany({
+        where: { tenantId: user.tenantId, id: { in: roleIds } },
+        select: { id: true, key: true },
+      }),
+    ]);
+    const assignments = user.branchRoles.map((entry) => ({
+      userId: user.userId,
+      branchId: entry.branchId,
+      role: entry.role,
+      roleKey: roles.find((role) => role.id === entry.roleId)?.key ?? null,
+    }));
+    return new Set(
+      types.filter((type) =>
+        counterAlertRecipients(
+          counterAlertRule(settings?.counterAlertPolicy, type),
+          assignments,
+          branchId,
+        ).includes(user.userId),
+      ),
+    );
+  }
+
+  /**
+   * W9 #71: counter alerts whose source is telemetry the server holds (check-ins, the offline
+   * journal and its stock cases, the offline counter's permission and snapshot, incident notes),
+   * raised by the same scan as other operational alerts so a cleared condition resolves itself.
+   */
+  private async counterTelemetryNotifications(
+    user: RequestUser,
+    branchId: string,
+    branchName: string,
+  ): Promise<DesiredNotification[]> {
+    const tenantId = user.tenantId;
+    const receives = await this.counterAlertTypesFor(
+      user,
+      branchId,
+      COUNTER_TELEMETRY_TYPES,
+    );
+    if (receives.size === 0) return [];
+
+    const [enrollments, journalRows, nomination, openIncidentNotes] =
+      await Promise.all([
+        this.prisma.terminalEnrollment.findMany({
+          where: {
+            tenantId,
+            branchId,
+            revokedAt: null,
+            terminal: { retiredAt: null },
+          },
+          select: {
+            id: true,
+            terminal: {
+              select: { label: true, counter: { select: { label: true } } },
+            },
+            checkIn: { select: { lastSeenAt: true } },
+            sessions: {
+              where: { tenantId, closedAt: null },
+              select: { id: true },
+              take: 1,
+            },
+          },
+        }),
+        this.prisma.$queryRaw<JournalStatusRow[]>(
+          journalStatusQuery(tenantId, branchId),
+        ),
+        this.prisma.offlineTerminalNomination.findUnique({
+          where: { tenantId_branchId: { tenantId, branchId } },
+          select: { enrollmentId: true },
+        }),
+        receives.has("incident_note")
+          ? this.prisma.offlineSupportRecord.count({
+              where: incidentNotesWhere(tenantId, branchId, "accepted"),
+            })
+          : Promise.resolve(0),
+      ]);
+
+    const counters = enrollments.map((e) => ({
+      enrollmentId: e.id,
+      label: e.terminal.counter?.label ?? e.terminal.label,
+      signedIn: e.sessions.length > 0,
+      lastSeenAt: e.checkIn?.lastSeenAt.getTime() ?? null,
+    }));
+    const nominated = nomination
+      ? counters.find((c) => c.enrollmentId === nomination.enrollmentId)
+      : undefined;
+    let offlineCounter: CounterTelemetryFacts["offlineCounter"] = null;
+    if (nominated) {
+      const [[grant], snapshot] = await Promise.all([
+        this.prisma.$queryRaw<{ expires_at: bigint | number | null }[]>`
+          SELECT max(("grant" -> 'payload' ->> 'expiresAt')::bigint) AS expires_at
+            FROM offline_authority_issuance
+           WHERE tenant_id = ${tenantId}::uuid AND branch_id = ${branchId}::uuid
+             AND enrollment_id = ${nominated.enrollmentId}::uuid`,
+        this.prisma.offlineStockSnapshot.findFirst({
+          where: { tenantId, branchId, enrollmentId: nominated.enrollmentId },
+          orderBy: { version: "desc" },
+          select: { generatedAt: true },
+        }),
+      ]);
+      offlineCounter = {
+        ...nominated,
+        grantExpiresAt:
+          grant?.expires_at === null || grant?.expires_at === undefined
+            ? null
+            : Number(grant.expires_at),
+        snapshotAt: snapshot?.generatedAt.getTime() ?? null,
+      };
+    }
+
+    return counterTelemetryAlerts({
+      branchName,
+      now: Date.now(),
+      counters,
+      journals: journalSyncViews(journalRows).filter((j) => j.current),
+      offlineCounter,
+      openIncidentNotes,
+    })
+      .filter((alert) => receives.has(alert.type))
+      .map((alert) => telemetryNotification(alert, branchId));
+  }
+}
+
+const TELEMETRY_SEVERITY: Record<
+  CounterTelemetryAlert["severity"],
+  NotificationSeverity
+> = {
+  info: NotificationSeverity.info,
+  warning: NotificationSeverity.warning,
+  critical: NotificationSeverity.critical,
+};
+
+function telemetryNotification(
+  alert: CounterTelemetryAlert,
+  branchId: string,
+): DesiredNotification {
+  return {
+    dedupeKey: `operational:${branchId}:counter-alert:${alert.key}`,
+    branchId,
+    category: NotificationCategory.system,
+    severity: TELEMETRY_SEVERITY[alert.severity],
+    title: alert.title,
+    message: alert.message,
+    actionLabel: alert.actionLabel,
+    actionHref: alert.actionHref,
+    entityType: `counter_alert.${alert.type}`,
+    // `Notification.entityId` is a uuid: branch-wide counts point at the branch.
+    entityId: alert.entityId ?? branchId,
+    requiresAction: alert.severity !== "info",
+  };
 }
 
 /** Deep link to the document; its page shows the counter handoff. */

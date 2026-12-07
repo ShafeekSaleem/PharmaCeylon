@@ -129,6 +129,11 @@
   "backgroundWorkers": [],
   "rawSqlReview": [
     {
+      "path": "src/notifications/notifications.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "W9 #71 counter telemetry alerts in the operational scan for the caller's own selected branch: journalStatusQuery(tenantId, branchId) binds the caller's tenant and branch on terminal_enrollment and constrains every subquery to them, and the grant expiry read filters offline_authority_issuance by bound tenant_id, branch_id and an enrollment found under them. Read-only; nothing is written by raw SQL."
+    },
+    {
       "path": "src/terminals/lost-device-alerts.service.ts",
       "mode": "tenant-filtered-locks-and-savepoints",
       "reason": "W6 #68: a savepoint around the device_lost alert inside the caller's revocation transaction, so a failed alert rolls back only itself. No data is read or written by the raw statements."
