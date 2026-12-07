@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { afterEach, describe, expect, it } from "@jest/globals";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { CardAttemptView, LocalShift, ShiftState } from "../../shared/ipc-contract";
 import {
   deviceState,
@@ -104,7 +104,7 @@ describe("opening a shift on Cash & shift", () => {
     );
     fireEvent.change(screen.getByLabelText("Number of 1,000 notes"), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText("Coins, in rupees"), { target: { value: "40" } });
-    expect(screen.getByText("5,040.00")).toBeTruthy();
+    expect(screen.getByText("Rs 5,040.00")).toBeTruthy();
     const open = screen.getByRole("button", { name: /Open my shift/ });
     expect((open as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Your PIN"), { target: { value: "4826" } });
@@ -198,20 +198,27 @@ const summary = {
 describe("this shift on Cash & shift", () => {
   const open = shift({ summary, summaryAt: "2026-11-04T09:02:00.000Z" });
 
-  it("shows the four figures, takings by payment and by hour, and the cash in and out", () => {
+  it("shows the expected cash as a sum, takings by payment and by hour", () => {
     stubPos();
     renderWithKeys(
       <CashShiftPage device={signedIn(ids.ana, "Ana Perera")} shift={state(open)} onShift={() => undefined} />,
     );
     const text = document.body.textContent ?? "";
-    expect(text).toContain("Shift S-0412 · Ana Perera");
-    expect(text).toContain("+29,580.00"); // cash taken, net of change
-    expect(text).toContain("−9,730.00"); // a cash refund and a supplier payout
-    expect(text).toContain("1 refund · 1 supplier payout");
-    expect(text).toContain("24,850.00");
-    expect(text).toContain("RF-0029 · Panadol × 2");
-    expect(text).toContain("Cash refund · RF-0029");
-    expect(text).toContain("Supplier payout · PO-2026-0172");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Close shift S-0412");
+    const sum = screen.getByRole("region", { name: "Expected cash" });
+    const lines = within(sum).getAllByRole("listitem").map((li) => li.textContent);
+    expect(lines).toEqual([
+      expect.stringContaining("Opening count"),
+      expect.stringContaining("+ 29,580.00"), // cash taken, net of change
+      expect.stringContaining("Cash refund · RF-0029"),
+      expect.stringContaining("Supplier payout · PO-2026-0172"),
+    ]);
+    expect(lines[2]).toContain("− 1,180.00");
+    expect(lines[3]).toContain("− 8,550.00");
+    expect(sum.textContent).toContain("Why the drawer should hold Rs 24,850.00");
+    expect(sum.textContent).toContain("Expected in drawerRs 24,850.00");
+    // Cash refunds are lines of the sum, not repeated under takings.
+    expect(screen.getByRole("region", { name: "Takings" }).textContent).not.toContain("RF-0029");
     fireEvent.click(screen.getByRole("button", { name: "By hour" }));
     expect(document.body.textContent).toContain("14:00");
     expect(document.body.textContent).toContain("30,000.00");
@@ -239,13 +246,16 @@ describe("this shift on Cash & shift", () => {
     fireEvent.change(screen.getByLabelText("Number of 5,000 notes"), { target: { value: "4" } });
     fireEvent.change(screen.getByLabelText("Number of 1,000 notes"), { target: { value: "4" } });
     fireEvent.change(screen.getByLabelText("Coins, in rupees"), { target: { value: "650" } });
-    expect(document.body.textContent).toContain("Short");
-    expect(document.body.textContent).toContain("−200.00");
-    fireEvent.change(screen.getByLabelText("Note on the difference"), { target: { value: "Too much change" } });
+    expect(screen.getByRole("status").textContent).toBe("Short byRs 200.00");
+    const handOver = screen.getByRole("button", { name: /Close and hand over/ }) as HTMLButtonElement;
+    // The count is off, so the close waits for a note.
+    expect(handOver.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/What happened/), { target: { value: "Too much change" } });
+    expect(handOver.disabled).toBe(false);
     fireEvent.change(screen.getByLabelText("Who takes over next"), { target: { value: ids.ben } });
     expect(document.body.textContent).toContain("Next: Ben Silva");
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Close shift and hand over/ }));
+      fireEvent.click(handOver);
     });
     expect(pos.closeShift).toHaveBeenCalledWith({
       count: {
@@ -261,7 +271,7 @@ describe("this shift on Cash & shift", () => {
     expect(handedTo).toBe(ids.ben);
   });
 
-  it("End of day closes without handing over", async () => {
+  it("Close for the day closes without handing over, and needs no note when the count matches", async () => {
     stubPos({ closeShift: async () => ({ ok: true, value: state(null, open) }) });
     let handedOver = false;
     renderWithKeys(
@@ -272,9 +282,14 @@ describe("this shift on Cash & shift", () => {
         onHandover={() => (handedOver = true)}
       />,
     );
+    const day = screen.getByRole("button", { name: "Close for the day" }) as HTMLButtonElement;
+    expect(day.disabled).toBe(true);
+    expect(document.body.textContent).toContain("Count the drawer to close.");
     fireEvent.change(screen.getByLabelText("Coins, in rupees"), { target: { value: "24850" } });
+    expect(screen.getByRole("status").textContent).toBe("MatchesRs 0.00");
+    expect(screen.queryByLabelText(/What happened/)).toBeNull();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "End of day" }));
+      fireEvent.click(day);
     });
     expect(handedOver).toBe(false);
   });
@@ -321,6 +336,28 @@ describe("this shift on Cash & shift", () => {
       fireEvent.click(screen.getByRole("button", { name: /Send the close again/ }));
     });
     expect(pos.retryShiftClose).toHaveBeenCalledWith({});
+  });
+
+  it("calls out a shift open longer than a working day, and not a shorter one", () => {
+    stubPos();
+    const view = renderWithKeys(
+      <CashShiftPage
+        device={signedIn(ids.ana, "Ana Perera")}
+        shift={state(shift({ summary, openedAt: new Date(Date.now() - 27 * 3_600_000).toISOString() }))}
+        onShift={() => undefined}
+      />,
+    );
+    expect(document.body.textContent).toContain("Open for 1 day 3 hours.");
+    expect(document.body.textContent).toContain("this count covers more than one day's sales");
+    view.unmount();
+    renderWithKeys(
+      <CashShiftPage
+        device={signedIn(ids.ana, "Ana Perera")}
+        shift={state(shift({ summary, openedAt: new Date(Date.now() - 5 * 3_600_000).toISOString() }))}
+        onShift={() => undefined}
+      />,
+    );
+    expect(document.body.textContent).not.toContain("Open for");
   });
 
   it("prints an X report on the receipt printer and leaves the shift open", async () => {

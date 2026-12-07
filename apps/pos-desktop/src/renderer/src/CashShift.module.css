@@ -2,105 +2,138 @@
 
 .page {
   flex: 1;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
   min-height: 0;
 }
 
-.body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 452px;
-  gap: 14px;
+.page > * {
+  flex: none;
+}
+
+/* The tab's content takes what's left of the window. */
+.page > :last-child {
+  flex: 1 1 auto;
   min-height: 0;
 }
 
-.left {
+/* ---------- header ---------- */
+div.head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.headText {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.headActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.longOpen {
+  align-items: center;
+}
+
+/* The count is the main column; why the drawer should hold what it does sits beside it. */
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+  gap: 12px;
+  min-height: 0;
+}
+
+.side {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
   min-height: 0;
   overflow: auto;
 }
 
-/* ---------- this shift ---------- */
-.shiftCard {
+.side > * {
   flex: none;
 }
 
-.shiftH {
+/* ---------- why the drawer should hold … ---------- */
+.sumList {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px;
+}
+
+.sumRow {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 12px;
-  padding: 16px 18px 14px;
+  padding: 8px 0;
+  border-top: 1px solid var(--pos-line);
 }
 
-.shiftH > span:first-child {
-  width: 42px;
-  height: 42px;
-  font-size: 14px;
+.sumRow > div {
+  flex: 1;
+  min-width: 0;
 }
 
-.shiftH b {
+.sumRow b {
   display: block;
-  font-size: 14.5px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.shiftH small {
+.sumRow small {
   display: block;
   margin-top: 1px;
-  font-size: 12.5px;
+  font-size: 12px;
+  color: var(--pos-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sumAmt {
+  flex: none;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.muted {
   color: var(--pos-text-3);
 }
 
-.right {
-  margin-left: auto;
+.sumTotal {
   display: flex;
-  gap: 8px;
-  align-items: center;
-  flex: none;
-}
-
-div.tiles {
-  margin: 0 18px 18px;
-}
-
-div.main {
-  background: var(--pos-primary-soft);
-  border-color: color-mix(in srgb, var(--pos-primary) 30%, transparent);
-}
-
-div.main b {
-  color: var(--pos-primary-ink);
-}
-
-/* ---------- no shift open ---------- */
-div.empty {
-  flex: none;
-  flex-direction: row;
-  align-items: center;
+  align-items: baseline;
   gap: 12px;
-  padding: 18px;
+  margin: 0 16px;
+  padding: 10px 0 14px;
+  border-top: 1px solid var(--pos-line-strong);
 }
 
-.emptyIcon {
-  width: 42px;
-  height: 42px;
-  border-radius: 11px;
+.sumTotal b {
+  flex: 1;
+  font-weight: 650;
 }
 
-.empty b {
-  display: block;
-  font-size: 14.5px;
+.sumTotal span {
+  font: 700 18px/1.2 var(--pos-font-display);
+  font-variant-numeric: tabular-nums;
 }
 
-.empty small {
-  display: block;
-  margin-top: 2px;
-  font-size: 12.5px;
-  color: var(--pos-text-3);
+.takings {
+  padding-bottom: 6px;
 }
 
 .lastClose {
@@ -270,7 +303,7 @@ div.empty {
 
 .tot3 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr 1.25fr;
   gap: 8px;
   margin: 12px 20px 0;
 }
@@ -299,6 +332,12 @@ div.empty {
   display: block;
   margin-top: 3px;
   font: 700 17px/1.2 var(--pos-font-display);
+}
+
+/* The difference is the figure that matters at a close, so it is the largest. */
+.tot3 > div.diff b {
+  font-size: 24px;
+  line-height: 1.1;
 }
 
 .tot3 > div.short {
@@ -345,6 +384,50 @@ div.empty {
   margin: 8px 20px 10px;
 }
 
+.hint {
+  font-weight: 400;
+  color: var(--pos-text-3);
+}
+
+.closeFoot {
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--pos-line);
+  background: var(--pos-surface);
+}
+
+.closeFoot .tot3 {
+  margin: 0;
+}
+
+.noteField {
+  margin-top: 10px;
+}
+
+.closeWhy {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--pos-text-2);
+}
+
+.closeBtns {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.closeBtns > button {
+  justify-content: center;
+}
+
+button.closeDay {
+  flex: 1 1 160px;
+}
+
+button.closeMain {
+  flex: 2 1 220px;
+}
+
 /* The count's buttons stay at the bottom of the panel, and in view when it scrolls. */
 .count > :last-child {
   position: sticky;
@@ -352,25 +435,7 @@ div.empty {
   margin-top: auto;
 }
 
-/* ---------- header ---------- */
-.seg {
-  margin-left: auto;
-}
-
-/* ---------- takings, and cash in and out ---------- */
-.two {
-  display: grid;
-  grid-template-columns: 1fr 1.15fr;
-  gap: 14px;
-  flex: 1;
-  min-height: 0;
-}
-
-.two > div {
-  padding-bottom: 6px;
-  overflow: auto;
-}
-
+/* ---------- takings ---------- */
 .wait {
   padding: 0 18px 14px;
   font-size: 12.5px;
@@ -481,52 +546,6 @@ div.empty {
   height: 100%;
   border-radius: 4px;
   background: var(--pos-primary);
-}
-
-.log {
-  display: flex;
-  flex-direction: column;
-  padding: 0 18px;
-}
-
-.lgr {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) 100px;
-  gap: 10px;
-  align-items: center;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--pos-line);
-}
-
-.lgr:last-child {
-  border-bottom: 0;
-}
-
-.lgr .qi :global(.pos-ic) {
-  width: 15px;
-  height: 15px;
-}
-
-.lgr b {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lgr small {
-  display: block;
-  font-size: 11.5px;
-  color: var(--pos-text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lgr .a {
-  font-size: 13.5px;
 }
 
 .a.neg {
@@ -649,42 +668,26 @@ span.gateIcon {
 }
 
 /* ---------- smaller windows ---------- */
-@media (max-width: 1280px) {
-  .body {
-    grid-template-columns: minmax(0, 1fr) 400px;
-  }
-  div.tiles {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 1280px) {
-  .two {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* One scrolling column: the shift, then its takings, then the count. Nothing shrinks. */
+/* Narrow windows keep the count in view: the strip says what to do, the header who and when. */
 @media (max-width: 1100px) {
+  .longWhy,
+  .soFar {
+    display: none;
+  }
+}
+
+/* One scrolling column below the counter's smallest window: the count, then the sum. */
+@media (max-width: 1000px) {
   .page {
-    display: flex;
-    flex-direction: column;
     overflow: auto;
   }
-  .page > *,
-  .body > *,
-  .left > *,
-  .two,
-  .two > div {
+  .page > :last-child {
     flex: none;
   }
   .body {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+    grid-template-columns: minmax(0, 1fr);
   }
-  .left,
-  .two > div,
+  .side,
   .count {
     overflow: visible;
   }
@@ -702,6 +705,28 @@ span.gateIcon {
   }
   .tot3 {
     margin-top: 8px;
+  }
+}
+
+/* The counter's smallest window: the hint goes, rows tighten, the totals stay in view. */
+@media (max-height: 700px) {
+  .denRow {
+    height: 31px;
+  }
+  .cntH {
+    padding: 12px 20px 6px;
+  }
+  .cntH p {
+    display: none;
+  }
+  .tot3 > div {
+    padding: 7px 10px;
+  }
+  .tot3 > div.diff b {
+    font-size: 20px;
+  }
+  .closeFoot {
+    padding: 10px 16px 12px;
   }
 }
 
@@ -846,7 +871,7 @@ span.gateIcon {
   align-items: flex-start;
 }
 
-.seg button i {
+.headActions button i {
   font-style: normal;
   margin-left: 4px;
   font-size: 11px;
