@@ -20,6 +20,7 @@ import { KeyHint } from "./KeyHint";
 import { useKeyBinding } from "./keymap";
 import { minor, money } from "./sell-model";
 import ui from "./ui.module.css";
+import { trailLine, waitingAge } from "./counter-work-display";
 import { cx } from "./useAction";
 import {
   HeldWriteOffBody,
@@ -228,10 +229,6 @@ export function when(iso: string, now = new Date()) {
   return dayMonthYear(date);
 }
 
-/** "29 Oct 2026, 10:40" for a step in the trail. */
-const at = (iso: string | null) =>
-  iso ? `${dayMonthYear(new Date(iso))}, ${time(new Date(iso))}` : null;
-
 function describe(item: CounterWorkItem, refund?: RefundAtCounter) {
   const lines = plural(item.lineCount, "line");
   const amount = item.amount ? rs(item.amount) : null;
@@ -290,17 +287,6 @@ const PLAN_KINDS: Record<StockCaseAtCounter["kind"], { title: string; help: stri
   },
 };
 
-function byLine(item: CounterWorkItem) {
-  if (item.kind === "transfer_receive")
-    return item.dispatched
-      ? `Dispatched by ${shortName(item.dispatched.name)}`
-      : null;
-  if (item.kind === "import_stock")
-    return `Staged by ${shortName(item.requested?.name ?? null)}`;
-  if (!item.approved) return "No approval needed";
-  return `${item.kind === "refund" ? "Authorized" : "Approved"} by ${shortName(item.approved.name)}`;
-}
-
 function statePill(item: CounterWorkItem) {
   if (item.kind === "held_adjustment" && item.heldAdjustmentStatus === "awaiting_approval")
     return { label: "Waiting for approval", tone: ui.warn! };
@@ -338,7 +324,8 @@ function QueueCard({
 }) {
   const kind = KINDS[item.kind];
   const pill = statePill(item);
-  const by = byLine(item);
+  const age = waitingAge(item.readyAt, time);
+  // The next action is the title; the document and who it is with come under it (UI1 #205).
   return (
     <button
       type="button"
@@ -351,16 +338,14 @@ function QueueCard({
       </span>
       <span className={styles.cardMain}>
         <span className={styles.cardTop}>
-          <b>{kind.title}</b>
-          <span className={cx(ui.mono, styles.ref)}>{item.reference}</span>
-          <span className={styles.when}>{when(item.readyAt)}</span>
+          <b>{nextAction(item)}</b>
+          <span className={cx(styles.when, age.late && styles.late)}>{age.text}</span>
         </span>
         <span className={styles.desc}>
-          {describe(item, refund)}
+          <span className={ui.mono}>{item.reference}</span> · {describe(item, refund)}
         </span>
         <span className={styles.cardFoot}>
           <span className={cx(ui.pill, pill.tone)}>{pill.label}</span>
-          {by && <span className={styles.by}>{by}</span>}
         </span>
       </span>
     </button>
@@ -409,82 +394,16 @@ export function WorkHeader({
   you: string;
   counterLabel: string | null;
 }) {
-  const kind = KINDS[item.kind];
-  const { approval } = item;
-  const middle =
-    item.kind === "transfer_receive"
-      ? {
-          label: "Dispatched",
-          person: item.dispatched,
-          detail: "from the other branch",
-        }
-      : {
-          label:
-            approval.state === "not_needed"
-              ? "Approval"
-              : `Approved${approval.approvedVersion ? ` · v${approval.approvedVersion}` : ""}`,
-          person: item.approved,
-          detail: "on the web",
-        };
-  const middleTone =
-    approval.state === "revoked"
-      ? styles.badStep
-      : approval.state === "changed"
-        ? styles.warnStep
-        : styles.done;
   return (
     <>
-      <ol className={styles.trail} aria-label="Who asked, who approved and who is doing it">
-        <li className={cx(styles.step, styles.done)}>
-          <span className={styles.dot}>
-            <Icon name="check" />
-          </span>
-          <div>
-            <div className={styles.stepLabel}>
-              {item.kind === "import_stock" ? "Staged" : "Requested"}
-            </div>
-            <b>{item.requested?.name ?? "—"}</b>
-            <small>{at(item.requested?.at ?? null) ?? " "}</small>
-          </div>
-        </li>
-        <li className={cx(styles.step, middleTone)}>
-          <span className={styles.dot}>
-            <Icon
-              name={
-                approval.state === "revoked"
-                  ? "x"
-                  : approval.state === "changed"
-                    ? "alert-triangle"
-                    : "check"
-              }
-            />
-          </span>
-          <div>
-            <div className={styles.stepLabel}>{middle.label}</div>
-            <b>
-              {middle.person?.name ??
-                (approval.state === "not_needed" ? "Not needed" : "—")}
-            </b>
-            <small>
-              {middle.person?.at
-                ? `${middle.detail} · ${at(middle.person.at)}`
-                : " "}
-            </small>
-          </div>
-        </li>
-        <li className={cx(styles.step, styles.now)}>
-          <span className={styles.dot}>
-            <Icon name={kind.icon} />
-          </span>
-          <div>
-            <div className={styles.stepLabel}>{kind.doing}</div>
-            <b>You · {you}</b>
-            <small>
-              {counterLabel ? `${counterLabel} · ` : ""}at the counter · now
-            </small>
-          </div>
-        </li>
-      </ol>
+      <p className={styles.trailLine} aria-label="Who asked and who approved">
+        {trailLine(item)}
+        <span className={styles.trailYou}>
+          {" "}
+          · you, {you}
+          {counterLabel ? ` at ${counterLabel}` : ""}
+        </span>
+      </p>
       <ApprovalNote item={item} />
     </>
   );
@@ -492,13 +411,8 @@ export function WorkHeader({
 
 function ApprovalNote({ item }: { item: CounterWorkItem }) {
   const { approval } = item;
-  if (approval.state === "matches")
-    return (
-      <p className={styles.trailNote} role="status">
-        <Icon name="shield-check" />
-        Matches the approved version — nothing has changed since approval.
-      </p>
-    );
+  // "Unchanged since approval" is said on the trail line; only a problem gets its own note.
+  if (approval.state === "matches") return null;
   if (approval.state === "not_needed")
     return (
       <p className={cx(styles.trailNote, styles.waived)} role="status">
@@ -598,7 +512,7 @@ function Detail({
           <Icon name={kind.icon} />
         </span>
         <div className={styles.dhMain}>
-          <div className={ui.eyebrow}>{kind.title}</div>
+          <div className={ui.eyebrow}>{nextAction(item)}</div>
           <h2>{title}</h2>
           <div className={styles.meta}>
             {item.kind === "refund" && item.subject && (
@@ -655,17 +569,17 @@ function Detail({
         />
       ) : (
         <>
-          <div className={styles.content}>
-            <div className={cx(ui.note, styles.waiting)} role="note">
-              <Icon name="clock" />
-              <div>
-                <b>Next: {nextAction(item)}</b>
-                {POSTS_AT_COUNTER.has(item.kind)
-                  ? `${kind.title} ${item.reference} is approved and waiting here. Check each line below, then post it.`
-                  : `${kind.title} ${item.reference} is approved and waiting here. The screen for ${kind.doing.toLowerCase()} it at the counter comes next; until then nothing moves from this page.`}
+          {!POSTS_AT_COUNTER.has(item.kind) && (
+            <div className={styles.content}>
+              <div className={cx(ui.note, styles.waiting)} role="note">
+                <Icon name="clock" />
+                <div>
+                  <b>Next: {nextAction(item)}</b>
+                  {`${kind.title} ${item.reference} is approved and waiting here. The screen for ${kind.doing.toLowerCase()} it at the counter comes next; until then nothing moves from this page.`}
+                </div>
               </div>
             </div>
-          </div>
+          )}
           {DOCUMENT_KINDS.has(item.kind) && (
             <CounterDocumentPane
               item={item}
@@ -684,97 +598,75 @@ function Detail({
         </p>
       )}
 
-      <div className={ui.dfoot}>
-        <span className={styles.footText}>
-          {item.kind === "refund" ? (
-            <>
-              <b>{item.amount ? rs(item.amount) : "—"}</b>
-              {refund?.refundMethod
-                ? `back to ${refund.refundMethod}`
-                : "back the way the sale was paid"}
-            </>
-          ) : item.kind === "stock_case" ? (
-            <>
-              <b>{stockCase ? PLAN_KINDS[stockCase.kind].title : "Settle the sale"}</b>
-              {needsCounts && !countsComplete ? "Enter a count for every batch" : "as approved on the web"}
-            </>
-          ) : item.kind === "supplier_cash_payout" ? (
-            <>
-              <b>{item.amount ? rs(item.amount) : "—"}</b> out of the drawer once you pay it out
-            </>
-          ) : POSTS_AT_COUNTER.has(item.kind) ? (
-            <>
-              <b>
-                {item.kind === "transfer_ship"
-                  ? "Dispatch below"
-                  : item.kind === "transfer_receive"
-                    ? "Count what arrived below"
-                    : item.kind === "stocktake"
-                      ? "Post the count below"
-                      : item.kind === "supplier_return"
-                        ? "Pack and hand it over below"
-                      : item.kind === "import_stock"
-                        ? "Post the opening stock below"
-                        : "Post receiving below"}
-              </b>
-              Stock only moves when you{" "}
-              {item.kind === "transfer_ship"
-                ? "dispatch"
-                : item.kind === "transfer_receive"
-                  ? "receive"
-                  : item.kind === "supplier_return"
-                    ? "hand over"
-                    : "post"}{" "}
-              it.
-            </>
-          ) : (
-            <>
-              <b>Nothing to do here yet</b>
-              Stock only moves when its screen posts it.
-            </>
+      {/* Work posted at the counter has its own actions under its lines; the rest end here. */}
+      {!POSTS_AT_COUNTER.has(item.kind) && (
+        <div className={ui.dfoot}>
+          <span className={styles.footText}>
+            {item.kind === "refund" ? (
+              <>
+                <b>{item.amount ? rs(item.amount) : "—"}</b>
+                {refund?.refundMethod
+                  ? `back to ${refund.refundMethod}`
+                  : "back the way the sale was paid"}
+              </>
+            ) : item.kind === "stock_case" ? (
+              <>
+                <b>{stockCase ? PLAN_KINDS[stockCase.kind].title : "Settle the sale"}</b>
+                {needsCounts && !countsComplete ? "Enter a count for every batch" : "as approved on the web"}
+              </>
+            ) : item.kind === "supplier_cash_payout" ? (
+              <>
+                <b>{item.amount ? rs(item.amount) : "—"}</b> out of the drawer once you pay it out
+              </>
+            ) : (
+              <>
+                <b>Nothing to do here yet</b>
+                Stock only moves when its screen posts it.
+              </>
+            )}
+          </span>
+          <span className={ui.grow} />
+          {item.kind === "supplier_cash_payout" && onOpenSupplierPayout && (
+            <button
+              type="button"
+              className={cx(ui.btn, ui.primary, ui.lg)}
+              disabled={busy || !ready || !online}
+              onClick={() => onOpenSupplierPayout(item.id)}
+            >
+              <Icon name="wallet" />
+              Open on Cash &amp; shift
+            </button>
           )}
-        </span>
-        <span className={ui.grow} />
-        {item.kind === "supplier_cash_payout" && onOpenSupplierPayout && (
-          <button
-            type="button"
-            className={cx(ui.btn, ui.primary, ui.lg)}
-            disabled={busy || !ready || !online}
-            onClick={() => onOpenSupplierPayout(item.id)}
-          >
-            <Icon name="wallet" />
-            Open on Cash &amp; shift
-          </button>
-        )}
-        {item.kind === "refund" && (
-          <button
-            type="button"
-            className={cx(ui.btn, ui.primary, ui.lg)}
-            disabled={busy || !ready || !refund || !canRefund || !online}
-            onClick={() => onRefund(item.id)}
-          >
-            <Icon name="rotate-ccw" />
-            Refund now
-            <KeyHint keys="F12" onPrimary spaced />
-          </button>
-        )}
-        {item.kind === "stock_case" && (
-          <button
-            type="button"
-            className={cx(ui.btn, ui.primary, ui.lg)}
-            disabled={busy || !ready || !stockCase || !canRefund || !countsComplete || !online}
-            onClick={() =>
-              onResolve(
-                item.id,
-                needsCounts ? countList.map((c) => ({ batchId: c.batchId, countedQty: Number(c.raw.trim()) })) : [],
-              )
-            }
-          >
-            <Icon name="check" />
-            Settle stock
-          </button>
-        )}
-      </div>
+          {item.kind === "refund" && (
+            <button
+              type="button"
+              className={cx(ui.btn, ui.primary, ui.lg)}
+              disabled={busy || !ready || !refund || !canRefund || !online}
+              onClick={() => onRefund(item.id)}
+            >
+              <Icon name="rotate-ccw" />
+              Refund now
+              <KeyHint keys="F12" onPrimary spaced />
+            </button>
+          )}
+          {item.kind === "stock_case" && (
+            <button
+              type="button"
+              className={cx(ui.btn, ui.primary, ui.lg)}
+              disabled={busy || !ready || !stockCase || !canRefund || !countsComplete || !online}
+              onClick={() =>
+                onResolve(
+                  item.id,
+                  needsCounts ? countList.map((c) => ({ batchId: c.batchId, countedQty: Number(c.raw.trim()) })) : [],
+                )
+              }
+            >
+              <Icon name="check" />
+              Settle stock
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

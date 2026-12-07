@@ -52,16 +52,30 @@ function expiry(day: string | null) {
   return day ? day.slice(0, 7) : "—";
 }
 
+/**
+ * The delivery as a checklist (UI1 #205): each line with its batch, expiry and quantities, and
+ * where it stands. A line is ticked as it is checked, or reported short from its own row, which
+ * opens the report on that line. The counter never edits a line (decision 1).
+ */
 function ReceiptLines({
   lines,
   ticked,
   onToggle,
   disabled,
+  reportOf,
+  onShort,
+  jumped,
 }: {
   lines: ReadonlyArray<CounterWorkReceiptLine>;
   ticked: (line: CounterWorkReceiptLine) => boolean;
   onToggle: (line: CounterWorkReceiptLine) => void;
   disabled: boolean;
+  /** The open report on this line, if one was sent. */
+  reportOf: (line: CounterWorkReceiptLine) => CounterMismatchReport | undefined;
+  /** Report the line short; null when reporting is off (offline, or not approved). */
+  onShort: ((line: CounterWorkReceiptLine) => void) | null;
+  /** The line the scan or search jumped to. */
+  jumped: number | null;
 }) {
   return (
     <table className={styles.lines}>
@@ -71,36 +85,67 @@ function ReceiptLines({
           <th>Product</th>
           <th>Batch</th>
           <th>Expiry</th>
-          <th className={styles.num}>Packs</th>
           <th className={styles.num}>Units</th>
           <th className={styles.num}>Free</th>
           <th className={styles.num}>Damaged</th>
+          <th>Check</th>
         </tr>
       </thead>
       <tbody>
-        {lines.map((l) => (
-          <tr key={l.index}>
-            <td>
-              <input
-                type="checkbox"
-                aria-label={`Checked: ${l.productName}`}
-                checked={ticked(l)}
-                disabled={disabled}
-                onChange={() => onToggle(l)}
-              />
-            </td>
-            <td>
-              {l.productName}
-              {l.packLabel && <small>{l.packLabel}</small>}
-            </td>
-            <td>{l.batchNo ?? "—"}</td>
-            <td>{expiry(l.expiryDate)}</td>
-            <td className={styles.num}>{l.packs ?? "—"}</td>
-            <td className={styles.num}>{l.receivedQty}</td>
-            <td className={styles.num}>{l.freeQty || "—"}</td>
-            <td className={styles.num}>{l.damagedQty || "—"}</td>
-          </tr>
-        ))}
+        {lines.map((l) => {
+          const report = reportOf(l);
+          const done = ticked(l);
+          return (
+            <tr key={l.index} className={cx(jumped === l.index && styles.jumped, done && styles.rowDone)}>
+              <td>
+                <input
+                  id={`receipt-check-${l.index}`}
+                  type="checkbox"
+                  aria-label={`Checked: ${l.productName}`}
+                  checked={done}
+                  disabled={disabled}
+                  onChange={() => onToggle(l)}
+                />
+              </td>
+              <td>
+                {l.productName}
+                {l.packLabel && <small>{l.packLabel}</small>}
+              </td>
+              <td className={cx(ui.mono, styles.mono)}>{l.batchNo ?? "—"}</td>
+              <td className={styles.date}>{expiry(l.expiryDate)}</td>
+              <td className={styles.num}>
+                {l.receivedQty}
+                {l.packs !== null && <small>{l.packs} {l.packs === 1 ? "pack" : "packs"}</small>}
+              </td>
+              <td className={styles.num}>{l.freeQty || "—"}</td>
+              <td className={styles.num}>{l.damagedQty || "—"}</td>
+              <td className={styles.state}>
+                {report ? (
+                  <span className={cx(ui.pill, ui.warn)}>
+                    Reported · {COUNTER_MISMATCH_PROBLEM_LABEL[report.problem].toLowerCase()}
+                  </span>
+                ) : done ? (
+                  <span className={cx(ui.pill, ui.ok)}>Checked</span>
+                ) : (
+                  <>
+                    <span className={styles.toCheck}>To check</span>
+                    {onShort && (
+                      <button
+                        type="button"
+                        className={cx(ui.btn, ui.ghost, ui.sm)}
+                        disabled={disabled}
+                        aria-label={`Report ${l.productName} short`}
+                        onClick={() => onShort(l)}
+                      >
+                        Short?
+                      </button>
+                    )}
+                  </>
+                )}
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -249,6 +294,11 @@ export function CounterDocumentPane({
   const [notice, setNotice] = useState<string | null>(null);
   // A transfer in: what arrived per line, kept against the line as it was shown.
   const [counts, setCounts] = useState<ReceiveCounts>({});
+  // Scan or type to jump to a delivery line (UI1 #205).
+  const [find, setFind] = useState("");
+  const [jumped, setJumped] = useState<number | null>(null);
+  const [findMiss, setFindMiss] = useState<string | null>(null);
+  const sheetRef = useRef<HTMLFormElement>(null);
 
   const load = useCallback(() => {
     const mine = ++readId.current;
@@ -280,6 +330,9 @@ export function CounterDocumentPane({
     setPosted(null);
     setNotice(null);
     setCounts({});
+    setFind("");
+    setJumped(null);
+    setFindMiss(null);
     keyRef.current = null;
     load();
   }, [load, item.approval.evidenceId, item.approval.currentVersion]);
@@ -400,6 +453,52 @@ export function CounterDocumentPane({
     approvalReady &&
     !holding;
   const actionLabel = shipLines ? "Dispatch" : "Post receiving";
+  // Why the one action is off, said beside it.
+  const postWhy = !tickLines
+    ? null
+    : !canPost
+      ? "Confirm the action waiting at this counter first."
+      : tickLines.length === 0
+        ? shipLines
+          ? "This transfer has no lines to dispatch."
+          : "This delivery has no lines to post."
+        : holding
+          ? "Waiting for the approver: a line was reported as not matching."
+          : !approvalReady
+            ? "Waiting for it to be approved again on the web."
+            : !allTicked
+              ? `${actionLabel} unlocks when all ${tickLines.length} lines are ${shipLines ? "picked" : "checked"}.`
+              : !online
+                ? `${actionLabel} needs the server. This counter is offline.`
+                : null;
+  const reportOf = (l: CounterWorkReceiptLine) =>
+    detail.mismatches.find((m) => m.line != null && "index" in m.line && m.line.index === l.index);
+  const reported = receiptLines ? receiptLines.filter((l) => reportOf(l)).length : 0;
+  const reportShort = (l: CounterWorkReceiptLine) => {
+    keyRef.current = null;
+    setSent(null);
+    setForm({ ...emptyMismatchForm, problem: "fewer_arrived", lineKey: String(l.index) });
+    setOpen(true);
+    window.setTimeout(() => sheetRef.current?.scrollIntoView({ block: "nearest" }), 0);
+  };
+  const jump = (term: string) => {
+    const t = term.trim().toLowerCase();
+    if (!t || !receiptLines) return;
+    const hit =
+      receiptLines.find((l) => (l.batchNo ?? "").toLowerCase() === t) ??
+      receiptLines.find((l) => l.productName.toLowerCase().includes(t));
+    if (!hit) {
+      setJumped(null);
+      setFindMiss(`No line on this delivery matches \u201c${term.trim()}\u201d.`);
+      return;
+    }
+    setFindMiss(null);
+    setJumped(hit.index);
+    setFind("");
+    const box = document.getElementById(`receipt-check-${hit.index}`);
+    box?.focus();
+    box?.scrollIntoView?.({ block: "nearest" });
+  };
   const busyLabel = shipLines ? "Dispatching…" : "Posting…";
 
   const post = async () => {
@@ -558,12 +657,40 @@ export function CounterDocumentPane({
           }}
         />
       ) : receiptLines ? (
-        <ReceiptLines
-          lines={receiptLines}
-          ticked={(l) => isTicked(`${detail.id}:${l.index}`, lineFingerprint(l))}
-          onToggle={(l) => toggle(`${detail.id}:${l.index}`, lineFingerprint(l))}
-          disabled={posting || posted !== null}
-        />
+        <>
+          <form
+            className={styles.jump}
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              jump(find);
+            }}
+          >
+            <Icon name="barcode-scan" />
+            <input
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+              placeholder="Scan a batch label or type a product to jump to its line"
+              aria-label="Find a line"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </form>
+          {findMiss && (
+            <small className={styles.hint} role="status">
+              {findMiss}
+            </small>
+          )}
+          <ReceiptLines
+            lines={receiptLines}
+            ticked={(l) => isTicked(`${detail.id}:${l.index}`, lineFingerprint(l))}
+            onToggle={(l) => toggle(`${detail.id}:${l.index}`, lineFingerprint(l))}
+            disabled={posting || posted !== null}
+            reportOf={reportOf}
+            onShort={canReport ? reportShort : null}
+            jumped={jumped}
+          />
+        </>
       ) : null}
       {shipLines && (
         <div className={cx(ui.note, styles.waiting)} role="note">
@@ -590,7 +717,6 @@ export function CounterDocumentPane({
               {damaged > 0 ? `, ${damaged} damaged go to quarantine` : ""}
             </b>
             The counter confirms the delivery as approved; it never changes a quantity, batch or price.
-            {allTicked ? "" : ` Tick every line as you check it (${ticks} of ${receiptLines.length}).`}
           </div>
         </div>
       )}
@@ -651,17 +777,30 @@ export function CounterDocumentPane({
         </div>
       )}
       {tickLines && !posted && (
-        <div className={styles.actions}>
-          {!canPost && <small className={styles.hint}>Confirm the action waiting at this counter first.</small>}
-          {canPost && tickLines.length === 0 && (
-            <small className={styles.hint}>
-              {shipLines ? "This transfer has no lines to dispatch." : "This delivery has no lines to post."}
+        <div className={cx(styles.actions, styles.postBar)}>
+          {tickLines.length > 0 && (
+            <div className={styles.progress}>
+              <span>
+                <b>
+                  {ticks} of {tickLines.length} lines {shipLines ? "picked" : "checked"}
+                </b>
+                {reported > 0 && <span className={styles.reportedCount}>{reported} reported</span>}
+              </span>
+              <span className={styles.track} aria-hidden="true">
+                <i style={{ width: `${Math.round((ticks / tickLines.length) * 100)}%` }} />
+              </span>
+            </div>
+          )}
+          {postWhy && (
+            <small id="post-why" className={styles.postWhy}>
+              {postWhy}
             </small>
           )}
           <button
             type="button"
             className={cx(ui.btn, ui.primary)}
             disabled={!canPostNow}
+            aria-describedby={postWhy ? "post-why" : undefined}
             onClick={() => void post()}
           >
             <Icon name={shipLines ? "truck" : "check-circle"} />
@@ -718,6 +857,7 @@ export function CounterDocumentPane({
 
       {kind && open && (
         <form
+          ref={sheetRef}
           className={styles.sheet}
           aria-label={mismatchButtonLabel(kind)}
           onSubmit={(e) => {

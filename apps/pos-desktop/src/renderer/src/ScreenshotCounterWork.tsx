@@ -143,6 +143,70 @@ const refundDetail: RefundAtCounter = {
   approvalEvidenceId: id(90),
 };
 
+const receiptLine = (
+  index: number,
+  productName: string,
+  packLabel: string,
+  batchNo: string,
+  expiryDate: string,
+  receivedQty: number,
+  extra: { freeQty?: number; damagedQty?: number; packs?: number } = {},
+) => ({
+  index,
+  productId: id(300 + index),
+  productName,
+  packLabel,
+  unitsPerPack: 1,
+  batchId: id(400 + index),
+  batchNo,
+  expiryDate,
+  packs: extra.packs ?? null,
+  receivedQty,
+  freeQty: extra.freeQty ?? 0,
+  damagedQty: extra.damagedQty ?? 0,
+  damagedReason: null,
+  unitsToStock: receivedQty + (extra.freeQty ?? 0),
+  packCost: null,
+  unitCost: null,
+});
+
+/** The held delivery's lines and the approver's note (UI1 #205 receiving checklist). */
+function deliveryDetail(state: WorkShotState) {
+  const item = items(state).find((i) => i.kind === "held_delivery")!;
+  return {
+    kind: "held_delivery" as const,
+    id: item.id,
+    reference: item.reference,
+    subject: item.subject,
+    approval: item.approval,
+    task: item.task!,
+    requested: item.requested,
+    approved: item.approved,
+    dispatched: null,
+    notes: [
+      {
+        label: "Approver's note",
+        text: "Cold-chain items go straight into the fridge. KLORAXIN may come short: report it, I'll chase Hemas.",
+        by: "Dilini Fernando",
+        at: "2026-10-29T05:10:00.000Z",
+      },
+    ],
+    mismatches: [],
+    supplierDeliveryNote: "DN-55120",
+    amount: item.amount,
+    held: { reasons: [], detail: null, acceptOverDelivery: false, acceptPriceVariance: false, corrected: false },
+    lines: [
+      receiptLine(0, "HILIN 150", "Box of 100 capsules", "HL-2291", "2028-09-30", 400, { packs: 4 }),
+      receiptLine(1, "KLORAXIN 250mg", "Pack of 50 tablets", "KX-7781", "2027-12-31", 500, { packs: 10 }),
+      receiptLine(2, "ACTRAPID 1ML", "Vial · keep at 2–8 °C", "AC-0921", "2027-06-30", 20),
+      receiptLine(3, "ABZ 400MG", "Strip of 10", "ABZ-1102", "2028-02-29", 300, { packs: 30, freeQty: 20 }),
+      receiptLine(4, "CLINGEN 150", "Box of 100 capsules", "CG-5530", "2028-04-30", 500, { packs: 5 }),
+      receiptLine(5, "E-200 NATURAL", "Bottle of 30", "EN-3310", "2027-11-30", 24, { damagedQty: 1 }),
+      receiptLine(6, "MINOXIN", "Solution 60 ml", "MX-0410", "2028-01-31", 12),
+    ],
+  };
+}
+
 /** A `window.pos` that answers only what Counter work asks for. */
 export function installCounterWorkFixture(state: WorkShotState) {
   const list = items(state);
@@ -151,6 +215,7 @@ export function installCounterWorkFixture(state: WorkShotState) {
     counterWork: () => ok(list),
     refundsReady: () => ok([refundDetail]),
     stockCasesReady: () => ok([]),
+    counterWorkDetail: () => ok(deliveryDetail(state)),
     pendingCommands: () => Promise.resolve([]),
   };
   Object.defineProperty(window, "pos", {
