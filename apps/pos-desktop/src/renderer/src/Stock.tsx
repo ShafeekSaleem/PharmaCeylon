@@ -1047,13 +1047,13 @@ export function Stock({
                 </button>
                 <button
                   type="button"
-                  className={cx(ui.btn, ui.primary, ui.lg)}
+                  className={cx(ui.btn, ui.outline, ui.lg, s.writeOff)}
                   disabled={!canWriteOff}
                   onClick={() => openDialog("write-off", selected)}
                 >
                   <Icon name="trash" />
                   Write off
-                  <KeyHint keys="Ctrl+Enter" onPrimary />
+                  <KeyHint keys="Ctrl+Enter" />
                 </button>
               </div>
             </>

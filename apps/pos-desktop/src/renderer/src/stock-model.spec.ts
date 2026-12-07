@@ -8,6 +8,7 @@ import {
   packText,
   rowNote,
   sellFirstBatch,
+  unitWord,
   writeOffCheck,
 } from "./stock-model";
 
@@ -104,6 +105,17 @@ describe("wording", () => {
     expect(expiryWhen(92)).toBe("In 3 months");
     expect(expiryWhen(-92)).toBe("Expired 3 months ago");
     expect(expiryWhen(0)).toBe("Expires today");
+  });
+
+  it("writes units in lower case and plural, whatever case the catalogue used", () => {
+    expect(unitWord("BOTTLE", 3)).toBe("bottles");
+    expect(unitWord("BOTTLE", 1)).toBe("bottle");
+    expect(unitWord("tab", 4)).toBe("tabs");
+    expect(unitWord("TABS", 4)).toBe("tabs");
+    expect(unitWord("BOX", 2)).toBe("boxes");
+    expect(unitWord("mL", 5)).toBe("mL");
+    expect(unitWord("IU", 5)).toBe("IU");
+    expect(unitWord(null, 2)).toBe("units");
   });
 
   it("writes the pack as the mockup does", () => {

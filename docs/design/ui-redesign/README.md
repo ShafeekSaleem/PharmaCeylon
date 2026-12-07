@@ -280,6 +280,12 @@ The counter's Counter work page, built to the redesign canvas's "POS Counter wor
 - **No repeated "Next:" note** for work this counter can finish; it shows only for kinds whose counter screen is still to come.
 - Screenshots: `screenshots/pr-counter-work/`, from the real page on fixture answers (`?page=work&state=ready|stale|offline`, `scripts/capture-work-redesign.mjs`, four of seven lines checked), at 1366 × 768 and 1024 × 640, light and dark, before and after.
 
+## Desktop: Stock (restyle only)
+
+- **Units read as words.** The catalogue often writes units in capitals ("BOTTLE"), which the page pluralised as "BOTTLEs". `unitWord` now lowers an all-capitals word and pluralises plain words ("3 bottles", "2 boxes"), while measures such as mL and IU keep their case and take no plural.
+- **Write off is not the main button.** The footer's Write off is an outline button in the warning colour instead of the filled primary; Ctrl + Enter still opens it. The confirm button inside the write-off sheet is unchanged.
+- Screenshots: `screenshots/pr-stock/`, from the real page on fixture answers (`?page=stock`, `scripts/capture-stock.mjs`), at 1366 × 768 and 1024 × 640, light and dark, before and after.
+
 ## Not done yet
 
 These items in #205 come in later PRs:

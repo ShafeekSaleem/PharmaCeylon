@@ -102,9 +102,19 @@ export function expiryWhen(daysToExpiry: number) {
 }
 
 /** "tabs" for "tab", "bottles" for "bottle"; "units" when the product names none. */
+/** Measures written in capitals on purpose; they keep their case and take no plural. */
+const MEASURES = new Set(["IU", "ML", "MG", "MCG", "G", "KG", "L", "CM", "M"]);
+
+/**
+ * "bottle" / "bottles" for a count. Units arrive as the catalogue wrote them, often in capitals
+ * ("BOTTLE"), so an all-capitals word is lowered first: "3 bottles", never "3 BOTTLEs".
+ */
 export function unitWord(unit: string | null, count = 2) {
-  const word = unit?.trim() || "unit";
-  return count === 1 || word.endsWith("s") ? word : `${word}s`;
+  const raw = unit?.trim() || "unit";
+  const word = /^[A-Z]+$/.test(raw) && !MEASURES.has(raw) ? raw.toLowerCase() : raw;
+  // Only a plain lower-case word takes a plural: "mL" and "IU" stay as written.
+  if (count === 1 || !/^[a-z]+$/.test(word) || word.endsWith("s")) return word;
+  return /(x|ch|sh)$/i.test(word) ? `${word}es` : `${word}s`;
 }
 
 export function productName(p: { name: string; strength: string | null }) {
