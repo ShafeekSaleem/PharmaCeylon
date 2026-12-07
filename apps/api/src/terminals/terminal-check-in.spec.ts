@@ -155,6 +155,36 @@ describe("TerminalEnrollmentService.listCounters (W6 #68 Phase B)", () => {
     });
   });
 
+  it("passes on the unsent offline sales from its newest health report (W9 #71)", async () => {
+    const s = setup({
+      checkIn: {
+        lastSeenAt: new Date(9_000),
+        appVersion: "1.5.0",
+        health: { unsyncedSales: { count: 3, totalMinor: 125_000 } },
+        healthReportedAt: new Date(8_000),
+      },
+    });
+    const [counter] = await s.service.listCounters(user, branchId);
+    expect(counter!.terminal!.unsyncedSales).toEqual({
+      count: 3,
+      totalMinor: 125_000,
+      reportedAt: 8_000,
+    });
+  });
+
+  it("has no unsent-sales figure from a desktop that doesn't report one", async () => {
+    const s = setup({
+      checkIn: {
+        lastSeenAt: new Date(9_000),
+        appVersion: "1.4.2",
+        health: { undeliveredSupportRecords: 0 },
+        healthReportedAt: new Date(8_000),
+      },
+    });
+    const [counter] = await s.service.listCounters(user, branchId);
+    expect(counter!.terminal!.unsyncedSales).toBeNull();
+  });
+
   it("says null, not a guess, when the computer has never checked in", async () => {
     const s = setup();
     const [counter] = await s.service.listCounters(user, branchId);

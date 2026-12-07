@@ -78,6 +78,7 @@ import {
   cardAttemptCounts,
   refusedSupportRecords,
   undeliveredSupportRecords,
+  unsyncedOfflineSales,
 } from "./terminal/offline-journal";
 import {
   OfflineSaleService,
@@ -459,6 +460,7 @@ async function terminalHealth(enrollmentId: string): Promise<TerminalHealthRepor
     backupFailures: backups?.failures ?? 0,
     undeliveredSupportRecords: undeliveredSupportRecords(store.db, enrollmentId),
     unresolvedCardPayments: cardAttemptCounts(store.db, enrollmentId).unresolved,
+    unsyncedSales: unsyncedOfflineSales(store.db, enrollmentId),
   };
 }
 

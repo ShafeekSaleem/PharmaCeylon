@@ -109,6 +109,26 @@ export function undeliveredSupportRecords(db: PosDatabase, enrollmentId: string)
   ).n;
 }
 
+/**
+ * W9 #71: offline sales recorded here whose journal entry the server hasn't accepted yet, and
+ * their receipt total, for the back office's counter status. Information only: the server can't
+ * see these sales until they upload, so the counter reports them with its check-in.
+ */
+export function unsyncedOfflineSales(
+  db: PosDatabase,
+  enrollmentId: string,
+): { count: number; totalMinor: number } {
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(json_extract(r.receipt_json, '$.totalMinor')), 0) AS total
+       FROM offline_sale_receipt r
+       JOIN offline_journal_command c ON c.command_id = r.command_id AND c.enrollment_id = r.enrollment_id
+       WHERE r.enrollment_id = ? AND c.sync_status <> 'synced'`,
+    )
+    .get(enrollmentId) as { n: number; total: number };
+  return { count: row.n, totalMinor: Math.round(row.total) };
+}
+
 /** Support records the server refused for good: it already holds other content under their ID. */
 export function refusedSupportRecords(db: PosDatabase, enrollmentId: string): number {
   return (

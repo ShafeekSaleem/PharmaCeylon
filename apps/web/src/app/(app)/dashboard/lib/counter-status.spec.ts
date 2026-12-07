@@ -1,6 +1,6 @@
 import type { CounterJournalSyncView, TerminalCounterView } from "@pharmaceylon/shared";
 import type { ShiftCashRow } from "../../reports/lib/types";
-import { counterHealth, counterStatusRows, shiftVariances } from "./counter-status";
+import { counterHealth, counterStatusRows, shiftVariances, unsyncedSalesTotal } from "./counter-status";
 
 const NOW = Date.parse("2026-12-07T06:00:00Z");
 const MIN = 60_000;
@@ -90,6 +90,26 @@ describe("counterStatusRows", () => {
     expect(rows).toEqual([
       expect.objectContaining({ registerId: "r1", health: "online", lastSyncAt: NOW - MIN, openStockCases: 2 }),
     ]);
+  });
+});
+
+describe("unsyncedSalesTotal (W9 #71)", () => {
+  it("adds up what each counter reported, as of the oldest report, and skips zero", () => {
+    const rows = counterStatusRows(
+      [
+        counter({ unsyncedSales: { count: 2, totalMinor: 1_000, reportedAt: NOW - 5 * MIN } }),
+        { ...counter({ enrollmentId: "e2", unsyncedSales: { count: 1, totalMinor: 500, reportedAt: NOW - MIN } }), registerId: "r2" },
+        { ...counter({ enrollmentId: "e3", unsyncedSales: { count: 0, totalMinor: 0, reportedAt: NOW } }), registerId: "r3" },
+      ],
+      null,
+      NOW,
+    );
+    expect(rows[2].unsyncedSales).toBeNull();
+    expect(unsyncedSalesTotal(rows)).toEqual({ count: 3, totalMinor: 1_500, reportedAt: NOW - 5 * MIN });
+  });
+
+  it("is null when no counter reported any", () => {
+    expect(unsyncedSalesTotal(counterStatusRows([counter({})], null, NOW))).toBeNull();
   });
 });
 

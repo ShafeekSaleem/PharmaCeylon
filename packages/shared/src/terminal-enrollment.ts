@@ -44,6 +44,11 @@ export type TerminalCounterView = Readonly<{
     /** The PharmaCeylon POS version it reported with that check-in. */
     appVersion: string | null;
     /**
+     * W9 #71: offline sales it held that the server hadn't accepted yet, as its newest health
+     * report said (`reportedAt`). Null before a desktop that reports them has checked in.
+     */
+    unsyncedSales?: Readonly<{ count: number; totalMinor: number; reportedAt: number }> | null;
+    /**
      * Someone's staff session is open on its current key, so it should be checking in. A session
      * the counter couldn't end while offline also counts until it is replaced.
      */
@@ -107,6 +112,12 @@ export type TerminalHealthReport = Readonly<{
   undeliveredSupportRecords: number;
   /** Offline card payments whose money is not settled. */
   unresolvedCardPayments: number;
+  /**
+   * W9 #71: offline sales this computer recorded that the server hasn't accepted yet, and their
+   * receipt total. Information only: the server can't see them until they upload. Absent from
+   * desktops older than this field.
+   */
+  unsyncedSales?: Readonly<{ count: number; totalMinor: number }>;
 }>;
 
 /** W6 #68 Phase B: body of `POST /terminals/sessions/:workSessionId/check-in`. */

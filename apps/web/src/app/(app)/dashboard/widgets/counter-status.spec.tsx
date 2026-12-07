@@ -108,6 +108,27 @@ it("shows each counter's state, stock cases and shifts that did not balance (W9 
   expect(screen.queryByTestId("fallback-active")).not.toBeInTheDocument();
 });
 
+it("shows unsent offline sales as information, as the counter last reported them (W9 #71)", async () => {
+  const [counter] = await counters();
+  counters.mockResolvedValue([
+    {
+      ...counter,
+      terminal: { ...counter.terminal, unsyncedSales: { count: 3, totalMinor: 125_050, reportedAt: now - 30_000 } },
+    },
+  ]);
+  render(<CounterStatusWidget data={data} />);
+  const note = await screen.findByTestId("unsynced-sales");
+  expect(note).toHaveTextContent("3 offline sales");
+  expect(note).toHaveTextContent("1,250.50");
+  expect(note).toHaveTextContent("just now");
+});
+
+it("says nothing about unsent sales when no counter reports any", async () => {
+  render(<CounterStatusWidget data={data} />);
+  await screen.findByRole("list", { name: "Counter status" });
+  expect(screen.queryByTestId("unsynced-sales")).not.toBeInTheDocument();
+});
+
 it("says when the web checkout fallback is on", async () => {
   rollout = {
     state: "fallback",

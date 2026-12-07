@@ -29,6 +29,18 @@ function moment(value: unknown, now: number): number {
   return at;
 }
 
+// A shop's unsent offline sales can't plausibly pass this (minor units, about 10 billion rupees).
+const MAX_TOTAL_MINOR = 1_000_000_000_000;
+
+function parseUnsyncedSales(value: unknown): { count: number; totalMinor: number } {
+  if (!isRecord(value)) invalid();
+  only(value, ["count", "totalMinor"]);
+  const total = value.totalMinor;
+  if (!Number.isSafeInteger(total) || (total as number) < 0 || (total as number) > MAX_TOTAL_MINOR)
+    invalid();
+  return { count: count(value.count), totalMinor: total as number };
+}
+
 /**
  * W6 #68 Phase C: a check-in's `health`, exactly as `TerminalHealthReport` describes it and nothing
  * more, before it is stored. It is the counter's own reading and only ever displayed, but it is
@@ -46,6 +58,7 @@ export function parseHealthReport(
     "backupFailures",
     "undeliveredSupportRecords",
     "unresolvedCardPayments",
+    "unsyncedSales",
   ]);
   const disk = raw.freeDiskBytes;
   if (disk !== null && (!Number.isSafeInteger(disk) || (disk as number) < 0))
@@ -69,5 +82,8 @@ export function parseHealthReport(
     backupFailures: count(raw.backupFailures),
     undeliveredSupportRecords: count(raw.undeliveredSupportRecords),
     unresolvedCardPayments: count(raw.unresolvedCardPayments),
+    ...(raw.unsyncedSales === undefined
+      ? {}
+      : { unsyncedSales: parseUnsyncedSales(raw.unsyncedSales) }),
   };
 }
