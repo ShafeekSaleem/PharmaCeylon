@@ -1,84 +1,97 @@
 "use client";
 
 import Link from "next/link";
+import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
 import {
-  IconAlertTriangle,
-  IconBell,
-  IconCalendar,
-  IconCheck,
   IconClipboardList,
   IconDownload,
-  IconEdit,
-  IconEye,
-  IconActivity,
-  IconBox,
-  IconPackage,
   IconPlus,
   IconSearch,
-  IconTruck,
 } from "@/components/icons";
 import { ProductContextBanner } from "@/components/product-context-banner";
-import {
-  ActionButton,
-  ActiveFilterBanner,
-  DataTable,
-  DateRangeField,
-  PageHeader,
-  StatCard,
-  StatusBadge,
-  type Column,
-  type FilterPill,
-} from "@/components/ui";
-import { fetchTenantBranches, type TenantBranch } from "@/lib/auth-client";
+import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
+import { apiJson, fetchTenantBranches, type TenantBranch } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
 import { PurchasingSubnav } from "./components/purchasing-subnav";
 import { ReorderSuggestionsModal } from "./components/reorder-suggestions-modal";
 import { usePurchasingAccess } from "./hooks/use-purchasing-access";
-import inventoryCss from "../inventory/inventory.module.css";
 import { CreatePoModal } from "./components/create-po-modal";
 import { PoDetailModal } from "./components/po-detail-modal";
 import { SUMMARY_PERIOD_OPTIONS } from "./constants";
 import { usePurchaseOrders } from "./hooks/use-purchase-orders";
 import css from "./purchasing.module.css";
-import { PAGE_SIZE, type PoStatusFilter, type PurchaseOrderListItem, type SummaryPeriod } from "./types";
 import {
-  canEditPo,
-  canAdjustExpected,
+  lateLine,
+  madeLine,
+  matchesStageFilter,
+  periodTotals,
+  poNextStep,
+  poStage,
+  receivedLine,
+  stageCounts,
+  stageForFilter,
+  stageLabel,
+  worstLateSupplier,
+} from "./po-stage";
+import {
+  PAGE_SIZE,
+  type PoStatusFilter,
+  type PurchaseOrderListItem,
+  type ReorderSuggestions,
+  type SummaryPeriod,
+} from "./types";
+import {
   displayPoStatus,
   formatDate,
   formatMoney,
   isDateInSummaryPeriod,
-  isPoOverdue,
-  parseDateOnlyLocal,
   poEstimatedValue,
   poLineCount,
   receivedPercent,
   resolveSummaryPeriod,
-  startOfMonthIso,
   todayIsoDate,
 } from "./utils";
 
-const STATUS_OPTIONS = [
-  { value: "all", label: "All statuses" },
-  { value: "draft", label: "Draft" },
-  { value: "pending_approval", label: "Pending approval" },
-  { value: "issued", label: "Issued" },
-  { value: "partially_received", label: "Partially received" },
-  { value: "receivable", label: "Ready to receive" },
-  { value: "received", label: "Received" },
-  { value: "short_closed", label: "Short closed" },
-  { value: "overdue", label: "Overdue" },
-  { value: "cancelled", label: "Cancelled" },
-] as const;
+const ALLOWED_STATUS: PoStatusFilter[] = [
+  "all",
+  "overdue",
+  "receivable",
+  "closed",
+  "draft",
+  "pending_approval",
+  "issued",
+  "partially_received",
+  "received",
+  "cancelled",
+  "short_closed",
+];
+
+/** What a stage filter is called in "Showing: …". */
+function showingLabel(filter: PoStatusFilter): string {
+  if (filter === "all") return "all stages";
+  if (filter === "overdue") return "late orders";
+  if (filter === "receivable") return "orders with the supplier";
+  const stage = stageForFilter(filter);
+  return stage ? stageLabel(stage).toLowerCase() : filter.replace(/_/g, " ");
+}
+
+/** Whole rupees for the header line: "LKR 1,071,199". */
+function wholeMoney(value: number): string {
+  return `LKR ${Math.round(value).toLocaleString(DISPLAY_LOCALE)}`;
+}
+
+function reorderLineCount(data: ReorderSuggestions): number {
+  return data.suppliers.reduce((n, group) => n + group.items.length, 0) + data.unassigned.length;
+}
 
 function PurchasingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, branchId, setBranchId } = useAuth();
+  const { branchId, setBranchId } = useAuth();
   const access = usePurchasingAccess();
   // An order commits the pharmacy to a price, so raising one takes the cost permission as well
   // as the purchasing one — the API refuses otherwise, and the button says so rather than
@@ -97,12 +110,11 @@ function PurchasingContent() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<PoStatusFilter>("all");
   const [supplierFilter, setSupplierFilter] = useState("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [period, setPeriod] = useState<SummaryPeriod>("last_30_days");
   const [page, setPage] = useState(1);
-  const [summaryPeriod, setSummaryPeriod] = useState<SummaryPeriod>("this_month");
   const [createOpen, setCreateOpen] = useState(false);
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [suggestCount, setSuggestCount] = useState<number | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailStartInEdit, setDetailStartInEdit] = useState(false);
   const [branches, setBranches] = useState<TenantBranch[]>([]);
@@ -113,20 +125,7 @@ function PurchasingContent() {
 
   useEffect(() => {
     const status = searchParams.get("status");
-    if (!status) return;
-    const allowed: PoStatusFilter[] = [
-      "all",
-      "overdue",
-      "receivable",
-      "draft",
-      "pending_approval",
-      "issued",
-      "partially_received",
-      "received",
-      "cancelled",
-      "short_closed",
-    ];
-    if (allowed.includes(status as PoStatusFilter)) {
+    if (status && ALLOWED_STATUS.includes(status as PoStatusFilter)) {
       setStatusFilter(status as PoStatusFilter);
     }
   }, [searchParams]);
@@ -152,9 +151,29 @@ function PurchasingContent() {
     };
   }, []);
 
+  // "What to order · N": the count of lines the reorder suggestions would put on an order.
+  const [suggestVersion, setSuggestVersion] = useState(0);
+  useEffect(() => {
+    if (!canWrite || !branchId) {
+      setSuggestCount(null);
+      return;
+    }
+    let cancelled = false;
+    apiJson<ReorderSuggestions>("/purchasing/reorder-suggestions")
+      .then((data) => {
+        if (!cancelled) setSuggestCount(reorderLineCount(data));
+      })
+      .catch(() => {
+        if (!cancelled) setSuggestCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canWrite, branchId, suggestVersion]);
+
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, supplierFilter, dateFrom, dateTo, productId]);
+  }, [search, statusFilter, supplierFilter, period, productId]);
 
   const branchOptions = useMemo(
     () => branches.map((b) => ({ value: b.id, label: b.name })),
@@ -172,113 +191,26 @@ function PurchasingContent() {
     ];
   }, [orders.rows]);
 
-  const summary = useMemo(() => {
-    const counts = {
-      draft: 0,
-      pending_approval: 0,
-      issued: 0,
-      partially_received: 0,
-      received: 0,
-      overdue: 0,
-    };
-    for (const row of orders.rows) {
-      if (row.status === "draft") counts.draft += 1;
-      if (row.status === "pending_approval") counts.pending_approval += 1;
-      if (row.status === "issued") counts.issued += 1;
-      if (row.status === "partially_received") counts.partially_received += 1;
-      if (row.status === "received") counts.received += 1;
-      if (isPoOverdue(row)) counts.overdue += 1;
-    }
-    return counts;
-  }, [orders.rows]);
-
-  const periodSummary = useMemo(() => {
-    const periodRows = orders.rows.filter((row) =>
-      isDateInSummaryPeriod(row.createdAt, summaryPeriod),
-    );
-    let totalOrdered = 0;
-    let totalReceived = 0;
-    let outstanding = 0;
-    for (const row of periodRows) {
-      if (row.status === "cancelled" || row.status === "short_closed") continue;
-      const value = poEstimatedValue(row.items, row.shippingCharges);
-      totalOrdered += value;
-      const pct = receivedPercent(row) / 100;
-      totalReceived += value * pct;
-      if (
-        row.status === "issued" ||
-        row.status === "partially_received" ||
-        row.status === "pending_approval" ||
-        row.status === "draft"
-      ) {
-        outstanding += value * (1 - pct);
-      }
-    }
-    return {
-      totalOrdered,
-      totalReceived,
-      outstanding,
-      orderCount: periodRows.length,
-    };
-  }, [orders.rows, summaryPeriod]);
-
-  const summaryPeriodLabel = useMemo(
-    () => resolveSummaryPeriod(summaryPeriod).label,
-    [summaryPeriod],
+  const periodLabel = useMemo(() => resolveSummaryPeriod(period).label, [period]);
+  const inPeriod = useMemo(
+    () => (row: PurchaseOrderListItem) => isDateInSummaryPeriod(row.createdAt, period),
+    [period],
   );
 
-  const alerts = useMemo(() => {
-    const overdue = orders.rows.filter(isPoOverdue).length;
-    const pending = summary.pending_approval;
-    const drafts = summary.draft;
-    return [
-      {
-        key: "overdue",
-        label: "Overdue deliveries",
-        count: overdue,
-        tone: "danger" as const,
-        filter: "overdue" as PoStatusFilter,
-      },
-      {
-        key: "pending",
-        label: "Pending approval",
-        count: pending,
-        tone: "info" as const,
-        filter: "pending_approval" as PoStatusFilter,
-      },
-      {
-        key: "drafts",
-        label: "Drafts awaiting issue",
-        count: drafts,
-        tone: "warning" as const,
-        filter: "draft" as PoStatusFilter,
-      },
-    ].filter((a) => a.count > 0);
-  }, [orders.rows, summary.draft, summary.pending_approval]);
+  const totals = useMemo(() => periodTotals(orders.rows, inPeriod), [orders.rows, inPeriod]);
+  const stages = useMemo(
+    () => stageCounts(orders.rows, { canApprove, receivedLabel: periodLabel, inPeriod }),
+    [orders.rows, canApprove, periodLabel, inPeriod],
+  );
+  const lateSupplier = useMemo(() => worstLateSupplier(orders.rows), [orders.rows]);
+  const activeStage = stageForFilter(statusFilter);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const from = parseDateOnlyLocal(dateFrom);
-    const to = parseDateOnlyLocal(dateTo);
-    if (to) to.setHours(23, 59, 59, 999);
-
     return orders.rows.filter((row) => {
-      if (statusFilter === "overdue") {
-        if (!isPoOverdue(row)) return false;
-      } else if (statusFilter === "receivable") {
-        if (row.status !== "issued" && row.status !== "partially_received") return false;
-      } else if (statusFilter !== "all" && row.status !== statusFilter) {
-        return false;
-      }
+      if (!matchesStageFilter(row, statusFilter, inPeriod)) return false;
       if (supplierFilter !== "all" && row.supplier.id !== supplierFilter) return false;
       if (productId && !row.items.some((i) => i.productId === productId)) return false;
-
-      if (from || to) {
-        const created = new Date(row.createdAt);
-        if (from && created < from) return false;
-        if (to && created > to) return false;
-      }
-
       if (!q) return true;
       return (
         row.poNumber.toLowerCase().includes(q) ||
@@ -292,81 +224,45 @@ function PurchasingContent() {
         )
       );
     });
-  }, [orders.rows, search, statusFilter, supplierFilter, dateFrom, dateTo, productId]);
+  }, [orders.rows, search, statusFilter, supplierFilter, productId, inPeriod]);
 
   const paged = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, page]);
 
-  function toggleStatus(next: PoStatusFilter) {
+  function toggleStage(next: PoStatusFilter) {
     setStatusFilter((s) => (s === next ? "all" : next));
   }
 
-  const monthFrom = startOfMonthIso();
-  const monthTo = todayIsoDate();
-  const isThisMonthPreset = dateFrom === monthFrom && dateTo === monthTo;
-
-  function toggleThisMonth() {
-    if (isThisMonthPreset) {
-      setDateFrom("");
-      setDateTo("");
-      return;
-    }
-    setDateFrom(monthFrom);
-    setDateTo(monthTo);
+  function openOrder(id: string) {
+    setDetailStartInEdit(false);
+    setDetailId(id);
   }
 
   function clearFilters() {
     setSearch("");
     setStatusFilter("all");
     setSupplierFilter("all");
-    setDateFrom("");
-    setDateTo("");
     setPage(1);
-    if (productId || action === "create-po") {
+    if (productId || action === "create-po" || searchParams.get("status")) {
       const next = new URLSearchParams(searchParams.toString());
       next.delete("productId");
       next.delete("action");
+      next.delete("status");
       const qs = next.toString();
       router.replace(qs ? `/purchasing?${qs}` : "/purchasing");
     }
   }
 
   const filtersActive =
-    search.trim().length > 0 ||
-    statusFilter !== "all" ||
-    supplierFilter !== "all" ||
-    !!dateFrom ||
-    !!dateTo ||
-    !!productId;
-
-  const activeFilterPills: FilterPill[] = [
-    ...(statusFilter !== "all"
-      ? [{ key: "status", label: STATUS_OPTIONS.find((o) => o.value === statusFilter)?.label ?? statusFilter }]
-      : []),
-    ...(supplierFilter !== "all"
-      ? [
-          {
-            key: "supplier",
-            label: `Supplier: ${supplierOptions.find((o) => o.value === supplierFilter)?.label ?? "Selected"}`,
-          },
-        ]
-      : []),
-    ...(dateFrom || dateTo
-      ? [
-          {
-            key: "date",
-            label: `Date: ${dateFrom ? formatDate(dateFrom) : "…"} – ${dateTo ? formatDate(dateTo) : "…"}`,
-          },
-        ]
-      : []),
-  ];
+    search.trim().length > 0 || statusFilter !== "all" || supplierFilter !== "all" || !!productId;
 
   function exportCsv() {
     const header = [
       "PO Number",
       "Supplier",
+      "Stage",
       "Status",
       "Lines",
       "Qty",
@@ -378,6 +274,7 @@ function PurchasingContent() {
     const rows = filtered.map((row) => [
       row.poNumber,
       row.supplier.name,
+      stageLabel(poStage(row.status)),
       displayPoStatus(row),
       String(row.items.length),
       String(poLineCount(row.items)),
@@ -402,117 +299,104 @@ function PurchasingContent() {
     () => [
       {
         key: "poNumber",
-        header: "PO number",
+        header: "Order",
         getValue: (row) => row.poNumber,
         render: (row) => (
-          <button type="button" className={css.poNumber} onClick={() => setDetailId(row.id)}>
-            {row.poNumber}
-          </button>
+          <div className={css.cellStack}>
+            <button type="button" className={css.orderNo} onClick={() => openOrder(row.id)}>
+              {row.poNumber}
+            </button>
+            <span className={css.cellSub}>{madeLine(row)}</span>
+          </div>
         ),
       },
       {
         key: "supplier",
         header: "Supplier",
         getValue: (row) => row.supplier.name,
-        render: (row) => (
-          <div className={css.supplierCell}>
-            <span>{row.supplier.name}</span>
-            <span className={css.supplierCode}>{row.supplier.code}</span>
-          </div>
-        ),
-      },
-      {
-        key: "status",
-        header: "Status",
-        getValue: (row) => row.status,
-        render: (row) => (
-          <div className={css.statusCell}>
-            <StatusBadge status={row.status} />
-            {isPoOverdue(row) && <StatusBadge status="overdue" />}
-          </div>
-        ),
-      },
-      {
-        key: "lines",
-        header: "Lines / qty",
-        render: (row) => (
-          <span>
-            {row.items.length} line{row.items.length === 1 ? "" : "s"} · {poLineCount(row.items)}{" "}
-            units
-          </span>
-        ),
-      },
-      {
-        key: "value",
-        header: "Est. value",
-        render: (row) => formatMoney(poEstimatedValue(row.items, row.shippingCharges)),
-      },
-      {
-        key: "expectedOn",
-        header: "Expected delivery",
-        render: (row) => <span className={css.muted}>{formatDate(row.expectedOn)}</span>,
-      },
-      {
-        key: "createdAt",
-        header: "Created",
-        render: (row) => <span className={css.muted}>{formatDate(row.createdAt)}</span>,
-      },
-      {
-        key: "received",
-        header: "Received %",
         render: (row) => {
-          const pct = receivedPercent(row);
-          const tone =
-            pct >= 100 ? css.progressFillDone : pct > 0 ? css.progressFillWarn : "";
+          const units = poLineCount(row.items);
           return (
-            <div className={css.receivedCell}>
-              <span className={css.receivedMeta}>{pct}%</span>
-              <div className={css.progressTrack} aria-hidden>
-                <div
-                  className={`${css.progressFill}${tone ? ` ${tone}` : ""}`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
+            <div className={css.cellStack}>
+              <span className={css.cellMain}>{row.supplier.name}</span>
+              <span className={css.cellSub}>
+                {row.items.length} line{row.items.length === 1 ? "" : "s"} · {units} unit
+                {units === 1 ? "" : "s"}
+              </span>
             </div>
           );
         },
       },
       {
-        key: "actions",
-        header: "Actions",
+        key: "value",
+        header: "Value",
+        align: "right",
         render: (row) => (
-          <div className={css.actionsCell}>
-            <button
-              type="button"
-              className={`${css.actionIcon} ${css.actionIconView}`}
-              onClick={() => {
-                setDetailStartInEdit(false);
-                setDetailId(row.id);
-              }}
-              aria-label={`View ${row.poNumber}`}
-              data-tooltip="View PO"
-            >
-              <IconEye size={17} />
-            </button>
-            {canWrite && (canEditPo(row.status) || canAdjustExpected(row.status)) && (
-              <button
-                type="button"
-                className={`${css.actionIcon} ${css.actionIconEdit}`}
-                onClick={() => {
-                  setDetailStartInEdit(true);
-                  setDetailId(row.id);
-                }}
-                aria-label={`Edit ${row.poNumber}`}
-                data-tooltip="Edit PO"
-              >
-                <IconEdit size={17} />
-              </button>
-            )}
-          </div>
+          <span className={css.cellValue}>
+            {formatMoney(poEstimatedValue(row.items, row.shippingCharges))}
+          </span>
         ),
       },
+      {
+        key: "stage",
+        header: "Stage",
+        render: (row) => <span className={css.cellStage}>{stageLabel(poStage(row.status))}</span>,
+      },
+      {
+        key: "expectedOn",
+        header: "Expected",
+        render: (row) => {
+          const line = lateLine(row);
+          return (
+            <div className={css.cellStack}>
+              <span>{row.expectedOn ? formatDate(row.expectedOn) : "—"}</span>
+              {line ? (
+                <span className={line.late ? css.cellLate : css.cellSub}>{line.text}</span>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        key: "received",
+        header: "Received",
+        render: (row) => {
+          const got = receivedLine(row);
+          return (
+            <div className={css.receivedCell}>
+              <div className={css.progressTrack} aria-hidden>
+                <div className={css.progressFill} style={{ width: `${got.percent}%` }} />
+              </div>
+              <span className={css.cellSub}>
+                {got.received} of {got.ordered}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        key: "next",
+        header: "Next step",
+        align: "right",
+        render: (row) => {
+          const step = poNextStep(row, { canWrite, canApprove });
+          if (step.kind === "supplier") {
+            return (
+              <Link href={`/suppliers?supplier=${step.supplierId}`} className={css.nextLink}>
+                {step.label}
+              </Link>
+            );
+          }
+          return (
+            <button type="button" className={css.nextLink} onClick={() => openOrder(row.id)}>
+              {step.label}
+            </button>
+          );
+        },
+      },
     ],
-    [canWrite],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canWrite, canApprove],
   );
 
   function clearPoParam() {
@@ -532,6 +416,12 @@ function PurchasingContent() {
     router.replace(qs ? `/purchasing?${qs}` : "/purchasing");
   }
 
+  const headerLead = access.canViewCost
+    ? `${periodLabel} · ordered ${wholeMoney(totals.ordered)} · received ${wholeMoney(
+        totals.received,
+      )} · still on order ${wholeMoney(totals.onOrder)}`
+    : `${periodLabel} · ${totals.count} order${totals.count === 1 ? "" : "s"} raised`;
+
   return (
     <div className={css.page}>
       <ProductContextBanner />
@@ -539,25 +429,37 @@ function PurchasingContent() {
       <PageHeader
         subtitleOnly
         floatingActions
-        description="Create purchase orders, issue them to suppliers, receive goods into batch stock, and track procurement status."
+        description={
+          orders.hasBranch ? (
+            <>
+              {headerLead} ·{" "}
+              <Link href="/inventory/movements?category=purchases">Purchase movements</Link>
+              {lateSupplier ? (
+                <span className={css.headerAlert}>
+                  Supplier alert: {lateSupplier.name} has {lateSupplier.late} late order
+                  {lateSupplier.late === 1 ? "" : "s"} ·{" "}
+                  <Link href={`/suppliers?supplier=${lateSupplier.id}`}>See supplier</Link>
+                </span>
+              ) : null}
+            </>
+          ) : (
+            "Order stock from suppliers, follow each order until it is booked in at the counter."
+          )
+        }
         actions={
           canWrite ? (
             <>
-              <ActionButton
-                variant="secondary"
-                icon={<IconClipboardList size={16} />}
-                onClick={() => setSuggestOpen(true)}
-              >
-                What to order
+              <ActionButton variant="secondary" onClick={() => setSuggestOpen(true)}>
+                {suggestCount != null ? `What to order · ${suggestCount}` : "What to order"}
               </ActionButton>
               <ActionButton icon={<IconPlus size={16} />} onClick={() => setCreateOpen(true)}>
-                New purchase order
+                New order
               </ActionButton>
             </>
           ) : blockedByCost ? (
             <span data-tooltip="An order sets what the pharmacy agrees to pay, so raising one needs permission to see costs. Ask an owner or manager.">
               <ActionButton icon={<IconPlus size={16} />} disabled>
-                New purchase order
+                New order
               </ActionButton>
             </span>
           ) : null
@@ -573,82 +475,45 @@ function PurchasingContent() {
       )}
 
       {orders.hasBranch && (
-        <div className={css.dashboard}>
-          <div className={css.mainCol}>
-            <div className={css.kpiRow}>
-              <StatCard size="sm"
-                title="Draft"
-                value={summary.draft}
-                subtitle="Not yet issued"
-                icon={<IconClipboardList size={16} />}
-                iconTone="info"
-                active={statusFilter === "draft"}
-                onClick={() => toggleStatus("draft")}
-              />
-              <StatCard size="sm"
-                title="Pending approval"
-                value={summary.pending_approval}
-                subtitle="Awaiting approval"
-                icon={<IconBell size={16} />}
-                iconTone="warning"
-                active={statusFilter === "pending_approval"}
-                onClick={() => toggleStatus("pending_approval")}
-              />
-              <StatCard size="sm"
-                title="Issued"
-                value={summary.issued}
-                subtitle="With suppliers"
-                icon={<IconTruck size={16} />}
-                iconTone="primary"
-                active={statusFilter === "issued"}
-                onClick={() => toggleStatus("issued")}
-              />
-              <StatCard size="sm"
-                title="Partially received"
-                value={summary.partially_received}
-                subtitle="In progress"
-                icon={<IconPackage size={16} />}
-                iconTone="warning"
-                active={statusFilter === "partially_received"}
-                onClick={() => toggleStatus("partially_received")}
-              />
-              <StatCard size="sm"
-                title="Received"
-                value={summary.received}
-                subtitle="Fully received"
-                icon={<IconCheck size={16} />}
-                iconTone="success"
-                active={statusFilter === "received"}
-                onClick={() => toggleStatus("received")}
-              />
-              <StatCard size="sm"
-                title="Overdue"
-                value={summary.overdue}
-                subtitle="Past due date"
-                icon={<IconCalendar size={16} />}
-                iconTone="danger"
-                active={statusFilter === "overdue"}
-                onClick={() => toggleStatus("overdue")}
-              />
-            </div>
+        <>
+          <div role="group" aria-label="Order stage" className={css.stageGrid}>
+            {stages.map((s) => {
+              const active = activeStage === s.stage;
+              return (
+                <button
+                  key={s.stage}
+                  type="button"
+                  className={`${css.stageCell}${active ? ` ${css.stageCellActive}` : ""}`}
+                  aria-pressed={active}
+                  onClick={() => toggleStage(s.filter)}
+                >
+                  <span className={css.stageCount}>{s.count}</span>
+                  <span className={css.stageName}>{s.label}</span>
+                  <span
+                    className={`${css.stageNote}${
+                      s.tone === "late" ? ` ${css.stageNoteLate}` : s.tone === "warn" ? ` ${css.stageNoteWarn}` : ""
+                    }`}
+                  >
+                    {s.note || " "}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-            <div className={css.toolbar}>
+          <section aria-label="Orders" className={css.ordersCard}>
+            <div className={css.ordersToolbar}>
               <div className={css.searchWrap}>
                 <IconSearch size={15} className={css.searchIcon} />
                 <input
                   type="search"
+                  aria-label="Search orders"
                   className={css.searchInput}
-                  placeholder="Search PO number, supplier, product…"
+                  placeholder="PO number or supplier"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
-              <InventoryFilterSelect
-                label="Status"
-                value={statusFilter}
-                options={STATUS_OPTIONS}
-                onChange={(value) => setStatusFilter(value as PoStatusFilter)}
-              />
               <InventoryFilterSelect
                 label="Supplier"
                 value={supplierFilter}
@@ -665,23 +530,22 @@ function PurchasingContent() {
                 }
                 onChange={(value) => setBranchId(value)}
               />
-              <DateRangeField
-                label="Created date range"
-                from={dateFrom}
-                to={dateTo}
-                onFromChange={setDateFrom}
-                onToChange={setDateTo}
+              <InventoryFilterSelect
+                label="Period"
+                value={period}
+                options={SUMMARY_PERIOD_OPTIONS}
+                onChange={(value) => setPeriod(value as SummaryPeriod)}
               />
-              <button
-                type="button"
-                className={`${css.periodChip}${isThisMonthPreset ? ` ${css.periodChipActive}` : ""}`}
-                onClick={toggleThisMonth}
-                aria-pressed={isThisMonthPreset}
-              >
-                <IconCalendar size={13} />
-                This month
-              </button>
               <div className={css.toolbarSpacer} />
+              <span className={css.showing} aria-live="polite">
+                Showing: {showingLabel(statusFilter)} · {filtered.length} order
+                {filtered.length === 1 ? "" : "s"}
+              </span>
+              {filtersActive ? (
+                <button type="button" className={css.clearLink} onClick={clearFilters}>
+                  Clear filters
+                </button>
+              ) : null}
               <button type="button" className={css.actionBtn} onClick={exportCsv}>
                 <IconDownload size={14} />
                 Export
@@ -689,13 +553,6 @@ function PurchasingContent() {
             </div>
 
             {orders.error && <Alert variant="error">{orders.error}</Alert>}
-
-            <ActiveFilterBanner
-              active={filtersActive}
-              summary={`Filtered purchase orders · ${filtered.length} order${filtered.length === 1 ? "" : "s"}`}
-              pills={activeFilterPills}
-              onClear={clearFilters}
-            />
 
             <DataTable
               columns={columns}
@@ -706,160 +563,19 @@ function PurchasingContent() {
               pageSize={PAGE_SIZE}
               total={filtered.length}
               onPageChange={setPage}
-              emptyTitle="No purchase orders match your filters"
+              emptyTitle="No orders match"
               emptyDescription={
-                canWrite
-                  ? "Create a purchase order to order stock from a supplier"
-                  : "Ask a manager or inventory clerk to create purchase orders"
+                statusFilter === "all" && !filtersActive
+                  ? canWrite
+                    ? "Nothing is on order. Start a new order, or see what to order."
+                    : "Nothing is on order. Ask a manager or inventory clerk to raise one."
+                  : "Try another stage or period, or clear the filters."
               }
               emptyIcon={<IconClipboardList size={48} />}
               compact
             />
-          </div>
-
-          <aside className={css.sideCol}>
-            <div className={css.sideCard}>
-              <div className={inventoryCss.summaryHeader}>
-                <h3 className={`${css.sideCardTitle} ${css.sideCardTitleFlush}`}>
-                  Purchasing summary
-                </h3>
-                <InventoryFilterSelect
-                  label="Period"
-                  value={summaryPeriod}
-                  options={SUMMARY_PERIOD_OPTIONS}
-                  onChange={(value) => setSummaryPeriod(value as SummaryPeriod)}
-                  portal
-                />
-              </div>
-              <p className={css.periodLabel}>{summaryPeriodLabel}</p>
-              <div className={css.summaryGrid}>
-                <div className={css.summaryRow}>
-                  <span>Total ordered</span>
-                  <span className={css.summaryValue}>
-                    {formatMoney(periodSummary.totalOrdered)}
-                  </span>
-                </div>
-                <div className={css.summaryRow}>
-                  <span>Total received</span>
-                  <span className={css.summaryValue}>
-                    {formatMoney(periodSummary.totalReceived)}
-                  </span>
-                </div>
-                <div className={`${css.summaryRow} ${css.summaryHighlight}`}>
-                  <span>Outstanding (on order)</span>
-                  <span className={css.summaryValue}>
-                    {formatMoney(periodSummary.outstanding)}
-                  </span>
-                </div>
-              </div>
-              <p className={css.fieldHint}>
-                {periodSummary.orderCount} purchase order
-                {periodSummary.orderCount === 1 ? "" : "s"} in period
-              </p>
-              <Link href="/inventory/movements?category=purchases" className={css.sideLink}>
-                View purchase movements →
-              </Link>
-            </div>
-
-            <div className={css.sideCard}>
-              <h3 className={css.sideCardTitle}>Supplier alerts</h3>
-              {alerts.length === 0 ? (
-                <p className={css.fieldHint}>No supplier alerts right now.</p>
-              ) : (
-                <ul className={css.alertList}>
-                  {alerts.map((alert) => (
-                    <li key={alert.key}>
-                      <button
-                        type="button"
-                        className={css.alertItem}
-                        onClick={() => toggleStatus(alert.filter)}
-                      >
-                        <div className={css.alertItemLeft}>
-                          <span
-                            className={`${css.alertIcon} ${
-                              alert.tone === "danger"
-                                ? css.alertIconDanger
-                                : alert.tone === "warning"
-                                  ? css.alertIconWarning
-                                  : css.alertIconInfo
-                            }`}
-                          >
-                            <IconAlertTriangle size={12} />
-                          </span>
-                          <span className={css.alertText}>{alert.label}</span>
-                        </div>
-                        <span className={css.alertCount}>{alert.count}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {alerts.length > 0 && (
-                <button
-                  type="button"
-                  className={css.sideLink}
-                  onClick={() => toggleStatus(alerts[0].filter)}
-                >
-                  View top alert →
-                </button>
-              )}
-            </div>
-
-            <div className={css.sideCard}>
-              <h3 className={css.sideCardTitle}>Related</h3>
-              <ul className={css.quickList}>
-                <li>
-                  <button
-                    type="button"
-                    className={css.quickItem}
-                    onClick={() => toggleStatus("receivable")}
-                  >
-                    <span className={css.quickIcon}>
-                      <IconPackage size={14} />
-                    </span>
-                    Receive stock
-                  </button>
-                </li>
-                <li>
-                  <Link href="/inventory/movements?category=purchases" className={css.quickItem}>
-                    <span className={css.quickIcon}>
-                      <IconActivity size={14} />
-                    </span>
-                    Purchase movements
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/inventory/batches" className={css.quickItem}>
-                    <span className={css.quickIcon}>
-                      <IconBox size={14} />
-                    </span>
-                    Inventory batches
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/suppliers" className={css.quickItem}>
-                    <span className={css.quickIcon}>
-                      <IconTruck size={14} />
-                    </span>
-                    View suppliers
-                  </Link>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    className={css.quickItem}
-                    onClick={() => toggleStatus("pending_approval")}
-                  >
-                    <span className={css.quickIcon}>
-                      <IconBell size={14} />
-                    </span>
-                    Pending approvals
-                  </button>
-                </li>
-              </ul>
-            </div>
-          </aside>
-        </div>
+          </section>
+        </>
       )}
 
       <ReorderSuggestionsModal
@@ -868,6 +584,7 @@ function PurchasingContent() {
         onClose={() => setSuggestOpen(false)}
         onCreated={() => {
           setSuggestOpen(false);
+          setSuggestVersion((v) => v + 1);
           void orders.reload();
         }}
       />
