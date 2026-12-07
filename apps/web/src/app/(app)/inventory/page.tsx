@@ -4,30 +4,25 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/alert";
-import {
-  IconAlertTriangle,
-  IconCalendar,
-  IconDownload,
-  IconLock,
-  IconPackage,
-  IconPlus,
-  IconSearch,
-} from "@/components/icons";
+import { IconDownload, IconPlus, IconSearch } from "@/components/icons";
 import { ProductContextBanner } from "@/components/product-context-banner";
 import {
   ActionButton,
   ActiveFilterBanner,
+  FilterChips,
   PageHeader,
-  StatCard,
+  type FilterChip,
   type FilterPill,
   type SortDir,
 } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
+import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
+import { useAuth } from "@/lib/use-auth";
 import { useProductMeta } from "../products/hooks/use-product-meta";
+import { hasStocktakeWriteAccess } from "../stocktakes/utils";
 import { AdjustmentModal } from "./components/adjustment-modal";
 import { WriteOffPanel } from "./components/write-off-panel";
-import { InventoryFilterSelect } from "./components/inventory-filter-select";
 import {
   EMPTY_INVENTORY_CATALOG_FILTERS,
   InventoryFilterPanel,
@@ -44,6 +39,7 @@ import { useInventoryStock, useInventorySummary } from "./hooks/use-inventory-st
 import css from "./inventory.module.css";
 import type { StockAttention, StockRow, StockView } from "./types";
 import { formatCompactMoney, stockStatusLabel } from "./utils";
+import { stockChipFor, type StockChipId } from "./stock-chips";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
 /** "Show" filter: the attention buckets plus products with no batches at this branch. */
@@ -69,13 +65,26 @@ function parseShow(value: string | null): ShowFilter {
   return SHOW_OPTIONS.some((option) => option.value === value) ? (value as ShowFilter) : "all";
 }
 
+type WriteOffSummary = {
+  rows: Array<{ kind: string; label: string; units: number; value: string | null }>;
+};
+
 function StockOverviewContent() {
   const router = useRouter();
+  const { user, branchId } = useAuth();
   const searchParams = useSearchParams();
   const access = useInventoryAccess();
   const { permissionKeys } = usePermissions();
   const canResolveStockCases = permissionKeys.includes("inventory.resolve_stock_cases");
   const canAdjust = access.canAdjustIn || access.canWriteOff;
+  const canOrder = permissionKeys.includes("purchasing.manage") && access.canViewCost;
+  const canStocktake = hasStocktakeWriteAccess(user, branchId);
+  // Other branches are worth a column only when the user can see one: an owner, or someone
+  // who works at more than one branch.
+  const seesOtherBranches =
+    !!user &&
+    (user.branchRoles.some((role) => role.role === "owner") ||
+      new Set(user.branchRoles.map((role) => role.branchId)).size > 1);
   const productMeta = useProductMeta();
 
   const productIdFilter = searchParams.get("productId");
@@ -163,9 +172,25 @@ function StockOverviewContent() {
     catalogFilters,
   });
   const { summary, reload: reloadSummary } = useInventorySummary("this_month");
+  const [writtenOff, setWrittenOff] = useState<WriteOffSummary["rows"]>([]);
 
   // Bumped after any adjustment, so the write-off panel re-reads what's waiting.
   const [writeOffKey, setWriteOffKey] = useState(0);
+  useEffect(() => {
+    if (!stock.hasBranch) return;
+    let cancelled = false;
+    apiJson<WriteOffSummary>("/inventory/write-offs/summary")
+      .then((result) => {
+        if (!cancelled) setWrittenOff(result.rows ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setWrittenOff([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stock.hasBranch, branchId, writeOffKey]);
+
   const refresh = useCallback(
     (message?: string) => {
       setWriteOffKey((n) => n + 1);
@@ -211,8 +236,36 @@ function StockOverviewContent() {
     }
   };
 
-  const toggleView = (next: Exclude<StockView, "expiring">) => setView((prev) => (prev === next ? "all" : next));
-  const toggleShow = (next: ShowFilter) => setShow((prev) => (prev === next ? "all" : next));
+  const activeChip = stockChipFor(view, show);
+  const chooseChip = (id: StockChipId) => {
+    // Pressing the applied chip again goes back to every product.
+    const next = id === activeChip ? "all" : id;
+    if (next === "low" || next === "out") {
+      setView(next);
+      setShow("all");
+    } else if (next === "all") {
+      setView("all");
+      setShow("all");
+    } else {
+      setView("all");
+      setShow(next);
+    }
+  };
+  const chips: FilterChip<StockChipId>[] = [
+    { id: "all", label: "All", count: summary?.skuCount },
+    { id: "low", label: "Low stock", count: summary?.lowStock },
+    { id: "out", label: "Out of stock", count: summary?.outOfStock },
+    {
+      id: "near_expiry",
+      label: "Expiring soon",
+      count: summary?.nearExpiryProducts,
+      hint: summary ? `A batch expires within ${summary.expiryWarningDays} days` : undefined,
+    },
+    { id: "expired", label: "Expired", count: summary?.expiredProducts },
+    { id: "quarantined", label: "Quarantined", count: summary?.quarantinedProducts },
+    { id: "reserved", label: "Reserved", count: summary?.reservedProducts },
+    { id: "no_batches", label: "No batches here", count: summary?.noBatchProducts },
+  ];
 
   const exportRows = () => {
     const escapeCsv = (value: string | number | null) => {
@@ -268,6 +321,13 @@ function StockOverviewContent() {
     debouncedQ.trim().length > 0 ||
     inventoryCatalogFiltersAreActive(catalogFilters);
 
+  // Filters the chips don't show: the banner names them, so a narrowed list never looks complete.
+  const otherFiltersActive =
+    productFilter !== "all" ||
+    !!productIdFilter ||
+    debouncedQ.trim().length > 0 ||
+    inventoryCatalogFiltersAreActive(catalogFilters);
+
   const activeFilterPills: FilterPill[] = [
     ...(view !== "all" ? [{ key: "view", label: `Stock: ${VIEW_LABELS[view] ?? view}` }] : []),
     ...(show !== "all"
@@ -289,25 +349,67 @@ function StockOverviewContent() {
     ...catalogFilters.dosageForms.map((form) => ({ key: `form-${form}`, label: `Form: ${form}` })),
   ];
 
-  const heldUnits = (summary?.quarantinedUnits ?? 0) + (summary?.reservedUnits ?? 0);
+  const headerLead = summary
+    ? [
+        `${summary.totalUnits.toLocaleString(DISPLAY_LOCALE)} units on hand`,
+        `${summary.availableUnits.toLocaleString(DISPLAY_LOCALE)} can be sold`,
+        ...(summary.stockValue != null ? [`value ${formatCompactMoney(summary.stockValue)} at cost`] : []),
+      ].join(" · ")
+    : "What you can sell or move right now at the selected branch, and what is held back.";
+  const writtenOffLine = writtenOff
+    .map(
+      (row) =>
+        `${row.label.toLowerCase()} ${row.units.toLocaleString(DISPLAY_LOCALE)} unit${row.units === 1 ? "" : "s"}${
+          row.value != null ? ` (${formatMoney(Number(row.value))})` : ""
+        }`,
+    )
+    .join(" · ");
 
   return (
     <>
       <ProductContextBanner />
       <PageHeader
         subtitleOnly
-        floatingActions
-        description="What you can sell or move right now at the selected branch — and what is held back, promised or expiring."
+        description={
+          stock.hasBranch ? (
+            <>
+              {headerLead}
+              {writtenOffLine ? (
+                <span className={css.overviewSub}>Written off this month: {writtenOffLine}</span>
+              ) : null}
+            </>
+          ) : undefined
+        }
         actions={
-          canAdjust ? (
+          <>
             <ActionButton
-              icon={<IconPlus size={16} />}
-              tooltip="Add stock or write stock off on a batch"
-              onClick={() => openAdjustment()}
+              variant="secondary"
+              icon={<IconDownload size={15} />}
+              onClick={exportRows}
+              disabled={stock.rows.length === 0}
+              tooltip={
+                stock.rows.length === 0
+                  ? "Nothing to export for the current filters"
+                  : "Download this page of stock as CSV"
+              }
             >
-              New adjustment
+              Export
             </ActionButton>
-          ) : null
+            {canStocktake ? (
+              <ActionButton variant="secondary" onClick={() => router.push("/stocktakes?action=create")}>
+                Start a stocktake
+              </ActionButton>
+            ) : null}
+            {canAdjust ? (
+              <ActionButton
+                icon={<IconPlus size={16} />}
+                tooltip="Add stock or write stock off on a batch"
+                onClick={() => openAdjustment()}
+              >
+                New adjustment
+              </ActionButton>
+            ) : null}
+          </>
         }
       />
 
@@ -319,6 +421,7 @@ function StockOverviewContent() {
         <WriteOffPanel
           key={writeOffKey}
           focusId={searchParams.get("heldAdjustment")}
+          showMonthSummary={false}
           onChanged={(message) => refresh(message)}
           onError={(message) => setNotice(message)}
         />
@@ -330,154 +433,41 @@ function StockOverviewContent() {
         </div>
       )}
 
-      {stock.hasBranch && summary && summary.expired > 0 && (
-        <Alert variant="warning">
-          <strong>{summary.expired}</strong> {summary.expired === 1 ? "batch is" : "batches are"} past
-          expiry with {summary.expiredUnits.toLocaleString(DISPLAY_LOCALE)} units still counted as sellable.{" "}
-          <Link href="/inventory/batches?expired=1">Review expired batches</Link>
-        </Alert>
-      )}
+      {stock.hasBranch && summary && (summary.expired > 0 || summary.expiryReview > 0) ? (
+        <section className={css.needsAction} aria-label="Needs action">
+          {summary.expired > 0 ? (
+            <Link href="/inventory/batches?expired=1" className={`${css.needsCard} ${css.needsCardLate}`}>
+              <span className={css.needsCount}>{summary.expired.toLocaleString(DISPLAY_LOCALE)}</span>
+              <span className={css.needsText}>
+                <span className={css.needsTitle}>
+                  {summary.expired === 1 ? "Expired batch" : "Expired batches"} still on the shelf
+                </span>
+                <span className={css.needsHint}>
+                  {summary.expiredUnits.toLocaleString(DISPLAY_LOCALE)} units still counted. Quarantine them
+                  before they can be written off.
+                </span>
+              </span>
+              <span className={css.needsGo}>Review</span>
+            </Link>
+          ) : null}
+          {summary.expiryReview > 0 ? (
+            <Link href="/inventory/batches?needsExpiryReview=true" className={css.needsCard}>
+              <span className={css.needsCount}>{summary.expiryReview.toLocaleString(DISPLAY_LOCALE)}</span>
+              <span className={css.needsText}>
+                <span className={css.needsTitle}>
+                  {summary.expiryReview === 1 ? "Batch" : "Batches"} with an expiry date to confirm
+                </span>
+                <span className={css.needsHint}>Imported with a placeholder date; not sold until confirmed</span>
+              </span>
+              <span className={css.needsGo}>Confirm dates</span>
+            </Link>
+          ) : null}
+        </section>
+      ) : null}
       {stock.hasBranch && summary ? (
         <PendingOfflineSummary units={summary.pendingOfflineUnits} sales={summary.pendingOfflineSales}
           canReview={canResolveStockCases} />
       ) : null}
-      {stock.hasBranch && summary && summary.expiryReview > 0 && (
-        <Alert variant="info">
-          <strong>{summary.expiryReview}</strong> imported{" "}
-          {summary.expiryReview === 1 ? "batch needs" : "batches need"} a real expiry date before{" "}
-          {summary.expiryReview === 1 ? "it" : "they"} can be sold.{" "}
-          <Link href="/inventory/batches?needsExpiryReview=true">Confirm expiry dates</Link>
-        </Alert>
-      )}
-
-      {stock.hasBranch && (
-        <div className={css.kpiRow}>
-          <StatCard
-            size="sm"
-            title="Available"
-            value={summary ? summary.availableUnits.toLocaleString(DISPLAY_LOCALE) : "—"}
-            subtitle={
-              summary
-                ? `${summary.totalUnits.toLocaleString(DISPLAY_LOCALE)} on hand${
-                    summary.stockValue != null ? ` · ${formatCompactMoney(summary.stockValue)} at cost` : ""
-                  }`
-                : undefined
-            }
-            icon={<IconPackage size={16} />}
-            iconTone="primary"
-            onClick={clearFilters}
-            active={!filtersActive}
-          />
-          <StatCard
-            size="sm"
-            title="Low stock"
-            value={summary?.lowStock ?? "—"}
-            subtitle="At or below reorder level"
-            icon={<IconAlertTriangle size={16} />}
-            iconTone="warning"
-            onClick={() => toggleView("low")}
-            active={view === "low"}
-          />
-          <StatCard
-            size="sm"
-            title="Out of stock"
-            value={summary?.outOfStock ?? "—"}
-            subtitle="Nothing available to sell"
-            icon={<IconAlertTriangle size={16} />}
-            iconTone="danger"
-            onClick={() => toggleView("out")}
-            active={view === "out"}
-          />
-          <StatCard
-            size="sm"
-            title="Expiring soon"
-            value={summary?.nearExpiryProducts ?? "—"}
-            subtitle={
-              summary
-                ? `${summary.nearExpiry} ${summary.nearExpiry === 1 ? "batch" : "batches"} within ${summary.expiryWarningDays} days`
-                : undefined
-            }
-            icon={<IconCalendar size={16} />}
-            iconTone="info"
-            onClick={() => toggleShow("near_expiry")}
-            active={show === "near_expiry"}
-          />
-          <StatCard
-            size="sm"
-            title="Held back"
-            value={summary ? heldUnits.toLocaleString(DISPLAY_LOCALE) : "—"}
-            subtitle={
-              summary
-                ? `${summary.quarantinedUnits} quarantined · ${summary.reservedUnits} reserved`
-                : undefined
-            }
-            icon={<IconLock size={16} />}
-            iconTone="warning"
-            onClick={() =>
-              toggleShow(
-                (summary?.quarantinedUnits ?? 0) > 0 || (summary?.reservedUnits ?? 0) === 0
-                  ? "quarantined"
-                  : "reserved",
-              )
-            }
-            active={show === "quarantined" || show === "reserved"}
-          />
-        </div>
-      )}
-
-      <div className={css.toolbar}>
-        <InventoryFilterPanel value={catalogFilters} options={catalogFilterOptions} onChange={setCatalogFilters} />
-        <div className={css.searchWrap}>
-          <IconSearch size={15} className={css.searchIcon} />
-          <input
-            type="search"
-            className={css.searchInput}
-            placeholder="Search by product, SKU, barcode…"
-            aria-label="Search stock"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <InventoryFilterSelect
-          label="Stock status"
-          value={view}
-          options={[
-            { value: "all", label: "All" },
-            { value: "ok", label: "Healthy" },
-            { value: "low", label: "Low stock" },
-            { value: "out", label: "Out of stock" },
-          ]}
-          onChange={(value) => setView(value as Exclude<StockView, "expiring">)}
-        />
-        <InventoryFilterSelect
-          label="Show"
-          value={show}
-          options={SHOW_OPTIONS}
-          onChange={(value) => setShow(value as ShowFilter)}
-        />
-        <InventoryFilterSelect
-          label="Product type"
-          value={productFilter}
-          options={[
-            { value: "all", label: "All products" },
-            { value: "controlled", label: "Controlled" },
-            { value: "regular", label: "Non-controlled" },
-          ]}
-          onChange={setProductFilter}
-        />
-        <button
-          type="button"
-          className={css.exportButton}
-          onClick={exportRows}
-          disabled={stock.rows.length === 0}
-          data-tooltip={
-            stock.rows.length === 0 ? "Nothing to export for the current filters" : "Download this page of stock as CSV"
-          }
-        >
-          <IconDownload size={15} />
-          Export
-        </button>
-      </div>
 
       {stock.error && (
         <Alert variant="error">
@@ -488,8 +478,35 @@ function StockOverviewContent() {
         </Alert>
       )}
 
+      <section className={css.stockList} aria-label="Stock list">
+      <div className={css.toolbar}>
+        <InventoryFilterPanel value={catalogFilters} options={catalogFilterOptions} onChange={setCatalogFilters} />
+        <div className={css.searchWrap}>
+          <IconSearch size={15} className={css.searchIcon} />
+          <input
+            type="search"
+            className={css.searchInput}
+            placeholder="Product, SKU or barcode"
+            aria-label="Search stock"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <FilterChips label="Stock status" chips={chips} active={activeChip} onChange={chooseChip} />
+        <select
+          aria-label="Product type"
+          className={css.typeSelect}
+          value={productFilter}
+          onChange={(event) => setProductFilter(event.target.value)}
+        >
+          <option value="all">All types</option>
+          <option value="controlled">Controlled</option>
+          <option value="regular">Non-controlled</option>
+        </select>
+      </div>
+
       <ActiveFilterBanner
-        active={filtersActive}
+        active={(filtersActive && activeChip === null) || otherFiltersActive}
         summary={`Filtered inventory · ${stock.total} product${stock.total === 1 ? "" : "s"}`}
         pills={activeFilterPills}
         onClear={clearFilters}
@@ -504,6 +521,8 @@ function StockOverviewContent() {
         sortKey={sort.key}
         sortDir={sort.dir}
         canAdjust={canAdjust}
+        canOrder={canOrder}
+        showOtherBranches={seesOtherBranches}
         onSort={(key, dir) => setSort(dir ? { key, dir } : { key: "name", dir: "asc" })}
         onPageChange={setPage}
         onOpen={openSheet}
@@ -515,6 +534,7 @@ function StockOverviewContent() {
             : "Receive a purchase order or import opening stock to get started"
         }
       />
+      </section>
 
       <ProductStockSheet
         productId={sheetProductId}

@@ -2000,3 +2000,202 @@
   color: var(--pc-warning);
   white-space: nowrap;
 }
+
+/* ── Stock on hand, #205 Phase 4 ─────────────────────────────────────────── */
+
+.overviewLead {
+  margin: 0;
+  color: var(--pc-muted-fg);
+  font-size: 0.875rem;
+}
+
+.overviewSub {
+  display: block;
+  margin: 0.15rem 0 0;
+  color: var(--pc-muted-fg);
+  font-size: 0.8rem;
+}
+
+.headerNote {
+  align-self: center;
+  color: var(--pc-muted-fg);
+  font-size: 0.8rem;
+}
+
+.needsAction {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.needsCard {
+  flex: 1 1 320px;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--pc-alert-warning-border);
+  border-radius: var(--pc-radius-md, 10px);
+  background: var(--pc-alert-warning-bg);
+  color: var(--pc-foreground);
+  text-decoration: none;
+}
+
+.needsCardLate {
+  border-color: var(--pc-alert-error-border);
+  background: var(--pc-alert-error-bg);
+}
+
+.needsCard:focus-visible {
+  outline: 2px solid var(--pc-focus-ring);
+  outline-offset: 2px;
+}
+
+.needsCount {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--pc-alert-warning-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.needsCardLate .needsCount {
+  color: var(--pc-alert-error-text);
+}
+
+.needsText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.needsTitle {
+  font-weight: 600;
+}
+
+.needsHint {
+  font-size: 0.8rem;
+  color: var(--pc-muted-fg);
+}
+
+.needsGo {
+  font-weight: 600;
+  color: var(--pc-primary);
+}
+
+.needsCard:hover .needsGo {
+  text-decoration: underline;
+}
+
+.stockList {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md, 10px);
+  background: var(--pc-card-bg);
+  overflow: hidden;
+}
+
+.stockList .toolbar {
+  border: 0;
+  border-bottom: 1px solid var(--pc-border);
+  border-radius: 0;
+}
+
+.typeSelect {
+  height: 2.25rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.canSell {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--pc-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.canSellLow {
+  color: var(--pc-alert-warning-text);
+}
+
+.canSellOut {
+  color: var(--pc-alert-error-text);
+}
+
+.levelTrack {
+  width: 110px;
+  max-width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--pc-muted-bg);
+  overflow: hidden;
+}
+
+.levelFill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--pc-primary);
+}
+
+.levelLow {
+  background: var(--pc-alert-warning-text);
+}
+
+.levelOut {
+  background: var(--pc-alert-error-text);
+}
+
+.cellText {
+  font-size: 0.82rem;
+  color: var(--pc-foreground);
+}
+
+.expiryLate,
+.expirySoon {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.expiryLate {
+  background: var(--pc-alert-error-bg);
+  color: var(--pc-alert-error-text);
+}
+
+.expirySoon {
+  background: var(--pc-alert-warning-bg);
+  color: var(--pc-alert-warning-text);
+}
+
+.nextStepCell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.nextStepLink {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--pc-primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nextStepLink:hover,
+.nextStepLink:focus-visible {
+  text-decoration: underline;
+}
+
+.oneLine {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

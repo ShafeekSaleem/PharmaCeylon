@@ -286,11 +286,24 @@ The counter's Counter work page, built to the redesign canvas's "POS Counter wor
 - **Write off is not the main button.** The footer's Write off is an outline button in the warning colour instead of the filled primary; Ctrl + Enter still opens it. The confirm button inside the write-off sheet is unchanged.
 - Screenshots: `screenshots/pr-stock/`, from the real page on fixture answers (`?page=stock`, `scripts/capture-stock.mjs`), at 1366 × 768 and 1024 × 640, light and dark, before and after.
 
+## Web: Inventory (Phase 4)
+
+The back office's Inventory page, built to the approved "Inventory, proposed" mockup in the redesign canvas.
+
+- **The header says what the branch holds.** Units on hand, units that can be sold and the value at cost (with `costs.view`), and this month's write-offs on the line below. The five stat tiles are gone. Export, Start a stocktake (opens the new-stocktake form on Stocktakes) and New adjustment sit at the right.
+- **What needs doing comes first.** "Expired batches still on the shelf" and "Batches with an expiry date to confirm" are cards with a count and one link each, shown only when there is something to do. They replace the two alert banners.
+- **One row of quick filters.** All, Low stock, Out of stock, Expiring soon, Expired, Quarantined, Reserved and No batches here, each with its product count from the summary (new: `expiredProducts`, `reservedProducts`, `noBatchProducts`). They replace the Stock status and Show selects; a link that arrives with a filter no chip describes (`view=ok`, `show=expiry_review`) fills no chip and the filter banner names it.
+- **The table answers "can I sell it, and what next".** Product (form and strength, then Rx, OTC or Controlled), Can sell (coloured only when low or out, with the unit as a word), Level (a bar against the reorder level, and on hand when it differs), Held back, Nearest expiry (an expired batch first, a date inside the warning window highlighted), Other branches and Next step. The row menu keeps Stock details, Batches, Movement history and Adjust stock.
+- **Other branches** comes from `stock-by-product`'s new `otherBranches`: sellable units at the other active branches the user may see (an owner every branch, anyone else the branches they work at, a counter login none), most first, branches with nothing left out. One query for the whole page. The column is hidden for someone who works at one branch only.
+- **Next step** is Review expired when an expired batch is on the shelf, Add to order (opens a new purchase order for the product) when the product is low or out and the user may order, otherwise View batches.
+- **Not built from the mockup:** "Request transfer". A transfer here is always sent from the branch that has the stock; there is no way to ask another branch for it yet, so the column names the branch and the next step stays Add to order. The tabs are renamed "Stock on hand" and "Offline records"; the mockup's Adjustments tab is not added, since adjustments open as a form from any tab.
+- Screenshots: `screenshots/pr-inventory/`, signed in as the seed owner at Negombo — Beach Road, at 1440 × 900 and 1366 × 768, light and dark; the before is the page as it was at 1440 × 900.
+
 ## Not done yet
 
 These items in #205 come in later PRs:
 
-- **Inventory, Purchasing and the other list pages** moving onto the list pattern (Phase 4).
+- **Purchasing, Transfers, Stocktakes and Suppliers** moving onto their approved mockups (Phase 4).
 - **Pharmacist, cashier and inventory clerk dashboards** getting the grouped queue and the same header.
 
 ## Screenshots

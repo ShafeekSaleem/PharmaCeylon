@@ -754,6 +754,25 @@ describe("Operations workflows against PostgreSQL", () => {
       expect(row.quarantinedQty).toBe(direct._sum.quarantinedQty);
       expect(row.availableQty).toBeLessThanOrEqual(row.qtyOnHand);
 
+      // Seen from the other branch, this branch's sellable units show as "Other branches",
+      // and only within the caller's branch scope.
+      const fromOther = await inventory().stockByProduct(
+        fx.tenantId,
+        fx.otherBranchId,
+        { productId: fx.productId },
+        { otherBranchIds: "all" },
+      );
+      const main = fromOther.items[0]!.otherBranches.find((b) => b.branchId === fx.mainBranchId);
+      expect(main?.available ?? 0).toBe(row.availableQty);
+      expect(fromOther.items[0]!.otherBranches.every((b) => b.available > 0)).toBe(true);
+      const unscoped = await inventory().stockByProduct(
+        fx.tenantId,
+        fx.otherBranchId,
+        { productId: fx.productId },
+        { otherBranchIds: [] },
+      );
+      expect(unscoped.items[0]!.otherBranches).toEqual([]);
+
       const movements = await inventory().listMovements(fx.tenantId, fx.mainBranchId, {
         productId: fx.productId,
         take: 100,

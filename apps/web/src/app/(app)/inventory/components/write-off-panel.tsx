@@ -63,6 +63,8 @@ type Props = {
   focusId?: string | null;
   onChanged: (message: string) => void;
   onError: (message: string) => void;
+  /** This month's write-offs line; the Inventory page shows it in its header instead. */
+  showMonthSummary?: boolean;
 };
 
 /**
@@ -71,7 +73,7 @@ type Props = {
  * counter work: the web posts only where the branch still works without PharmaCeylon POS
  * (`not_live`); live, fallback and not-yet-known branches get the counter handoff instead.
  */
-export function WriteOffPanel({ focusId, onChanged, onError }: Props) {
+export function WriteOffPanel({ focusId, onChanged, onError, showMonthSummary = true }: Props) {
   const { branchId, user } = useAuth();
   const access = useInventoryAccess();
   const { canSelfApprove } = usePermissions();
@@ -186,7 +188,7 @@ export function WriteOffPanel({ focusId, onChanged, onError }: Props) {
     }
   }
 
-  const writtenOff = summary?.rows ?? [];
+  const writtenOff = showMonthSummary ? (summary?.rows ?? []) : [];
   if (held.length === 0 && writtenOff.length === 0) return null;
 
   return (

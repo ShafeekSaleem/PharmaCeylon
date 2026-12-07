@@ -6,7 +6,8 @@ import styles from "./page-header.module.css";
 
 type Props = {
   title?: string;
-  description?: string;
+  /** Text, or inline content (spans) for a second line; it renders inside a paragraph. */
+  description?: ReactNode;
   /**
    * Use the shell's name for this page (from the route, or a page's `setLastSegmentLabel`)
    * instead of passing `title`. The page header is the one place a page's title appears (#205).

@@ -14,6 +14,10 @@ export type InventoryProduct = {
   imageUrl: string | null;
   dosageForm: string | null;
   strength: string | null;
+  requiresPrescription?: boolean;
+  /** Units in the pack it is bought in, and what the pack is called ("Box", "Tube 20 g"). */
+  unitsPerPack?: number | null;
+  packLabel?: string | null;
   categories: { id: string; name: string }[];
   tags: { id: string; name: string }[];
 };
@@ -46,6 +50,10 @@ export type StockRow = {
   expiryReviewBatchCount: number;
   lastMovementAt: string | null;
   lastMovementType: string | null;
+  /** Earliest in-date expiry with stock here (YYYY-MM-DD), or null. */
+  nextExpiry?: string | null;
+  /** Other branches the user may see with sellable units, most first. */
+  otherBranches?: { branchId: string; name: string; available: number }[];
   product: InventoryProduct;
 };
 
@@ -124,9 +132,15 @@ export type InventorySummary = {
   nearExpiryProducts: number;
   /** Batches past expiry that still have sellable units. */
   expired: number;
+  /** Products with an expired batch still holding sellable units. */
+  expiredProducts?: number;
   expiredUnits: number;
   quarantinedUnits: number;
   quarantinedProducts: number;
+  /** Products with units promised to a transfer. */
+  reservedProducts?: number;
+  /** Products in the range with no batch holding stock at this branch. */
+  noBatchProducts?: number;
   reservedUnits: number;
   openReservations: number;
   /** Units sold at an offline counter whose stock isn't posted yet; not in totalUnits/availableUnits. */

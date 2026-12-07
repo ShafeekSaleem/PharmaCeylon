@@ -1,17 +1,24 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
-import { IconAlertTriangle, IconPackage } from "@/components/icons";
+import { IconPackage } from "@/components/icons";
 import { DataTable, RowMenu, type Column, type SortDir } from "@/components/ui";
-import { PRODUCT_PLACEHOLDER_SRC } from "@/lib/product-placeholder";
-import { ProductStockBadge } from "../../products/components/product-stock-badge";
 import { PAGE_SIZE } from "../constants";
 import css from "../inventory.module.css";
 import { PendingOfflineNote } from "./pending-offline";
+import {
+  expiryCell,
+  heldLine,
+  levelLine,
+  levelPercent,
+  nextStep,
+  otherBranchesCell,
+  productSubline,
+  unitWord,
+} from "../stock-row-display";
 import type { StockRow } from "../types";
-import { formatRelativeTime } from "../utils";
-import { HeldChips } from "./batches-table";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
 export type StockSortKey = "name" | "available" | "onHand";
@@ -24,6 +31,10 @@ type StockTableProps = {
   sortKey: StockSortKey;
   sortDir: SortDir;
   canAdjust: boolean;
+  /** May raise a purchase order: "Add to order" is offered on short rows. */
+  canOrder?: boolean;
+  /** The user can see another branch's stock (works at more than one, or owns the business). */
+  showOtherBranches?: boolean;
   onSort: (key: StockSortKey, dir: SortDir | null) => void;
   onPageChange: (page: number) => void;
   onOpen: (row: StockRow) => void;
@@ -40,6 +51,8 @@ export function StockTable({
   sortKey,
   sortDir,
   canAdjust,
+  canOrder = false,
+  showOtherBranches = true,
   onSort,
   onPageChange,
   onOpen,
@@ -56,142 +69,150 @@ export function StockTable({
         header: "Product",
         sortable: true,
         render: (row) => (
-          <div className={css.productCell}>
-            <img
-              src={row.product.imageUrl || PRODUCT_PLACEHOLDER_SRC}
-              alt={row.product.imageUrl ? row.product.name : ""}
-              aria-hidden={!row.product.imageUrl}
-              className={css.thumb}
-            />
-            <div>
-              <button
-                type="button"
-                className={css.rowTitleButton}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onOpen(row);
-                }}
-              >
-                {row.product.name}
-              </button>
-              <div className={css.productMeta}>
-                {row.product.sku}
-                {row.product.barcode ? ` · ${row.product.barcode}` : ""}
-              </div>
-              <div className={css.productMeta}>
-                {row.product.genericName || row.product.brandName || row.product.dosageForm || "—"}
-                {row.product.isControlled ? " · Controlled" : ""}
-              </div>
-            </div>
+          <div>
+            <button
+              type="button"
+              className={css.rowTitleButton}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpen(row);
+              }}
+            >
+              {row.product.name}
+            </button>
+            <div className={css.productMeta}>{productSubline(row.product)}</div>
           </div>
         ),
       },
       {
         key: "available",
-        header: "Available",
+        header: "Can sell",
         sortable: true,
-        width: "170px",
-        render: (row) => (
-          <div className={css.stockCell}>
-            <ProductStockBadge
-              qtyOnHand={row.availableQty}
-              stockStatus={row.stockStatus}
-              reorderGap={row.reorderGap}
-              reorderLevel={row.product.reorderLevel}
-            />
-            <span className={css.productMeta}>Reorder at {row.product.reorderLevel}</span>
-          </div>
-        ),
-      },
-      {
-        key: "onHand",
-        header: "On hand",
-        sortable: true,
-        width: "96px",
+        width: "120px",
         align: "right",
         render: (row) => (
           <span className={css.qtyStack}>
-            <span className={css.qtyPrimary}>{row.qtyOnHand.toLocaleString(DISPLAY_LOCALE)}</span>
+            <span>
+              <span
+                className={`${css.canSell} ${
+                  row.stockStatus === "out" ? css.canSellOut : row.stockStatus === "low" ? css.canSellLow : ""
+                }`}
+              >
+                {row.availableQty > 0 ? row.availableQty.toLocaleString(DISPLAY_LOCALE) : "Out"}
+              </span>
+              {row.availableQty > 0 ? (
+                <span className={css.productMeta}> {unitWord(row.product.unit, row.availableQty)}</span>
+              ) : null}
+            </span>
             <PendingOfflineNote qty={row.pendingOfflineQty} />
           </span>
         ),
       },
       {
+        key: "level",
+        header: "Level",
+        width: "170px",
+        render: (row) => (
+          <div>
+            <div className={css.levelTrack} aria-hidden="true">
+              <div
+                className={`${css.levelFill} ${
+                  row.stockStatus === "out" ? css.levelOut : row.stockStatus === "low" ? css.levelLow : ""
+                }`}
+                style={{ width: `${levelPercent(row.availableQty, row.product.reorderLevel)}%` }}
+              />
+            </div>
+            <div className={css.productMeta}>{levelLine(row)}</div>
+          </div>
+        ),
+      },
+      {
         key: "held",
-        header: "Held",
-        width: "180px",
-        render: (row) => (
-          <HeldChips
-            quarantined={row.quarantinedQty}
-            reserved={row.reservedQty}
-            expired={row.expiredQty}
-          />
-        ),
-      },
-      {
-        key: "batches",
-        header: "Batches",
+        header: "Held back",
         width: "150px",
-        render: (row) => (
-          <span
-            className={`${css.batchBadge} ${
-              row.expiredBatchCount > 0 || row.nearExpiryBatchCount > 0
-                ? css.batchBadgeWarning
-                : row.batchCount > 0
-                  ? css.batchBadgeOk
-                  : css.batchBadgeEmpty
-            }`}
-          >
-            {(row.expiredBatchCount > 0 || row.nearExpiryBatchCount > 0) && (
-              <IconAlertTriangle size={11} />
-            )}
-            <span>
-              {row.batchCount === 0
-                ? "No batches"
-                : `${row.batchCount} ${row.batchCount === 1 ? "batch" : "batches"}${
-                    row.expiredBatchCount > 0
-                      ? ` · ${row.expiredBatchCount} expired`
-                      : row.nearExpiryBatchCount > 0
-                        ? ` · ${row.nearExpiryBatchCount} expiring`
-                        : ""
-                  }`}
-            </span>
-          </span>
-        ),
+        render: (row) => <span className={css.cellText}>{heldLine(row) ?? "—"}</span>,
       },
       {
-        key: "lastMovement",
-        header: "Last movement",
-        width: "120px",
-        render: (row) => <>{formatRelativeTime(row.lastMovementAt)}</>,
+        key: "expiry",
+        header: "Nearest expiry",
+        width: "150px",
+        render: (row) => {
+          const cell = expiryCell(row);
+          return (
+            <div>
+              <span
+                className={
+                  cell.tone === "late" ? css.expiryLate : cell.tone === "soon" ? css.expirySoon : css.cellText
+                }
+              >
+                {cell.text}
+              </span>
+              {cell.batches ? <div className={css.productMeta}>{cell.batches}</div> : null}
+            </div>
+          );
+        },
       },
+      ...(showOtherBranches
+        ? [
+            {
+              key: "other",
+              header: "Other branches",
+              width: "150px",
+              render: (row: StockRow) => {
+                const cell = otherBranchesCell(row);
+                return (
+                  <div>
+                    <div className={`${css.cellText} ${css.oneLine}`} title={cell.name}>
+                      {cell.name}
+                    </div>
+                    {cell.detail ? <div className={css.productMeta}>{cell.detail}</div> : null}
+                  </div>
+                );
+              },
+            },
+          ]
+        : []),
       {
         key: "actions",
-        header: "",
-        width: "56px",
+        header: "Next step",
+        width: "170px",
         align: "right",
-        render: (row) => (
-          <RowMenu
-            label={row.product.name}
-            actions={[
-              { label: "Stock details", onClick: () => onOpen(row) },
-              {
-                label: "Batches",
-                onClick: () => router.push(`/inventory/batches?productId=${row.productId}`),
-              },
-              {
-                label: "Movement history",
-                onClick: () => router.push(`/inventory/movements?productId=${row.productId}`),
-              },
-              ...(canAdjust
-                ? [{ label: "Adjust stock", onClick: () => onAdjust(row), separated: true }]
-                : []),
-            ]}
-          />
-        ),
+        render: (row) => {
+          const step = nextStep(row, { canOrder });
+          return (
+            <div className={css.nextStepCell}>
+              {step ? (
+                <Link
+                  href={step.href}
+                  className={css.nextStepLink}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {step.label}
+                </Link>
+              ) : null}
+              <RowMenu
+                label={row.product.name}
+                actions={[
+                  { label: "Stock details", onClick: () => onOpen(row) },
+                  {
+                    label: "Batches",
+                    onClick: () => router.push(`/inventory/batches?productId=${row.productId}`),
+                  },
+                  {
+                    label: "Movement history",
+                    onClick: () => router.push(`/inventory/movements?productId=${row.productId}`),
+                  },
+                  ...(canAdjust
+                    ? [{ label: "Adjust stock", onClick: () => onAdjust(row), separated: true }]
+                    : []),
+                ]}
+              />
+            </div>
+          );
+        },
       },
     ],
-    [canAdjust, onAdjust, onOpen, router],
+    [canAdjust, canOrder, onAdjust, onOpen, router, showOtherBranches],
   );
 
   return (

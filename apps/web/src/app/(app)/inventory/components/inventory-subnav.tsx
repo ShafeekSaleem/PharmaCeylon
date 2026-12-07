@@ -7,13 +7,13 @@ import { usePermissions } from "@/lib/permissions";
 // Adjustments no longer has its own sub-page — every tab below opens the same
 // "New adjustment" modal instead, so it isn't listed as a nav destination.
 const TABS: PageSubnavTab[] = [
-  { href: "/inventory", label: "Stock overview", match: (p) => p === "/inventory" },
+  { href: "/inventory", label: "Stock on hand", match: (p) => p === "/inventory" },
   { href: "/inventory/batches", label: "Batches" },
   { href: "/inventory/movements", label: "Movements" },
   // P5 #51: offline sales whose stock waits on a manager's review.
   { href: "/inventory/stock-cases", label: "Stock cases" },
   // P5 #51 slice 4: offline records the server refused, which stop a counter's sync until decided.
-  { href: "/inventory/offline-records", label: "Refused offline records" },
+  { href: "/inventory/offline-records", label: "Offline records" },
 ];
 
 const TAB_PERMISSIONS: Record<string, string> = {
