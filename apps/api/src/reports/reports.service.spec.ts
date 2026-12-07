@@ -1049,7 +1049,7 @@ describe("ReportsService.salesByPaymentMethod", () => {
       grandTotal: new Prisma.Decimal(100),
       discountTotal: new Prisma.Decimal(0),
       status: "posted" as const,
-      terminalId: "pc1",
+      terminalId: null,
       tillId: null,
       shiftId: null,
       offlineCommandId: null,
@@ -1057,7 +1057,7 @@ describe("ReportsService.salesByPaymentMethod", () => {
       branchId: "branch-1",
       branch: {
         id: "branch-1",
-        desktopPosRollout: "live" as const,
+        desktopPosRollout: "not_live" as const,
         desktopPosLiveAt: null,
         posFallbackStartedAt: null,
         posFallbackEndsAt: null,
