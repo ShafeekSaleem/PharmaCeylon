@@ -1,0 +1,84 @@
+/* W2 #64: the page a live branch sees at /pos instead of the web till. */
+.notice {
+  max-width: 40rem;
+  margin: 2rem auto;
+  padding: 1.5rem 1.6rem;
+  background: var(--pc-card-bg);
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md, 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.35rem;
+  color: var(--pc-foreground);
+}
+
+.lead {
+  margin: 0;
+  color: var(--pc-muted-fg);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.actions:empty {
+  display: none;
+}
+
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--pc-radius-sm, 6px);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.primary {
+  background: var(--pc-primary);
+  color: var(--pc-btn-primary-text);
+}
+
+.secondary {
+  border: 1px solid var(--pc-border);
+  color: var(--pc-foreground);
+}
+
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid var(--pc-focus-ring);
+  outline-offset: 2px;
+}
+
+.subtitle {
+  margin: 0.4rem 0 0;
+  font-size: 1rem;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.detail {
+  color: var(--pc-muted-fg);
+  font-size: 0.875rem;
+}
