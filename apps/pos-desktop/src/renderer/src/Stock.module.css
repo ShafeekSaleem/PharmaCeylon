@@ -837,3 +837,12 @@
     display: none;
   }
 }
+
+/* Write off is the exception, not the page's main action: an outline button with the warning colour. */
+.writeOff {
+  color: var(--pos-bad-ink);
+}
+
+.writeOff :global(.pos-ic) {
+  color: var(--pos-bad);
+}

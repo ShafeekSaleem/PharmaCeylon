@@ -30,6 +30,8 @@ import {
 import { OfflineCounter } from "./OfflineCounter";
 import { Returns } from "./Returns";
 import { installReturnsFixture, returnsShotState, type ReturnsShotState } from "./ScreenshotReturns";
+import { installStockFixture, stockShot } from "./ScreenshotStock";
+import { Stock } from "./Stock";
 import { Sell } from "./Sell";
 import {
   installSellFixture,
@@ -192,10 +194,14 @@ if (cashShot) installCashFixture();
 const returnsShot = returnsShotState(window.location.search);
 if (returnsShot) installReturnsFixture();
 
+const stockShotOn = stockShot(window.location.search);
+if (stockShotOn) installStockFixture();
+
 export function ScreenshotShell() {
   if (offline) return <OfflineShot otherTill={offline.otherTill} />;
   if (cashShot) return <CashShot state={cashShot} />;
   if (returnsShot) return <ReturnsShot state={returnsShot} />;
+  if (stockShotOn) return <StockShot />;
   if (workShot) return <WorkShot state={workShot} />;
   if (sellShot) return <SellShot state={sellShot} />;
   return (
@@ -383,6 +389,47 @@ function ReturnsShot({ state: shot }: { state: ReturnsShotState }) {
               <div className={shell.page}>
                 <KeyScope active>
                   <Returns />
+                </KeyScope>
+              </div>
+            </main>
+          </div>
+          <StatusBar
+            state={state}
+            api={api}
+            journal={journal}
+            offlineBackup={readyUntilBackup()}
+            printer={printer}
+            info={info}
+            shift={shift}
+          />
+        </div>
+      </div>
+    </KeyMapProvider>
+  );
+}
+
+/** The shell around the real Stock page, with fixture data (UI1 #205). */
+function StockShot() {
+  return (
+    <KeyMapProvider map={screenshotKeys}>
+      <div className={shell.win} data-screenshot-shell data-screenshot-stock>
+        <TitleBar state={state} api={api} journal={journal} />
+        <div className={shell.work}>
+          <div className={shell.frame}>
+            <Rail
+              page="stock"
+              onPage={() => undefined}
+              workCount={0}
+              showWork
+              session={session}
+              personOpen={false}
+              onPerson={() => undefined}
+              onLock={() => undefined}
+            />
+            <main className={shell.content}>
+              <div className={shell.page}>
+                <KeyScope active>
+                  <Stock branchName="Kollupitiya" onCommandSent={() => undefined} />
                 </KeyScope>
               </div>
             </main>
