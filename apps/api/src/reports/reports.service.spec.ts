@@ -953,6 +953,38 @@ describe("ReportsService.salesByCashier", () => {
       expect.objectContaining({ revenue: "100", transactions: 1, discountTotal: "10", corrections: 1 }),
     );
   });
+
+  it("splits each person's completed sales by counter, offline counter and web (W10 #72)", async () => {
+    const now = new Date();
+    const sale = (over: Record<string, unknown>) => ({
+      soldBy: "u1",
+      grandTotal: new Prisma.Decimal(10),
+      discountTotal: new Prisma.Decimal(0),
+      status: "posted",
+      soldAt: now,
+      offlineCommandId: null,
+      terminalId: null,
+      discountApprovedBy: null,
+      ...over,
+    });
+    prisma.sale.findMany.mockResolvedValue([
+      sale({ terminalId: "pc1" }),
+      sale({ terminalId: "pc1", discountApprovedBy: "manager" }),
+      sale({ terminalId: "pc1", offlineCommandId: "cmd1" }),
+      sale({}),
+      sale({ terminalId: "pc1", status: "voided" }),
+    ]);
+    prisma.appUser.findMany.mockResolvedValue([{ id: "u1", fullName: "Cashier One" }]);
+
+    const result = await service.salesByCashier(tenantId, null, 30);
+
+    expect(result.cashiers[0]!.channels).toEqual({
+      counter: 2,
+      offline: 1,
+      web: 1,
+      discountsApprovedByOthers: 1,
+    });
+  });
 });
 
 describe("ReportsService.salesByPaymentMethod", () => {
@@ -1008,6 +1040,51 @@ describe("ReportsService.salesByPaymentMethod", () => {
     const result = await service.salesByPaymentMethod(tenantId, null, 30);
 
     expect(result.methods[0]).toEqual(expect.objectContaining({ method: "cash", revenue: "100", refundedAtThisMethod: "100" }));
+  });
+
+  it("counts card payments with and without the card machine's reference (W10 #72)", async () => {
+    const saleRow = (id: string) => ({
+      id,
+      soldAt: new Date(),
+      grandTotal: new Prisma.Decimal(100),
+      discountTotal: new Prisma.Decimal(0),
+      status: "posted" as const,
+      terminalId: "pc1",
+      tillId: null,
+      shiftId: null,
+      offlineCommandId: null,
+      stockPosting: "posted" as const,
+      branchId: "branch-1",
+      branch: {
+        id: "branch-1",
+        desktopPosRollout: "live" as const,
+        desktopPosLiveAt: null,
+        posFallbackStartedAt: null,
+        posFallbackEndsAt: null,
+      },
+      shift: null,
+    });
+    service = new ReportsService(
+      prisma as never,
+      {} as unknown as CategoryTaxonomyService,
+      mockSalesReportScope([saleRow("s1"), saleRow("s2")]),
+    );
+    const payment = (saleId: string, reference: string | null, amount: number) => ({
+      method: "card",
+      amount: new Prisma.Decimal(amount),
+      saleId,
+      reference,
+      sale: { status: "posted", soldAt: new Date(), offlineCommandId: null },
+    });
+    prisma.salePayment.findMany.mockResolvedValue([payment("s1", "AUTH-123", 100), payment("s2", "  ", 40)]);
+
+    const result = await service.salesByPaymentMethod(tenantId, null, 30);
+
+    expect(result.methods[0]!.references).toEqual({
+      withReference: 1,
+      withoutReference: 1,
+      withoutReferenceAmount: "40",
+    });
   });
 });
 

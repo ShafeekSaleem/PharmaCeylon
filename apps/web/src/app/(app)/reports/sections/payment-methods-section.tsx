@@ -29,6 +29,30 @@ type Props = {
 
 type Row = PaymentMethodRow & { revenueN: number; avgTicketN: number; refundedN: number };
 
+/**
+ * W10 #72: card money is taken on an external machine, so its approval reference is what ties a
+ * sale to the bank's settlement. Says how many card and wallet payments carry one.
+ */
+export function CardReferenceNote({ methods }: { methods: readonly PaymentMethodRow[] }) {
+  const external = methods.filter((m) => (m.method === "card" || m.method === "mobile_wallet") && m.references);
+  if (external.length === 0) return null;
+  return (
+    <ul className={css.muted} aria-label="External payment references" style={{ margin: "0.75rem 0 0", paddingLeft: "1.1rem" }}>
+      {external.map((m) => {
+        const r = m.references!;
+        return (
+          <li key={m.method}>
+            {paymentMethodLabel(m.method)}: {r.withReference} with the machine&apos;s reference
+            {r.withoutReference > 0
+              ? `, ${r.withoutReference} without (${formatMoney(Number(r.withoutReferenceAmount))}) to match by hand`
+              : ", all matched"}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function PaymentMethodsSection({ scope, isOwner, days, onExportData, dims }: Props) {
   const [rows, setRows] = useState<Row[]>([]);
   const [trend, setTrend] = useState<Array<{ date: string } & Record<string, string>>>([]);
@@ -306,6 +330,7 @@ export function PaymentMethodsSection({ scope, isOwner, days, onExportData, dims
             </div>
           </div>
           <PaymentMethodComparisonTable rows={comparisonRows} loading={loading} />
+          <CardReferenceNote methods={rows} />
         </div>
 
         <ActionsPanel title="Payment Insights" items={paymentInsightItems} variant="cards" />

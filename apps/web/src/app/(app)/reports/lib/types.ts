@@ -646,7 +646,9 @@ export type CashierAgg = {
   corrections: number;
 };
 
-export type CashierRow = CashierAgg & { userId: string; name: string };
+/** W10 #72: where a person's completed sales were rung up, and discounts someone else approved. */
+export type CashierChannels = { counter: number; offline: number; web: number; discountsApprovedByOthers: number };
+export type CashierRow = CashierAgg & { userId: string; name: string; channels?: CashierChannels };
 export type ShiftRow = CashierAgg & { key: "morning" | "afternoon" | "evening"; label: string; activeCashiers: number };
 
 export type SalesByCashierResponse = { days: number; cashiers: CashierRow[]; shifts: ShiftRow[] };
@@ -657,6 +659,8 @@ export type PaymentMethodRow = {
   transactions: number;
   avgTicket: string;
   refundedAtThisMethod: string;
+  /** W10 #72: payments carrying the card machine's (or wallet's) reference, and those without. */
+  references?: { withReference: number; withoutReference: number; withoutReferenceAmount: string };
 };
 
 export type PaymentTrendPoint = { date: string } & Record<string, string>;
