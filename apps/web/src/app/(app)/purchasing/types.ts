@@ -320,7 +320,7 @@ export type CostConflict = {
   incomingCost: string;
 };
 
-export type PoStatusFilter = "all" | "overdue" | "receivable" | PoStatus;
+export type PoStatusFilter = "all" | "overdue" | "receivable" | "closed" | PoStatus;
 
 export const PAGE_SIZE = 10;
 

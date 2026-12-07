@@ -1583,3 +1583,184 @@
   font-weight: 600;
   color: var(--pc-alert-warning-text);
 }
+
+/* ── Orders, #205 Phase 4: header alert, stage grid, orders card ───────────────── */
+
+.headerAlert {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--pc-alert-warning-text);
+}
+
+.stageGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md, 12px);
+  background: var(--pc-card-bg);
+  overflow: hidden;
+}
+
+.stageCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.05rem;
+  padding: 0.85rem 1rem;
+  border: 0;
+  border-right: 1px solid var(--pc-border);
+  background: transparent;
+  color: var(--pc-foreground);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stageCell:last-child {
+  border-right: 0;
+}
+
+.stageCell:hover {
+  background: var(--pc-muted-bg);
+}
+
+.stageCell:focus-visible {
+  outline: 2px solid var(--pc-focus-ring);
+  outline-offset: -2px;
+}
+
+.stageCellActive,
+.stageCellActive:hover {
+  background: color-mix(in srgb, var(--pc-primary) 12%, var(--pc-card-bg));
+  color: var(--pc-primary);
+  box-shadow: inset 0 -3px 0 var(--pc-primary);
+}
+
+.stageCount {
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stageName {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.stageNote {
+  margin-top: 0.1rem;
+  font-size: 0.78rem;
+  color: var(--pc-muted-fg);
+}
+
+.stageNoteLate {
+  font-weight: 600;
+  color: var(--pc-alert-error-text);
+}
+
+.stageNoteWarn {
+  font-weight: 600;
+  color: var(--pc-alert-warning-text);
+}
+
+.ordersCard {
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md, 12px);
+  background: var(--pc-card-bg);
+  overflow: hidden;
+}
+
+.ordersToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--pc-border);
+}
+
+.showing {
+  font-size: 0.8125rem;
+  color: var(--pc-muted-fg);
+}
+
+.clearLink {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pc-primary);
+  cursor: pointer;
+}
+
+.cellStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+}
+
+.cellMain {
+  font-weight: 500;
+}
+
+.cellSub {
+  font-size: 0.78rem;
+  color: var(--pc-muted-fg);
+}
+
+.cellLate {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--pc-alert-error-text);
+}
+
+.cellValue {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cellStage {
+  color: var(--pc-foreground);
+}
+
+.orderNo {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: var(--pc-font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--pc-foreground);
+  cursor: pointer;
+}
+
+.orderNo:hover {
+  color: var(--pc-primary);
+  text-decoration: underline;
+}
+
+.nextLink {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--pc-primary);
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.nextLink:hover {
+  text-decoration: underline;
+}
+
+.ordersCard .receivedCell {
+  min-width: 120px;
+}

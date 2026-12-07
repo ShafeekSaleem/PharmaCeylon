@@ -308,11 +308,22 @@ The back office's Inventory page, built to the approved "Inventory, proposed" mo
 - **Not built from the mockup:** "Request transfer". A transfer here is always sent from the branch that has the stock; there is no way to ask another branch for it yet, so the column names the branch and the next step stays Add to order. The tabs are renamed "Stock on hand" and "Offline records"; the mockup's Adjustments tab is not added, since adjustments open as a form from any tab.
 - Screenshots: `screenshots/pr-inventory/`, signed in as the seed owner at Negombo — Beach Road, at 1440 × 900 and 1366 × 768, light and dark; the before is the page as it was at 1440 × 900.
 
+## Web: Purchasing (Phase 4)
+
+The back office's Purchasing orders page, built to the approved "Purchasing, proposed" mockup in the redesign canvas. Web only: every order is already loaded for the branch, so no API change.
+
+- **The header says what the period cost.** Ordered, received and still on order, in whole rupees, for the period chosen in the toolbar (orders a supplier has: drafts, orders awaiting approval and closed ones are left out), and a link to Purchase movements. Without `costs.view` it gives the number of orders instead. Below it, one supplier alert names the supplier with the most late orders, with a link to that supplier. The six stat tiles and the side column (summary, alerts, related links) are gone. "What to order" shows how many lines the reorder suggestions hold.
+- **Stages are the filter.** Draft, Awaiting approval, With supplier, Partly received, Received, and Cancelled or closed short, each a count with one note: drafts older than a week, "Needs you" when the viewer may approve, how many are late, and the period for the finished stages. Click a stage to show it, click again to show all. The Status select and the date range are replaced by the stage grid and a Period select. Open orders always show whatever their date, since a late order from last quarter still needs chasing; received and closed orders show for the period. Old `?status=` links still work (`overdue` shows late orders, `receivable` those with the supplier).
+- **The table reads like the mockup.** Order (number and the day it was made), Supplier (lines and units), Value, Stage, Expected (with "N days late" in red, "Due today", "Due in N days" or "No date agreed"), Received (a bar and "x of y" units) and Next step: Issue a draft, Approve when it waits on the viewer, Chase supplier (opens the supplier) when late, otherwise View order. Receiving stays counter work, so there is no receive step here.
+- Tabs renamed to the mockup's "Supplier invoices" and "Cash pay-outs".
+- **Not built from the mockup:** the "Delivered, not booked in" stage text and "At the counter" step (the order list does not know about deliveries waiting at a counter), and "Issued 6 Nov" (orders do not record when they were issued, so the line says when the order was created).
+- Screenshots: `screenshots/pr-purchasing/`, signed in as the seed owner at Colombo — Main, at 1440 × 900 and 1366 × 768, light and dark, plus With supplier selected; the before is the page as it was. Two orders were made late in the local database to show the alert.
+
 ## Not done yet
 
 These items in #205 come in later PRs:
 
-- **Purchasing, Transfers, Stocktakes and Suppliers** moving onto their approved mockups (Phase 4).
+- **Transfers, Stocktakes and Suppliers** moving onto their approved mockups (Phase 4).
 - **Pharmacist, cashier and inventory clerk dashboards** getting the grouped queue and the same header.
 
 ## Screenshots

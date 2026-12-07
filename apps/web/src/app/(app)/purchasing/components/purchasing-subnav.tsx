@@ -17,12 +17,12 @@ export function PurchasingSubnav() {
     { href: "/purchasing/deliveries", label: "Deliveries" },
     {
       href: "/purchasing/invoices",
-      label: "Invoices",
+      label: "Supplier invoices",
       hidden: !(access.canInvoice || access.canPay),
     },
     {
       href: "/purchasing/cash-payouts",
-      label: "Cash payouts",
+      label: "Cash pay-outs",
       hidden: !access.canPay,
     },
     { href: "/purchasing/supplier-returns", label: "Supplier returns", hidden: !access.canViewReturns },
