@@ -438,8 +438,10 @@ export function movementHref(ref: StocktakeMovementRef): string | null {
     case "goods_receipt":
       return `/purchasing`;
     case "customer_return":
-    case "supplier_return":
+      // W2 #64: says where customer refunds are done and approved now.
       return `/returns`;
+    case "supplier_return":
+      return `/purchasing/supplier-returns?return=${ref.referenceId}`;
     case "transfer":
       return `/transfers`;
     case "sale":
