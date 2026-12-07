@@ -2,11 +2,13 @@ import type { PoStatus, PurchaseOrderListItem } from "./types";
 import {
   daysLate,
   lateLine,
+  madeLine,
   matchesStageFilter,
   periodTotals,
   poNextStep,
   poStage,
   receivedLine,
+  rowStageLabel,
   stageCounts,
   stageForFilter,
   worstLateSupplier,
@@ -176,5 +178,51 @@ describe("poNextStep and worstLateSupplier", () => {
     ];
     expect(worstLateSupplier(rows, TODAY)).toEqual({ id: "s1", name: "Sunshine", late: 2 });
     expect(worstLateSupplier([order()], TODAY)).toBeNull();
+  });
+});
+
+describe("a delivery waiting to be booked in (#205 Phase 4)", () => {
+  const perms = { canWrite: true, canApprove: true };
+  const atCounter = {
+    source: "prepared_receipt" as const,
+    id: "pr1",
+    state: "at_counter" as const,
+    since: "2026-12-05T04:00:00.000Z",
+  };
+  const needsApproval = {
+    source: "held_delivery" as const,
+    id: "hd1",
+    state: "needs_approval" as const,
+    since: "2026-12-05T04:00:00.000Z",
+  };
+
+  it("shows the row as delivered, not booked in", () => {
+    expect(rowStageLabel(order({ waitingDelivery: atCounter }))).toBe("Delivered, not booked in");
+    expect(rowStageLabel(order())).toBe("With supplier");
+  });
+
+  it("says At the counter instead of chasing a supplier who has delivered", () => {
+    const late = order({ expectedOn: "2026-12-01", waitingDelivery: atCounter });
+    expect(poNextStep(late, perms, TODAY)).toEqual({ kind: "note", label: "At the counter" });
+  });
+
+  it("lets an approver review a delivery that waits for approval, and tells others it waits", () => {
+    expect(poNextStep(order({ waitingDelivery: needsApproval }), perms, TODAY)).toEqual({
+      kind: "delivery",
+      label: "Review delivery",
+      heldDeliveryId: "hd1",
+    });
+    expect(
+      poNextStep(order({ waitingDelivery: { ...needsApproval, source: "prepared_receipt" } }), perms, TODAY),
+    ).toEqual({ kind: "delivery", label: "Review delivery", heldDeliveryId: null });
+    expect(poNextStep(order({ waitingDelivery: needsApproval }), { canWrite: true, canApprove: false }, TODAY)).toEqual({
+      kind: "note",
+      label: "Delivery awaiting approval",
+    });
+  });
+
+  it("dates the order by when it was issued, falling back to when it was made", () => {
+    expect(madeLine(order({ issuedAt: new Date(2026, 10, 6, 9).toISOString() }))).toBe("Issued 6 Nov");
+    expect(madeLine(order({ issuedAt: null }))).toBe("Created 1 Dec");
   });
 });

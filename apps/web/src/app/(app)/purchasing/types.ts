@@ -1,3 +1,4 @@
+import type { PoWaitingDelivery } from "@pharmaceylon/shared";
 import type { LastApproval } from "@/components/ui";
 
 export type PoStatus =
@@ -73,6 +74,10 @@ export type PurchaseOrderListItem = {
   paymentTermsDays?: number;
   shippingCharges?: string | number;
   createdAt: string;
+  /** When it went to the supplier; null before that, and for old orders with no record of it. */
+  issuedAt?: string | null;
+  /** A delivery at the branch that is not booked in yet (list endpoint only). */
+  waitingDelivery?: PoWaitingDelivery | null;
   supplier: { id: string; code: string; name: string };
   items: PurchaseOrderItem[];
   goodsReceipts?: PoReceiptSummary[];

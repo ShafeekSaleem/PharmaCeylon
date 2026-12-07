@@ -1,10 +1,23 @@
 import type { ManagementApprovalEvidence } from "@pharmaceylon/shared";
 import {
+  OPEN_HELD_DELIVERY_STATUSES,
+  OPEN_PREPARED_RECEIPT_STATUSES,
+  PO_STATUSES_WITH_DELIVERIES,
+  poWaitingDelivery,
+} from "@pharmaceylon/shared";
+import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { PoPriority, PoStatus, Prisma, StockMovementType } from "@prisma/client";
+import {
+  HeldDeliveryStatus,
+  PoPriority,
+  PoStatus,
+  PreparedReceiptStatus,
+  Prisma,
+  StockMovementType,
+} from "@prisma/client";
 import {
   linesValue,
   meetsApprovalThreshold,
@@ -101,9 +114,10 @@ export class PurchasingService {
     to: PoStatus,
     conflictMessage: string,
   ) {
+    // Going to the supplier stamps when it went (the order list's "Issued 6 Nov").
     const mutation = await this.prisma.purchaseOrder.updateMany({
       where: { id, tenantId, branchId, status: { in: from } },
-      data: { status: to },
+      data: to === PoStatus.issued ? { status: to, issuedAt: new Date() } : { status: to },
     });
     if (mutation.count !== 1) {
       const exists = await this.prisma.purchaseOrder.count({ where: { id, tenantId, branchId } });
@@ -195,7 +209,7 @@ export class PurchasingService {
     opts: { canViewCost?: boolean } = {},
   ) {
     const canViewCost = opts.canViewCost !== false;
-    const rows = await this.prisma.purchaseOrder.findMany({
+    const found = await this.prisma.purchaseOrder.findMany({
       where: { tenantId, branchId },
       orderBy: { createdAt: "desc" },
       include: {
@@ -206,8 +220,24 @@ export class PurchasingService {
             items: { select: { productId: true, receivedQty: true } },
           },
         },
+        // A delivery that arrived but is not booked in yet (UI1 #205): prepared on the web from
+        // the delivery note, or held at the counter for an approver.
+        preparedReceipts: {
+          where: { tenantId, status: { in: [...OPEN_PREPARED_RECEIPT_STATUSES] as PreparedReceiptStatus[] } },
+          select: { id: true, status: true, preparedAt: true },
+        },
+        heldDeliveries: {
+          where: { tenantId, status: { in: [...OPEN_HELD_DELIVERY_STATUSES] as HeldDeliveryStatus[] } },
+          select: { id: true, status: true, requestedAt: true },
+        },
       },
     });
+    const rows = found.map(({ preparedReceipts, heldDeliveries, ...po }) => ({
+      ...po,
+      waitingDelivery: (PO_STATUSES_WITH_DELIVERIES as readonly string[]).includes(po.status)
+        ? poWaitingDelivery({ preparedReceipts, heldDeliveries })
+        : null,
+    }));
     if (canViewCost) return rows;
     // Costs are withheld, not hidden in the page: a role without `costs.view` can
     // still track what is on order and when it lands, and never sees what it costs.
