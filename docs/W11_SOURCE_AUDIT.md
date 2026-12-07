@@ -48,8 +48,38 @@ the authoring session, so CI's integration run is its first execution.
 - `setup.*` kinds are intentionally not notified (noted in `notifications.service.ts`).
 - Sales-recovery rows leave Daily work after 7 days (a constant, not a tenant setting); parked until UI1.
 
-## Not audited
+## Second pass (2026-12-07): against a database
 
-Status-transition correctness inside each SQL source, pending-count agreement between the
-`counts` object and the item list for every filter, and the web nav badge (`lib/nav-badges.ts`).
-Those need running queries and are open for the next pass.
+`test/integration/daily-work-source-audit.int-spec.ts` runs what the first pass could only read.
+
+| Check | Result |
+| --- | --- |
+| Purchase order: draft → approve → receive (also partly received) → gone when received or cancelled | Pass |
+| Transfer: approve and ship at the sending branch only; receive at the receiving branch only, also when partly received; gone when received or rejected | Pass |
+| Held write-off: approve → post → gone when accepted or rejected | Pass |
+| Supplier return: draft → approve → complete (also in review) → gone when completed | Pass |
+| Stocktake: prepare → count → approve → post → complete → gone when completed | Pass |
+| For every filter, the page holds exactly `total` = `counts[filter]` rows, and each row matches the filter | Pass after fix (Finding 2) |
+| `categories` (read by the web nav badges, `lib/nav-badges.ts`) add up to `counts.all` and match the rows per area; a category filter narrows `counts` but not `categories` | Pass |
+| Paging at the default size returns every row exactly once | Pass |
+
+Refunds, payouts, stock cases and mismatches are covered by their own int-specs
+(`refund-requests`, `daily-work-supplier-payout`, `offline-stock-cases`, `dashboard`). The sales
+recovery sources (incident notes, payment recovery, collected money) have Daily work checks
+in `sales-phase-d`; their full transition set was not re-run here.
+
+## Finding 2: the Team group was always empty for unassigned work
+
+`team` was `NOT w.blocked AND NOT (s.assignee_user_id = me OR …) AND (…)`. A row nobody has
+assigned has no `daily_work_item_state` row, so `s.assignee_user_id` is NULL, the inner test is
+NULL, and `NOT NULL` is NULL. Every unassigned team row (receiving, dispatch, approvals and so on)
+was left out of Team and `counts.team` was 0 unless a manager had assigned something. Fixed with
+`COALESCE(…, false)` around `mine` and `team` in `daily-work.service.ts`.
+
+## Still open
+
+- The nav badges count every row in an area, including rows blocked for the viewer by the
+  self-approval rule. That is consistent with the queue's area counts; whether a badge should leave
+  out what the viewer can't act on is a product decision (W9 alignment).
+- Approval kinds other than refunds and supplier returns are not notified (first-pass observation);
+  this belongs to the W9 notification alignment box.
