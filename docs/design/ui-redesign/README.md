@@ -330,11 +330,20 @@ The back office's Transfers page, built to the approved "Transfers, proposed" mo
 - **Not built from the mockup:** "Request transfer" stays "New transfer", because a transfer is still raised by the branch that sends the stock (there is no way to ask another branch for stock yet), and "Delivered, not confirmed" and "deliveries waiting at the counter" need counter data the list does not have.
 - Screenshots: `screenshots/pr-transfers/`, signed in as the seed owner at Kandy — Branch 2, at 1440 × 900 and 1366 × 768, light and dark, plus On the way selected; the before is the page as it was.
 
+## Web: Stocktakes (Phase 4)
+
+The back office's Stocktakes list, built to the approved "Stocktakes, proposed" mockup, with the same layout as Purchasing and Transfers. Web only, no API change; the stocktake workspace is unchanged.
+
+- **The header:** the branch, the period, counts submitted, lines that differ and the net difference in units and money for those counts, and an Inventory batches link; below it, how many counts are waiting for a reviewer. Export sits beside New stocktake. The six stat tiles and the side column are gone.
+- **Stages are the filter:** Draft ("Not scheduled"), Scheduled (when the next one starts), Counting (lines counted of all lines being counted), Waiting for review (submitted, under review, or approved but not posted: "Needs you" when the viewer may review, approve or post it, and did not count it), Posted (for the period) and Cancelled. The Status select becomes a Period select. Old `?status=` links still work (`attention` lands on Waiting for review).
+- **The table:** Stocktake (number, title, Blind), Area (label and products), Stage, Counted (bar and lines), Difference (lines that differ and the net units and money, in red when stock is short; hidden on a blind count), Counted by (who, with when it started, was submitted or was posted) and Next step: Review differences, Post the count, "Waiting for a reviewer" (muted) when it is someone else's move, Finish and schedule, View progress or View. Each opens the stocktake's workspace. The quick-summary drawer, reachable only from the old row's eye icon, is removed.
+- Screenshots: `screenshots/pr-stocktakes/`, signed in as the seed owner at Colombo — Main, at 1440 × 900 and 1366 × 768, light and dark, plus Waiting for review selected; the before is the page as it was.
+
 ## Not done yet
 
 These items in #205 come in later PRs:
 
-- **Stocktakes and Suppliers** moving onto their approved mockups (Phase 4).
+- **Suppliers** moving onto their approved mockups (Phase 4).
 - **Pharmacist, cashier and inventory clerk dashboards** getting the grouped queue and the same header.
 
 ## Screenshots

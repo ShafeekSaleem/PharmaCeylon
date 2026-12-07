@@ -1737,6 +1737,7 @@
   font-size: 0.8125rem;
   font-weight: 500;
   color: var(--pc-foreground);
+  text-decoration: none;
   cursor: pointer;
 }
 
