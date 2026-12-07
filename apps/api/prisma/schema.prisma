@@ -2661,6 +2661,9 @@ model PurchaseOrder {
   createdBy            String     @map("created_by") @db.Uuid
   createdAt            DateTime   @default(now()) @map("created_at")
   updatedAt            DateTime   @updatedAt @map("updated_at")
+  /// When the order went to the supplier (issued from draft, or approved). Null until then; orders
+  /// issued before this column existed were backfilled from the audit trail.
+  issuedAt             DateTime?  @map("issued_at")
   approvalVersion      Int        @default(1) @map("approval_version")
   metadataVersion      Int        @default(1) @map("metadata_version")
 

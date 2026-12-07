@@ -161,12 +161,22 @@ export function worstLateSupplier(
 
 export type PoNextStep =
   | { kind: "open"; label: string }
-  | { kind: "supplier"; label: string; supplierId: string };
+  | { kind: "supplier"; label: string; supplierId: string }
+  /** Review a delivery waiting for approval: opens the order on that delivery. */
+  | { kind: "delivery"; label: string; heldDeliveryId: string | null }
+  /** Nothing to do on the web: the counter books it in, or someone else approves first. */
+  | { kind: "note"; label: string };
+
+/** "Delivered, not booked in" when goods are at the branch, otherwise the stage's own label. */
+export function rowStageLabel(row: Pick<PurchaseOrderListItem, "status" | "waitingDelivery">): string {
+  if (row.waitingDelivery) return "Delivered, not booked in";
+  return stageLabel(poStage(row.status));
+}
 
 /**
- * One next step per order: issue a draft, approve what waits on the viewer, chase a supplier
- * who is late, otherwise view the order. Receiving is counter work, so the web offers no
- * "receive" step here.
+ * One next step per order: issue a draft, approve what waits on the viewer, review a delivery
+ * waiting for approval, say "At the counter" for one ready to post there, chase a supplier who is
+ * late, otherwise view the order. Receiving is counter work, so the web offers no "receive" step.
  */
 export function poNextStep(
   row: PurchaseOrderListItem,
@@ -176,6 +186,18 @@ export function poNextStep(
   const stage = poStage(row.status);
   if (stage === "draft" && opts.canWrite) return { kind: "open", label: "Issue" };
   if (stage === "awaiting_approval" && opts.canApprove) return { kind: "open", label: "Approve" };
+  const delivery = row.waitingDelivery;
+  if (delivery) {
+    if (delivery.state === "at_counter") return { kind: "note", label: "At the counter" };
+    if (opts.canApprove) {
+      return {
+        kind: "delivery",
+        label: "Review delivery",
+        heldDeliveryId: delivery.source === "held_delivery" ? delivery.id : null,
+      };
+    }
+    return { kind: "note", label: "Delivery awaiting approval" };
+  }
   if (daysLate(row, today) > 0) return { kind: "supplier", label: "Chase supplier", supplierId: row.supplier.id };
   return { kind: "open", label: "View order" };
 }
@@ -225,7 +247,9 @@ export function periodTotals(
   return { ordered, received, onOrder, count };
 }
 
-/** "Created 6 Nov" under the order number. */
-export function madeLine(row: Pick<PurchaseOrderListItem, "createdAt">): string {
-  return `Created ${new Date(row.createdAt).toLocaleDateString(DISPLAY_LOCALE, { day: "numeric", month: "short" })}`;
+/** "Issued 6 Nov" under the order number once it went to the supplier, "Created 6 Nov" before. */
+export function madeLine(row: Pick<PurchaseOrderListItem, "createdAt" | "issuedAt">): string {
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleDateString(DISPLAY_LOCALE, { day: "numeric", month: "short" });
+  return row.issuedAt ? `Issued ${fmt(row.issuedAt)}` : `Created ${fmt(row.createdAt)}`;
 }

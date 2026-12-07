@@ -1765,3 +1765,10 @@
 .ordersCard .receivedCell {
   min-width: 120px;
 }
+
+/* "At the counter": where the next step happens, not a web action (#205 Phase 4). */
+.nextNote {
+  font-size: 13px;
+  color: var(--pc-muted-fg);
+  white-space: nowrap;
+}

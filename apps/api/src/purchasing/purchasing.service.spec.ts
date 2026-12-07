@@ -64,6 +64,69 @@ describe("PurchasingService", () => {
     service = new PurchasingService(prisma as never, audit, {} as never, {} as never);
   });
 
+  it("listPurchaseOrders says which orders have a delivery waiting to be booked in", async () => {
+    (prisma.purchaseOrder as { findMany: jest.Mock }).findMany.mockResolvedValue([
+      {
+        id: "po-1",
+        status: PoStatus.issued,
+        items: [],
+        preparedReceipts: [],
+        heldDeliveries: [{ id: "hd-1", status: "approved", requestedAt: new Date("2026-11-12T04:00:00.000Z") }],
+      },
+      {
+        id: "po-2",
+        status: PoStatus.partially_received,
+        items: [],
+        preparedReceipts: [{ id: "pr-1", status: "draft", preparedAt: new Date("2026-11-13T04:00:00.000Z") }],
+        heldDeliveries: [],
+      },
+      // A cancelled order never shows a waiting delivery, whatever is still attached to it.
+      {
+        id: "po-3",
+        status: PoStatus.cancelled,
+        items: [],
+        preparedReceipts: [{ id: "pr-2", status: "approved", preparedAt: new Date("2026-11-13T04:00:00.000Z") }],
+        heldDeliveries: [],
+      },
+    ]);
+
+    const rows = (await service.listPurchaseOrders("t1", "b1")) as Array<Record<string, unknown>>;
+
+    expect(rows[0].waitingDelivery).toEqual({
+      source: "held_delivery",
+      id: "hd-1",
+      state: "at_counter",
+      since: "2026-11-12T04:00:00.000Z",
+    });
+    expect(rows[1].waitingDelivery).toMatchObject({ source: "prepared_receipt", state: "needs_approval" });
+    expect(rows[2].waitingDelivery).toBeNull();
+    // The raw delivery rows stay out of the list payload.
+    expect(rows[0]).not.toHaveProperty("heldDeliveries");
+    expect(rows[1]).not.toHaveProperty("preparedReceipts");
+    const query = (prisma.purchaseOrder as { findMany: jest.Mock }).findMany.mock.calls[0][0];
+    expect(query.include.preparedReceipts.where).toEqual({ tenantId: "t1", status: { in: ["draft", "approved"] } });
+    expect(query.include.heldDeliveries.where).toEqual({
+      tenantId: "t1",
+      status: { in: ["awaiting_approval", "approved"] },
+    });
+  });
+
+  it("issuePurchaseOrder records when the order went to the supplier", async () => {
+    (prisma.purchaseOrder as { findFirst: jest.Mock }).findFirst.mockResolvedValue({
+      id: "po-1",
+      tenantId: "t1",
+      branchId: "b1",
+      status: PoStatus.draft,
+      items: [],
+      supplier: {},
+      goodsReceipts: [],
+    });
+    await service.issuePurchaseOrder("t1", "b1", "u1", "po-1");
+    expect((prisma.purchaseOrder as { updateMany: jest.Mock }).updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: PoStatus.issued, issuedAt: expect.any(Date) } }),
+    );
+  });
+
   it("cancelPurchaseOrder rejects when PO already has receipts (partial)", async () => {
     (prisma.purchaseOrder as { findFirst: jest.Mock }).findFirst.mockResolvedValue({
       id: "po-1",
@@ -158,7 +221,8 @@ describe("PurchasingService", () => {
         branchId: "b1",
         status: { in: [PoStatus.pending_approval] },
       },
-      data: { status: PoStatus.issued },
+      // Approving sends the order to the supplier, so it records when (the list's "Issued 6 Nov").
+      data: { status: PoStatus.issued, issuedAt: expect.any(Date) },
     });
     expect(audit.log as jest.Mock).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: "purchase_order.approved" }),

@@ -27,6 +27,7 @@ import css from "./purchasing.module.css";
 import {
   lateLine,
   madeLine,
+  rowStageLabel,
   matchesStageFilter,
   periodTotals,
   poNextStep,
@@ -275,7 +276,7 @@ function PurchasingContent() {
     const rows = filtered.map((row) => [
       row.poNumber,
       row.supplier.name,
-      stageLabel(poStage(row.status)),
+      rowStageLabel(row),
       displayPoStatus(row),
       String(row.items.length),
       String(poLineCount(row.items)),
@@ -341,7 +342,7 @@ function PurchasingContent() {
       {
         key: "stage",
         header: "Stage",
-        render: (row) => <span className={css.cellStage}>{stageLabel(poStage(row.status))}</span>,
+        render: (row) => <span className={css.cellStage}>{rowStageLabel(row)}</span>,
       },
       {
         key: "expectedOn",
@@ -384,6 +385,20 @@ function PurchasingContent() {
           if (step.kind === "supplier") {
             return (
               <Link href={`/suppliers?supplier=${step.supplierId}`} className={css.nextLink}>
+                {step.label}
+              </Link>
+            );
+          }
+          if (step.kind === "note") {
+            // Posting a delivery is counter work: the web says where it waits, not a button.
+            return <span className={css.nextNote}>{step.label}</span>;
+          }
+          if (step.kind === "delivery") {
+            const href = step.heldDeliveryId
+              ? `/purchasing?po=${row.id}&held=${step.heldDeliveryId}`
+              : `/purchasing?po=${row.id}`;
+            return (
+              <Link href={href} className={css.nextLink}>
                 {step.label}
               </Link>
             );
