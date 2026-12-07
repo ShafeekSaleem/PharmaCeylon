@@ -1624,7 +1624,7 @@ queue (see **`team`** below).
 | `priorityOverride` | `{ level, reason, setBy, setAt }` when a manager/owner set manual priority; else `null`. |
 | `priority` | **Effective** sort priority: `priorityOverride.level` when set, else `priorityAuto`. |
 | `canAssign` | `true` when the caller is an **owner or manager** on the item's branch **and** holds **`tenant.management`** there. |
-| `team` | `true` for unblocked rows in the team queue (not `mine`, unassigned work whose `owner` label matches the viewer's roles, or assigned to someone else by the viewer). |
+| `team` | `true` for unblocked rows in the team queue (not `mine`, unassigned work whose `owner` label matches the viewer's roles, or assigned to someone else by the viewer). A custom role matches every label: its permissions at the branch already decide which rows it sees. |
 | `mine` | Assigned to the caller **or** (unassigned and the legacy `mine` rule: draft the caller created with no reassignment, or stocktake counter assignment). |
 
 `counts.team` follows the same snapshot rules as other facets. Assignment state lives in
