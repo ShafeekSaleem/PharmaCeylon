@@ -46,11 +46,13 @@ type Props = {
   canWrite: boolean;
   startInEdit?: boolean;
   onStartInEditConsumed?: () => void;
+  /** The tab to open on: the list's "Record payment" opens on Money. */
+  startTab?: SupplierTab;
   onClose: () => void;
   onChanged: () => void;
 };
 
-type SupplierTab = "overview" | "orders" | "money" | "prices" | "returns";
+export type SupplierTab = "overview" | "orders" | "money" | "prices" | "returns";
 
 type EditForm = {
   name: string;
@@ -111,6 +113,7 @@ export function SupplierDetailModal({
   canWrite,
   startInEdit = false,
   onStartInEditConsumed,
+  startTab = "overview",
   onClose,
   onChanged,
 }: Props) {
@@ -162,7 +165,10 @@ export function SupplierDetailModal({
       return;
     }
     appliedStartEdit.current = false;
+    setTab(startTab);
     void load();
+    // startTab is read when the window opens, not followed while it is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, supplierId, load]);
 
   useEffect(() => {

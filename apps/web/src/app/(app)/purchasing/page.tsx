@@ -103,6 +103,7 @@ function PurchasingContent() {
   const orders = usePurchaseOrders();
 
   const productId = searchParams.get("productId");
+  const supplierIdParam = searchParams.get("supplierId");
   const action = searchParams.get("action");
   const poParam = searchParams.get("po");
   const heldParam = searchParams.get("held");
@@ -412,6 +413,7 @@ function PurchasingContent() {
     if (action !== "create-po" && !productId) return;
     const next = new URLSearchParams(searchParams.toString());
     next.delete("action");
+    next.delete("supplierId");
     const qs = next.toString();
     router.replace(qs ? `/purchasing?${qs}` : "/purchasing");
   }
@@ -592,6 +594,7 @@ function PurchasingContent() {
       <CreatePoModal
         open={createOpen}
         initialProductId={productId}
+        initialSupplierId={supplierIdParam}
         onClose={() => {
           setCreateOpen(false);
           clearCreateAction();
