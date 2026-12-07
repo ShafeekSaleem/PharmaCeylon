@@ -44,6 +44,11 @@ describe("NotificationsService", () => {
       },
       tenantSettings: { findUnique: jest.fn().mockResolvedValue(null) },
       role: { findMany: jest.fn().mockResolvedValue([]) },
+      terminalEnrollment: { findMany: jest.fn().mockResolvedValue([]) },
+      offlineTerminalNomination: { findUnique: jest.fn().mockResolvedValue(null) },
+      offlineSupportRecord: { count: jest.fn().mockResolvedValue(0) },
+      offlineStockSnapshot: { findFirst: jest.fn().mockResolvedValue(null) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn((operations: unknown[]) => Promise.all(operations)),
     };
     const permissions = {
@@ -506,6 +511,52 @@ describe("NotificationsService", () => {
           }),
         }),
       );
+    });
+
+    it("raises counter telemetry alerts for their recipients from what the server holds", async () => {
+      const { prisma, service, user } = setup();
+      const manager = {
+        ...user,
+        branchRoles: [{ branchId: "branch-1", role: RoleName.manager, roleId: "role-m" }],
+      };
+      prisma.role.findMany.mockResolvedValue([{ id: "role-m", key: "manager" }]);
+      prisma.terminalEnrollment.findMany.mockResolvedValue([
+        {
+          id: "enr-1",
+          terminal: { label: "PC-1", counter: { label: "Front counter" } },
+          checkIn: { lastSeenAt: new Date(Date.now() - 3_600_000) },
+          sessions: [{ id: "session-1" }],
+        },
+      ]);
+      prisma.offlineSupportRecord.count.mockResolvedValue(2);
+
+      await service.list(manager, "branch-1", {});
+
+      expect(prisma.terminalEnrollment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ tenantId: "tenant-1", branchId: "branch-1" }),
+        }),
+      );
+      const created = prisma.notification.upsert.mock.calls.map(
+        ([args]: [{ create: { entityType: string; dedupeKey: string } }]) => args.create,
+      );
+      expect(created).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            entityType: "counter_alert.counter_offline",
+            dedupeKey: "operational:branch-1:counter-alert:offline:enr-1",
+          }),
+          expect.objectContaining({ entityType: "counter_alert.incident_note" }),
+        ]),
+      );
+    });
+
+    it("reads no counter telemetry for someone who receives none of its alerts", async () => {
+      const { prisma, service, user } = setup();
+
+      await service.list(user, "branch-1", {});
+
+      expect(prisma.terminalEnrollment.findMany).not.toHaveBeenCalled();
     });
   });
 });
