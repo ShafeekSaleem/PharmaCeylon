@@ -339,11 +339,20 @@ The back office's Stocktakes list, built to the approved "Stocktakes, proposed" 
 - **The table:** Stocktake (number, title, Blind), Area (label and products), Stage, Counted (bar and lines), Difference (lines that differ and the net units and money, in red when stock is short; hidden on a blind count), Counted by (who, with when it started, was submitted or was posted) and Next step: Review differences, Post the count, "Waiting for a reviewer" (muted) when it is someone else's move, Finish and schedule, View progress or View. Each opens the stocktake's workspace. The quick-summary drawer, reachable only from the old row's eye icon, is removed.
 - Screenshots: `screenshots/pr-stocktakes/`, signed in as the seed owner at Colombo — Main, at 1440 × 900 and 1366 × 768, light and dark, plus Waiting for review selected; the before is the page as it was.
 
+## Web: Suppliers (Phase 4)
+
+The back office's Suppliers list, built to the approved "Suppliers, proposed" mockup. The supplier window is unchanged apart from opening on a chosen tab.
+
+- **The header says what the pharmacy owes.** What we owe, how much of it is overdue, this month's orders and their value, and a Supplier invoices link (for someone who handles supplier money); below it, how many suppliers have overdue bills and which one is on hold. The five stat tiles and the side column (period summary, top suppliers, recent activity) are gone; Export moves into the header.
+- **Status chips with counts:** All, Active, On hold, Inactive and Overdue bills replace the Status select and the overdue tile. Type and Payment terms stay as selects. `?status=` and `?overdue=1` links pick a chip.
+- **The table:** Supplier (name with an On hold or Inactive flag, code and type), Contact (phone, email), Terms, We owe (amount and when it is due, red when overdue, or "Nothing owed"), Last order (date and orders this month) and Next step: Record payment when bills are overdue and the viewer may pay (opens the supplier on its Money tab), New order for an active supplier when the viewer may order (opens Purchasing's new-order form with the supplier chosen, through a new `?supplierId=`), otherwise View.
+- **API:** the supplier list gains `ordersThisMonth` per supplier (cancelled orders left out, the same month boundary as the summary's total), with a spec.
+- Screenshots: `screenshots/pr-suppliers/`, signed in as the seed owner, at 1440 × 900 and 1366 × 768, light and dark, plus Overdue bills selected; the before is the page as it was.
+
 ## Not done yet
 
 These items in #205 come in later PRs:
 
-- **Suppliers** moving onto their approved mockups (Phase 4).
 - **Pharmacist, cashier and inventory clerk dashboards** getting the grouped queue and the same header.
 
 ## Screenshots

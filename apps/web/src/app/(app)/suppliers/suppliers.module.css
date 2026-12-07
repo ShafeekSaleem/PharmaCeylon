@@ -443,3 +443,82 @@ a.payBtn {
 .supplierTabBody {
   min-height: 26rem;
 }
+
+/* ── Suppliers list, #205 Phase 4: status chips, hold flag, what we owe ───────── */
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.statusChip {
+  height: 36px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--pc-border);
+  border-radius: 999px;
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.statusChip:hover {
+  background: var(--pc-muted-bg);
+}
+
+.statusChip:focus-visible {
+  outline: 2px solid var(--pc-focus-ring);
+  outline-offset: 2px;
+}
+
+.statusChipActive,
+.statusChipActive:hover {
+  border-color: var(--pc-foreground);
+  background: var(--pc-foreground);
+  color: var(--pc-card-bg);
+}
+
+.statusChipCount {
+  margin-left: 0.15rem;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.nameRow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.nameRow .supplierName {
+  font-weight: 600;
+}
+
+.holdFlag,
+.inactiveFlag {
+  padding: 0.05rem 0.4rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.holdFlag {
+  background: var(--pc-alert-warning-bg);
+  color: var(--pc-alert-warning-text);
+}
+
+.inactiveFlag {
+  background: var(--pc-muted-bg);
+  color: var(--pc-muted-fg);
+}
+
+.owedCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+}

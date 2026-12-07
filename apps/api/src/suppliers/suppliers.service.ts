@@ -121,10 +121,21 @@ export class SuppliersService {
       ];
     }
 
+    const today = startOfUtcDay();
+    // Same month boundary as the summary's "orders this month", so the row counts add up to it.
+    const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
+
     const suppliers = await this.prisma.supplier.findMany({
       where,
       orderBy: { name: "asc" },
       include: {
+        _count: {
+          select: {
+            purchaseOrders: {
+              where: { createdAt: { gte: monthStart }, status: { not: "cancelled" } },
+            },
+          },
+        },
         invoices: {
           where: { status: { in: [SupplierInvoiceStatus.open, SupplierInvoiceStatus.partial] } },
           select: {
@@ -141,8 +152,6 @@ export class SuppliersService {
         },
       },
     });
-
-    const today = startOfUtcDay();
 
     return suppliers.map((s) => {
       let outstanding = 0;
@@ -177,6 +186,7 @@ export class SuppliersService {
         overdueAmount,
         dueLabel: dueLabel(outstanding, nearestDue, today),
         lastOrderAt: s.purchaseOrders[0]?.createdAt?.toISOString() ?? null,
+        ordersThisMonth: s._count?.purchaseOrders ?? 0,
         createdAt: s.createdAt.toISOString(),
         updatedAt: s.updatedAt.toISOString(),
       };

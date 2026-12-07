@@ -180,3 +180,38 @@ describe("auto-created supplier invoices", () => {
     expect(client.supplierInvoice.create).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("SuppliersService.list", () => {
+  it("counts each supplier's orders this month, leaving cancelled ones out", async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: "s1",
+        code: "SUP-1",
+        name: "Hemas",
+        type: "distributor",
+        status: "active",
+        isActive: true,
+        phone: null,
+        email: null,
+        contactName: null,
+        leadTimeDays: 3,
+        paymentTermsDays: 30,
+        invoices: [],
+        purchaseOrders: [{ createdAt: new Date("2026-12-05T00:00:00Z") }],
+        _count: { purchaseOrders: 3 },
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+        updatedAt: new Date("2026-01-01T00:00:00Z"),
+      },
+    ]);
+    const service = new SuppliersService({ supplier: { findMany } } as never, { log: jest.fn() } as never);
+
+    const rows = await service.list("t1");
+
+    expect(rows[0]).toEqual(expect.objectContaining({ ordersThisMonth: 3, lastOrderAt: "2026-12-05T00:00:00.000Z" }));
+    const include = findMany.mock.calls[0][0].include;
+    expect(include._count.select.purchaseOrders.where).toEqual({
+      createdAt: { gte: expect.any(Date) },
+      status: { not: "cancelled" },
+    });
+  });
+});

@@ -38,6 +38,8 @@ import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 type Props = {
   open: boolean;
   initialProductId?: string | null;
+  /** Suppliers' "New order" opens the form with that supplier chosen. */
+  initialSupplierId?: string | null;
   onClose: () => void;
   onCreated: (poId: string) => void;
 };
@@ -106,6 +108,7 @@ function isCompleteLine(line: CreatePoLine): boolean {
 export function CreatePoModal({
   open,
   initialProductId,
+  initialSupplierId,
   onClose,
   onCreated,
 }: Props) {
@@ -131,7 +134,7 @@ export function CreatePoModal({
 
   useEffect(() => {
     if (!open) return;
-    setSupplierId("");
+    setSupplierId(initialSupplierId ?? "");
     setSelectedBranchId(branchId ?? "");
     setExpectedOn("");
     setPriority("normal");
@@ -151,7 +154,7 @@ export function CreatePoModal({
       .then(setBranches)
       .catch(() => setBranches([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialProductId]);
+  }, [open, initialProductId, initialSupplierId]);
 
   useEffect(() => {
     if (!open || !supplierId) return;

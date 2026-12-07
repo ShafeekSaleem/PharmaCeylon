@@ -40,6 +40,8 @@ export type SupplierListItem = {
   overdueAmount: number;
   dueLabel: string | null;
   lastOrderAt: string | null;
+  /** Orders raised this month, cancelled ones left out. */
+  ordersThisMonth?: number;
   createdAt: string;
   updatedAt: string;
 };
