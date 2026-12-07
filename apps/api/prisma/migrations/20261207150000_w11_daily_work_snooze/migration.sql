@@ -26,3 +26,8 @@ ALTER TABLE "daily_work_snooze" ADD CONSTRAINT "daily_work_snooze_branch_id_fkey
 
 ALTER TABLE "daily_work_snooze" ADD CONSTRAINT "daily_work_snooze_user_id_fkey"
   FOREIGN KEY ("tenant_id", "user_id") REFERENCES "app_user"("tenant_id", "id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Staged tenant policy, like every tenant table (RLS is activated separately).
+CREATE POLICY pc_tenant_isolation ON daily_work_snooze
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
