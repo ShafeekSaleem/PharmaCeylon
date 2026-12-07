@@ -65,8 +65,11 @@ deliver it; W1's foundation is built (see "Built in W1"), the rest is not yet.
   (`terminal_staff_preparation`, P2); and a test receipt confirmed from an active counter
   (`terminal_test_receipt`, P2). Missing items block going live (Shafeek, 2026-10-27). Refusals
   carry `code: "GO_LIVE_CHECKLIST_INCOMPLETE"` and the checklist.
-- No web screen changes the switch or starts a fallback yet; W2 owns the owner fallback and the
-  labelling of fallback sales.
+- W2 #64 adds the owner's screen: Settings › Desktop POS (`/settings/desktop-pos`) shows the
+  selected branch's state and go-live checklist, and lets an owner go live, move back to the web
+  POS, and start, re-time or end a fallback. Managers see it read-only. At a live branch with no
+  fallback, `/pos` and its deep links show "Checkout has moved to PharmaCeylon POS" instead of
+  the till.
 
 ### Built in W9 (without counter telemetry)
 

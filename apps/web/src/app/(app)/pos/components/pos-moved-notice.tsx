@@ -54,7 +54,8 @@ function useDesktopRelease(): DesktopReleaseView["release"] | null {
 
 /** Shown at `/pos` (and its deep links) for a live branch with no fallback running. */
 export function PosMovedNotice() {
-  const { canAccess } = useRoleAccess();
+  const { canAccess, userRoles } = useRoleAccess();
+  const isOwner = userRoles.includes("owner");
   const release = useDesktopRelease();
   const destinations = MOVED_DESTINATIONS.filter((d) =>
     canAccess(rolesForHref(d.href.split("?")[0])),
@@ -84,6 +85,14 @@ export function PosMovedNotice() {
           </Link>
         ) : null}
       </div>
+
+      {isOwner ? (
+        <p className={css.lead}>
+          Counters can&apos;t sell?{" "}
+          <Link href="/settings/desktop-pos">Turn on the web POS fallback</Link> for this branch
+          until a time you set.
+        </p>
+      ) : null}
 
       {destinations.length ? (
         <>
