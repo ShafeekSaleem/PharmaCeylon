@@ -96,6 +96,21 @@ export function StocktakesReportSection({ scope, isOwner, days, onExportData }: 
       </>
     ) },
     { key: "flag", header: "Pattern", width: "4.5rem", render: (r) => (r.isRepeatDiscrepancy ? <span className={`${css.badge2} ${css.badge2Tight} ${css.atRisk}`} data-tooltip="Negative variance in 2+ recent stocktakes">Repeat</span> : <span className={css.mutedcell}>—</span>) },
+    {
+      key: "offline",
+      header: "Offline sales",
+      align: "right",
+      width: "5rem",
+      // W10 #72: sold offline before the count, synced after it, so still in the expected qty.
+      render: (r) =>
+        r.offlineSoldBeforeCountQty ? (
+          <span data-tooltip="Sold offline before the count but synced after it, so still in the expected quantity">
+            {r.offlineSoldBeforeCountQty.toLocaleString(DISPLAY_LOCALE)} synced late
+          </span>
+        ) : (
+          <span className={css.mutedcell}>—</span>
+        ),
+    },
   ];
 
   useEffect(() => {
@@ -105,7 +120,7 @@ export function StocktakesReportSection({ scope, isOwner, days, onExportData }: 
     }
     const payload: ExportPayload = {
       filename: `stocktakes-${days}d.csv`,
-      headers: ["Product", "SKU", "Branch", "Expected Qty", "Counted Qty", "Variance Qty", "Variance Value", "Stocktake", "Date", "Repeated"],
+      headers: ["Product", "SKU", "Branch", "Expected Qty", "Counted Qty", "Variance Qty", "Variance Value", "Stocktake", "Date", "Repeated", "Offline sold before count"],
       rows: data.discrepancies.map((r) => [
         r.product.name ?? r.productId,
         r.product.sku ?? "",
@@ -117,6 +132,7 @@ export function StocktakesReportSection({ scope, isOwner, days, onExportData }: 
         r.stocktakeNumber,
         r.stocktakeDate,
         r.isRepeatDiscrepancy ? "Yes" : "No",
+        r.offlineSoldBeforeCountQty ?? 0,
       ]),
     };
     onExportData(payload);

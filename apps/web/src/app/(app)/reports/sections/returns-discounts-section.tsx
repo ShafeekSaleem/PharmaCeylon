@@ -14,6 +14,7 @@ import { MultiLineChart, type MultiLineSeries } from "../components/multi-line-c
 import { ActionsPanel, type ActionPanelItem } from "../components/actions-panel";
 import type { CategoryKey, ReportKey } from "../lib/nav-config";
 import type { ExportPayload, OnExportData, ReturnedProductRow, Scope } from "../lib/types";
+import type { ReturnsDiscountsResponse } from "../lib/types";
 import css from "../reports.module.css";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
@@ -239,6 +240,8 @@ export function ReturnsDiscountsSection({ scope, isOwner, days, onNavigate, onEx
         </div>
       </div>
 
+      {current ? <ApprovalAttribution data={current} /> : null}
+
       <div className={css.card} id="returns-detail-table">
         <div className={css.toolbarrow}>
           <h3 style={{ margin: 0 }}>Returns Detail</h3>
@@ -259,6 +262,44 @@ export function ReturnsDiscountsSection({ scope, isOwner, days, onNavigate, onEx
         ) : null}
         <DataTable columns={columns} data={detailRows} rowKey={(r) => r.productId} loading={loading} pageSize={10} emptyTitle="No returned products match these filters" compact />
       </div>
+    </div>
+  );
+}
+
+/**
+ * W10 #72: who let each discount through and where refunds were paid out, so a manager can see
+ * approvals given on someone else's counter session and refunds paid from a counter drawer.
+ */
+export function ApprovalAttribution({ data }: { data: ReturnsDiscountsResponse }) {
+  const d = data.discountAuthority;
+  const places = data.returnPlaces;
+  if (!d && !places) return null;
+  return (
+    <div className={css.card} aria-label="Approvals and where refunds were paid">
+      <div className={css.cardhead}>
+        <div>
+          <h3>Approvals</h3>
+          <p>Who let discounts through, and where refunds were paid out</p>
+        </div>
+      </div>
+      {d ? (
+        <p>
+          Discounts: {formatMoney(d.withinLimit)} within the counter limit · {formatMoney(d.sellerAuthority)} on the
+          seller&apos;s own authority · {formatMoney(d.approvedByOthers)} approved by someone else
+          {d.approvers.length > 0
+            ? ` (${d.approvers.map((a) => `${a.name} ${formatMoney(a.amount)}`).join(", ")})`
+            : ""}
+        </p>
+      ) : null}
+      {places ? (
+        <p>
+          Refunds: {places.counter.count} paid at a counter ({formatMoney(places.counter.value)}) ·{" "}
+          {places.web.count} on the web ({formatMoney(places.web.value)})
+          {data.returnApprovers && data.returnApprovers.length > 0
+            ? ` · approved by ${data.returnApprovers.map((a) => `${a.name} (${a.count})`).join(", ")}`
+            : ""}
+        </p>
+      ) : null}
     </div>
   );
 }

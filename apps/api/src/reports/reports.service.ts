@@ -712,6 +712,10 @@ export type StocktakeDiscrepancyRow = {
   stocktakeDate: string;
   isRepeatDiscrepancy: boolean;
   status: string;
+  /** W10 #72: units of this batch sold offline before the count but accepted by the server after
+   *  it, so the expected quantity the count was compared with still included them. Part (or all)
+   *  of a shortfall may be these sales, not loss. */
+  offlineSoldBeforeCountQty: number;
 };
 
 export type StocktakesInsight = { key: string; title: string; description: string; countLabel: string };
@@ -2948,6 +2952,7 @@ export class ReportsService {
         createdAt: true,
         saleId: true,
         shiftId: true,
+        approvedBy: true,
         items: { select: { productId: true, qty: true, unitPrice: true, product: { select: { sku: true, name: true } } } },
       },
     });
@@ -2963,7 +2968,7 @@ export class ReportsService {
       productId: true,
       discountAmount: true,
       product: { select: { sku: true, name: true } },
-      sale: { select: { id: true, soldAt: true, offlineCommandId: true } },
+      sale: { select: { id: true, soldAt: true, offlineCommandId: true, soldBy: true, discountApprovedBy: true } },
     } as const;
 
     let discountItems =
@@ -3108,6 +3113,48 @@ export class ReportsService {
     }
     const allDays = [...new Set([...returnTrendByDay.keys(), ...discountTrendByDay.keys()])].sort();
 
+    // W10 #72: who let each discount through and where each refund was paid out. A discount over
+    // the counter limit names its approver (the seller under their own authority, or a manager's
+    // PIN on the seller's session); a refund with a shift was paid from a counter drawer.
+    const discountAuthority = { withinLimit: 0, sellerAuthority: 0, approvedByOthers: 0 };
+    const approverTotals = new Map<string, { amount: number; lines: number }>();
+    for (const it of discountItems) {
+      const amount = Number(it.discountAmount);
+      const approver = it.sale.discountApprovedBy;
+      if (!approver) discountAuthority.withinLimit += amount;
+      else if (approver === it.sale.soldBy) discountAuthority.sellerAuthority += amount;
+      else {
+        discountAuthority.approvedByOthers += amount;
+        const cur = approverTotals.get(approver) ?? { amount: 0, lines: 0 };
+        cur.amount += amount;
+        cur.lines += 1;
+        approverTotals.set(approver, cur);
+      }
+    }
+    const returnPlaces = { counter: { count: 0, value: 0 }, web: { count: 0, value: 0 } };
+    const returnApproverTotals = new Map<string, { count: number; value: number }>();
+    for (const r of returnsInScope) {
+      const place = r.shiftId ? returnPlaces.counter : returnPlaces.web;
+      place.count += 1;
+      place.value += Number(r.amount);
+      if (r.approvedBy) {
+        const cur = returnApproverTotals.get(r.approvedBy) ?? { count: 0, value: 0 };
+        cur.count += 1;
+        cur.value += Number(r.amount);
+        returnApproverTotals.set(r.approvedBy, cur);
+      }
+    }
+    const approverIds = [...new Set([...approverTotals.keys(), ...returnApproverTotals.keys()])];
+    const approverNames = new Map(
+      (approverIds.length
+        ? await this.prisma.appUser.findMany({
+            where: { id: { in: approverIds }, tenantMemberships: { some: { tenantId } } },
+            select: { id: true, fullName: true },
+          })
+        : []
+      ).map((u) => [u.id, u.fullName] as const),
+    );
+
     const breakdown = query.groupBy
       ? await this.salesScope.breakdown(tenantId, scoped, query.groupBy, occurredAtByCommandId)
       : undefined;
@@ -3117,6 +3164,16 @@ export class ReportsService {
       filters: query.filters,
       ...(query.groupBy ? { groupBy: query.groupBy, breakdown } : {}),
       freshness,
+      discountAuthority: {
+        ...discountAuthority,
+        approvers: [...approverTotals.entries()]
+          .map(([userId, v]) => ({ userId, name: approverNames.get(userId) ?? "Unknown", ...v }))
+          .sort((a, b) => b.amount - a.amount),
+      },
+      returnPlaces,
+      returnApprovers: [...returnApproverTotals.entries()]
+        .map(([userId, v]) => ({ userId, name: approverNames.get(userId) ?? "Unknown", ...v }))
+        .sort((a, b) => b.value - a.value),
       totalReturnValue,
       returnedItemCount,
       totalDiscount,
@@ -4289,6 +4346,51 @@ export class ReportsService {
       });
     }
 
+    // ── W10 #72: counts vs offline sales ──
+    // A counter selling offline holds its sales until it syncs. A sale made before a line was
+    // counted but accepted after it was not yet off the system quantity the count was compared
+    // with, so the line looks short by those units. Read only what the server has accepted.
+    const varianceLines = currentLines.filter((l) => (l.varianceQty ?? 0) !== 0 && l.countedAt);
+    const offlineSoldBeforeCount = new Map<string, number>();
+    if (varianceLines.length > 0) {
+      const earliestCount = new Date(Math.min(...varianceLines.map((l) => l.countedAt!.getTime())));
+      const lateOfflineItems = await this.prisma.saleItem.findMany({
+        where: {
+          tenantId,
+          batchId: { in: [...new Set(varianceLines.map((l) => l.batchId))] },
+          sale: {
+            tenantId,
+            offlineCommandId: { not: null },
+            branchId: { in: [...new Set(varianceLines.map((l) => l.stocktake.branchId))] },
+            createdAt: { gt: earliestCount },
+          },
+        },
+        select: { batchId: true, qty: true, sale: { select: { branchId: true, soldAt: true, createdAt: true } } },
+      });
+      for (const line of varianceLines) {
+        const countedAt = line.countedAt!.getTime();
+        const qty = lateOfflineItems
+          .filter(
+            (it) =>
+              it.batchId === line.batchId &&
+              it.sale.branchId === line.stocktake.branchId &&
+              it.sale.soldAt.getTime() <= countedAt &&
+              it.sale.createdAt.getTime() > countedAt,
+          )
+          .reduce((sum, it) => sum + it.qty, 0);
+        if (qty > 0) offlineSoldBeforeCount.set(line.id, qty);
+      }
+      if (offlineSoldBeforeCount.size > 0) {
+        const units = [...offlineSoldBeforeCount.values()].reduce((a, b) => a + b, 0);
+        insights.push({
+          key: "offlineSalesAfterCount",
+          title: "Offline sales arrived after the count",
+          description: `${offlineSoldBeforeCount.size} counted line${offlineSoldBeforeCount.size === 1 ? "" : "s"} include${offlineSoldBeforeCount.size === 1 ? "s" : ""} ${units} unit${units === 1 ? "" : "s"} sold offline before the count but synced after it. Check those before treating the shortfall as loss.`,
+          countLabel: `${offlineSoldBeforeCount.size} line${offlineSoldBeforeCount.size === 1 ? "" : "s"}`,
+        });
+      }
+    }
+
     // ── Detailed discrepancy table — every line with a nonzero variance, highest value first ──
     const repeatKeySet = new Set(repeatPairs.map(([key]) => key));
     const discrepancies: StocktakeDiscrepancyRow[] = currentLines
@@ -4309,6 +4411,7 @@ export class ReportsService {
           stocktakeDate: l.stocktake.createdAt.toISOString(),
           isRepeatDiscrepancy: repeatKeySet.has(`${l.productId}::${l.stocktake.branchId}`),
           status: l.status,
+          offlineSoldBeforeCountQty: offlineSoldBeforeCount.get(l.id) ?? 0,
         };
       })
       .sort((a, b) => b.varianceValue - a.varianceValue);
