@@ -2207,6 +2207,12 @@ export const ipcContract = {
       }),
     ),
   },
+  /** W11 #145: "N tasks need you on the web" for the signed-in person; a count, never titles. */
+  counterWebTaskCount: {
+    channel: "pos:work:web-task-count",
+    input: noInput,
+    output: result(z.object({ count: z.number().int().min(0), asOf: z.string() }).nullable()),
+  },
   /** Held write-offs for the counter frame (approved + read-only when the API supplies them). */
   heldWriteOffsAtCounter: {
     channel: "pos:work:held-write-offs",

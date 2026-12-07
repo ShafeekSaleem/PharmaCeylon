@@ -988,6 +988,8 @@ export function CounterWork({
   const [imports, setImports] = useState<CounterUndoableImport[]>([]);
   const [undone, setUndone] = useState<string | null>(null);
   const [counts_, setCounts] = useState<CounterCount[]>([]);
+  /** W11 #145: the signed-in person's tasks waiting on the web; a count only. */
+  const [webTasks, setWebTasks] = useState<number | null>(null);
 
   const load = useCallback(
     (quiet = false) => {
@@ -1013,6 +1015,9 @@ export function CounterWork({
       });
       void invoke(() => window.pos.counterCounts()).then((result) => {
         if (result.ok) setCounts(result.value);
+      });
+      void invoke(() => window.pos.counterWebTaskCount()).then((result) => {
+        setWebTasks(result.ok ? (result.value?.count ?? null) : null);
       });
       void window.pos
         .pendingCommands()
@@ -1175,6 +1180,14 @@ export function CounterWork({
           {live && checkedAt && (
             <p className={styles.checked}>
               Checked {when(checkedAt)}
+            </p>
+          )}
+          {live && webTasks !== null && webTasks > 0 && (
+            <p className={styles.checked} role="status">
+              {webTasks === 1
+                ? "1 task needs you on the web"
+                : `${webTasks} tasks need you on the web`}
+              . Open Daily work in PharmaCeylon on the web to see them.
             </p>
           )}
         </div>

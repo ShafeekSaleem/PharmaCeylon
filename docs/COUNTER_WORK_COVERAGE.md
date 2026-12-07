@@ -56,6 +56,7 @@ These use signed commands but are not web-approved queue rows on this endpoint:
 | `POST /counter-work/mismatches` | P6 decision 1: "Something doesn't match" / "Can't pick all of it" from the counter (see below) |
 | `GET /counter-work/mismatches`, `POST /counter-work/mismatches/:id/dismiss` | Web: the reports on a document's page, and the approver keeping it as approved |
 | `POST /transfers/:id/close-short` | Web, P6 decision 2: a manager closes what is still on the way |
+| `GET /dashboard/work/web-count` | Counter route only (W11 #145, decided 7 Dec 2026): how many of the signed-in person's tasks wait on the web (theirs, or decisions they may make now; snoozed ones left out). A number only, shown on Counter work as "N tasks need you on the web"; no titles or details reach a PIN-opened counter |
 | `GET /dashboard/counter-attention` | Counter route only: `batch.expiry_review` rows with `counterExecution` (signed quarantine, `reasonCode: expired`) |
 | `GET /tenant/my-permissions` | Effective permission keys at the branch for counter UI hints (`@CounterRoute()`) |
 | P6 desktop | Physical execution screens mapped by `task.destination` |

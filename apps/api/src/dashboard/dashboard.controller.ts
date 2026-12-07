@@ -106,6 +106,19 @@ export class DashboardController {
     return this.workAssignment.unsnooze(user, branchId, itemId);
   }
 
+  /**
+   * W11 #145 (decision 7 Dec 2026): how many management tasks wait on the web for the person
+   * signed in at the counter. A number only: no titles or details reach a PIN-opened counter.
+   */
+  @CounterRoute()
+  @Get("work/web-count")
+  getCounterWebTaskCount(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+  ) {
+    return this.work.webTaskCount(user, branchId);
+  }
+
   /** Counter PIN sessions: expiry-review attention only (#173), not the full daily-work feed. */
   @CounterRoute()
   @Get("counter-attention")

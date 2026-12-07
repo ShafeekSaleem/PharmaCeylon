@@ -104,6 +104,19 @@ describe("counter work from the server", () => {
   });
 });
 
+describe("tasks waiting on the web (W11 #145)", () => {
+  it("reads the signed-in person's count for this branch", async () => {
+    const { work, calls } = service(() => ({ count: 2, asOf: "2026-12-07T10:00:00.000Z" }));
+    await expect(work.webTaskCount()).resolves.toEqual({ count: 2, asOf: "2026-12-07T10:00:00.000Z" });
+    expect(calls).toContainEqual({ method: "GET", path: "/dashboard/work/web-count", branchId });
+  });
+
+  it("answers null from a server without the route, so the page shows no number", async () => {
+    const { work } = service(() => new ApiError(404, "NOT_FOUND", "Cannot GET"));
+    await expect(work.webTaskCount()).resolves.toBeNull();
+  });
+});
+
 describe("offline sale stock at the counter (P5 #51)", () => {
   const resolutionId = randomUUID();
   const batchId = randomUUID();

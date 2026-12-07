@@ -63,7 +63,7 @@ describe("routes a PIN-opened counter login may call", () => {
     [TerminalCommandsController, ["prepare", "execute", "cosign"]],
     // P6 #52: `report` is "Something doesn't match"; answering it (`dismiss`) and reading it stay on the web.
     [CounterWorkController, ["list", "imports", "detail", "report"]],
-    [DashboardController, ["getCounterAttention"]],
+    [DashboardController, ["getCounterAttention", "getCounterWebTaskCount"]],
     [TenantController, ["myPermissions"]],
     // UI1 #205: the pharmacy brand (accent, counter theme default and lock). Reading only.
     [TenantAppearanceController, ["get"]],

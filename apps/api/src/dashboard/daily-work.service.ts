@@ -6,6 +6,7 @@ import {
   type DailyWorkBranchSummary,
   type DailyWorkKind,
   type DailyWorkResponse,
+  type DailyWorkWebTaskCount,
   type WorkCategory,
   type WorkFilter,
 } from "@pharmaceylon/shared";
@@ -690,6 +691,19 @@ export class DailyWorkService {
   }
 
   /** Resolve one queue row for write paths (`x-branch-id` must match the item branch). */
+  /**
+   * W11 #145: the desktop counter's "N tasks need you on the web". Counts this person's web-side
+   * tasks at the branch that are theirs to do: assigned to them or theirs by the source, or a
+   * decision they may make now. Snoozed tasks are left out, as in their own list.
+   */
+  async webTaskCount(user: RequestUser, branchId: string): Promise<DailyWorkWebTaskCount> {
+    const res = await this.get(user, branchId, { filter: "all", page: 1 }, { snapshot: true });
+    const count = res.items.filter(
+      (item) => item.where === "web" && (item.mine || (item.approval && !item.blocked)),
+    ).length;
+    return { count, asOf: res.asOf, ...(res.truncated ? { truncated: true } : {}) };
+  }
+
   async findItem(
     user: RequestUser,
     branchId: string,

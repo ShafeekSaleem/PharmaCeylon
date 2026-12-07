@@ -92,6 +92,20 @@ const queue = () => screen.getByLabelText("Waiting at the counter");
 const tab = (name: RegExp) =>
   within(screen.getByRole("group", { name: "Kind of work" })).getByRole("button", { name });
 
+describe("management tasks waiting on the web (W11 #145)", () => {
+  it("says how many tasks need the signed-in person on the web, as a count only", async () => {
+    pos.counterWebTaskCount = jest.fn(async () => ({ ok: true, value: { count: 3, asOf: "2026-12-07T10:00:00.000Z" } }));
+    await renderWork();
+    expect(screen.getByRole("status").textContent).toContain("3 tasks need you on the web");
+  });
+
+  it("shows nothing when there are none or the server can't say", async () => {
+    pos.counterWebTaskCount = jest.fn(async () => ({ ok: true, value: null }));
+    await renderWork();
+    expect(screen.queryByText(/need(s)? you on the web/)).toBeNull();
+  });
+});
+
 describe("the counter work list", () => {
   it("lists every kind by its next step, with its reference and what it is, newest first as given", async () => {
     const onCount = jest.fn();

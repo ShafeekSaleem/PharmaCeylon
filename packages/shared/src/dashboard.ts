@@ -189,6 +189,14 @@ export const UNSNOOZABLE_DAILY_WORK_KINDS = [
   "offline_permission.renew",
 ] as const satisfies readonly DailyWorkKind[];
 
+/** `GET /dashboard/work/web-count` (counter route): the signed-in person's tasks on the web. */
+export type DailyWorkWebTaskCount = {
+  count: number;
+  asOf: string;
+  /** The read hit its row cap, so `count` is a lower bound. */
+  truncated?: true;
+};
+
 /** The furthest ahead a snooze may end: 3 days. */
 export const DAILY_WORK_SNOOZE_MAX_MS = 3 * 24 * 60 * 60 * 1000;
 
