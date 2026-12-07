@@ -290,3 +290,55 @@ describe("the empty sale", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("quick keys (UI1 #205, decision 2)", () => {
+  beforeEach(() => {
+    pos.catalog = jest.fn(async () => ({
+      ok: true,
+      value: {
+        products: [panadol, piriton],
+        vatRatePercent: 0,
+        maxDiscountPercent: 10,
+        quickKeys: [
+          { key: 1, productId: piriton.productId, name: piriton.name },
+          { key: 2, productId: panadol.productId, name: panadol.name },
+        ],
+      },
+    })) as never;
+  });
+
+  it("shows the branch's keys on the empty search, an unsellable one saying why", async () => {
+    await renderSell();
+    const keys = within(screen.getByRole("region", { name: "Quick keys" })).getAllByRole("button") as HTMLButtonElement[];
+    expect(keys.map((k) => k.getAttribute("aria-keyshortcuts"))).toEqual(["Control+1", "Control+2"]);
+    expect(keys[0]!.disabled).toBe(true);
+    expect(keys[0]!.textContent).toContain("Out of stock");
+    expect(keys[1]!.textContent).toContain("Rs 96.00");
+    expect(screen.getByText("Scan, search, or press Ctrl + 1–6 for a quick key.")).toBeTruthy();
+  });
+
+  it("Ctrl + n adds the key's product like Enter on a search result, from the search field", async () => {
+    await renderSell();
+    search().focus();
+    press("2", { ctrlKey: true });
+    await act(async () => undefined);
+    expect(screen.getByRole("region", { name: "Current sale" }).textContent).toContain("Panadol");
+    press("2", { ctrlKey: true });
+    fireEvent.change(cash(), { target: { value: "500" } });
+    press("F12");
+    await act(async () => undefined);
+    expect(pos.submitCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ lines: [{ productId: panadol.productId, qty: 2 }] }),
+    );
+  });
+
+  it("says why a key can't add its product, and ignores a key with nothing on it", async () => {
+    await renderSell();
+    press("1", { ctrlKey: true });
+    await act(async () => undefined);
+    expect(screen.getByRole("alert").textContent).toContain("Piriton 4mg Tablets isn't in stock here");
+    press("5", { ctrlKey: true });
+    expect(screen.getByRole("region", { name: "Current sale" }).textContent).not.toContain("Piriton");
+  });
+});
+

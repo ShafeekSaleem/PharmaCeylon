@@ -229,6 +229,17 @@ The counter's Sell page (Phase 3). Behaviour, the keyboard map and the checkout 
 - **Not in this PR:** batch and expiry on a line (the counter's catalog has neither; FEFO picks the batch at checkout), and the sale note.
 - Screenshots: `screenshots/pr-sell/`, from the real Sell page on fixture answers (`?page=sell&state=empty|long-shift|progress`, `scripts/capture-sell.mjs`), at 1440 × 900, 1366 × 768 and 1024 × 640, light and dark, before and after.
 
+## Quick keys
+
+Decision 2: up to six products per branch that the counters add with Ctrl + 1–6. The mockup (Settings page and the counter's empty sale) was agreed with Shafeek on 7 Dec 2026.
+
+- **Stored on the server:** `branch_quick_keys`, one row per branch: `productIds` in key order (position 1 is Ctrl + 1, at most six, no repeats) and a `version`. No row means no keys.
+- **API:** `GET /tenant/branches/:branchId/quick-keys` (`tenant.branches_view`) returns each key as the counter will show it: name, unit, the selling price of the batch the counter sells first (FEFO), what is sellable now, and `problem` (`out_of_stock`, `inactive`, `not_ranged`) when it can't add the product. `?draft=id,id` describes an unsaved list the same way, so the form shows a key's price before Save. `PUT` with `{ expectedVersion, productIds }` (`tenant.branches_manage`): an owner for any branch, a manager only for a branch they manage; a stale version is a 409; every save is audited as `branch.quick_keys_updated`.
+- **To the counters:** `GET /sales/pos/catalog` carries `quickKeys: [{ key, productId, name }]`. The counter reads it with its product list, so a change arrives when Sell opens, after each sale, or with Refresh products. A key whose product isn't in the counter's list shows Out of stock. The offline selling screen doesn't show quick keys.
+- **Settings › Quick keys** (At the counter): the branch, then six numbered rows. A key shows its product, unit, price and stock, or says in words why the counter can't add it (Out of stock in amber, "Inactive · can't be sold" in red). Up, down and remove on each; the first empty key holds an "Add a product" search of the pharmacy's range (products already on a key are left out); the rest say keys fill in order. One Save, Discard, and the last save time.
+- **On the counter:** the keys sit above "Sold recently", two to a row (three at 1024 × 640, where the second line gives way). Ctrl + n, or a click, adds the product exactly as Enter adds a search result, so stock and prescription checks are the same; a key that can't add its product says why. Ctrl + n works from the search field and during a sale, but not while a sale is being completed.
+- Screenshots: `screenshots/pr-quick-keys/` (the counter's empty sale with six keys, one out of stock, at 1440 × 900, 1366 × 768 and 1024 × 640, light and dark). The web page was checked by its tests only: this environment can't run the API.
+
 ## Not done yet
 
 These items in #205 come in later PRs:
