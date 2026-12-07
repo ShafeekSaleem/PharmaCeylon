@@ -206,3 +206,60 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Transfers, #205 Phase 4: direction tabs and the table's muted step ───────── */
+
+.directionTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--pc-border);
+}
+
+.directionTab {
+  height: 38px;
+  margin-bottom: -1px;
+  padding: 0 0.75rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--pc-muted-fg);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.directionTab:hover {
+  color: var(--pc-foreground);
+}
+
+.directionTab:focus-visible {
+  outline: 2px solid var(--pc-focus-ring);
+  outline-offset: -2px;
+}
+
+.directionTabActive {
+  border-bottom-color: var(--pc-primary);
+  color: var(--pc-foreground);
+  font-weight: 600;
+}
+
+.itemsCell {
+  white-space: nowrap;
+}
+
+.nextMuted {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--pc-muted-fg);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nextMuted:hover {
+  color: var(--pc-foreground);
+  text-decoration: underline;
+}

@@ -319,11 +319,22 @@ The back office's Purchasing orders page, built to the approved "Purchasing, pro
 - **Not built from the mockup:** the "Delivered, not booked in" stage text and "At the counter" step (the order list does not know about deliveries waiting at a counter), and "Issued 6 Nov" (orders do not record when they were issued, so the line says when the order was created).
 - Screenshots: `screenshots/pr-purchasing/`, signed in as the seed owner at Colombo — Main, at 1440 × 900 and 1366 × 768, light and dark, plus With supplier selected; the before is the page as it was. Two orders were made late in the local database to show the alert.
 
+## Web: Transfers (Phase 4)
+
+The back office's Transfers page, built to the approved "Transfers, proposed" mockup, with the same layout as Purchasing. Web only, no API change.
+
+- **The header reads as a sentence.** The branch, the period, units sent from and received at the branch, how many transfers are on the way, and a Transfer movements link; below it, how many transfers are past their expected date. Export moves into the header beside New transfer. The six stat tiles and the side column (summary, alerts, quick actions) are gone.
+- **Direction tabs:** All, Coming in, Going out, relative to the selected branch. They narrow the stage counts and the table.
+- **Stages are the filter:** Awaiting approval ("Needs you" when the viewer may approve at the sending branch), Ready to send, On the way and Partly received (each with how many are past their expected date), Received (for the period) and Cancelled or rejected. The Status select, From and To selects and the date range become one Other branch select and a Period select. Open transfers always show; finished ones follow the period. Old `?status=` links still work.
+- **The table:** Transfer (number, the day it was requested), Route (from → to, with "Coming in · dispatched 18 Nov", "Going out · asked by …"), Items (products and units), Stage, Expected ("18 days late" in red, "Due today", "In 2 days", or "On time" / "Arrived N days late" once received), Received (bar and units) and Next step: Approve at the sending branch, Dispatch or Receive (at a branch live on PharmaCeylon POS, "Dispatch at the counter" / "Receive at the counter", muted), Chase <branch> when an outgoing transfer is late, otherwise View. Every step opens the transfer.
+- **Not built from the mockup:** "Request transfer" stays "New transfer", because a transfer is still raised by the branch that sends the stock (there is no way to ask another branch for stock yet), and "Delivered, not confirmed" and "deliveries waiting at the counter" need counter data the list does not have.
+- Screenshots: `screenshots/pr-transfers/`, signed in as the seed owner at Kandy — Branch 2, at 1440 × 900 and 1366 × 768, light and dark, plus On the way selected; the before is the page as it was.
+
 ## Not done yet
 
 These items in #205 come in later PRs:
 
-- **Transfers, Stocktakes and Suppliers** moving onto their approved mockups (Phase 4).
+- **Stocktakes and Suppliers** moving onto their approved mockups (Phase 4).
 - **Pharmacist, cashier and inventory clerk dashboards** getting the grouped queue and the same header.
 
 ## Screenshots
