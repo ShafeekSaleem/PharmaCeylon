@@ -57,6 +57,9 @@ export const DAILY_WORK_KIND_DEFS: Readonly<Record<DailyWorkKind, KindDef>> = {
   // P5 #51: a counter's journal stopped on an entry the server rejected or that conflicts with
   // what it accepted. Nothing after it syncs until someone reviews it.
   "offline_journal.review": { executes: null },
+  // W9 #71: the offline counter hasn't renewed its permission; it renews by itself once the
+  // counter is online with someone signed in, so the web only points at the counter.
+  "offline_permission.renew": { executes: null },
   "supplier_cash_payout.approve": { executes: null },
   "supplier_cash_payout.execute": { approvalAction: "supplier_cash_payout.execute" },
   // P6 #52 decision 1: the counter says an approved document doesn't match. Answered on the web,

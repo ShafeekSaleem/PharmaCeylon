@@ -20,6 +20,7 @@ import {
 import { AccessService } from "../security/access.service";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { stuckJournalWorkSource } from "../terminals/journal/counter-journal-status";
+import { offlinePermissionWorkSource } from "../terminals/offline-permission-work-source";
 import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import {
   assertDailyWorkBranchesScopeEligible,
@@ -341,6 +342,10 @@ export class DailyWorkService {
     // Shown to whoever can settle it: the same permission the review endpoints require.
     if (actor.has("sales.review_offline_entries"))
       sources.push(stuckJournalWorkSource(tenant, branchId));
+    // W9 #71: the offline counter's permission is ending or has ended without renewing, so the
+    // next outage would stop sales. Managers see it: the Counters settings it opens are theirs.
+    if (actor.has("tenant.management"))
+      sources.push(offlinePermissionWorkSource(tenant, branchId, now));
     // Held bills live in the web POS. At a live branch it is hidden, so they leave the web (W9);
     // during a fallback the web POS is back and so are its holds.
     if (allowed("sales.pos_use") && rollout !== "live") {

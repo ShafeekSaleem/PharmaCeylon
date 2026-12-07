@@ -91,4 +91,17 @@ describe("daily work derivations", () => {
       expect(taskStage(setup)).toBe("ready");
     });
   });
+
+  it("treats an offline permission that isn't renewing as counter recovery work", () => {
+    const renew: DailyWorkItem = {
+      ...base,
+      kind: "offline_permission.renew",
+      category: "counter",
+      approval: false,
+      mine: false,
+      status: "ending",
+      dueAt: "2026-12-02T13:00:00Z",
+    };
+    expect(taskStage(renew)).toBe("recovery");
+  });
 });

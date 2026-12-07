@@ -88,6 +88,7 @@ function recoveryReasonLabel(kind: DailyWorkItem["kind"]): string | null {
   if (kind === "collected_money.review") return "Collected money";
   if (kind === "offline_stock_case.review") return "Stock case open";
   if (kind === "offline_journal.review") return "Sync stopped";
+  if (kind === "offline_permission.renew") return "Offline permission";
   if (kind === "offline_stock_case.resolve") return "Stock case open";
   return null;
 }
@@ -146,7 +147,8 @@ export function taskStage(item: DailyWorkItem): TaskStage {
   if (
     (SALES_RECOVERY_DAILY_WORK_KINDS as readonly string[]).includes(item.kind) ||
     item.kind === "offline_stock_case.review" ||
-    item.kind === "offline_journal.review"
+    item.kind === "offline_journal.review" ||
+    item.kind === "offline_permission.renew"
   ) {
     return "recovery";
   }
