@@ -2693,9 +2693,34 @@ export class ReportsService {
     );
     const allSales = await this.prisma.sale.findMany({
       where: allWhere,
-      select: { id: true, soldBy: true, grandTotal: true, discountTotal: true, status: true, soldAt: true, offlineCommandId: true },
+      select: {
+        id: true,
+        soldBy: true,
+        grandTotal: true,
+        discountTotal: true,
+        status: true,
+        soldAt: true,
+        offlineCommandId: true,
+        terminalId: true,
+        discountApprovedBy: true,
+      },
     });
     const sales = allSales.filter((s) => this.salesScope.inEffectiveWindow(s, window, occurredAtByCommandId));
+
+    // W10 #72: where each person's completed sales were rung up. `soldBy` is the person signed in
+    // at the counter (their own PIN session, or the signed offline sign-in a replayed sale cites),
+    // never the computer or whoever uploaded the journal.
+    type Channels = { counter: number; offline: number; web: number; discountsApprovedByOthers: number };
+    const channelsByUser = new Map<string, Channels>();
+    for (const sale of sales) {
+      if (sale.status !== "posted" && sale.status !== "partially_refunded") continue;
+      const c = channelsByUser.get(sale.soldBy) ?? { counter: 0, offline: 0, web: 0, discountsApprovedByOthers: 0 };
+      if (sale.offlineCommandId) c.offline += 1;
+      else if (sale.terminalId) c.counter += 1;
+      else c.web += 1;
+      if (sale.discountApprovedBy && sale.discountApprovedBy !== sale.soldBy) c.discountsApprovedByOthers += 1;
+      channelsByUser.set(sale.soldBy, c);
+    }
 
     type Agg = { revenue: Prisma.Decimal; transactions: number; discountTotal: Prisma.Decimal; corrections: number };
     const emptyAgg = (): Agg => ({ revenue: new Prisma.Decimal(0), transactions: 0, discountTotal: new Prisma.Decimal(0), corrections: 0 });
@@ -2758,7 +2783,12 @@ export class ReportsService {
       ...(query.groupBy ? { groupBy: query.groupBy, breakdown } : {}),
       freshness,
       cashiers: [...byUser.entries()]
-        .map(([userId, agg]) => ({ userId, name: nameById.get(userId) ?? "Unknown", ...serialize(agg) }))
+        .map(([userId, agg]) => ({
+          userId,
+          name: nameById.get(userId) ?? "Unknown",
+          ...serialize(agg),
+          channels: channelsByUser.get(userId) ?? { counter: 0, offline: 0, web: 0, discountsApprovedByOthers: 0 },
+        }))
         .sort((a, b) => Number(b.revenue) - Number(a.revenue)),
       shifts: SHIFT_RANGES.map((s) => ({
         key: s.key,
@@ -2789,18 +2819,46 @@ export class ReportsService {
     const payments = saleIds.size
       ? await this.prisma.salePayment.findMany({
           where: { tenantId, saleId: { in: [...saleIds] } },
-          select: { method: true, amount: true, saleId: true, sale: { select: { status: true, soldAt: true, offlineCommandId: true } } },
+          select: {
+            method: true,
+            amount: true,
+            saleId: true,
+            reference: true,
+            sale: { select: { status: true, soldAt: true, offlineCommandId: true } },
+          },
         })
       : [];
 
-    type Agg = { revenue: Prisma.Decimal; saleIds: Set<string>; refunded: Prisma.Decimal };
+    // W10 #72: card money is taken on an external card machine; its approval reference is the
+    // only link from the sale to the bank's settlement, so the report counts payments with and
+    // without one.
+    type Agg = {
+      revenue: Prisma.Decimal;
+      saleIds: Set<string>;
+      refunded: Prisma.Decimal;
+      withReference: number;
+      withoutReference: number;
+      withoutReferenceAmount: Prisma.Decimal;
+    };
     const byMethod = new Map<string, Agg>();
     const byDay = new Map<string, Map<string, Prisma.Decimal>>();
 
     for (const p of payments) {
       if (!this.salesScope.inEffectiveWindow(p.sale, window, occurredAtByCommandId)) continue;
-      const cur = byMethod.get(p.method) ?? { revenue: new Prisma.Decimal(0), saleIds: new Set<string>(), refunded: new Prisma.Decimal(0) };
+      const cur = byMethod.get(p.method) ?? {
+        revenue: new Prisma.Decimal(0),
+        saleIds: new Set<string>(),
+        refunded: new Prisma.Decimal(0),
+        withReference: 0,
+        withoutReference: 0,
+        withoutReferenceAmount: new Prisma.Decimal(0),
+      };
       cur.revenue = cur.revenue.add(p.amount);
+      if (p.reference?.trim()) cur.withReference += 1;
+      else {
+        cur.withoutReference += 1;
+        cur.withoutReferenceAmount = cur.withoutReferenceAmount.add(p.amount);
+      }
       cur.saleIds.add(p.saleId);
       // "refunded" (fully refunded) sales are now excluded by the query's own status filter above —
       // only partially_refunded sales can still appear here, so this can never match "refunded".
@@ -2836,6 +2894,11 @@ export class ReportsService {
             transactions: agg.saleIds.size,
             avgTicket: agg.saleIds.size > 0 ? agg.revenue.div(agg.saleIds.size).toString() : "0",
             refundedAtThisMethod: agg.refunded.toString(),
+            references: {
+              withReference: agg.withReference,
+              withoutReference: agg.withoutReference,
+              withoutReferenceAmount: agg.withoutReferenceAmount.toString(),
+            },
           };
         })
         .sort((a, b) => Number(b.revenue) - Number(a.revenue)),

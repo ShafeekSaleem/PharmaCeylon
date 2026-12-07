@@ -44,6 +44,14 @@ type Props = {
 
 type EnrichedCashier = CashierRow & { revenueN: number; avgBasketN: number; discountRateN: number };
 
+/** "12 / 3 / 0 · 2 discounts approved by others". */
+export function cashierChannelsText(c: NonNullable<CashierRow["channels"]>): string {
+  const base = `${c.counter} / ${c.offline} / ${c.web}`;
+  return c.discountsApprovedByOthers > 0
+    ? `${base} · ${c.discountsApprovedByOthers} discount${c.discountsApprovedByOthers === 1 ? "" : "s"} approved by others`
+    : base;
+}
+
 /** Same palette Branch Sales' own matrix/trend chart use — a cashier reads as one consistent
  *  color across the Cashier Comparison matrix and (were it ever reused elsewhere) any other chart
  *  on this page, the same "one entity, one color" convention the rest of this redesign follows. */
@@ -346,6 +354,13 @@ export function CashierPerformanceSection({ scope, isOwner, days, onExportData, 
         render: (r) => <StatusBadge status={discountTone(r.discountRateN)} variant={discountTone(r.discountRateN)} label={`${r.discountRateN.toFixed(1)}%`} />,
       },
       { key: "corrections", header: "Voids/Corrections", align: "right", sortable: true, getValue: (r) => r.corrections, render: (r) => r.corrections },
+      {
+        key: "channels",
+        header: "Counter / offline / web",
+        align: "right",
+        // W10 #72: the person signed in at the counter, not the computer or who uploaded it.
+        render: (r) => (r.channels ? cashierChannelsText(r.channels) : "—"),
+      },
     ],
     [maxRevenue],
   );
