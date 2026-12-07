@@ -15,6 +15,7 @@ import type {
   CustomerView,
   HeldCart,
   JournalSync,
+  LocalShift,
   PrescriptionView,
   Printer,
   Tender,
@@ -56,6 +57,14 @@ import {
   type SlmcRefusal,
 } from "./sell-model";
 import { Avatar } from "./Shell";
+import {
+  durationText,
+  longOpenShiftHours,
+  readRecentSold,
+  recentProducts,
+  rememberSold,
+  writeRecentSold,
+} from "./sell-empty-model";
 import ui from "./ui.module.css";
 import { cx } from "./useAction";
 
@@ -75,6 +84,15 @@ function discountMinorOf(line: Line): number {
   );
 }
 type Method = "cash" | "card" | "split";
+
+/** This computer's storage, or null where there is none (it can throw when it's blocked). */
+function safeStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 const productName = (p: CatalogProduct) =>
   p.strength && !p.name.includes(p.strength)
@@ -355,6 +373,9 @@ export function Sell({
   syncPause = null,
   syncNotice = null,
   syncExtra = null,
+  shift = null,
+  onCloseShift,
+  onStartReturn,
 }: {
   onActivity?: () => void;
   onCommandSent?: () => void;
@@ -369,6 +390,12 @@ export function Sell({
   syncNotice?: ReconnectNotice | null;
   /** Shown in the block above the unconfirmed sales: the last offline sale and its reprint. */
   syncExtra?: ReactNode;
+  /** The shift open on this till, for the long-open strip on an empty sale. */
+  shift?: LocalShift | null;
+  /** Opens Cash & shift, where the shift is closed. */
+  onCloseShift?: () => void;
+  /** Opens Returns, from the empty sale. */
+  onStartReturn?: () => void;
 } = {}) {
   const [catalog, setCatalog] = useState<CatalogProduct[] | null>(null);
   const [vatRatePercent, setVatRatePercent] = useState(0);
@@ -416,6 +443,11 @@ export function Sell({
     useState<DiscountApprover>(null);
   const [discountPin, setDiscountPin] = useState("");
   const [discountRefusal, setDiscountRefusal] = useState<string | null>(null);
+  // UI1 #205: what this computer sold last, offered while search is empty.
+  const [recentIds, setRecentIds] = useState<string[]>(() =>
+    readRecentSold(safeStorage()),
+  );
+  const [reprintMessage, setReprintMessage] = useState<string | null>(null);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const cashRef = useRef<HTMLInputElement>(null);
@@ -818,8 +850,15 @@ export function Sell({
       setPin("");
       setDiscountPin("");
       if (result.ok) {
+        const soldIds = lines.map((l) => l.product.productId);
+        setRecentIds((current) => {
+          const next = rememberSold(current, soldIds);
+          writeRecentSold(safeStorage(), next);
+          return next;
+        });
         setSale(result.value);
         setLastSale(result.value);
+        setReprintMessage(null);
         setPrintMessage(null);
         resetSale();
         loadPrinters();
@@ -853,6 +892,20 @@ export function Sell({
       printerName: printer,
     });
     setPrintMessage(
+      result.ok
+        ? "Receipt sent to the printer."
+        : (result.error ?? "The receipt did not print."),
+    );
+  }
+
+  async function reprintLast() {
+    if (!lastSale) return;
+    setReprintMessage(null);
+    const result = await window.pos.printSaleReceipt({
+      saleId: lastSale.saleId,
+      printerName: printer,
+    });
+    setReprintMessage(
       result.ok
         ? "Receipt sent to the printer."
         : (result.error ?? "The receipt did not print."),
@@ -986,6 +1039,13 @@ export function Sell({
   }
 
   const quick = quickTenders(totals.totalMinor);
+  const recent = recentProducts(catalog ?? [], recentIds);
+  const empty = lines.length === 0;
+  const openTooLongHours =
+    shift && shift.status === "open"
+      ? longOpenShiftHours(shift.openedAt, new Date())
+      : null;
+  const cashTyped = tenderedMinor > 0 && !tenderShort && method !== "card";
   const cashBox = (
     <div>
       <label className={s.fldL} htmlFor="sell-cash">
@@ -1079,10 +1139,45 @@ export function Sell({
           {catalog === null && !error ? (
             <p className={s.findEmpty}>Loading products…</p>
           ) : !query.trim() ? (
-            <p className={s.findEmpty}>
-              Scan a barcode, or type part of a name. Enter adds the highlighted
-              product.
-            </p>
+            <div className={s.startList}>
+              <p className={cx(s.findEmpty, s.startHint)}>
+                Scan a barcode, or type part of a name. Enter adds the
+                highlighted product.
+              </p>
+              {recent.length > 0 && (
+                <section aria-labelledby="sell-recent">
+                  <h3 id="sell-recent" className={s.startH}>
+                    Sold recently at this counter
+                  </h3>
+                  <ul className={s.startItems}>
+                    {recent.map((p) => (
+                      <li key={p.productId}>
+                        <button
+                          type="button"
+                          className={s.startItem}
+                          onClick={() => add(p)}
+                          disabled={p.available <= 0}
+                        >
+                          <span className={s.startName}>
+                            {productName(p)}
+                            {p.needsPharmacist && (
+                              <span className={s.rx}>Rx</span>
+                            )}
+                          </span>
+                          <span className={s.startSide}>
+                            Rs {money(minor(p.unitPrice))}
+                            {p.unit && <small>/{p.unit}</small>}
+                            {p.available <= 0 && (
+                              <span className={s.stockNone}>Out of stock</span>
+                            )}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
           ) : (
             <>
               <div className={s.resHead}>
@@ -1173,15 +1268,6 @@ export function Sell({
             <button
               type="button"
               className={cx(ui.btn, ui.ghost)}
-              onClick={() => void hold()}
-              disabled={busy || awaiting || !lines.length}
-            >
-              <Icon name="pause" />
-              Hold <KeyHint keys="F8" small />
-            </button>
-            <button
-              type="button"
-              className={cx(ui.btn, ui.ghost)}
               onClick={() => setMenu(menu === "held" ? null : "held")}
               aria-expanded={menu === "held"}
             >
@@ -1268,7 +1354,7 @@ export function Sell({
             inputRef={customerRef}
             onOpen={openCustomer}
           />
-          <div className={s.thead} aria-hidden="true">
+          <div className={s.thead} aria-hidden="true" hidden={empty}>
             <span>#</span>
             <span>Item</span>
             <span className={s.c}>Qty</span>
@@ -1276,11 +1362,90 @@ export function Sell({
             <span className={s.r}>Amount</span>
           </div>
           <div className={s.lines}>
-            {lines.length === 0 && (
+            {empty && (
               <div className={s.ticketEmpty}>
-                <Icon name="shopping-cart" />
-                <b>No items yet</b>
-                Scan a barcode or search on the left to start a sale.
+                {openTooLongHours !== null && shift && (
+                  <div
+                    className={cx(ui.note, ui.noteWarn, s.longShift)}
+                    role="alert"
+                  >
+                    <Icon name="clock" />
+                    <div className={ui.grow}>
+                      <b>
+                        {shift.staffName}&apos;s shift has been open for{" "}
+                        {durationText(openTooLongHours)}
+                      </b>
+                      <div className={s.longShiftWhy}>
+                        Close it and count the drawer, so today&apos;s cash
+                        isn&apos;t mixed with yesterday&apos;s.
+                      </div>
+                    </div>
+                    {onCloseShift && (
+                      <button
+                        type="button"
+                        className={cx(ui.btn, ui.outline, ui.sm)}
+                        onClick={onCloseShift}
+                      >
+                        Close shift
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className={s.ticketEmptyMsg}>
+                  <Icon name="shopping-cart" />
+                  <b>No items yet</b>
+                  Scan a barcode or search on the left to start a sale.
+                </div>
+                <div className={s.startActions}>
+                  <button
+                    type="button"
+                    className={cx(ui.btn, ui.outline)}
+                    onClick={() => setMenu("held")}
+                    disabled={holds.length === 0}
+                  >
+                    <Icon name="archive" />
+                    {holds.length === 0
+                      ? "No held sales"
+                      : `Recall a held sale (${holds.length})`}
+                  </button>
+                  {onStartReturn && (
+                    <button
+                      type="button"
+                      className={cx(ui.btn, ui.outline)}
+                      onClick={onStartReturn}
+                    >
+                      <Icon name="rotate-ccw" />
+                      Start a return
+                    </button>
+                  )}
+                </div>
+                {lastSale && !sale && (
+                  <div className={s.lastSale} aria-label="Last sale">
+                    <div className={ui.grow}>
+                      <small>Last sale</small>
+                      <b>
+                        <span className={ui.mono}>{lastSale.invoiceNo}</span> ·
+                        Rs {money(minor(lastSale.grandTotal))}
+                      </b>
+                      <small>
+                        {time(new Date(lastSale.soldAt))} · Saved on the server
+                      </small>
+                      {reprintMessage && (
+                        <small role="status">{reprintMessage}</small>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className={cx(ui.btn, ui.outline, ui.sm)}
+                      onClick={() => void reprintLast()}
+                      disabled={!printer}
+                      title={printer ? undefined : "No printer is installed."}
+                    >
+                      <Icon name="printer" />
+                      Reprint receipt
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             {lines.map((l, i) => {
@@ -1304,18 +1469,23 @@ export function Sell({
                   <div>
                     <div className={s.nm}>{productName(p)}</div>
                     <div className={s.mt}>
-                      {p.needsPharmacist && <span className={s.rx}>Rx</span>}
-                      {p.needsPharmacist &&
-                        (linked ? (
-                          <span className={cx(ui.pill, ui.ok, s.linePill)}>
-                            <Icon name="check" />
-                            {prescription.rxNumber}
-                          </span>
-                        ) : (
-                          <span className={cx(ui.pill, s.rxPill, s.linePill)}>
-                            Needs prescription
-                          </span>
-                        ))}
+                      {p.needsPharmacist && (
+                        <span
+                          className={cx(s.rx, s.rxSmall)}
+                          aria-label={
+                            linked
+                              ? `Rx, on prescription ${prescription.rxNumber}`
+                              : "Rx, needs a prescription"
+                          }
+                          title={
+                            linked
+                              ? `On prescription ${prescription.rxNumber}`
+                              : "Needs a prescription"
+                          }
+                        >
+                          Rx
+                        </span>
+                      )}
                       {p.isControlled && (
                         <span className={cx(ui.pill, ui.warn, s.linePill)}>
                           Controlled · co-sign
@@ -1405,7 +1575,7 @@ export function Sell({
               );
             })}
           </div>
-          <div className={s.ticketFoot}>
+          <div className={s.ticketFoot} hidden={empty}>
             <span>
               <b>{lines.length}</b> line{lines.length === 1 ? "" : "s"} ·{" "}
               <b>{units}</b> unit{units === 1 ? "" : "s"}
@@ -1517,11 +1687,52 @@ export function Sell({
                 </button>
               </div>
             </>
+          ) : empty ? (
+            <>
+              <div>
+                <div className={s.dueL}>Total to pay</div>
+                <div className={cx(s.dueV, s.dueIdle)}>
+                  <small>Rs</small>
+                  {money(0)}
+                </div>
+                <p className={s.payIdle}>
+                  Payment opens once the first item is on the sale. Scan a
+                  barcode, search, or pick a product on the left.
+                </p>
+              </div>
+              <div className={s.payActions}>
+                <div className={s.payMsg}>
+                  {notice && (
+                    <p role="status" className={ui.okText}>
+                      {notice}
+                    </p>
+                  )}
+                  {error && (
+                    <p role="alert" className={ui.badText}>
+                      {error}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className={cx(ui.btn, ui.primary, s.xl)}
+                  disabled
+                  aria-describedby="sell-complete-why"
+                >
+                  <Icon name="check-circle" />
+                  Complete sale
+                  <KeyHint keys="F12" small onPrimary />
+                </button>
+                <p id="sell-complete-why" className={s.completeWhy}>
+                  Add an item to complete a sale.
+                </p>
+              </div>
+            </>
           ) : (
             <>
               <div>
                 <div className={s.dueL}>Total to pay</div>
-                <div className={s.dueV}>
+                <div className={cx(s.dueV, cashTyped && s.dueQuiet)}>
                   <small>Rs</small>
                   {money(totals.totalMinor)}
                 </div>
@@ -1634,27 +1845,41 @@ export function Sell({
                   {cashBox}
                 </>
               )}
-              <div
-                className={cx(
-                  s.change,
-                  lines.length > 0 && tenderShort && s.short,
-                )}
-              >
-                {lines.length > 0 && tenderShort ? (
-                  <>
-                    <span>Still to pay</span>
-                    <b>Rs {money(totals.totalMinor - tenderedMinor)}</b>
-                  </>
+              {method !== "card" &&
+                (tenderShort ? (
+                  tenderedMinor > 0 && (
+                    <div className={cx(s.change, s.short)}>
+                      <span>Still to pay</span>
+                      <b>Rs {money(totals.totalMinor - tenderedMinor)}</b>
+                    </div>
+                  )
                 ) : (
-                  <>
+                  <div
+                    className={cx(s.change, s.changeGiven)}
+                    role="status"
+                    aria-label="Change to give"
+                  >
                     <span>Change to give</span>
                     <b>
-                      Rs {money(Math.max(0, tenderedMinor - totals.totalMinor))}
+                      <small>Rs</small>
+                      {money(tenderedMinor - totals.totalMinor)}
                     </b>
-                  </>
-                )}
-              </div>
-              <div className={s.extras}>
+                  </div>
+                ))}
+              <div
+                className={s.extras}
+                role="group"
+                aria-label="Before completing"
+              >
+                <button
+                  type="button"
+                  className={cx(ui.btn, ui.ghost)}
+                  onClick={() => void hold()}
+                  disabled={!canHold}
+                >
+                  <Icon name="pause" />
+                  Hold <KeyHint keys="F8" small />
+                </button>
                 <button
                   type="button"
                   className={cx(ui.btn, ui.ghost)}

@@ -214,6 +214,21 @@ Settings home and navigation (Phase 2, decision 3).
 - **The top-bar switch** saves a theme from outside the page; it becomes the saved theme here and replaces a theme picked but not saved, keeping the other unsaved choices.
 - Screenshots: `screenshots/pr-appearance/` (before and after in light and dark at 1440 × 900 and 1366 × 768, 390 px, and `unsaved-preview`: Compact, Plum, Tinted sidebar and Distinct colours chosen but not saved).
 
+## Desktop: Sell
+
+The counter's Sell page (Phase 3). Behaviour, the keyboard map and the checkout contract are unchanged (P2b #103); this is layout and what shows when.
+
+- **Empty sale, find panel.** With search empty, the hint is followed by "Sold recently at this counter": the last eight products this computer sold, newest first, kept in this computer's storage (`sell-empty-model.ts`). A click adds the product the way Enter adds a search result, with the same stock and prescription checks. Out of stock says so in words and can't be added. Quick keys (Ctrl + 1–6) join this panel in their own PR.
+- **Empty sale, ticket.** The column headings and the "0 lines" footer are hidden until there is a line. The ticket offers "Recall a held sale (n)" (opens the Held menu) and "Start a return" (opens Returns), and the last sale this session as a card: invoice, total, time, "Saved on the server", and Reprint receipt to the first printer.
+- **Long-open shift.** A shift open 13 hours or more shows an amber strip on the empty sale, naming whose shift and for how long, with Close shift (opens Cash & shift). The counter doesn't hold the branch's trading hours, so 13 hours stands in for "longer than a normal day" at every branch.
+- **Pay panel before the first item.** Only the total (Rs 0.00, muted) and one sentence on why there's nothing to do yet. No breakdown, payment methods, cash field or "Change to give Rs 0.00". Complete sale is disabled and says why under it.
+- **Sale in progress.** Quantity and amount are the strongest text on a line; the name is regular weight and the stock line muted. Rx is a small mark with its state as its accessible name; the per-line "Needs prescription" and Rx-number pills are gone, because the prescription block in the pay panel is the one place that blocks or allows payment.
+- **Change to give** appears once cash covers the total, as the largest number on the panel (48 px, the total drops to 30 px). Short of the total it reads "Still to pay". Nothing shows before any cash is typed. The suggested amounts (Exact and the next round notes) are as before.
+- **Hold and Discount** sit together above Complete sale ("Before completing"), with Last receipt; Hold left the ticket header. There is no sale note on the checkout contract yet, so Note waits for one.
+- **1024 × 640:** the hint, the "No items yet" message and the strip's second sentence hide, so the strip and the two actions fit under the find panel.
+- **Not in this PR:** batch and expiry on a line (the counter's catalog has neither; FEFO picks the batch at checkout), and the sale note.
+- Screenshots: `screenshots/pr-sell/`, from the real Sell page on fixture answers (`?page=sell&state=empty|long-shift|progress`, `scripts/capture-sell.mjs`), at 1440 × 900, 1366 × 768 and 1024 × 640, light and dark, before and after.
+
 ## Not done yet
 
 These items in #205 come in later PRs:

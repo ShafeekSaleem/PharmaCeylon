@@ -21,6 +21,12 @@ import {
 } from "./ScreenshotCounterWork";
 
 import { OfflineCounter } from "./OfflineCounter";
+import { Sell } from "./Sell";
+import {
+  installSellFixture,
+  sellShotState,
+  type SellShotState,
+} from "./ScreenshotSell";
 import {
   installOfflineFixture,
   offlineMode,
@@ -165,12 +171,16 @@ const workCount = workShot ? installCounterWorkFixture(workShot) : 0;
 const shotApi: ApiReachability =
   workShot === "offline" ? { ...api, reachable: false, latencyMs: null } : api;
 
+const sellShot = sellShotState(window.location.search);
+if (sellShot) installSellFixture();
+
 const offline = offlineShot(window.location.search);
 if (offline) installOfflineFixture(offline);
 
 export function ScreenshotShell() {
   if (offline) return <OfflineShot otherTill={offline.otherTill} />;
   if (workShot) return <WorkShot state={workShot} />;
+  if (sellShot) return <SellShot state={sellShot} />;
   return (
     <KeyMapProvider map={screenshotKeys}>
       <div className={shell.win} data-screenshot-shell>
@@ -216,6 +226,65 @@ export function ScreenshotShell() {
             printer={printer}
             info={info}
             shift={shift}
+          />
+        </div>
+      </div>
+    </KeyMapProvider>
+  );
+}
+
+/** The shell around the real Sell page, with fixture data (UI1 #205). */
+function SellShot({ state: shot }: { state: SellShotState }) {
+  const sellShift =
+    shot === "long-shift"
+      ? {
+          ...shift,
+          openedAt: new Date(Date.now() - 27 * 3_600_000).toISOString(),
+        }
+      : {
+          ...shift,
+          openedAt: new Date(Date.now() - 4 * 3_600_000).toISOString(),
+        };
+  return (
+    <KeyMapProvider map={screenshotKeys}>
+      <div
+        className={shell.win}
+        data-screenshot-shell
+        data-screenshot-sell={shot}
+      >
+        <TitleBar state={state} api={api} journal={journal} />
+        <div className={shell.work}>
+          <div className={shell.frame}>
+            <Rail
+              page="sell"
+              onPage={() => undefined}
+              workCount={0}
+              showWork
+              session={session}
+              personOpen={false}
+              onPerson={() => undefined}
+              onLock={() => undefined}
+            />
+            <main className={shell.content}>
+              <div className={shell.page}>
+                <KeyScope active>
+                  <Sell
+                    shift={sellShift}
+                    onCloseShift={() => undefined}
+                    onStartReturn={() => undefined}
+                  />
+                </KeyScope>
+              </div>
+            </main>
+          </div>
+          <StatusBar
+            state={state}
+            api={api}
+            journal={journal}
+            offlineBackup={readyUntilBackup()}
+            printer={printer}
+            info={info}
+            shift={sellShift}
           />
         </div>
       </div>

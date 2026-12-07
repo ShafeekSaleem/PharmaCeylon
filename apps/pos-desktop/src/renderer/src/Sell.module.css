@@ -493,6 +493,11 @@
   background: var(--pos-surface-2);
 }
 
+.thead[hidden],
+.ticketFoot[hidden] {
+  display: none;
+}
+
 .r {
   text-align: right;
 }
@@ -538,7 +543,7 @@
 }
 
 .nm {
-  font-weight: 600;
+  font-weight: 500;
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
@@ -572,7 +577,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-weight: 600;
+  font-weight: 700;
+  font-size: 15px;
 }
 
 .qty small {
@@ -639,29 +645,37 @@
 
 .am {
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .ticketEmpty {
   display: flex;
   flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 160px;
+  padding: 16px;
+}
+
+.ticketEmptyMsg {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 100%;
-  min-height: 160px;
-  padding: 24px;
+  min-height: 96px;
   color: var(--pos-text-3);
   text-align: center;
 }
 
-.ticketEmpty :global(.pos-ic) {
+.ticketEmptyMsg :global(.pos-ic) {
   width: 28px;
   height: 28px;
   stroke-width: 1.6;
 }
 
-.ticketEmpty b {
+.ticketEmptyMsg b {
   color: var(--pos-text-2);
   font-size: 13.5px;
 }
@@ -1140,6 +1154,18 @@
   .keys > span:first-child {
     display: none;
   }
+
+  /* The empty ticket is short here: the strip, the actions and the last sale come first. */
+  .ticketEmptyMsg,
+  .startHint,
+  .longShiftWhy {
+    display: none;
+  }
+
+  .ticketEmpty {
+    gap: 10px;
+    padding: 12px 16px;
+  }
 }
 
 @media (max-height: 820px) {
@@ -1180,6 +1206,14 @@
 
   .change b {
     font-size: 22px;
+  }
+
+  .dueQuiet {
+    font-size: 26px;
+  }
+
+  .changeGiven b {
+    font-size: 40px;
   }
 
   .xl {
@@ -1233,4 +1267,176 @@
   width: 14px;
   height: 14px;
   flex: none;
+}
+
+/* ---------- UI1 #205: the empty sale ---------- */
+
+/* Search is empty: the hint, then what this counter sold last. */
+.startList {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.startH {
+  margin: 4px 16px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pos-text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.startItems {
+  margin: 0;
+  padding: 0 8px 8px;
+  list-style: none;
+}
+
+.startItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--pos-text);
+  font: 500 13.5px/1.25 var(--pos-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.startItem:hover:not(:disabled) {
+  background: var(--pos-surface-2);
+}
+
+.startItem:focus-visible {
+  outline: none;
+  box-shadow: var(--pos-focus);
+}
+
+.startItem:disabled {
+  color: var(--pos-text-3);
+  cursor: default;
+}
+
+.startName {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.startSide {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.startSide small {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--pos-text-3);
+}
+
+.startActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.longShift {
+  align-items: center;
+}
+
+/* The last sale, with its sync state and a reprint. */
+.lastSale {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--pos-line);
+  border-radius: 10px;
+  background: var(--pos-surface-2);
+}
+
+.lastSale > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lastSale small {
+  font-size: 12px;
+  color: var(--pos-text-3);
+}
+
+.lastSale b {
+  font-size: 14px;
+}
+
+/* Rx on a sale line: a small mark; the prescription's state is the pay panel's block. */
+.rxSmall {
+  height: 15px;
+  padding: 0 4px;
+  font-size: 9.5px;
+}
+
+/* The pay panel before the first item: the total and why there's nothing to do yet. */
+.dueIdle {
+  color: var(--pos-text-3);
+}
+
+.payIdle {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--pos-text-2);
+}
+
+.completeWhy {
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--pos-text-3);
+  text-align: center;
+}
+
+/* Once cash covers the total, the change is the number the cashier reads. */
+.dueQuiet {
+  font-size: 30px;
+}
+
+.dueQuiet small {
+  font-size: 16px;
+}
+
+.changeGiven {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.changeGiven b {
+  font-size: 48px;
+  line-height: 1.05;
+}
+
+.changeGiven b small {
+  margin-right: 6px;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--pos-text-3);
 }
