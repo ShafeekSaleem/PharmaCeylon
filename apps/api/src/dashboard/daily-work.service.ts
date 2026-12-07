@@ -690,7 +690,6 @@ export class DailyWorkService {
     };
   }
 
-  /** Resolve one queue row for write paths (`x-branch-id` must match the item branch). */
   /**
    * W11 #145: the desktop counter's "N tasks need you on the web". Counts this person's web-side
    * tasks at the branch that are theirs to do: assigned to them or theirs by the source, or a
@@ -704,6 +703,7 @@ export class DailyWorkService {
     return { count, asOf: res.asOf, ...(res.truncated ? { truncated: true } : {}) };
   }
 
+  /** Resolve one queue row for write paths (`x-branch-id` must match the item branch). */
   async findItem(
     user: RequestUser,
     branchId: string,

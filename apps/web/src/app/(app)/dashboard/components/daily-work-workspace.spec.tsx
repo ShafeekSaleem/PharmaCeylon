@@ -193,7 +193,8 @@ it("client module filter leaves no rows when nothing matches the selection", () 
   }
   fireEvent.change(moduleSelect);
   fireEvent.click(within(panel).getByRole("button", { name: "Apply" }));
-  expect(screen.getByText("No work matches this view")).toBeInTheDocument();
+  expect(screen.getByText("No work matches these filters")).toBeInTheDocument();
+  expect(screen.getByText("Clear or change the filters to see more work.")).toBeInTheDocument();
 });
 
 function makePurchasingItems(count: number): DailyWorkItem[] {

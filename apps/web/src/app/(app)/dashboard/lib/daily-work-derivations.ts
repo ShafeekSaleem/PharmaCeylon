@@ -1,4 +1,5 @@
 import {
+  DAILY_WORK_STEP_PERMISSIONS,
   DISPLAY_LOCALE,
   SALES_RECOVERY_DAILY_WORK_KINDS,
   type DailyWorkItem,
@@ -174,7 +175,6 @@ export const TASK_STAGE_LABELS: Record<TaskStage, string> = {
   ready: "Ready to do",
 };
 
-/** Permission key shown in Needs my decision view (matches API actor checks). */
 /** Self-approval blocked rows: who may approve at the branch (W11 blocked view). */
 export function blockedUnblockLabel(
   item: DailyWorkItem,
@@ -185,15 +185,10 @@ export function blockedUnblockLabel(
 
 export const BLOCKED_REASON_LABEL = "Your request needs another approver.";
 
+/**
+ * Permission key shown on decision and blocked rows: the one the API checks for the task's
+ * current step (`DAILY_WORK_STEP_PERMISSIONS`, shared with the API).
+ */
 export function approvalPermissionKey(kind: DailyWorkItem["kind"]): string {
-  if (kind.startsWith("purchase") || kind.startsWith("held_delivery") || kind.startsWith("prepared_receipt")) {
-    return "purchasing.approve";
-  }
-  if (kind.startsWith("transfer.")) return "transfers.approve";
-  if (kind.startsWith("goods_return")) return "returns.approve";
-  if (kind.startsWith("stocktake")) return "stocktakes.approve";
-  if (kind.startsWith("sale_refund")) return "sales.refund_approve";
-  if (kind.startsWith("supplier_cash")) return "purchasing.approve";
-  if (kind.startsWith("held_adjustment")) return "inventory.adjust";
-  return "tenant.management";
+  return DAILY_WORK_STEP_PERMISSIONS[kind] ?? "tenant.management";
 }

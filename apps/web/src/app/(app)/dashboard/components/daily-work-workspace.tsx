@@ -757,10 +757,13 @@ export function DailyWorkWorkspace({
                 {regularItems.length === 0 && blockedItems.length === 0 ? (
                   <div className={css.empty}>
                     <IconCheck size={25} />
-                    <strong>No work matches this view</strong>
+                    <strong>
+                      {clientFilterMode ? "No work matches these filters" : "No work matches this view"}
+                    </strong>
                     <p>
-                      {activeBranchName} has no {work.filter === "overdue" ? "overdue" : ""}{" "}
-                      work. New and unfinished work will appear here automatically.
+                      {clientFilterMode
+                        ? "Clear or change the filters to see more work."
+                        : `${activeBranchName} has no ${work.filter === "overdue" ? "overdue " : ""}work. New and unfinished work will appear here automatically.`}
                     </p>
                     {work.filter !== "all" ? (
                       <button type="button" onClick={() => work.selectFilter("all")}>

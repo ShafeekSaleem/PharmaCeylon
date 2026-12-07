@@ -105,6 +105,18 @@ describe("daily-work request lifecycle", () => {
     );
   });
 
+  it("loads 100 rows from page 1 while client filters are on (W11 #145 follow-up)", async () => {
+    request.mockResolvedValue(result({ total: 250 }));
+    const hook = renderHook(() =>
+      useDailyWork("branch", null, "all", 8, { loadFullPage: true }),
+    );
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    expect(request).toHaveBeenLastCalledWith(
+      "/dashboard/work?filter=all&page=1&pageSize=100",
+      expect.anything(),
+    );
+  });
+
   it("keeps failure distinct from an empty queue and recovers on retry", async () => {
     request.mockRejectedValueOnce(new Error("Service unavailable"));
     const hook = renderHook(() => useDailyWork("branch", null));
