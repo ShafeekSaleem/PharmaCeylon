@@ -419,6 +419,9 @@ export function App() {
                       onActivity={refreshReadiness}
                       onCommandSent={onCommandSent}
                       online={api?.reachable !== false}
+                      shift={shift?.current ?? null}
+                      onCloseShift={() => setPage("cash")}
+                      onStartReturn={() => setPage("returns")}
                       syncPause={syncPaused ? journal : null}
                       syncNotice={showNotice ? notice : null}
                       syncExtra={
