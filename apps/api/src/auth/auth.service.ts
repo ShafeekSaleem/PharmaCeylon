@@ -431,6 +431,12 @@ export class AuthService {
           revokedReason: SESSION_REVOKED_REASONS.logoutAll,
         },
       });
+      // W3 #65: "Sign out everywhere" includes the counters they are signed in at.
+      // tenant-scope: system-auth — staffUserId is this verified user; every pharmacy is meant.
+      await tx.terminalStaffSession.updateMany({
+        where: { staffUserId: userId, closedAt: null },
+        data: { closedAt: new Date() },
+      });
       // tenant-scope: system-auth — the same verified user identity scopes this token bump.
       // tenant-scope: verified-parent — the caller verified this tenant membership first.
       await tx.appUser.update({
@@ -498,14 +504,20 @@ export class AuthService {
   }
 
   /** Revokes sessions for one pharmacy membership without signing the person out of others. */
-  async revokeTenantSessions(tenantId: string, userId: string): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+  async revokeTenantSessions(tenantId: string, userId: string): Promise<{ counterSessionsEnded: number }> {
+    const ended = await this.prisma.$transaction(async (tx) => {
       await tx.session.updateMany({
         where: { tenantId, userId, revokedAt: null },
         data: {
           revokedAt: new Date(),
           revokedReason: SESSION_REVOKED_REASONS.adminInvalidated,
         },
+      });
+      // W3 #65: their counter bindings end too, so a counter they were signed in at locks and
+      // shows nobody signed in. Deauthorization only: open shifts and cash are untouched.
+      const counters = await tx.terminalStaffSession.updateMany({
+        where: { tenantId, staffUserId: userId, closedAt: null },
+        data: { closedAt: new Date() },
       });
       // Existing access tokens do not carry a membership version. Bumping the
       // identity version expires them immediately; sessions in other pharmacies
@@ -515,8 +527,10 @@ export class AuthService {
         where: { id: userId },
         data: { tokenVersion: { increment: 1 } },
       });
+      return counters.count;
     });
     this.userContext.invalidate(userId);
+    return { counterSessionsEnded: ended };
   }
 
   async getMe(userId: string, tenantId: string): Promise<AuthUserView> {
@@ -616,9 +630,14 @@ export class AuthService {
     }
   }
 
+  /**
+   * Browser logins and, since W3 #65, PIN logins at a counter. A counter login is listed only
+   * while its counter binding is still open, with the counter's name, so the person can sign
+   * that counter out remotely from here.
+   */
   async listMySessions(userId: string) {
     const now = new Date();
-    return this.prisma.session.findMany({
+    const sessions = await this.prisma.session.findMany({
       where: { userId, revokedAt: null, expiresAt: { gt: now } },
       select: {
         id: true,
@@ -627,9 +646,49 @@ export class AuthService {
         createdAt: true,
         lastUsedAt: true,
         expiresAt: true,
+        counterSessionId: true,
       },
       orderBy: [{ lastUsedAt: "desc" }, { createdAt: "desc" }],
     });
+    const counterIds = sessions
+      .map((s) => s.counterSessionId)
+      .filter((id): id is string => id !== null);
+    const bindings = counterIds.length
+      ? // tenant-scope: system-auth — ids come from this user's own sessions; staffUserId pins them.
+        await this.prisma.terminalStaffSession.findMany({
+          where: { id: { in: counterIds }, staffUserId: userId, closedAt: null },
+          select: {
+            id: true,
+            openedAt: true,
+            counter: { select: { label: true, branch: { select: { name: true } } } },
+          },
+        })
+      : [];
+    const byId = new Map(bindings.map((b) => [b.id, b]));
+    type Listed = Omit<(typeof sessions)[number], "counterSessionId"> & {
+      kind: "browser" | "counter";
+      counter: { label: string; branchName: string; signedInAt: Date } | null;
+    };
+    const listed: Listed[] = [];
+    for (const { counterSessionId, ...session } of sessions) {
+      if (counterSessionId === null) {
+        listed.push({ ...session, kind: "browser", counter: null });
+        continue;
+      }
+      const binding = byId.get(counterSessionId);
+      // The counter was signed out or taken over by a colleague: this login no longer works.
+      if (!binding) continue;
+      listed.push({
+        ...session,
+        kind: "counter",
+        counter: {
+          label: binding.counter.label,
+          branchName: binding.counter.branch.name,
+          signedInAt: binding.openedAt,
+        },
+      });
+    }
+    return listed;
   }
 
   async revokeMySession(
@@ -637,12 +696,26 @@ export class AuthService {
     userId: string,
     sessionId: string,
   ): Promise<void> {
-    const result = await this.prisma.session.updateMany({
+    const session = await this.prisma.session.findFirst({
       where: { id: sessionId, tenantId, userId, revokedAt: null },
-      data: {
-        revokedAt: new Date(),
-        revokedReason: SESSION_REVOKED_REASONS.logout,
-      },
+      select: { counterSessionId: true },
+    });
+    const result = await this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.session.updateMany({
+        where: { id: sessionId, tenantId, userId, revokedAt: null },
+        data: {
+          revokedAt: new Date(),
+          revokedReason: SESSION_REVOKED_REASONS.logout,
+        },
+      });
+      // W3 #65: signing out a counter login remotely also ends its counter binding, so the
+      // counter locks. Shift and cash stay as they are.
+      if (revoked.count === 1 && session?.counterSessionId)
+        await tx.terminalStaffSession.updateMany({
+          where: { id: session.counterSessionId, tenantId, staffUserId: userId, closedAt: null },
+          data: { closedAt: new Date() },
+        });
+      return revoked;
     });
     if (result.count === 0) {
       throw new BadRequestException(
@@ -652,9 +725,10 @@ export class AuthService {
     await this.auditService.log({
       tenantId,
       actorUserId: userId,
-      eventName: "auth.session_revoked",
+      eventName: session?.counterSessionId ? "auth.counter_session_revoked" : "auth.session_revoked",
       entityName: "session",
       entityId: sessionId,
+      ...(session?.counterSessionId ? { payload: { counterSessionId: session.counterSessionId } } : {}),
     });
   }
 

@@ -40,5 +40,5 @@ export const STATUS_FILTER_OPTIONS = [
 
 /** Roles that can co-sign controlled dispensing at the till — mirrors the
  * API's `APPROVER_ROLES` in `pharmacist-approval.service.ts`. Only these
- * roles can ever have a POS till PIN. */
+ * roles can co-sign with their counter PIN. */
 export const DISPENSE_APPROVER_ROLES: RoleName[] = ["owner", "manager", "pharmacist"];

@@ -85,4 +85,15 @@ export type SecurityInfo = {
   };
   preparedCounters: PreparedCounter[];
   sessions: SessionInfo[];
+  /** W3 #65: counters they are signed in at now. Force logout ends these. */
+  counterSessions?: CounterSignIn[];
+  /** W3 #65: their most recent sign-in at any counter, or null if they never used one. */
+  lastCounterSignIn?: Omit<CounterSignIn, "id"> | null;
+};
+
+export type CounterSignIn = {
+  id: string;
+  counterLabel: string;
+  branchName: string;
+  signedInAt: string;
 };

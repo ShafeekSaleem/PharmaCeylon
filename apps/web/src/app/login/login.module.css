@@ -353,6 +353,23 @@
   font-weight: 600;
 }
 
+.desktopDownload {
+  display: inline-block;
+  margin-top: 1.75rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--pc-brand-text);
+  border-radius: 8px;
+  color: var(--pc-brand-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.desktopDownload:hover,
+.desktopDownload:focus-visible {
+  background: var(--pc-brand-text);
+  color: var(--pc-primary);
+}
+
 .brandFeatures li {
   position: relative;
   padding-left: 1.7rem;

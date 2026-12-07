@@ -25,6 +25,9 @@ type UserSession = {
   createdAt: string;
   lastUsedAt: string | null;
   expiresAt: string;
+  /** W3 #65: a PIN sign-in at a counter, listed while that counter is still signed in. */
+  kind?: "browser" | "counter";
+  counter?: { label: string; branchName: string; signedInAt: string } | null;
 };
 
 function deviceLabel(userAgent: string | null): string {
@@ -105,7 +108,10 @@ export default function PasswordLoginPage() {
     {
       key: "device",
       header: "Device",
-      render: (session) => deviceLabel(session.userAgent),
+      render: (session) =>
+        session.kind === "counter" && session.counter
+          ? `${session.counter.label} (${session.counter.branchName}), PharmaCeylon POS`
+          : deviceLabel(session.userAgent),
     },
     {
       key: "ipAddress",
@@ -208,7 +214,10 @@ export default function PasswordLoginPage() {
         <div className={css.cardHead}>
           <div>
             <h2 className={css.cardTitle}>Active sessions</h2>
-            <p className={css.cardDesc}>Review devices that can refresh access to your account.</p>
+            <p className={css.cardDesc}>
+              Browsers and counters signed in to your account. Signing out a counter locks it
+              until someone signs in there again; its shift and cash stay as they are.
+            </p>
           </div>
           <ActionButton
             variant="secondary"

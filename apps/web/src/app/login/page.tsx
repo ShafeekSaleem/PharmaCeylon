@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "@/lib/use-auth";
+import { getApiBaseUrl } from "@/lib/api-base";
+import type { DesktopReleaseView } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import { IconMail, IconLock, IconEye, IconEyeOff } from "@/components/icons";
 import styles from "./login.module.css";
@@ -19,6 +21,27 @@ function TempBrandMark() {
       <path d="M24 22v8M20 26h8" stroke="white" strokeWidth="2.5" strokeLinecap="round" />
     </svg>
   );
+}
+
+/**
+ * W3 #65: the published PharmaCeylon POS installer, for the "Download for Windows" link. The
+ * endpoint is public; until P7 publishes a release (or if it can't be reached) there is no link.
+ */
+function useDesktopDownloadUrl(): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${getApiBaseUrl()}/terminals/desktop-release`, { credentials: "omit" })
+      .then((res) => (res.ok ? (res.json() as Promise<DesktopReleaseView>) : null))
+      .then((view) => {
+        if (!cancelled) setUrl(view?.release?.downloadUrl ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return url;
 }
 
 function getSavedEmail(): string {
@@ -56,6 +79,7 @@ function LoginForm() {
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const { login, isAuthenticated, ready } = useAuth();
+  const desktopDownloadUrl = useDesktopDownloadUrl();
 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -240,10 +264,15 @@ function LoginForm() {
             <h2 className={styles.brandName}>PharmaCeylon</h2>
             <p className={styles.tagline}>Everything your pharmacy needs, in one connected workspace.</p>
             <ul className={styles.brandFeatures}>
-              <li>Sales and checkout</li>
+              <li>Counter sales on PharmaCeylon POS, even offline</li>
               <li>Inventory and purchasing</li>
               <li>Reports across every branch</li>
             </ul>
+            {desktopDownloadUrl ? (
+              <a className={styles.desktopDownload} href={desktopDownloadUrl} rel="noopener noreferrer">
+                Download PharmaCeylon POS for Windows
+              </a>
+            ) : null}
           </div>
         </div>
       </div>

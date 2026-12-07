@@ -56,6 +56,12 @@ describe("AuthService", () => {
         create: jest.fn(),
         update: jest.fn(),
         updateMany: jest.fn(),
+        findMany: jest.fn(),
+        findFirst: jest.fn(),
+      },
+      terminalStaffSession: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       // The service uses $transaction(callback) — pass a tx mock through.
       $transaction: jest.fn(async (fn: (tx: any) => Promise<unknown>) =>
@@ -66,6 +72,7 @@ describe("AuthService", () => {
             updateMany: prisma.session.updateMany,
           },
           appUser: { update: prisma.appUser.update },
+          terminalStaffSession: { updateMany: prisma.terminalStaffSession.updateMany },
         }),
       ),
     };
@@ -554,6 +561,73 @@ describe("AuthService", () => {
         data: { tokenVersion: { increment: 1 } },
       });
       expect(userContext.invalidate).toHaveBeenCalledWith("user-id");
+    });
+  });
+
+  describe("counter sessions (W3 #65)", () => {
+    it("force logout for one pharmacy also ends that person's counter sign-ins", async () => {
+      prisma.session.updateMany.mockResolvedValue({ count: 1 });
+      prisma.appUser.update.mockResolvedValue({});
+      prisma.terminalStaffSession.updateMany.mockResolvedValue({ count: 2 });
+
+      await expect(service.revokeTenantSessions("tenant-id", "user-id")).resolves.toEqual({
+        counterSessionsEnded: 2,
+      });
+      expect(prisma.terminalStaffSession.updateMany).toHaveBeenCalledWith({
+        where: { tenantId: "tenant-id", staffUserId: "user-id", closedAt: null },
+        data: { closedAt: expect.any(Date) },
+      });
+    });
+
+    it("lists a counter login with its counter, and hides one whose counter binding ended", async () => {
+      const at = new Date("2026-12-07T03:00:00Z");
+      prisma.session.findMany.mockResolvedValue([
+        { id: "s-web", userAgent: "Chrome", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: null },
+        { id: "s-open", userAgent: "PharmaCeylon POS", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: "ws-open" },
+        { id: "s-ended", userAgent: "PharmaCeylon POS", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: "ws-ended" },
+      ]);
+      prisma.terminalStaffSession.findMany.mockResolvedValue([
+        { id: "ws-open", openedAt: at, counter: { label: "Counter 1", branch: { name: "Main" } } },
+      ]);
+
+      const sessions = await service.listMySessions("user-id");
+
+      expect(sessions.map((s) => [s.id, s.kind])).toEqual([
+        ["s-web", "browser"],
+        ["s-open", "counter"],
+      ]);
+      expect(sessions[1].counter).toEqual({ label: "Counter 1", branchName: "Main", signedInAt: at });
+      expect(sessions[0]).not.toHaveProperty("counterSessionId");
+    });
+
+    it("signing out a counter login remotely ends its counter binding", async () => {
+      prisma.session.findFirst.mockResolvedValue({ counterSessionId: "ws-open" });
+      prisma.session.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.revokeMySession("tenant-id", "user-id", "s-open");
+
+      expect(prisma.terminalStaffSession.updateMany).toHaveBeenCalledWith({
+        where: { id: "ws-open", tenantId: "tenant-id", staffUserId: "user-id", closedAt: null },
+        data: { closedAt: expect.any(Date) },
+      });
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: "auth.counter_session_revoked",
+          payload: { counterSessionId: "ws-open" },
+        }),
+      );
+    });
+
+    it("signing out a browser login leaves counters alone", async () => {
+      prisma.session.findFirst.mockResolvedValue({ counterSessionId: null });
+      prisma.session.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.revokeMySession("tenant-id", "user-id", "s-web");
+
+      expect(prisma.terminalStaffSession.updateMany).not.toHaveBeenCalled();
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({ eventName: "auth.session_revoked" }),
+      );
     });
   });
 });
