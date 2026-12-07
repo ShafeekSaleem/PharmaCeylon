@@ -443,7 +443,8 @@ export function movementHref(ref: StocktakeMovementRef): string | null {
     case "transfer":
       return `/transfers`;
     case "sale":
-      return `/pos`;
+      // W2 #64: a sale is looked up on the Sales page, not by opening a till.
+      return `/sales/${ref.referenceId}`;
     default:
       return null;
   }

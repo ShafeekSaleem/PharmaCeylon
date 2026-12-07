@@ -6,6 +6,7 @@ import { Modal, ModalButton, ModalFooter } from "@/components/ui";
 import { RolePageGuard } from "@/components/role-access";
 import { POS_ROLES } from "@/lib/role-access";
 import { useAuth } from "@/lib/use-auth";
+import { useBranchRollout, webPosHidden } from "@/lib/branch-rollout";
 import { hasPermission, usePermissions } from "@/lib/permissions";
 import { useRoleAccess } from "@/lib/use-role-access";
 import { usePageChrome } from "@/lib/page-chrome-context";
@@ -13,6 +14,7 @@ import { PosBatchModal } from "./components/pos-batch-modal";
 import { PosCustomerModal } from "./components/pos-customer-modal";
 import { PosHoldsModal } from "./components/pos-holds-modal";
 import { PosLookupModal, type LookupMode } from "./components/pos-lookup-modal";
+import { PosMovedNotice } from "./components/pos-moved-notice";
 import {
   PosDonePanel,
   PosIdlePanel,
@@ -1177,6 +1179,10 @@ function PosWorkspace() {
 }
 
 export default function PosPage() {
+  // W2 #64: a live branch with no fallback running sells from PharmaCeylon POS. Every `/pos`
+  // link (and any bookmarked deep link) lands on where things are now instead of the web till.
+  const { rollout } = useBranchRollout();
+  if (webPosHidden(rollout)) return <PosMovedNotice />;
   return (
     <RolePageGuard roles={POS_ROLES} permissions={["sales.pos_use"]}>
       <Suspense fallback={<p className={css.loading}>Opening the counter…</p>}>

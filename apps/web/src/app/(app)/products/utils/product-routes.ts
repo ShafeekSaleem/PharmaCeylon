@@ -44,6 +44,8 @@ export function sanitizeReturnPath(raw: string | null | undefined): string {
 type ProductLinkContext = {
   sku?: string;
   name?: string;
+  /** W2 #64: the branch sells from PharmaCeylon POS, so there is no web till to open. */
+  posHidden?: boolean;
 };
 
 export function productOperationalLinks(
@@ -51,7 +53,7 @@ export function productOperationalLinks(
   ctx?: ProductLinkContext,
 ): ProductNavLink[] {
   const q = `productId=${productId}`;
-  return [
+  const links: ProductNavLink[] = [
     {
       id: "inventory",
       label: "Inventory",
@@ -119,4 +121,5 @@ export function productOperationalLinks(
       roles: ADMIN_ROLES,
     },
   ];
+  return ctx?.posHidden ? links.filter((link) => link.id !== "pos") : links;
 }
