@@ -665,23 +665,30 @@ export class AuthService {
         })
       : [];
     const byId = new Map(bindings.map((b) => [b.id, b]));
-    return sessions.flatMap(({ counterSessionId, ...session }) => {
-      if (counterSessionId === null) return [{ ...session, kind: "browser" as const, counter: null }];
+    type Listed = Omit<(typeof sessions)[number], "counterSessionId"> & {
+      kind: "browser" | "counter";
+      counter: { label: string; branchName: string; signedInAt: Date } | null;
+    };
+    const listed: Listed[] = [];
+    for (const { counterSessionId, ...session } of sessions) {
+      if (counterSessionId === null) {
+        listed.push({ ...session, kind: "browser", counter: null });
+        continue;
+      }
       const binding = byId.get(counterSessionId);
       // The counter was signed out or taken over by a colleague: this login no longer works.
-      if (!binding) return [];
-      return [
-        {
-          ...session,
-          kind: "counter" as const,
-          counter: {
-            label: binding.counter.label,
-            branchName: binding.counter.branch.name,
-            signedInAt: binding.openedAt,
-          },
+      if (!binding) continue;
+      listed.push({
+        ...session,
+        kind: "counter",
+        counter: {
+          label: binding.counter.label,
+          branchName: binding.counter.branch.name,
+          signedInAt: binding.openedAt,
         },
-      ];
-    });
+      });
+    }
+    return listed;
   }
 
   async revokeMySession(

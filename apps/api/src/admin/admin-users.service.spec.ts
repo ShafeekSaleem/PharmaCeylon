@@ -31,6 +31,7 @@ describe("AdminUsersService", () => {
     tenantMembership: { update: jest.Mock; delete: jest.Mock };
     session: { findMany: jest.Mock };
     terminalStaffPreparation: { findMany: jest.Mock };
+    terminalStaffSession: { findMany: jest.Mock; findFirst: jest.Mock };
     $transaction: jest.Mock;
   };
   let audit: AuditService;
