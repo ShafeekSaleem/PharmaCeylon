@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { StockRequestView } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import { IconPlus, IconTrash } from "@/components/icons";
 import { DatePicker, Modal, ModalButton, ModalFooter } from "@/components/ui";
@@ -20,7 +21,35 @@ type Props = {
   open: boolean;
   onClose: () => void;
   onCreated: () => void;
+  /**
+   * Sending on another branch's request ("Request transfer"): the destination is fixed to the
+   * branch that asked, the product's batches are filled in earliest expiry first up to the
+   * quantity asked for, and the transfer answers the request.
+   */
+  request?: StockRequestView | null;
 };
+
+/**
+ * Lines for a request: the product's sellable batches, earliest expiry first, until the quantity
+ * asked for is covered (or the batches run out). The sender can still change them.
+ */
+export function linesForRequest(
+  request: Pick<StockRequestView, "qty" | "product">,
+  batches: ReadonlyArray<Pick<BatchRow, "id" | "productId" | "availableQty" | "expiryDate">>,
+): Array<{ productId: string; batchId: string; qty: number }> {
+  const candidates = batches
+    .filter((b) => b.productId === request.product.id && b.availableQty > 0)
+    .sort((a, b) => String(a.expiryDate ?? "9999").localeCompare(String(b.expiryDate ?? "9999")));
+  const out: Array<{ productId: string; batchId: string; qty: number }> = [];
+  let left = request.qty;
+  for (const batch of candidates) {
+    if (left <= 0) break;
+    const take = Math.min(left, batch.availableQty);
+    out.push({ productId: batch.productId, batchId: batch.id, qty: take });
+    left -= take;
+  }
+  return out;
+}
 
 type LineErrors = {
   batchId?: string;
@@ -53,7 +82,7 @@ function isCompleteLine(
   return qty <= batch.availableQty;
 }
 
-export function CreateTransferModal({ open, onClose, onCreated }: Props) {
+export function CreateTransferModal({ open, onClose, onCreated, request = null }: Props) {
   const { branchId, user } = useAuth();
   const autoApproves = canApproveTransfer(user, branchId);
   const [branches, setBranches] = useState<TenantBranch[]>([]);
@@ -78,11 +107,15 @@ export function CreateTransferModal({ open, onClose, onCreated }: Props) {
     [batches],
   );
 
+  // Fill the batch lines once, when the batches for a request have loaded.
+  const prefilledFor = useRef<string | null>(null);
+
   useEffect(() => {
     if (!open) return;
-    setToBranchId("");
-    setExpectedOn("");
-    setNotes("");
+    prefilledFor.current = null;
+    setToBranchId(request?.toBranch.id ?? "");
+    setExpectedOn(request?.neededBy && request.neededBy >= todayIsoDate() ? request.neededBy : "");
+    setNotes(request ? `Asked for by ${request.toBranch.name} (${request.requester.fullName})` : "");
     setLines([newLine()]);
     setError(null);
     setFieldErrors({});
@@ -91,7 +124,21 @@ export function CreateTransferModal({ open, onClose, onCreated }: Props) {
     fetchTenantBranches()
       .then(setBranches)
       .catch(() => setBranches([]));
-  }, [open]);
+  }, [open, request]);
+
+  useEffect(() => {
+    if (!open || !request || batchesLoading || prefilledFor.current === request.id) return;
+    prefilledFor.current = request.id;
+    const filled = linesForRequest(request, batches);
+    if (filled.length === 0) return;
+    setLines(filled.map((l) => ({ ...newLine(), productId: l.productId, batchId: l.batchId, qty: String(l.qty) })));
+  }, [open, request, batches, batchesLoading]);
+
+  const requestShortBy = useMemo(() => {
+    if (!request) return 0;
+    const covered = linesForRequest(request, batches).reduce((sum, l) => sum + l.qty, 0);
+    return Math.max(0, request.qty - covered);
+  }, [request, batches]);
 
   useEffect(() => {
     if (!open || !branchId) {
@@ -242,6 +289,7 @@ export function CreateTransferModal({ open, onClose, onCreated }: Props) {
           expectedOn: expectedOn || null,
           notes: notes.trim() || null,
           items: payload,
+          ...(request ? { stockRequestId: request.id } : {}),
         }),
       });
       onCreated();
@@ -259,7 +307,7 @@ export function CreateTransferModal({ open, onClose, onCreated }: Props) {
     <Modal
       open={open}
       onClose={onClose}
-      title="New transfer"
+      title={request ? `Send to ${request.toBranch.name}` : "New transfer"}
       description={
         autoApproves
           ? "As owner/manager at this branch, this transfer will be ready to ship immediately after create."
@@ -286,6 +334,16 @@ export function CreateTransferModal({ open, onClose, onCreated }: Props) {
       {error && (
         <Alert variant="error" className={css.modalAlert}>
           {error}
+        </Alert>
+      )}
+
+      {request && (
+        <Alert variant={requestShortBy > 0 ? "warning" : "info"} className={css.modalAlert}>
+          {request.toBranch.name} asked for {request.qty} × {request.product.name}
+          {request.note ? ` · "${request.note}"` : ""}.
+          {requestShortBy > 0
+            ? ` This branch can spare ${request.qty - requestShortBy} now, so the transfer is short by ${requestShortBy}.`
+            : " Batches are filled in earliest expiry first; change them if you need to."}
         </Alert>
       )}
 
@@ -318,7 +376,7 @@ export function CreateTransferModal({ open, onClose, onCreated }: Props) {
               setToBranchId(value);
               setFieldErrors((prev) => ({ ...prev, toBranchId: undefined }));
             }}
-            disabled={saving || branchOptions.length === 0}
+            disabled={saving || branchOptions.length === 0 || !!request}
             error={errors.toBranchId}
           />
           <div className={css.field}>

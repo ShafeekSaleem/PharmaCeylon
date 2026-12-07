@@ -8,6 +8,7 @@ import { ApproveTransferDto, DispatchTransferDto } from "./dto/approve-transfer.
 import { CreateTransferDto } from "./dto/create-transfer.dto";
 import { ReceiveTransferDto } from "./dto/receive-transfer.dto";
 import { CloseShortTransferDto } from "./dto/close-short-transfer.dto";
+import { StockRequestsService } from "./stock-requests/stock-requests.service";
 import { TransfersService } from "./transfers.service";
 
 @Controller("transfers")
@@ -15,6 +16,7 @@ export class TransfersController {
   constructor(
     private readonly transfers: TransfersService,
     private readonly access: AccessService,
+    private readonly stockRequests: StockRequestsService,
   ) {}
 
   @RequirePermission("transfers.view")
@@ -41,7 +43,10 @@ export class TransfersController {
     @Body() dto: CreateTransferDto,
   ) {
     const access = await this.access.resolve(user, fromBranchId);
-    return this.transfers.create(user, fromBranchId, access, dto);
+    const created = await this.transfers.create(user, fromBranchId, access, dto);
+    // Sent on another branch's request: tell the person who asked.
+    if (dto.stockRequestId) await this.stockRequests.notifySent(user.tenantId, dto.stockRequestId);
+    return created;
   }
 
   /** Exact approval at the source branch; reserves stock, never moves it (D10). */

@@ -70,6 +70,16 @@ describe("direction and route", () => {
 
   it("says who asked, when it was approved or when it left", () => {
     expect(routeLine(transfer({ status: "requested" }), "out")).toBe("Going out · asked by Nimal P.");
+    // Sent on another branch's request: the person at that branch who asked is named.
+    expect(
+      routeLine(
+        transfer({
+          status: "requested",
+          stockRequest: { id: "r1", requestedAt: "2026-12-07T04:00:00.000Z", requester: { id: "u9", fullName: "Kamala S." } },
+        }),
+        "out",
+      ),
+    ).toBe("Going out · asked by Kamala S.");
     expect(routeLine(transfer({ dispatchedAt: new Date(2026, 10, 18).toISOString() }), "in")).toBe(
       "Coming in · dispatched 18 Nov",
     );

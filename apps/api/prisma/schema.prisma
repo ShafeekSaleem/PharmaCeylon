@@ -127,6 +127,18 @@ enum SupplierCashPayoutStatus {
   cancelled
 }
 
+/// UI1 #205 Phase 4: one branch asks another for stock ("Request transfer").
+enum StockRequestStatus {
+  /// Waiting for the branch asked to answer.
+  open
+  /// Answered with a transfer (`transferId`), which then runs its own approval and dispatch.
+  sent
+  /// The branch asked said no, with a reason.
+  declined
+  /// The asking branch withdrew it.
+  cancelled
+}
+
 enum TransferStatus {
   requested
   approved
@@ -553,6 +565,7 @@ model Tenant {
   productImports          ProductImport[]
   dailyWorkItemStates     DailyWorkItemState[]
   dailyWorkSnoozes        DailyWorkSnooze[]
+  stockRequests           StockRequest[]
 
   @@map("tenant")
 }
@@ -650,6 +663,8 @@ model Branch {
   dailyWorkItemStates DailyWorkItemState[]
   dailyWorkSnoozes    DailyWorkSnooze[]
   quickKeys          BranchQuickKeys?
+  stockRequestsAsked StockRequest[]    @relation("StockRequestFromBranch")
+  stockRequestsMade  StockRequest[]    @relation("StockRequestToBranch")
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1610,6 +1625,8 @@ model AppUser {
   dailyWorkAssignedBy      DailyWorkItemState[]     @relation("DailyWorkAssignedBy")
   dailyWorkPrioritySets    DailyWorkItemState[]     @relation("DailyWorkPrioritySetBy")
   dailyWorkSnoozes         DailyWorkSnooze[]
+  stockRequestsMade        StockRequest[]           @relation("StockRequestRequester")
+  stockRequestsDecided     StockRequest[]           @relation("StockRequestDecider")
   prescriptionsCreated     Prescription[]           @relation("PrescriptionCreator")
   prescriptionsChecked     Prescription[]           @relation("PrescriptionChecker")
   heldSales                HeldSale[]               @relation("HeldSaleHolder")
@@ -2330,6 +2347,8 @@ model Product {
   /// FK below can restrict deletion instead of leaving orphaned link history.
   nmraLinksAsReference   ProductNmraLink[]       @relation("ProductNmraLinkReference")
   catalogTasks           CatalogTask[]
+
+  stockRequests StockRequest[]
 
   @@unique([tenantId, sku])
   @@index([tenantId])
@@ -3296,6 +3315,8 @@ model Transfer {
   receiver   AppUser? @relation("TransferReceiver", fields: [receivedBy], references: [id])
 
   items TransferItem[]
+  /// The other branch's request this transfer answers, if it was sent on request.
+  stockRequest StockRequest?
 
   @@unique([tenantId, transferNumber])
   @@index([tenantId, fromBranchId, status])
@@ -4189,4 +4210,43 @@ model DailyWorkSnooze {
   @@unique([tenantId, branchId, itemId, userId], map: "daily_work_snooze_tenant_branch_item_user_key")
   @@index([tenantId, branchId, userId], map: "daily_work_snooze_tenant_branch_user_idx")
   @@map("daily_work_snooze")
+}
+
+/// UI1 #205 Phase 4 ("Request transfer"): a branch that is short asks another branch for a
+/// product. Nothing moves and nothing is reserved: the branch asked answers by sending a transfer
+/// (it picks the batches, and the transfer goes through its normal approval and counter
+/// dispatch) or declines with a reason. The asking branch may cancel while it is open.
+model StockRequest {
+  id            String             @id @default(uuid()) @db.Uuid
+  tenantId      String             @map("tenant_id") @db.Uuid
+  /// The branch asked to send the stock.
+  fromBranchId  String             @map("from_branch_id") @db.Uuid
+  /// The branch asking, where the stock would go.
+  toBranchId    String             @map("to_branch_id") @db.Uuid
+  productId     String             @map("product_id") @db.Uuid
+  /// Units asked for.
+  qty           Int
+  neededBy      DateTime?          @map("needed_by") @db.Date
+  note          String?            @db.VarChar(500)
+  status        StockRequestStatus @default(open)
+  requestedBy   String             @map("requested_by") @db.Uuid
+  requestedAt   DateTime           @default(now()) @map("requested_at")
+  /// Who sent, declined or cancelled it, and when.
+  decidedBy     String?            @map("decided_by") @db.Uuid
+  decidedAt     DateTime?          @map("decided_at")
+  declineReason String?            @map("decline_reason") @db.VarChar(500)
+  transferId    String?            @unique @map("transfer_id") @db.Uuid
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  tenant     Tenant    @relation(fields: [tenantId], references: [id])
+  fromBranch Branch    @relation("StockRequestFromBranch", fields: [tenantId, fromBranchId], references: [tenantId, id])
+  toBranch   Branch    @relation("StockRequestToBranch", fields: [tenantId, toBranchId], references: [tenantId, id])
+  product    Product   @relation(fields: [productId], references: [id])
+  requester  AppUser   @relation("StockRequestRequester", fields: [tenantId, requestedBy], references: [tenantId, id])
+  decider    AppUser?  @relation("StockRequestDecider", fields: [tenantId, decidedBy], references: [tenantId, id])
+  transfer   Transfer? @relation(fields: [transferId], references: [id])
+
+  @@index([tenantId, fromBranchId, status], map: "stock_request_tenant_from_status_idx")
+  @@index([tenantId, toBranchId, status], map: "stock_request_tenant_to_status_idx")
+  @@map("stock_request")
 }

@@ -68,6 +68,8 @@ export type TransferListItem = {
   approver: TransferUserRef | null;
   receiver: TransferUserRef | null;
   items: TransferItem[];
+  /** Set when another branch's request ("Request transfer") started this transfer. */
+  stockRequest?: { id: string; requestedAt: string; requester: TransferUserRef } | null;
   totalQty?: number;
   dispatchedQty?: number;
   receivedQty?: number;

@@ -1,0 +1,48 @@
+.branches {
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.branchOption {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-card-bg);
+  cursor: pointer;
+}
+
+.branchOption:has(input:checked) {
+  border-color: var(--pc-primary);
+  background: var(--pc-primary-soft);
+}
+
+.branchName {
+  flex: 1;
+  font-weight: 500;
+  color: var(--pc-foreground);
+}
+
+.branchQty {
+  font-size: 0.82rem;
+  color: var(--pc-muted-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.hint {
+  font-size: 0.78rem;
+  color: var(--pc-muted-fg);
+}

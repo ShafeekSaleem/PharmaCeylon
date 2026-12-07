@@ -856,6 +856,21 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/stock-requests",
+    "source": "apps/api/src/transfers/stock-requests/stock-requests.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/stock-requests/:id/cancel",
+    "source": "apps/api/src/transfers/stock-requests/stock-requests.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/stock-requests/:id/decline",
+    "source": "apps/api/src/transfers/stock-requests/stock-requests.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/stocktakes",
     "source": "apps/api/src/stocktakes/stocktakes.controller.ts"
   },

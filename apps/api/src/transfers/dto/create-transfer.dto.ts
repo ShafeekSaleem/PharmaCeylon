@@ -38,6 +38,11 @@ export class CreateTransferDto {
   @MaxLength(2000)
   notes?: string | null;
 
+  /** The other branch's request this transfer answers ("Request transfer", UI1 #205). */
+  @IsOptional()
+  @IsUUID()
+  stockRequestId?: string | null;
+
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })

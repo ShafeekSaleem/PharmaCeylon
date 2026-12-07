@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, type StockRequestView } from "@pharmaceylon/shared";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
@@ -14,6 +14,7 @@ import { useAuth } from "@/lib/use-auth";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
 import layoutCss from "../purchasing/purchasing.module.css";
 import { CreateTransferModal } from "./components/create-transfer-modal";
+import { StockRequestsPanel } from "./components/stock-requests-panel";
 import { TransferDetailModal } from "./components/transfer-detail-modal";
 import { SUMMARY_PERIOD_OPTIONS } from "./constants";
 import { useTransfers } from "./hooks/use-transfers";
@@ -88,12 +89,21 @@ function TransfersContent() {
   const [period, setPeriod] = useState<SummaryPeriod>("this_month");
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
+  // Sending on another branch's request: the new-transfer form, filled in from it.
+  const [sendingRequest, setSendingRequest] = useState<StockRequestView | null>(null);
+  const [requestsReload, setRequestsReload] = useState(0);
   const [detailTransfer, setDetailTransfer] = useState<TransferListItem | null>(null);
   const [branches, setBranches] = useState<TenantBranch[]>([]);
 
   const productId = searchParams.get("productId");
   const action = searchParams.get("action");
   const transferParam = searchParams.get("transfer");
+  const requestParam = searchParams.get("request");
+  const tabParam = searchParams.get("tab");
+
+  useEffect(() => {
+    if (tabParam === "in" || tabParam === "out") setDirection(tabParam);
+  }, [tabParam]);
 
   useEffect(() => {
     if (action === "create" && canWrite) setCreateOpen(true);
@@ -442,6 +452,30 @@ function TransfersContent() {
             ))}
           </div>
 
+          {direction !== "in" ? (
+            <StockRequestsPanel
+              branchId={branchId}
+              direction="out"
+              canWrite={canWrite}
+              focusId={requestParam}
+              onSend={(request) => {
+                setSendingRequest(request);
+                setCreateOpen(true);
+              }}
+              reloadKey={requestsReload}
+            />
+          ) : null}
+          {direction !== "out" ? (
+            <StockRequestsPanel
+              branchId={branchId}
+              direction="in"
+              canWrite={canWrite}
+              focusId={requestParam}
+              onSend={() => undefined}
+              reloadKey={requestsReload}
+            />
+          ) : null}
+
           <div role="group" aria-label="Transfer stage" className={layoutCss.stageGrid}>
             {stages.map((s) => {
               const active = activeStage === s.stage;
@@ -528,8 +562,15 @@ function TransfersContent() {
 
       <CreateTransferModal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onCreated={() => void transfers.reload()}
+        request={sendingRequest}
+        onClose={() => {
+          setCreateOpen(false);
+          setSendingRequest(null);
+        }}
+        onCreated={() => {
+          void transfers.reload();
+          setRequestsReload((n) => n + 1);
+        }}
       />
 
       <TransferDetailModal
