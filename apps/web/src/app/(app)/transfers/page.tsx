@@ -1,78 +1,92 @@
 "use client";
 
 import Link from "next/link";
+import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
-import {
-  IconAlertTriangle,
-  IconBell,
-  IconCalendar,
-  IconCheck,
-  IconChevronRight,
-  IconClipboardList,
-  IconDownload,
-  IconEye,
-  IconPackage,
-  IconPlus,
-  IconSearch,
-  IconTruck,
-} from "@/components/icons";
+import { IconDownload, IconPlus, IconSearch, IconTruck } from "@/components/icons";
 import { ProductContextBanner } from "@/components/product-context-banner";
-import {
-  ActionButton,
-  ActiveFilterBanner,
-  DataTable,
-  DateRangeField,
-  PageHeader,
-  StatCard,
-  StatusBadge,
-  type Column,
-  type FilterPill,
-} from "@/components/ui";
+import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
 import { apiJson, fetchTenantBranches, type TenantBranch } from "@/lib/auth-client";
+import { useBranchRollout } from "@/lib/branch-rollout";
 import { useAuth } from "@/lib/use-auth";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
-import inventoryCss from "../inventory/inventory.module.css";
 import layoutCss from "../purchasing/purchasing.module.css";
 import { CreateTransferModal } from "./components/create-transfer-modal";
 import { TransferDetailModal } from "./components/transfer-detail-modal";
-import { STATUS_OPTIONS, SUMMARY_PERIOD_OPTIONS } from "./constants";
+import { SUMMARY_PERIOD_OPTIONS } from "./constants";
 import { useTransfers } from "./hooks/use-transfers";
 import tcss from "./transfers.module.css";
+import {
+  matchesTransferFilter,
+  requestedLine,
+  routeLine,
+  transferDirection,
+  transferLateLine,
+  transferNextStep,
+  transferPeriodTotals,
+  transferReceivedLine,
+  transferStage,
+  transferStageCounts,
+  transferStageForFilter,
+  transferStageLabel,
+  type DirectionTab,
+} from "./transfer-stage";
 import { PAGE_SIZE, type SummaryPeriod, type TransferListItem, type TransferStatusFilter } from "./types";
 import {
+  canApproveTransfer,
   displayTransferStatus,
   formatDate,
   formatTransferNo,
   hasTransferWriteAccess,
+  isDateInSummaryPeriod,
   isTransferOverdue,
-  matchesStatusFilter,
-  parseDateOnlyLocal,
-  periodSummaryFromTransfers,
-  receivedPercent,
-  receivedProgressTone,
-  resolveSummaryPeriod,
-  startOfMonthIso,
-  todayIsoDate,
   transferLineCount,
 } from "./utils";
+
+const ALLOWED_STATUS: TransferStatusFilter[] = [
+  "all",
+  "requested",
+  "approved",
+  "in_transit",
+  "partially_received",
+  "received",
+  "overdue",
+  "cancelled",
+  "rejected",
+];
+
+const DIRECTION_TABS: ReadonlyArray<{ value: DirectionTab; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "in", label: "Coming in" },
+  { value: "out", label: "Going out" },
+];
+
+function showingLabel(filter: TransferStatusFilter): string {
+  if (filter === "all") return "all stages";
+  if (filter === "overdue") return "past expected date";
+  const stage = transferStageForFilter(filter);
+  return stage ? transferStageLabel(stage).toLowerCase() : filter.replace(/_/g, " ");
+}
 
 function TransfersContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, branchId } = useAuth();
   const canWrite = hasTransferWriteAccess(user, branchId);
+  const canApprove = canApproveTransfer(user, branchId);
+  const { rollout } = useBranchRollout();
+  // Dispatch and receipt are physical: only a branch still selling from the web does them here.
+  const physicalOnWeb = rollout?.state === "not_live";
   const transfers = useTransfers();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<TransferStatusFilter>("all");
-  const [fromBranchFilter, setFromBranchFilter] = useState("all");
-  const [toBranchFilter, setToBranchFilter] = useState("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [direction, setDirection] = useState<DirectionTab>("all");
+  const [otherBranch, setOtherBranch] = useState("all");
+  const [period, setPeriod] = useState<SummaryPeriod>("this_month");
   const [page, setPage] = useState(1);
-  const [summaryPeriod, setSummaryPeriod] = useState<SummaryPeriod>("this_month");
   const [createOpen, setCreateOpen] = useState(false);
   const [detailTransfer, setDetailTransfer] = useState<TransferListItem | null>(null);
   const [branches, setBranches] = useState<TenantBranch[]>([]);
@@ -108,19 +122,7 @@ function TransfersContent() {
 
   useEffect(() => {
     const status = searchParams.get("status");
-    if (!status) return;
-    const allowed: TransferStatusFilter[] = [
-      "all",
-      "requested",
-      "approved",
-      "in_transit",
-      "partially_received",
-      "received",
-      "overdue",
-      "cancelled",
-      "rejected",
-    ];
-    if (allowed.includes(status as TransferStatusFilter)) {
+    if (status && ALLOWED_STATUS.includes(status as TransferStatusFilter)) {
       setStatusFilter(status as TransferStatusFilter);
     }
   }, [searchParams]);
@@ -141,100 +143,60 @@ function TransfersContent() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, fromBranchFilter, toBranchFilter, dateFrom, dateTo, productId]);
+  }, [search, statusFilter, direction, otherBranch, period, productId]);
 
-  const branchOptions = useMemo(
+  const branchName = branches.find((b) => b.id === branchId)?.name ?? null;
+
+  const otherBranchOptions = useMemo(
     () => [
-      { value: "all", label: "All branches" },
-      ...branches.map((b) => ({ value: b.id, label: b.name })),
+      { value: "all", label: "Any branch" },
+      ...branches.filter((b) => b.id !== branchId).map((b) => ({ value: b.id, label: b.name })),
     ],
-    [branches],
+    [branches, branchId],
   );
 
-  const summary = useMemo(() => {
-    const counts = {
-      requested: 0,
-      approved: 0,
-      in_transit: 0,
-      partially_received: 0,
-      received: 0,
-      overdue: 0,
-    };
-    for (const row of transfers.rows) {
-      if (row.status === "requested") counts.requested += 1;
-      if (row.status === "approved") counts.approved += 1;
-      if (row.status === "in_transit") counts.in_transit += 1;
-      if (row.status === "partially_received") counts.partially_received += 1;
-      if (row.status === "received") counts.received += 1;
-      if (isTransferOverdue(row)) counts.overdue += 1;
-    }
-    return counts;
-  }, [transfers.rows]);
-
-  const periodStats = useMemo(
-    () => periodSummaryFromTransfers(transfers.rows, summaryPeriod),
-    [transfers.rows, summaryPeriod],
+  // "This month", not "December 2026": the header reads as a sentence.
+  const periodLabel = SUMMARY_PERIOD_OPTIONS.find((o) => o.value === period)?.label ?? period;
+  const inPeriod = useMemo(
+    () => (row: TransferListItem) => isDateInSummaryPeriod(row.createdAt, period),
+    [period],
   );
 
-  const summaryPeriodLabel = useMemo(
-    () => resolveSummaryPeriod(summaryPeriod).label,
-    [summaryPeriod],
+  // Direction and the other branch narrow everything below the header, stage counts included.
+  const scoped = useMemo(
+    () =>
+      transfers.rows.filter((row) => {
+        if (direction !== "all" && transferDirection(row, branchId) !== direction) return false;
+        if (otherBranch !== "all" && row.fromBranchId !== otherBranch && row.toBranchId !== otherBranch) {
+          return false;
+        }
+        return true;
+      }),
+    [transfers.rows, direction, otherBranch, branchId],
   );
 
-  const alerts = useMemo(() => {
-    const overdue = transfers.rows.filter(isTransferOverdue).length;
-    const pendingReceipt = transfers.rows.filter(
-      (r) => r.status === "in_transit" || r.status === "partially_received",
-    ).length;
-    const pendingApproval = transfers.rows.filter((r) => r.status === "requested").length;
-    return [
-      {
-        key: "overdue",
-        label: "Delayed transfers",
-        hint: "Past expected delivery date",
-        count: overdue,
-        tone: "danger" as const,
-        filter: "overdue" as TransferStatusFilter,
-      },
-      {
-        key: "receipt",
-        label: "Pending receipts",
-        hint: "Awaiting confirmation",
-        count: pendingReceipt,
-        tone: "warning" as const,
-        filter: "in_transit" as TransferStatusFilter,
-      },
-      {
-        key: "approval",
-        label: "Pending approval",
-        hint: "Needs manager sign-off",
-        count: pendingApproval,
-        tone: "info" as const,
-        filter: "requested" as TransferStatusFilter,
-      },
-    ].filter((a) => a.count > 0);
-  }, [transfers.rows]);
+  const totals = useMemo(
+    () => transferPeriodTotals(transfers.rows, branchId, inPeriod),
+    [transfers.rows, branchId, inPeriod],
+  );
+  const lateCount = useMemo(() => transfers.rows.filter(isTransferOverdue).length, [transfers.rows]);
+
+  const stages = useMemo(
+    () =>
+      transferStageCounts(scoped, {
+        canApproveHere: (row) => canApprove && row.fromBranchId === branchId,
+        periodLabel,
+        inPeriod,
+      }),
+    [scoped, canApprove, branchId, periodLabel, inPeriod],
+  );
+  const activeStage = transferStageForFilter(statusFilter);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return transfers.rows.filter((row) => {
+    return scoped.filter((row) => {
       if (productId && !row.items.some((i) => i.productId === productId)) return false;
-      if (!matchesStatusFilter(row, statusFilter)) return false;
-      if (fromBranchFilter !== "all" && row.fromBranchId !== fromBranchFilter) return false;
-      if (toBranchFilter !== "all" && row.toBranchId !== toBranchFilter) return false;
-      if (dateFrom) {
-        const from = parseDateOnlyLocal(dateFrom);
-        const created = new Date(row.createdAt);
-        if (from && created < from) return false;
-      }
-      if (dateTo) {
-        const to = parseDateOnlyLocal(dateTo);
-        if (to) {
-          to.setHours(23, 59, 59, 999);
-          const created = new Date(row.createdAt);
-          if (created > to) return false;
-        }
-      }
+      if (!matchesTransferFilter(row, statusFilter, inPeriod)) return false;
       if (!q) return true;
       const hay = [
         formatTransferNo(row),
@@ -248,49 +210,27 @@ function TransfersContent() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [
-    transfers.rows,
-    search,
-    statusFilter,
-    fromBranchFilter,
-    toBranchFilter,
-    dateFrom,
-    dateTo,
-    productId,
-  ]);
+  }, [scoped, search, statusFilter, inPeriod, productId]);
 
   const paged = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, page]);
 
-  const isThisMonthPreset = dateFrom === startOfMonthIso() && dateTo === todayIsoDate();
-
-  function toggleStatus(next: TransferStatusFilter) {
+  function toggleStage(next: TransferStatusFilter) {
     setStatusFilter((cur) => (cur === next ? "all" : next));
-  }
-
-  function toggleThisMonth() {
-    if (isThisMonthPreset) {
-      setDateFrom("");
-      setDateTo("");
-    } else {
-      setDateFrom(startOfMonthIso());
-      setDateTo(todayIsoDate());
-    }
   }
 
   function clearFilters() {
     setSearch("");
     setStatusFilter("all");
-    setFromBranchFilter("all");
-    setToBranchFilter("all");
-    setDateFrom("");
-    setDateTo("");
+    setDirection("all");
+    setOtherBranch("all");
     setPage(1);
-    if (productId) {
+    if (productId || searchParams.get("status")) {
       const next = new URLSearchParams(searchParams.toString());
       next.delete("productId");
+      next.delete("status");
       const qs = next.toString();
       router.replace(qs ? `/transfers?${qs}` : "/transfers");
     }
@@ -299,63 +239,22 @@ function TransfersContent() {
   const filtersActive =
     search.trim().length > 0 ||
     statusFilter !== "all" ||
-    fromBranchFilter !== "all" ||
-    toBranchFilter !== "all" ||
-    !!dateFrom ||
-    !!dateTo ||
+    direction !== "all" ||
+    otherBranch !== "all" ||
     !!productId;
 
-  const activeFilterPills: FilterPill[] = [
-    ...(statusFilter !== "all"
-      ? [{ key: "status", label: STATUS_OPTIONS.find((o) => o.value === statusFilter)?.label ?? statusFilter }]
-      : []),
-    ...(fromBranchFilter !== "all"
-      ? [
-          {
-            key: "from",
-            label: `From: ${branchOptions.find((o) => o.value === fromBranchFilter)?.label ?? "Selected"}`,
-          },
-        ]
-      : []),
-    ...(toBranchFilter !== "all"
-      ? [
-          {
-            key: "to",
-            label: `To: ${branchOptions.find((o) => o.value === toBranchFilter)?.label ?? "Selected"}`,
-          },
-        ]
-      : []),
-    ...(dateFrom || dateTo
-      ? [
-          {
-            key: "date",
-            label: `Date: ${dateFrom ? formatDate(dateFrom) : "…"} – ${dateTo ? formatDate(dateTo) : "…"}`,
-          },
-        ]
-      : []),
-  ];
-
   function exportCsv() {
-    const header = [
-      "Transfer",
-      "From",
-      "To",
-      "Status",
-      "Items",
-      "Units",
-      "Requested",
-      "Updated",
-      "Created by",
-    ];
+    const header = ["Transfer", "From", "To", "Stage", "Status", "Items", "Units", "Requested", "Expected", "Created by"];
     const lines = filtered.map((row) => [
       formatTransferNo(row),
       row.fromBranch.name,
       row.toBranch.name,
+      transferStageLabel(transferStage(row.status)),
       displayTransferStatus(row),
       String(row.items.length),
       String(transferLineCount(row.items)),
       row.createdAt,
-      row.updatedAt,
+      row.expectedOn ?? "",
       row.requester.fullName,
     ]);
     const csv = [header, ...lines]
@@ -374,123 +273,108 @@ function TransfersContent() {
     () => [
       {
         key: "transferNo",
-        header: "Transfer no.",
+        header: "Transfer",
         render: (row) => (
-          <button
-            type="button"
-            className={tcss.transferNo}
-            onClick={() => setDetailTransfer(row)}
-          >
-            {formatTransferNo(row)}
-          </button>
-        ),
-      },
-      {
-        key: "branches",
-        header: "From / to branch",
-        render: (row) => (
-          <div className={tcss.branchPair}>
-            <span className={tcss.branchFrom}>{row.fromBranch.name}</span>
-            <span className={tcss.branchArrow}>↓</span>
-            <span className={tcss.branchTo}>{row.toBranch.name}</span>
+          <div className={layoutCss.cellStack}>
+            <button type="button" className={layoutCss.orderNo} onClick={() => setDetailTransfer(row)}>
+              {formatTransferNo(row)}
+            </button>
+            <span className={layoutCss.cellSub}>{requestedLine(row)}</span>
           </div>
         ),
       },
       {
-        key: "status",
-        header: "Status",
-        render: (row) => {
-          const status = displayTransferStatus(row);
-          return (
-            <div className={tcss.statusCell}>
-              <StatusBadge status={status} />
-            </div>
-          );
-        },
+        key: "route",
+        header: "Route",
+        render: (row) => (
+          <div className={layoutCss.cellStack}>
+            <span className={layoutCss.cellMain}>
+              {row.fromBranch.name} → {row.toBranch.name}
+            </span>
+            <span className={layoutCss.cellSub}>{routeLine(row, transferDirection(row, branchId))}</span>
+          </div>
+        ),
       },
       {
         key: "items",
-        header: "Items / qty",
-        render: (row) => (
-          <span>
-            {row.items.length} item{row.items.length === 1 ? "" : "s"} ·{" "}
-            {transferLineCount(row.items)} units
-          </span>
-        ),
-      },
-      {
-        key: "dates",
-        header: "Requested / expected",
-        render: (row) => (
-          <div className={tcss.dateStack}>
-            <span>
-              <span className={tcss.dateStackLabel}>Req </span>
-              {formatDate(row.createdAt)}
-            </span>
-            <span className={layoutCss.muted}>
-              <span className={tcss.dateStackLabel}>Exp </span>
-              {formatDate(row.expectedOn)}
-            </span>
-          </div>
-        ),
-      },
-      {
-        key: "progress",
-        header: "Received progress",
+        header: "Items",
         render: (row) => {
-          const pct = receivedPercent(row);
-          const overdue = isTransferOverdue(row);
-          const toneKey = receivedProgressTone(row, overdue);
-          const tone =
-            toneKey === "danger"
-              ? tcss.progressFillDanger
-              : toneKey === "done"
-                ? layoutCss.progressFillDone
-                : toneKey === "warn"
-                  ? layoutCss.progressFillWarn
-                  : "";
-          const hint =
-            pct === 0 && (row.dispatchedQty ?? 0) > 0 ? " · Dispatched" : "";
+          const units = transferLineCount(row.items);
           return (
-            <div className={tcss.receivedCell}>
-              <span className={tcss.receivedMeta}>
-                {pct}%{hint}
-              </span>
-              <div className={layoutCss.progressTrack} aria-hidden>
-                <div
-                  className={`${layoutCss.progressFill}${tone ? ` ${tone}` : ""}`}
-                  style={{ width: `${Math.max(pct, toneKey === "warn" && pct === 0 ? 8 : 0)}%` }}
-                />
-              </div>
+            <span className={tcss.itemsCell}>
+              {row.items.length} product{row.items.length === 1 ? "" : "s"} · {units} unit
+              {units === 1 ? "" : "s"}
+            </span>
+          );
+        },
+      },
+      {
+        key: "stage",
+        header: "Stage",
+        render: (row) => (
+          <span className={layoutCss.cellStage}>{transferStageLabel(transferStage(row.status))}</span>
+        ),
+      },
+      {
+        key: "expected",
+        header: "Expected",
+        render: (row) => {
+          const line = transferLateLine(row);
+          return (
+            <div className={layoutCss.cellStack}>
+              <span>{row.expectedOn ? formatDate(row.expectedOn) : "—"}</span>
+              {line ? <span className={line.late ? layoutCss.cellLate : layoutCss.cellSub}>{line.text}</span> : null}
             </div>
           );
         },
       },
       {
-        key: "createdBy",
-        header: "Created by",
-        render: (row) => <span className={layoutCss.muted}>{row.requester.fullName}</span>,
+        key: "received",
+        header: "Received",
+        render: (row) => {
+          const got = transferReceivedLine(row);
+          return (
+            <div className={layoutCss.receivedCell}>
+              <div className={layoutCss.progressTrack} aria-hidden>
+                <div className={layoutCss.progressFill} style={{ width: `${got.percent}%` }} />
+              </div>
+              <span className={layoutCss.cellSub}>
+                {got.received} of {got.total}
+              </span>
+            </div>
+          );
+        },
       },
       {
-        key: "actions",
-        header: "Actions",
-        render: (row) => (
-          <div className={layoutCss.actionsCell}>
+        key: "next",
+        header: "Next step",
+        align: "right",
+        render: (row) => {
+          const step = transferNextStep(row, { branchId, canApprove, canWrite, physicalOnWeb });
+          return (
             <button
               type="button"
-              className={`${layoutCss.actionIcon} ${layoutCss.actionIconView}`}
+              className={step.kind === "counter" ? tcss.nextMuted : layoutCss.nextLink}
               onClick={() => setDetailTransfer(row)}
-              aria-label={`View ${formatTransferNo(row)}`}
-              data-tooltip="View transfer"
             >
-              <IconEye size={17} />
+              {step.label}
             </button>
-          </div>
-        ),
+          );
+        },
       },
     ],
-    [],
+    [branchId, canApprove, canWrite, physicalOnWeb],
   );
+
+  const headerLead = [
+    branchName,
+    periodLabel.toLowerCase(),
+    `sent ${totals.sent.toLocaleString(DISPLAY_LOCALE)} unit${totals.sent === 1 ? "" : "s"}`,
+    `received ${totals.received.toLocaleString(DISPLAY_LOCALE)}`,
+    `${totals.onTheWay} transfer${totals.onTheWay === 1 ? "" : "s"} on the way`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className={layoutCss.page}>
@@ -499,13 +383,39 @@ function TransfersContent() {
       <PageHeader
         subtitleOnly
         floatingActions
-        description="Create stock transfers between branches, dispatch them, receive them, and track movement status."
+        description={
+          transfers.hasBranch ? (
+            <>
+              {headerLead} · <Link href="/inventory/movements?category=transfers">Transfer movements</Link>
+              {lateCount > 0 ? (
+                <span className={layoutCss.headerAlert}>
+                  {lateCount} transfer{lateCount === 1 ? " is" : "s are"} past {lateCount === 1 ? "its" : "their"}{" "}
+                  expected date
+                </span>
+              ) : null}
+            </>
+          ) : (
+            "Move stock between branches and follow each transfer until it is received."
+          )
+        }
         actions={
-          canWrite ? (
-            <ActionButton icon={<IconPlus size={16} />} onClick={() => setCreateOpen(true)}>
-              New transfer
-            </ActionButton>
-          ) : null
+          <>
+            {transfers.hasBranch ? (
+              <ActionButton
+                variant="secondary"
+                icon={<IconDownload size={15} />}
+                onClick={exportCsv}
+                disabled={filtered.length === 0}
+              >
+                Export
+              </ActionButton>
+            ) : null}
+            {canWrite ? (
+              <ActionButton icon={<IconPlus size={16} />} onClick={() => setCreateOpen(true)}>
+                New transfer
+              </ActionButton>
+            ) : null}
+          </>
         }
       />
 
@@ -516,126 +426,81 @@ function TransfersContent() {
       )}
 
       {transfers.hasBranch && (
-        <div className={layoutCss.dashboard}>
-          <div className={layoutCss.mainCol}>
-            <div className={layoutCss.kpiRow}>
-              <StatCard size="sm"
-                title="Pending approval"
-                value={summary.requested}
-                subtitle="Awaiting approval"
-                icon={<IconBell size={16} />}
-                iconTone="warning"
-                active={statusFilter === "requested"}
-                onClick={() => toggleStatus("requested")}
-              />
-              <StatCard size="sm"
-                title="Ready to ship"
-                value={summary.approved}
-                subtitle="Approved, not dispatched"
-                icon={<IconClipboardList size={16} />}
-                iconTone="info"
-                active={statusFilter === "approved"}
-                onClick={() => toggleStatus("approved")}
-              />
-              <StatCard size="sm"
-                title="In transit"
-                value={summary.in_transit}
-                subtitle="On the way"
-                icon={<IconTruck size={16} />}
-                iconTone="primary"
-                active={statusFilter === "in_transit"}
-                onClick={() => toggleStatus("in_transit")}
-              />
-              <StatCard size="sm"
-                title="Partially received"
-                value={summary.partially_received}
-                subtitle="In progress"
-                icon={<IconPackage size={16} />}
-                iconTone="warning"
-                active={statusFilter === "partially_received"}
-                onClick={() => toggleStatus("partially_received")}
-              />
-              <StatCard size="sm"
-                title="Completed"
-                value={summary.received}
-                subtitle="Fully received"
-                icon={<IconCheck size={16} />}
-                iconTone="success"
-                active={statusFilter === "received"}
-                onClick={() => toggleStatus("received")}
-              />
-              <StatCard size="sm"
-                title="Overdue"
-                value={summary.overdue}
-                subtitle="Past expected date"
-                icon={<IconCalendar size={16} />}
-                iconTone="danger"
-                active={statusFilter === "overdue"}
-                onClick={() => toggleStatus("overdue")}
-              />
-            </div>
+        <>
+          <div role="tablist" aria-label="Direction" className={tcss.directionTabs}>
+            {DIRECTION_TABS.map((tab) => (
+              <button
+                key={tab.value}
+                type="button"
+                role="tab"
+                aria-selected={direction === tab.value}
+                className={`${tcss.directionTab}${direction === tab.value ? ` ${tcss.directionTabActive}` : ""}`}
+                onClick={() => setDirection(tab.value)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-            <div className={layoutCss.toolbar}>
+          <div role="group" aria-label="Transfer stage" className={layoutCss.stageGrid}>
+            {stages.map((s) => {
+              const active = activeStage === s.stage;
+              return (
+                <button
+                  key={s.stage}
+                  type="button"
+                  className={`${layoutCss.stageCell}${active ? ` ${layoutCss.stageCellActive}` : ""}`}
+                  aria-pressed={active}
+                  onClick={() => toggleStage(s.filter)}
+                >
+                  <span className={layoutCss.stageCount}>{s.count}</span>
+                  <span className={layoutCss.stageName}>{s.label}</span>
+                  <span className={`${layoutCss.stageNote}${s.tone === "late" ? ` ${layoutCss.stageNoteLate}` : ""}`}>
+                    {s.note || " "}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <section aria-label="Transfers" className={layoutCss.ordersCard}>
+            <div className={layoutCss.ordersToolbar}>
               <div className={layoutCss.searchWrap}>
                 <IconSearch size={15} className={layoutCss.searchIcon} />
                 <input
                   type="search"
+                  aria-label="Search transfers"
                   className={layoutCss.searchInput}
-                  placeholder="Search transfer no., branches, items…"
+                  placeholder="Transfer number, branch or product"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
               <InventoryFilterSelect
-                label="Status"
-                value={statusFilter}
-                options={STATUS_OPTIONS}
-                onChange={(v) => setStatusFilter(v as TransferStatusFilter)}
+                label="Other branch"
+                value={otherBranch}
+                options={otherBranchOptions}
+                onChange={setOtherBranch}
               />
               <InventoryFilterSelect
-                label="From branch"
-                value={fromBranchFilter}
-                options={branchOptions}
-                onChange={setFromBranchFilter}
+                label="Period"
+                value={period}
+                options={SUMMARY_PERIOD_OPTIONS}
+                onChange={(value) => setPeriod(value as SummaryPeriod)}
               />
-              <InventoryFilterSelect
-                label="To branch"
-                value={toBranchFilter}
-                options={branchOptions}
-                onChange={setToBranchFilter}
-              />
-              <DateRangeField
-                label="Created date range"
-                from={dateFrom}
-                to={dateTo}
-                onFromChange={setDateFrom}
-                onToChange={setDateTo}
-              />
-              <button
-                type="button"
-                className={`${layoutCss.periodChip}${isThisMonthPreset ? ` ${layoutCss.periodChipActive}` : ""}`}
-                onClick={toggleThisMonth}
-                aria-pressed={isThisMonthPreset}
-              >
-                <IconCalendar size={13} />
-                This month
-              </button>
               <div className={layoutCss.toolbarSpacer} />
-              <button type="button" className={layoutCss.actionBtn} onClick={exportCsv}>
-                <IconDownload size={14} />
-                Export
-              </button>
+              <span className={layoutCss.showing} aria-live="polite">
+                Showing: {showingLabel(statusFilter)} · {filtered.length} transfer
+                {filtered.length === 1 ? "" : "s"}
+              </span>
+              {filtersActive ? (
+                <button type="button" className={layoutCss.clearLink} onClick={clearFilters}>
+                  Clear filters
+                </button>
+              ) : null}
             </div>
 
             {transfers.error && <Alert variant="error">{transfers.error}</Alert>}
-
-            <ActiveFilterBanner
-              active={filtersActive}
-              summary={`Filtered transfers · ${filtered.length} transfer${filtered.length === 1 ? "" : "s"}`}
-              pills={activeFilterPills}
-              onClear={clearFilters}
-              clearTooltip="Reset all transfer filters"
-            />
 
             <DataTable
               columns={columns}
@@ -646,139 +511,19 @@ function TransfersContent() {
               pageSize={PAGE_SIZE}
               total={filtered.length}
               onPageChange={setPage}
-              emptyTitle="No transfers match your filters"
+              emptyTitle="No transfers match"
               emptyDescription={
-                canWrite
-                  ? "Create a transfer to move stock between branches"
-                  : "Transfers involving this branch will appear here"
+                filtersActive
+                  ? "Try another stage, direction or period, or clear the filters."
+                  : canWrite
+                    ? "Nothing is moving. Start a new transfer to send stock to another branch."
+                    : "Transfers involving this branch will appear here."
               }
               emptyIcon={<IconTruck size={48} />}
               compact
             />
-          </div>
-
-          <aside className={layoutCss.sideCol}>
-            <div className={layoutCss.sideCard}>
-              <div className={inventoryCss.summaryHeader}>
-                <h3 className={`${layoutCss.sideCardTitle} ${layoutCss.sideCardTitleFlush}`}>
-                  Transfer summary
-                </h3>
-                <InventoryFilterSelect
-                  label="Period"
-                  value={summaryPeriod}
-                  options={SUMMARY_PERIOD_OPTIONS}
-                  onChange={(value) => setSummaryPeriod(value as SummaryPeriod)}
-                />
-              </div>
-              <p className={layoutCss.periodLabel}>{summaryPeriodLabel}</p>
-              <div className={layoutCss.summaryGrid}>
-                <div className={layoutCss.summaryRow}>
-                  <span>Total sent (qty)</span>
-                  <span className={layoutCss.summaryValue}>{periodStats.totalSent}</span>
-                </div>
-                <div className={layoutCss.summaryRow}>
-                  <span>Total received (qty)</span>
-                  <span className={layoutCss.summaryValue}>{periodStats.totalReceived}</span>
-                </div>
-                <div className={layoutCss.summaryRow}>
-                  <span>In transit (qty)</span>
-                  <span className={layoutCss.summaryValue}>{periodStats.inTransit}</span>
-                </div>
-                <div className={`${layoutCss.summaryRow} ${layoutCss.summaryHighlight}`}>
-                  <span>Net movement</span>
-                  <span className={layoutCss.summaryValue}>+{periodStats.net}</span>
-                </div>
-              </div>
-              <p className={layoutCss.fieldHint}>
-                {periodStats.transferCount} transfer
-                {periodStats.transferCount === 1 ? "" : "s"} in period
-              </p>
-              <Link href="/inventory/movements?category=transfers" className={layoutCss.sideLink}>
-                View transfer movements →
-              </Link>
-            </div>
-
-            <div className={layoutCss.sideCard}>
-              <h3 className={layoutCss.sideCardTitle}>Transfer alerts</h3>
-              {alerts.length === 0 ? (
-                <p className={layoutCss.fieldHint}>No transfer alerts right now.</p>
-              ) : (
-                <ul className={layoutCss.alertList}>
-                  {alerts.map((alert) => (
-                    <li key={alert.key}>
-                      <button
-                        type="button"
-                        className={layoutCss.alertItem}
-                        onClick={() => toggleStatus(alert.filter)}
-                      >
-                        <div className={layoutCss.alertItemLeft}>
-                          <span
-                            className={`${layoutCss.alertIcon} ${
-                              alert.tone === "danger"
-                                ? layoutCss.alertIconDanger
-                                : alert.tone === "warning"
-                                  ? layoutCss.alertIconWarning
-                                  : layoutCss.alertIconInfo
-                            }`}
-                          >
-                            <IconAlertTriangle size={12} />
-                          </span>
-                          <span>
-                            <span className={layoutCss.alertText}>{alert.label}</span>
-                            <span className={layoutCss.fieldHint} style={{ display: "block" }}>
-                              {alert.hint}
-                            </span>
-                          </span>
-                        </div>
-                        <span className={layoutCss.alertCount}>{alert.count}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className={layoutCss.sideCard}>
-              <h3 className={layoutCss.sideCardTitle}>Quick actions</h3>
-              <div className={tcss.quickActions}>
-                {canWrite && (
-                  <button
-                    type="button"
-                    className={tcss.quickAction}
-                    onClick={() => setCreateOpen(true)}
-                  >
-                    <IconPlus size={15} />
-                    <span>Create transfer</span>
-                    <IconChevronRight size={14} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={tcss.quickAction}
-                  onClick={() => toggleStatus("in_transit")}
-                >
-                  <IconPackage size={15} />
-                  <span>Receive transfer</span>
-                  <IconChevronRight size={14} />
-                </button>
-                <button
-                  type="button"
-                  className={tcss.quickAction}
-                  onClick={() => toggleStatus("requested")}
-                >
-                  <IconBell size={15} />
-                  <span>Pending approvals</span>
-                  <IconChevronRight size={14} />
-                </button>
-                <Link href="/inventory" className={tcss.quickAction}>
-                  <IconTruck size={15} />
-                  <span>View branches stock</span>
-                  <IconChevronRight size={14} />
-                </Link>
-              </div>
-            </div>
-          </aside>
-        </div>
+          </section>
+        </>
       )}
 
       <CreateTransferModal
