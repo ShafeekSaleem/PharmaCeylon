@@ -4,16 +4,14 @@ import {
   NotificationCategory,
   NotificationPreference,
   NotificationSeverity,
-  PoStatus,
   Prisma,
   RoleName,
-  StocktakeStatus,
-  TransferStatus,
 } from "@prisma/client";
 import {
   SALES_RECOVERY_DAILY_WORK_KINDS,
   type CounterAlertType,
   type DailyWorkItem,
+  type DailyWorkKind,
   type WorkCategory,
 } from "@pharmaceylon/shared";
 import { approvedWaitingKinds } from "../dashboard/daily-work-kinds";
@@ -85,6 +83,28 @@ const WORK_NOTIFICATION: Record<
   // Onboarding steps are not notified (workNotifications asks for explicit kinds); mapped for the type.
   setup: { category: NotificationCategory.system, enabled: "systemEnabled" },
 };
+
+/** Decisions that notify the people who may make them (W9 #71 / W11 #145). */
+export const NOTIFIED_DECISION_KINDS = [
+  "purchase_order.approve",
+  "held_delivery.approve",
+  "prepared_receipt.approve",
+  "held_adjustment.approve",
+  "transfer.approve",
+  "goods_return.approve",
+  "stocktake.approve",
+  "sale_refund.approve",
+  "supplier_cash_payout.approve",
+  "counter_mismatch.review",
+] as const satisfies readonly DailyWorkKind[];
+
+/** Steps after a decision that notify: at the counter of a live branch, or the ones listed below. */
+export const NOTIFIED_FOLLOW_UP_KINDS: readonly DailyWorkKind[] = [
+  ...new Set<DailyWorkKind>([...approvedWaitingKinds(), "transfer.receive", "stocktake.post", "purchase_order.receive"]),
+];
+
+/** Follow-ups that notify on the web too, before the branch's counter is live. */
+const WEB_FOLLOW_UP_KINDS = new Set<DailyWorkKind>(["transfer.receive", "stocktake.post"]);
 
 type DesiredNotification = {
   dedupeKey: string;
@@ -593,34 +613,6 @@ export class NotificationsService {
       if (preferences.expiryEnabled)
         jobs.push(this.expiryNotifications(tenantId, branchId));
     }
-    if (preferences.purchasingEnabled && granted.has("purchasing.view")) {
-      jobs.push(
-        this.purchaseOrderNotifications(
-          tenantId,
-          branchId,
-          granted.has("purchasing.approve"),
-        ),
-      );
-    }
-    if (preferences.transfersEnabled && granted.has("transfers.view")) {
-      jobs.push(
-        this.transferNotifications(
-          tenantId,
-          branchId,
-          granted.has("transfers.approve"),
-        ),
-      );
-    }
-    if (preferences.stocktakesEnabled && granted.has("stocktakes.use")) {
-      jobs.push(
-        this.stocktakeNotifications(
-          tenantId,
-          branchId,
-          granted.has("stocktakes.review"),
-          rollout.state !== "not_live",
-        ),
-      );
-    }
     return (await Promise.all(jobs)).flat();
   }
 
@@ -733,148 +725,19 @@ export class NotificationsService {
     ];
   }
 
-  private async purchaseOrderNotifications(
-    tenantId: string,
-    branchId: string,
-    canApprove: boolean,
-  ) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const rows = await this.prisma.purchaseOrder.findMany({
-      where: {
-        tenantId,
-        branchId,
-        OR: [
-          ...(canApprove ? [{ status: PoStatus.pending_approval }] : []),
-          {
-            status: { in: [PoStatus.issued, PoStatus.partially_received] },
-            expectedOn: { lt: today },
-          },
-        ],
-      },
-      include: { supplier: { select: { name: true } } },
-      orderBy: { updatedAt: "desc" },
-      take: MAX_ACTION_ITEMS,
-    });
-    return rows.map<DesiredNotification>((row) => {
-      const pending = row.status === PoStatus.pending_approval;
-      return {
-        dedupeKey: `operational:${branchId}:purchasing:${row.id}:${row.status}`,
-        branchId,
-        category: NotificationCategory.purchasing,
-        severity: pending
-          ? NotificationSeverity.warning
-          : NotificationSeverity.critical,
-        title: pending ? `Approve order ${row.poNumber}` : `${row.poNumber} is overdue`,
-        message: `${row.supplier.name}${row.expectedOn ? ` · Expected ${row.expectedOn.toISOString().slice(0, 10)}` : ""}`,
-        actionLabel: pending ? "Review order" : "Open order",
-        actionHref: `/purchasing?po=${row.id}`,
-        entityType: "purchase_order",
-        entityId: row.id,
-        requiresAction: true,
-      };
-    });
-  }
-
-  private async transferNotifications(
-    tenantId: string,
-    branchId: string,
-    canApprove: boolean,
-  ) {
-    const rows = await this.prisma.transfer.findMany({
-      where: {
-        tenantId,
-        OR: [
-          ...(canApprove
-            ? [{ fromBranchId: branchId, status: TransferStatus.requested }]
-            : []),
-          {
-            toBranchId: branchId,
-            status: {
-              in: [
-                TransferStatus.in_transit,
-                TransferStatus.partially_received,
-              ],
-            },
-          },
-        ],
-      },
-      include: {
-        fromBranch: { select: { name: true } },
-        toBranch: { select: { name: true } },
-      },
-      orderBy: { updatedAt: "desc" },
-      take: MAX_ACTION_ITEMS,
-    });
-    return rows.map<DesiredNotification>((row) => {
-      const pending = row.status === TransferStatus.requested;
-      return {
-        dedupeKey: `operational:${branchId}:transfers:${row.id}:${row.status}`,
-        branchId,
-        category: NotificationCategory.transfers,
-        severity: pending
-          ? NotificationSeverity.warning
-          : NotificationSeverity.info,
-        title: pending
-          ? `Approve transfer ${row.transferNumber}`
-          : `${row.transferNumber} is ready to receive`,
-        message: `${row.fromBranch.name} → ${row.toBranch.name}`,
-        actionLabel: pending ? "Review transfer" : "Receive transfer",
-        actionHref: `/transfers?transfer=${row.id}`,
-        entityType: "transfer",
-        entityId: row.id,
-        requiresAction: true,
-      };
-    });
-  }
-
-  private async stocktakeNotifications(
-    tenantId: string,
-    branchId: string,
-    canReview: boolean,
-    counterLive: boolean,
-  ) {
-    if (!canReview) return [];
-    const rows = await this.prisma.stocktake.findMany({
-      where: {
-        tenantId,
-        branchId,
-        // At a live branch an approved stocktake is posted at the counter: `workNotifications`.
-        status: {
-          in: counterLive
-            ? [StocktakeStatus.submitted]
-            : [StocktakeStatus.submitted, StocktakeStatus.approved],
-        },
-      },
-      orderBy: { updatedAt: "desc" },
-      take: MAX_ACTION_ITEMS,
-    });
-    return rows.map<DesiredNotification>((row) => ({
-      dedupeKey: `operational:${branchId}:stocktakes:${row.id}:${row.status}`,
-      branchId,
-      category: NotificationCategory.stocktakes,
-      severity: NotificationSeverity.warning,
-      title:
-        row.status === StocktakeStatus.submitted
-          ? `${row.stocktakeNumber} is awaiting review`
-          : `${row.stocktakeNumber} is ready to post`,
-      message: row.title ?? row.areaLabel ?? "Stocktake action is required.",
-      actionLabel:
-        row.status === StocktakeStatus.submitted
-          ? "Review count"
-          : "Post stocktake",
-      actionHref: `/stocktakes/${row.id}`,
-      entityType: "stocktake",
-      entityId: row.id,
-      requiresAction: true,
-    }));
-  }
-
   /**
-   * Read from the daily-work model, so permissions, branch scope and every registered "approved,
-   * waiting at the counter" kind match the dashboard: approved documents waiting at a live
-   * branch's counter, and supplier returns waiting for approval (the one approval wait without
-   * a notification of its own). Requests the viewer may not approve themselves are left out.
+   * W9 #71 / W11 #145: every task notification is read from the daily-work model, so permissions,
+   * branch scope, self-approval blocks and task stages match the dashboard exactly, and a
+   * notification retires itself when its task changes stage (the stage is in the dedupe key).
+   *
+   * - Decisions: every approval kind the viewer may give now (`filter=approvals`, which leaves
+   *   out requests blocked by the self-approval rule).
+   * - Follow-ups: approved documents waiting at a live branch's counter; at the web, an incoming
+   *   transfer to receive, an approved stocktake to post, and an overdue order to receive.
+   * - Sales recovery, in scans of their own.
+   *
+   * Offline stock cases, stuck journals and expiring offline permissions are left to the counter
+   * telemetry alerts, which already raise them for the recipients the tenant chose.
    */
   private async workNotifications(
     user: RequestUser,
@@ -882,35 +745,28 @@ export class NotificationsService {
     branchName: string,
     preferences: Preferences,
   ): Promise<DesiredNotification[]> {
-    const legacyKinds = [
-      ...approvedWaitingKinds(),
-      "goods_return.approve",
-      "sale_refund.approve",
-    ] as const;
-    const [legacyWork, ...recoveryByKind] = await Promise.all([
-      this.work.get(
-        user,
-        branchId,
-        { filter: "all", page: 1 },
-        { pageSize: MAX_ACTION_ITEMS, kinds: legacyKinds },
-      ),
+    const scan = (filter: "all" | "approvals", kinds: readonly DailyWorkKind[], pageSize: number) =>
+      this.work.get(user, branchId, { filter, page: 1 }, { pageSize, kinds });
+    const [decisions, followUps, ...recoveryByKind] = await Promise.all([
+      scan("approvals", NOTIFIED_DECISION_KINDS, MAX_ACTION_ITEMS),
+      scan("all", NOTIFIED_FOLLOW_UP_KINDS, MAX_ACTION_ITEMS),
       ...SALES_RECOVERY_DAILY_WORK_KINDS.map((kind) =>
-        this.work.get(user, branchId, { filter: "all", page: 1 }, {
-          pageSize: SALES_RECOVERY_NOTIFICATION_CAP,
-          kinds: [kind],
-        }),
+        scan("all", [kind], SALES_RECOVERY_NOTIFICATION_CAP),
       ),
     ]);
-    const work = { items: [...legacyWork.items, ...recoveryByKind.flatMap((scan) => scan.items)] };
-    const salesRecovery = new Set<string>(SALES_RECOVERY_DAILY_WORK_KINDS);
-    return work.items
-      .filter((item) =>
-        salesRecovery.has(item.kind)
-          ? true
-          : item.kind === "goods_return.approve" || item.kind === "sale_refund.approve"
-            ? item.approval && !item.blocked
-            : item.where === "counter",
-      )
+    const items = [
+      ...decisions.items.filter((item) => item.approval && !item.blocked),
+      ...followUps.items.filter(
+        (item) =>
+          item.where === "counter" ||
+          WEB_FOLLOW_UP_KINDS.has(item.kind) ||
+          (item.kind === "purchase_order.receive" && item.overdue),
+      ),
+      ...recoveryByKind.flatMap((result) => result.items),
+    ];
+    const seen = new Set<string>();
+    return items
+      .filter((item) => !seen.has(item.id) && Boolean(seen.add(item.id)))
       .filter((item) => preferences[WORK_NOTIFICATION[item.category].enabled])
       .map((item) => workNotification(item, branchId, branchName));
   }

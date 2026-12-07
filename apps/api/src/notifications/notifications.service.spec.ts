@@ -254,7 +254,7 @@ describe("NotificationsService", () => {
               (SALES_RECOVERY_DAILY_WORK_KINDS as readonly string[]).includes(kind),
             )
               ? []
-              : legacyItems(),
+              : legacyItems().filter((item) => opts?.kinds?.includes(item.kind)),
         }),
       );
 
@@ -266,7 +266,16 @@ describe("NotificationsService", () => {
         { filter: "all", page: 1 },
         expect.objectContaining({
           pageSize: 25,
-          kinds: expect.arrayContaining(["held_adjustment.post", "goods_return.approve"]),
+          kinds: expect.arrayContaining(["held_adjustment.post", "transfer.receive", "stocktake.post"]),
+        }),
+      );
+      expect(work.get).toHaveBeenCalledWith(
+        user,
+        "branch-1",
+        { filter: "approvals", page: 1 },
+        expect.objectContaining({
+          pageSize: 25,
+          kinds: expect.arrayContaining(["purchase_order.approve", "goods_return.approve", "transfer.approve"]),
         }),
       );
       for (const kind of SALES_RECOVERY_DAILY_WORK_KINDS) {

@@ -1182,8 +1182,14 @@ is locked, so a revocation that commits first refuses the sale and a later one w
     for still-eligible rows in another. Within one kind the cap still applies in work order: for
     `sale_incident.review`, held incidents (priority 0) come before accepted ones (priority 1), so
     25 or more held incidents can resolve accepted-incident notices until the held ones clear.
-    Legacy counter/approval kinds keep their separate **25**-
-    item scan; recovery volume cannot displace them. Dedupe one notice per task
+    Every other task notice is read from the same projection too (W9 #71 / W11 #145), in two
+    more **25**-item scans: **decisions** (`filter=approvals`, so a request blocked by the
+    self-approval rule never notifies its requester) for purchase orders, held and prepared
+    deliveries, held write-offs, transfers, supplier returns, stocktakes, refunds, supplier cash
+    payouts and counter mismatch reports; and **follow-ups**, meaning approved documents waiting
+    at a live branch's counter, incoming transfers and approved stocktakes to post at the web, and
+    orders to receive once overdue. There are no per-module notice scans any more, so an incoming
+    transfer at a live branch raises one notice, not two. Recovery volume cannot displace these. Dedupe one notice per task
     (`operational:{branchId}:work:{id}:{kind}`); auto-resolve when the task drops out; a returning
     task clears `resolvedAt` on the next scan.
     Compatibility fixtures: `packages/shared/fixtures/daily-work-items-*.json`; clients should
