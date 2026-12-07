@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsInt, IsOptional, IsUUID, Max, MaxLength, Min, ValidateIf } from "class-validator";
+import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from "class-validator";
 
 export class DailyWorkAssignmentDto {
   @ValidateIf((dto: DailyWorkAssignmentDto) => dto.assigneeId !== null)
@@ -24,6 +24,17 @@ export class DailyWorkPriorityDto {
   @ValidateIf((dto: DailyWorkPriorityDto) => dto.level !== null)
   @MaxLength(500)
   reason?: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  expectedVersion!: number;
+}
+/** W11 #145 (decision 7 Dec 2026): ask the branch's owners and managers for help with a task. */
+export class DailyWorkEscalateDto {
+  @IsString()
+  @MaxLength(500)
+  reason!: string;
 
   @Type(() => Number)
   @IsInt()

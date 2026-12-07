@@ -71,6 +71,7 @@ const EVENT_LABEL_OVERRIDES: Record<string, string> = {
   "daily_work.unassigned": "Task unassigned",
   "daily_work.priority_set": "Task priority changed",
   "daily_work.priority_reset": "Task priority reset to automatic",
+  "daily_work.escalated": "Task escalated",
 };
 
 function capitalize(word: string): string {

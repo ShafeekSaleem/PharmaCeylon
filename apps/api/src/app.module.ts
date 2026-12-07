@@ -11,6 +11,7 @@ import { CatalogModule } from "./catalog/catalog.module";
 import { CatalogTaskModule } from "./catalog-tasks/catalog-task.module";
 import { CustomersModule } from "./customers/customers.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
+import { DailyWorkEscalationModule } from "./dashboard/daily-work-escalation.module";
 import { HealthController } from "./health/health.controller";
 import { InventoryModule } from "./inventory/inventory.module";
 import { NotificationsModule } from "./notifications/notifications.module";
@@ -67,6 +68,7 @@ import { ClinicalModule } from "./clinical/clinical.module";
     NotificationsModule,
     CustomersModule,
     DashboardModule,
+    DailyWorkEscalationModule,
     SalesModule,
     SearchModule,
     TransfersModule,

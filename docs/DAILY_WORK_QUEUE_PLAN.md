@@ -160,8 +160,8 @@ Rules that follow from this:
 - Assigning or changing priority is coordination. It never appears as approval or execution, and
   an assigned worker is not the executor unless the executor columns name them.
 - Reading or dismissing a notification is not an audit event and is not task history.
-- Escalate and snooze, once built, follow the same pattern: an audited `daily_work.*` event with a
-  reason, never a change to the document.
+- Escalate (`daily_work.escalated`, decided 7 Dec 2026) and snooze follow the same pattern: an
+  audited `daily_work.*` event with a reason, never a change to the document.
 
 ## Not delivered by this plan
 

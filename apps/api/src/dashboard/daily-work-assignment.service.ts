@@ -24,7 +24,11 @@ import { DailyWorkService } from "./daily-work.service";
 import { dailyWorkStepPermission } from "./daily-work-kind-permissions";
 import { enrichDailyWorkItems, type RawDailyWorkRow } from "./daily-work-enrichment";
 import { ownerLabelsForTeamWork } from "./daily-work-team";
-import type { DailyWorkAssignmentDto, DailyWorkPriorityDto } from "./dto/daily-work-assignment.dto";
+import type {
+  DailyWorkAssignmentDto,
+  DailyWorkEscalateDto,
+  DailyWorkPriorityDto,
+} from "./dto/daily-work-assignment.dto";
 
 const PRIORITY_REASON_MAX = 500;
 
@@ -274,6 +278,67 @@ export class DailyWorkAssignmentService {
               from,
               to: dto.level,
               reason: dto.level === null ? null : (dto.reason ?? "").trim(),
+              branchId,
+              previousVersion,
+              itemId,
+            },
+          },
+          tx,
+        );
+        return row;
+      },
+    );
+    return this.presentItem(user, branchId, item, stateAfter);
+  }
+
+  /**
+   * W11 #145 (decision 7 Dec 2026): anyone who can see a task at their active branch may escalate
+   * it, the assignee and the requester included. It raises the task to urgent with the reason and
+   * is audited as `daily_work.escalated`; the caller then notifies the branch's owners and
+   * managers. It never approves, executes or changes the requester. A task already set to urgent
+   * by hand is refused as `already_escalated`, so nobody is notified twice for one task.
+   */
+  async escalate(
+    user: RequestUser,
+    branchId: string,
+    itemId: string,
+    dto: DailyWorkEscalateDto,
+  ): Promise<DailyWorkItem> {
+    const item = await this.requireItem(user, branchId, itemId);
+    const reason = (dto.reason ?? "").trim();
+    if (!reason) throw new BadRequestException("reason is required to escalate");
+    if (reason.length > PRIORITY_REASON_MAX) throw new BadRequestException("reason is too long");
+    const stateAfter = await this.writeState(
+      user,
+      branchId,
+      itemId,
+      item,
+      dto.expectedVersion,
+      async (tx, state, previousVersion) => {
+        if (state?.priorityOverride === 0) {
+          throw new HttpException(
+            { code: "already_escalated", message: "This task is already marked urgent." },
+            HttpStatus.CONFLICT,
+          );
+        }
+        const row = await this.upsertState(tx, user, branchId, itemId, item, state, previousVersion, {
+          priorityOverride: 0,
+          priorityReason: reason,
+          prioritySetBy: user.userId,
+          prioritySetAt: new Date(),
+        });
+        await this.audit.log(
+          {
+            tenantId: user.tenantId,
+            branchId,
+            actorUserId: user.userId,
+            eventName: "daily_work.escalated",
+            entityName: "daily_work_item",
+            entityId: row.id,
+            payload: {
+              from: state?.priorityOverride ?? null,
+              to: 0,
+              reason,
               branchId,
               previousVersion,
               itemId,

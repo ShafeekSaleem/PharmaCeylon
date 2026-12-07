@@ -16,6 +16,6 @@ import { DashboardMetricsService } from "./dashboard-metrics.service";
     DailyWorkAssignmentService,
     DashboardMetricsService,
   ],
-  exports: [DailyWorkService],
+  exports: [DailyWorkService, DailyWorkAssignmentService],
 })
 export class DashboardModule {}

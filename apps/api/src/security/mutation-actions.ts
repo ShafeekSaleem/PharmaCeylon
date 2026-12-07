@@ -53,6 +53,7 @@ export const MUTATION_ACTIONS = Object.freeze({
   "PATCH /api/v1/customers/:id": "management",
   "DELETE /api/v1/dashboard/layout": "personalization",
   "PUT /api/v1/dashboard/layout": "personalization",
+  "POST /api/v1/dashboard/work/:itemId/escalate": "management",
   "PUT /api/v1/dashboard/work/:itemId/assignment": "management",
   "PUT /api/v1/dashboard/work/:itemId/priority": "management",
   "POST /api/v1/inventory/adjustment-requests": "management",
