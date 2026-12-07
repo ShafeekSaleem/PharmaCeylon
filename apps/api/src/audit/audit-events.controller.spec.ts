@@ -64,6 +64,13 @@ describe("AuditEventsController", () => {
     ]);
   });
 
+  it("filters the Daily work module to assignment and priority events", async () => {
+    await controller.list(user, undefined, undefined, undefined, undefined, undefined, "daily_work");
+
+    const and = prisma.auditEvent.findMany.mock.calls[0][0].where.AND;
+    expect(and).toEqual([{ OR: [{ eventName: { startsWith: "daily_work." } }] }]);
+  });
+
   it("ignores an unknown module key", async () => {
     await controller.list(
       user,

@@ -66,6 +66,11 @@ const EVENT_LABEL_OVERRIDES: Record<string, string> = {
   "branch.pos_fallback_started": "Web checkout fallback started",
   "branch.pos_fallback_extended": "Web checkout fallback extended",
   "branch.pos_fallback_ended": "Web checkout fallback ended",
+  // W10 #72 / W11 #145: Daily work coordination. None of these approves or executes anything.
+  "daily_work.assigned": "Task assigned",
+  "daily_work.unassigned": "Task unassigned",
+  "daily_work.priority_set": "Task priority changed",
+  "daily_work.priority_reset": "Task priority reset to automatic",
 };
 
 function capitalize(word: string): string {
@@ -94,6 +99,7 @@ const ENTITY_LABELS: Record<string, string> = {
   transfer: "Transfer",
   role: "Role",
   stock_ledger: "Stock Ledger",
+  daily_work_item: "Daily work task",
 };
 
 export function auditEntityLabel(entityName: string): string {
