@@ -6,7 +6,14 @@ import { PAGE_SIZE } from "../constants";
 import type { AuditEventRow, AuditFilters } from "../types";
 import { dateRangeToIso } from "../utils";
 
-function buildQuery(filters: AuditFilters, page: number, branchId?: string | null): string {
+const PROVENANCE_PARAM = {
+  terminal: "terminalId",
+  shift: "shiftId",
+  command: "commandId",
+  person: "personUserId",
+} as const;
+
+export function buildQuery(filters: AuditFilters, page: number, branchId?: string | null): string {
   const params = new URLSearchParams();
   params.set("take", String(PAGE_SIZE));
   params.set("skip", String((page - 1) * PAGE_SIZE));
@@ -17,6 +24,7 @@ function buildQuery(filters: AuditFilters, page: number, branchId?: string | nul
   if (filters.branchScope === "branch" && branchId) params.set("branchId", branchId);
   if (filters.entityName) params.set("entityName", filters.entityName);
   if (filters.entityId) params.set("entityId", filters.entityId);
+  if (filters.provenance) params.set(PROVENANCE_PARAM[filters.provenance.kind], filters.provenance.id);
   const { from, to } = dateRangeToIso(filters.dateRange);
   if (from) params.set("from", from);
   if (to) params.set("to", to);
@@ -68,6 +76,8 @@ export function useAuditEvents(filters: AuditFilters, page: number, branchId?: s
     filters.branchScope,
     filters.entityName,
     filters.entityId,
+    filters.provenance?.kind,
+    filters.provenance?.id,
     branchId,
     page,
   ]);

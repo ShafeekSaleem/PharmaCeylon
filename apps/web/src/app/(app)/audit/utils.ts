@@ -5,13 +5,14 @@ import {
   IconClipboardList,
   IconDollarSign,
   IconLock,
+  IconMonitor,
   IconPackage,
   IconRefresh,
   IconTruck,
   IconUsers,
   type IconProps,
 } from "@/components/icons";
-import type { AuditDateRangeFilter, AuditEventRow } from "./types";
+import type { AuditDateRangeFilter, AuditEventRow, AuditProvenanceView } from "./types";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
 export function formatDateTime(iso: string): string {
@@ -42,6 +43,29 @@ const EVENT_LABEL_OVERRIDES: Record<string, string> = {
   "user.pos_pin.admin_reset": "POS PIN reset by admin",
   "products.nmra_import": "NMRA catalog import",
   "products.barcode_import": "Barcode import",
+  // W10 #72: counters, keys, offline permissions, shifts and settlements.
+  "terminal.enrolled": "Counter computer enrolled",
+  "terminal.revoked": "Counter key revoked",
+  "terminal.retired": "Counter computer retired",
+  "terminal.offline_assignment_authorized": "Offline counter assignment authorized",
+  "terminal.offline_assignment_revoked": "Offline counter assignment withdrawn",
+  "terminal.offline_activated": "Offline counter activated",
+  "terminal.offline_delegation_granted": "Offline assignment delegated",
+  "terminal.offline_delegation_revoked": "Offline assignment delegation revoked",
+  "terminal.hours_acknowledgement_received": "After-hours acknowledgement received",
+  "terminal.session_authorized": "Counter sign-in",
+  "terminal.session_ended": "Counter sign-out",
+  "terminal.session_superseded": "Counter sign-in replaced",
+  "terminal.command_executed": "Counter command executed",
+  "till_shift.opened": "Shift opened",
+  "till_shift.closed": "Shift closed",
+  "till_shift.cash_movement": "Cash paid in or out",
+  "offline_journal_settlement.prepared": "Offline journal settlement prepared",
+  "offline_journal_settlement.settled": "Offline journal settled",
+  "offline_journal_settlement.cancelled": "Offline journal settlement cancelled",
+  "branch.pos_fallback_started": "Web checkout fallback started",
+  "branch.pos_fallback_extended": "Web checkout fallback extended",
+  "branch.pos_fallback_ended": "Web checkout fallback ended",
 };
 
 function capitalize(word: string): string {
@@ -131,6 +155,8 @@ const PREFIX_ICONS: Record<string, (props: IconProps) => ReactElement> = {
   user: IconUsers,
   role: IconUsers,
   auth: IconLock,
+  terminal: IconMonitor,
+  till_shift: IconMonitor,
 };
 
 export function auditEventIcon(eventName: string): (props: IconProps) => ReactElement {
@@ -181,6 +207,11 @@ export function summarizeAuditPayload(eventName: string, rawPayload: unknown): s
       );
       return parts.length > 0 ? parts.join(", ") : "No changes";
     }
+    case "till_shift.closed":
+      // W10 #72: an assisted close names why; the closer is in the People column.
+      return payload.closeKind === "assisted"
+        ? `Assisted close${payload.assistanceReason ? `: ${payload.assistanceReason}` : ""}`
+        : genericPayloadSummary(payload);
     case "product.updated":
       return payload.field
         ? `${humanizeKey(String(payload.field))} changed from ${payload.from} to ${payload.to}`
@@ -251,8 +282,44 @@ function csvEscape(value: string | number | null | undefined): string {
   return s;
 }
 
+/** "Front PC · S-0412": where on the counter side it happened, or null for back-office events. */
+export function auditCounterText(p: AuditProvenanceView | undefined): string | null {
+  if (!p) return null;
+  const parts = [
+    p.terminal ? (p.terminal.label ?? "Counter") : null,
+    p.shift ? (p.shift.number ?? "Shift") : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** "Requested by A · Approved by B · Done by C", leaving out what the event doesn't record. */
+export function auditPeopleText(p: AuditProvenanceView | undefined): string | null {
+  if (!p) return null;
+  const parts = [
+    p.requestedBy ? `Requested by ${p.requestedBy.name ?? "unknown"}` : null,
+    p.approvedBy ? `Approved by ${p.approvedBy.name ?? "unknown"}` : null,
+    p.executedBy ? `Done by ${p.executedBy.name ?? "unknown"}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
 export function exportAuditEventsCsv(rows: AuditEventRow[]) {
-  const headers = ["Date & time", "Event", "Entity", "Entity ID", "Actor", "Branch", "Critical", "Details"];
+  const headers = [
+    "Date & time",
+    "Event",
+    "Entity",
+    "Entity ID",
+    "Actor",
+    "Branch",
+    "Counter",
+    "Shift",
+    "Command ID",
+    "Requested by",
+    "Approved by",
+    "Done by",
+    "Critical",
+    "Details",
+  ];
   const lines = [
     headers.join(","),
     ...rows.map((r) =>
@@ -263,6 +330,12 @@ export function exportAuditEventsCsv(rows: AuditEventRow[]) {
         r.entityId,
         r.actor?.fullName ?? "System",
         r.branch?.name ?? "",
+        r.provenance?.terminal?.label ?? r.provenance?.terminal?.id ?? "",
+        r.provenance?.shift?.number ?? r.provenance?.shift?.id ?? "",
+        r.provenance?.commandId ?? "",
+        r.provenance?.requestedBy?.name ?? "",
+        r.provenance?.approvedBy?.name ?? "",
+        r.provenance?.executedBy?.name ?? "",
         r.critical ? "Yes" : "No",
         summarizeAuditPayload(r.eventName, r.payload) ?? "",
       ]

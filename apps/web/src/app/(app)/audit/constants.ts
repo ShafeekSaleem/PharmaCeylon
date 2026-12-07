@@ -20,6 +20,7 @@ export const MODULE_OPTIONS: { value: AuditModuleFilter; label: string }[] = [
   { value: "stocktakes", label: "Stocktakes" },
   { value: "users", label: "Users & roles" },
   { value: "security", label: "Security" },
+  { value: "counters", label: "Counters & shifts" },
 ];
 
 /** Each value is matched against `eventName` with a case-insensitive substring filter. */
@@ -54,6 +55,7 @@ export const DEFAULT_FILTERS: AuditFilters = {
   entityName: null,
   entityId: null,
   entityLabel: null,
+  provenance: null,
 };
 
 export type QuickCapsule = {
@@ -78,4 +80,5 @@ export const QUICK_CAPSULES: QuickCapsule[] = [
   { key: "inventory", label: "Inventory", module: "inventory", severity: "all", dateRange: "all" },
   { key: "users", label: "Users & roles", module: "users", severity: "all", dateRange: "all" },
   { key: "security", label: "Security", module: "security", severity: "all", dateRange: "all" },
+  { key: "counters", label: "Counters", module: "counters", severity: "all", dateRange: "all" },
 ];

@@ -14,6 +14,7 @@ export type AuditModuleKey =
   | "stocktakes"
   | "users"
   | "security"
+  | "counters"
   | "settings";
 
 export const AUDIT_MODULE_EVENT_PREFIXES: Record<AuditModuleKey, string[]> = {
@@ -27,6 +28,18 @@ export const AUDIT_MODULE_EVENT_PREFIXES: Record<AuditModuleKey, string[]> = {
   stocktakes: ["stocktake"],
   users: ["user", "role"],
   security: ["auth"],
+  // W10 #72: counters, their keys, shifts, offline journals and what was settled from them.
+  counters: [
+    "terminal",
+    "till_shift",
+    "offline_journal_settlement",
+    "offline_stock_discrepancy",
+    "offline_stock_resolution",
+    "collected_money",
+    "sale_incident",
+    "counter_work",
+    "management_approval",
+  ],
   settings: ["tenant", "branch", "tenant_settings"],
 };
 
@@ -63,6 +76,16 @@ export const CRITICAL_AUDIT_EVENT_NAMES: ReadonlySet<string> = new Set([
   "branch.pos_rollout_not_live",
   "branch.pos_fallback_started",
   "branch.pos_fallback_extended",
+  "branch.pos_fallback_ended",
+  // W10 #72: a counter's key and offline permissions.
+  "terminal.revoked",
+  "terminal.retired",
+  "terminal.offline_assignment_authorized",
+  "terminal.offline_assignment_revoked",
+  "terminal.offline_delegation_granted",
+  "terminal.offline_delegation_revoked",
+  "terminal.journal_recovery_approved",
+  "offline_journal_settlement.settled",
 ]);
 
 export function isCriticalAuditEvent(eventName: string): boolean {
