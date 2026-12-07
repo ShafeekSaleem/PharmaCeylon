@@ -111,6 +111,9 @@ describe("wording", () => {
     expect(unitWord("BOTTLE", 3)).toBe("bottles");
     expect(unitWord("BOTTLE", 1)).toBe("bottle");
     expect(unitWord("tab", 4)).toBe("tabs");
+    expect(unitWord("Bottle", 3)).toBe("bottles");
+    expect(unitWord("Tab", 3)).toBe("tabs");
+    expect(unitWord("Sachet", 1)).toBe("sachet");
     expect(unitWord("TABS", 4)).toBe("tabs");
     expect(unitWord("BOX", 2)).toBe("boxes");
     expect(unitWord("mL", 5)).toBe("mL");
