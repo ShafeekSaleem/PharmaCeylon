@@ -355,3 +355,47 @@ it("offers Switch to branch in overview mode", () => {
   );
   expect(screen.getByRole("button", { name: /Switch to Galle/i })).toBeInTheDocument();
 });
+describe("filtered incomplete banner follow-ups (#304 review)", () => {
+  function renderFiltered(opts: { loading?: boolean; truncated?: boolean }) {
+    const capped: DailyWorkResponse = {
+      ...response,
+      scope: "branches",
+      items: makePurchasingItems(100),
+      total: 120,
+      pageSize: 100,
+      truncated: opts.truncated ?? false,
+      counts: { ...response.counts, all: 120 },
+    };
+    mockedWork.mockReturnValue({
+      data: capped,
+      error: null,
+      loading: opts.loading ?? false,
+      page: 1,
+      filter: "all",
+      category: "",
+      reload: jest.fn(),
+      setPage: jest.fn(),
+      selectFilter: jest.fn(),
+      selectCategory: jest.fn(),
+    });
+    render(<DailyWorkWorkspace role="manager" branchId="b1" refreshKey={null} overview />);
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    const panel = screen.getByRole("dialog", { name: "Filters" });
+    const moduleSelect = within(panel)
+      .getByRole("group", { name: "Module" })
+      .querySelector("select")!;
+    fireEvent.change(moduleSelect, { target: { value: "purchasing" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Apply" }));
+  }
+
+  it("hides the banner while a reload is in flight", () => {
+    renderFiltered({ loading: true });
+    expect(screen.queryByText(/Filtered results may be incomplete/i)).not.toBeInTheDocument();
+  });
+
+  it("shows only the truncated banner when the response is capped", () => {
+    renderFiltered({ truncated: true });
+    expect(screen.getByText(/More work exists than this page can list/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Filtered results may be incomplete/i)).not.toBeInTheDocument();
+  });
+});

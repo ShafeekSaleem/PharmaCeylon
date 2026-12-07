@@ -249,6 +249,26 @@ export class DailyWorkService {
         WHERE r.tenant_id = ${tenant}::uuid AND r.branch_id = ${branchId}::uuid AND r.status IN ('prepared', 'approved')
           AND ((${actor.has("returns.approve")} AND ${needsApproval}) OR (${actor.has("sales.refund")} AND NOT ${needsApproval}))`);
     }
+    // Supplier cash payouts: a prepared payout waits for an approver (purchasing.approve); once
+    // approved with its execution evidence it waits at the counter for someone who may pay
+    // suppliers (suppliers.pay), out of the open shift's drawer.
+    if (actor.has("purchasing.approve") || actor.has("suppliers.pay")) {
+      sources.push(Prisma.sql`
+        SELECT 'payout:' || p.id, CASE WHEN p.status = 'prepared' THEN 'supplier_cash_payout.approve' ELSE 'supplier_cash_payout.execute' END,
+          CASE WHEN p.status = 'prepared' THEN 'purchasing' ELSE 'counter' END,
+          CASE WHEN p.status = 'prepared' THEN 'Approve supplier cash payout' ELSE 'Pay the supplier from the drawer' END,
+          concat(s.name, ' · LKR ', p.amount::text), p.payout_number, p.status::text,
+          '/purchasing/cash-payouts?payout=' || p.id,
+          CASE WHEN p.status = 'prepared' THEN 'Review payout' ELSE 'Open payout' END,
+          p.requested_at, NULL::timestamp,
+          CASE WHEN p.status = 'prepared' THEN 'Branch approvers' ELSE 'Counter team' END,
+          (p.status = 'approved' AND p.requested_by = ${uid}::uuid), (p.status = 'prepared'),
+          (p.status = 'prepared' AND ${blocked(Prisma.sql`p.requested_by`)}), 1
+        FROM supplier_cash_payout p JOIN supplier s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
+        WHERE p.tenant_id = ${tenant}::uuid AND p.branch_id = ${branchId}::uuid AND (
+          (${actor.has("purchasing.approve")} AND p.status = 'prepared') OR
+          (${actor.has("suppliers.pay")} AND p.status = 'approved' AND p.execution_approval_id IS NOT NULL))`);
+    }
     // P5 #51: offline sales whose stock waits on a case. Reviewers see open cases until a plan is
     // approved; once approved, the plan waits at the counter for someone who manages inventory.
     // An approved plan whose approval no longer holds goes back to reviewers: revoked, or another
