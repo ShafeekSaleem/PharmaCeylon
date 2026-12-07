@@ -192,6 +192,10 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/setup/readiness/complete": "management",
   "POST /api/v1/setup/readiness/confirm": "readiness_confirmation",
   "POST /api/v1/staff-invitations/:token/accept": "identity",
+  // UI1 #205 "Request transfer": a branch asks another for stock; moves and reserves nothing.
+  "POST /api/v1/stock-requests": "management",
+  "POST /api/v1/stock-requests/:id/cancel": "management",
+  "POST /api/v1/stock-requests/:id/decline": "management",
   "POST /api/v1/stocktakes": "management",
   "PATCH /api/v1/stocktakes/:id": "management",
   "POST /api/v1/stocktakes/:id/approve": "management",
