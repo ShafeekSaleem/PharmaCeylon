@@ -8,6 +8,10 @@ import {
   UnprocessableEntityException,
 } from "@nestjs/common";
 import { Prisma, RoleName } from "@prisma/client";
+import {
+  DAILY_WORK_SNOOZE_MAX_MS,
+  UNSNOOZABLE_DAILY_WORK_KINDS,
+} from "@pharmaceylon/shared";
 import type {
   DailyWorkAssigneeCandidate,
   DailyWorkAuditHistoryEntry,
@@ -28,6 +32,7 @@ import type {
   DailyWorkAssignmentDto,
   DailyWorkEscalateDto,
   DailyWorkPriorityDto,
+  DailyWorkSnoozeDto,
 } from "./dto/daily-work-assignment.dto";
 
 const PRIORITY_REASON_MAX = 500;
@@ -350,6 +355,86 @@ export class DailyWorkAssignmentService {
       },
     );
     return this.presentItem(user, branchId, item, stateAfter);
+  }
+
+  /**
+   * W11 #145 (decision 7 Dec 2026): hide a task from the caller's own list until `until`, at most
+   * 3 days ahead. Personal: nobody else's list changes and the document is untouched. Blocked,
+   * overdue and recovery tasks can't be snoozed, and one that becomes overdue comes back early.
+   */
+  async snooze(
+    user: RequestUser,
+    branchId: string,
+    itemId: string,
+    dto: DailyWorkSnoozeDto,
+  ): Promise<DailyWorkItem> {
+    const item = await this.requireItem(user, branchId, itemId);
+    const why = item.blocked
+      ? "blocked"
+      : item.overdue
+        ? "overdue"
+        : (UNSNOOZABLE_DAILY_WORK_KINDS as readonly string[]).includes(item.kind)
+          ? "recovery"
+          : null;
+    if (why) throw new UnprocessableEntityException({ code: "cannot_snooze", reason: why });
+    const until = new Date(dto.until);
+    const now = Date.now();
+    if (Number.isNaN(until.getTime()) || until.getTime() <= now) {
+      throw new BadRequestException("until must be in the future");
+    }
+    if (until.getTime() > now + DAILY_WORK_SNOOZE_MAX_MS) {
+      throw new BadRequestException("A task can be snoozed for at most 3 days");
+    }
+    const where = {
+      tenantId_branchId_itemId_userId: { tenantId: user.tenantId, branchId, itemId, userId: user.userId },
+    };
+    await this.prisma.$transaction(async (tx) => {
+      const row = await tx.dailyWorkSnooze.upsert({
+        where,
+        create: { tenantId: user.tenantId, branchId, itemId, userId: user.userId, until },
+        update: { until },
+      });
+      await this.audit.log(
+        {
+          tenantId: user.tenantId,
+          branchId,
+          actorUserId: user.userId,
+          eventName: "daily_work.snoozed",
+          entityName: "daily_work_snooze",
+          entityId: row.id,
+          payload: { itemId, until: until.toISOString(), branchId },
+        },
+        tx,
+      );
+    });
+    return { ...item, snoozedUntil: until.toISOString() };
+  }
+
+  /** Bring a snoozed task back to the caller's list now. A task that isn't snoozed is a no-op. */
+  async unsnooze(user: RequestUser, branchId: string, itemId: string): Promise<DailyWorkItem> {
+    const item = await this.requireItem(user, branchId, itemId);
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.dailyWorkSnooze.findUnique({
+        where: {
+          tenantId_branchId_itemId_userId: { tenantId: user.tenantId, branchId, itemId, userId: user.userId },
+        },
+      });
+      if (!existing) return;
+      await tx.dailyWorkSnooze.deleteMany({ where: { tenantId: user.tenantId, id: existing.id } });
+      await this.audit.log(
+        {
+          tenantId: user.tenantId,
+          branchId,
+          actorUserId: user.userId,
+          eventName: "daily_work.unsnoozed",
+          entityName: "daily_work_snooze",
+          entityId: existing.id,
+          payload: { itemId, until: existing.until.toISOString(), branchId },
+        },
+        tx,
+      );
+    });
+    return { ...item, snoozedUntil: null };
   }
 
   async getHistory(

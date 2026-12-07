@@ -7,6 +7,7 @@ import { DailyWorkService } from "./daily-work.service";
 import {
   DailyWorkAssignmentDto,
   DailyWorkPriorityDto,
+  DailyWorkSnoozeDto,
 } from "./dto/daily-work-assignment.dto";
 import { DashboardMetricsService } from "./dashboard-metrics.service";
 import { DailyWorkQueryDto } from "./dto/daily-work-query.dto";
@@ -83,6 +84,26 @@ export class DashboardController {
     @Body() dto: DailyWorkPriorityDto,
   ) {
     return this.workAssignment.putPriority(user, branchId, itemId, dto);
+  }
+
+  /** W11 #145: personal snooze; the item look-up applies the caller's own permissions. */
+  @Put("work/:itemId/snooze")
+  putWorkSnooze(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("itemId") itemId: string,
+    @Body() dto: DailyWorkSnoozeDto,
+  ) {
+    return this.workAssignment.snooze(user, branchId, itemId, dto);
+  }
+
+  @Delete("work/:itemId/snooze")
+  deleteWorkSnooze(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("itemId") itemId: string,
+  ) {
+    return this.workAssignment.unsnooze(user, branchId, itemId);
   }
 
   /** Counter PIN sessions: expiry-review attention only (#173), not the full daily-work feed. */

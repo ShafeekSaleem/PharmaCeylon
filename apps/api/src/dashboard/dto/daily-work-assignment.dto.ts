@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from "class-validator";
+import { IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from "class-validator";
 
 export class DailyWorkAssignmentDto {
   @ValidateIf((dto: DailyWorkAssignmentDto) => dto.assigneeId !== null)
@@ -40,4 +40,10 @@ export class DailyWorkEscalateDto {
   @IsInt()
   @Min(0)
   expectedVersion!: number;
+}
+
+/** W11 #145 (decision 7 Dec 2026): hide a task from my own list until `until` (ISO, at most 3 days). */
+export class DailyWorkSnoozeDto {
+  @IsISO8601({ strict: true })
+  until!: string;
 }

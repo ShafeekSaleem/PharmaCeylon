@@ -673,6 +673,31 @@ export function DailyWorkWorkspace({
             </div>
           ) : null}
 
+          {!overview && (work.snoozedOnly || (data?.snoozed ?? 0) > 0) ? (
+            <div className={css.filterRow}>
+              {work.snoozedOnly ? (
+                <span className={css.filterPill}>
+                  Showing only tasks you snoozed
+                  <button
+                    type="button"
+                    aria-label="Back to my list"
+                    onClick={() => work.showSnoozed(false)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className={css.clearFilters}
+                  onClick={() => work.showSnoozed(true)}
+                >
+                  Snoozed by you ({data?.snoozed})
+                </button>
+              )}
+            </div>
+          ) : null}
+
           {data?.truncated ? (
             <div className={css.bannerWarn} role="status">
               More work exists than this page can list. Counts and filters apply to

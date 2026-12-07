@@ -25,6 +25,8 @@ export function useDailyWork(
 ) {
   const [filter, setFilter] = useState<WorkFilter>(initialFilter);
   const [category, setCategory] = useState<WorkCategory | "">("");
+  /** W11 #145: list only the tasks I snoozed (they are left out of everything otherwise). */
+  const [snoozedOnly, setSnoozedOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<DailyWorkResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,6 +75,7 @@ export function useDailyWork(
       pageSize: String(requestSize),
     });
     if (category) params.set("category", category);
+    if (snoozedOnly && options?.scope !== "branches") params.set("snoozed", "only");
     if (options?.scope === "branches") {
       params.set("scope", "branches");
       if (options.branchIds?.length) {
@@ -109,6 +112,7 @@ export function useDailyWork(
     branchId,
     filter,
     category,
+    snoozedOnly,
     page,
     pageSize,
     retry,
@@ -125,8 +129,14 @@ export function useDailyWork(
     page,
     filter,
     category,
+    snoozedOnly,
     reload,
     setPage,
+    showSnoozed: (value: boolean) => {
+      setSnoozedOnly(value);
+      setPage(1);
+      setData(null);
+    },
     selectFilter: (value: WorkFilter) => {
       setFilter(value);
       setPage(1);

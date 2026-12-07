@@ -56,6 +56,9 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/dashboard/work/:itemId/escalate": "management",
   "PUT /api/v1/dashboard/work/:itemId/assignment": "management",
   "PUT /api/v1/dashboard/work/:itemId/priority": "management",
+  // W11 #145: one person's snooze of a task in their own list.
+  "DELETE /api/v1/dashboard/work/:itemId/snooze": "personalization",
+  "PUT /api/v1/dashboard/work/:itemId/snooze": "personalization",
   "POST /api/v1/inventory/adjustment-requests": "management",
   "POST /api/v1/inventory/adjustments": "stock",
   "POST /api/v1/inventory/batches/:id/confirm-expiry": "stock",
