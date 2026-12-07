@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatDisplayDate } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import {
   ActionButton,
@@ -158,7 +159,7 @@ export default function DesktopPosSettingsPage() {
               <p className={css.cardDesc}>
                 <StatusBadge status="live" label="Live" variant="success" /> This branch sells from PharmaCeylon
                 POS
-                {view.liveSince ? ` since ${new Date(view.liveSince).toLocaleDateString()}` : ""}.
+                {view.liveSince ? ` since ${formatDisplayDate(view.liveSince)}` : ""}.
                 The web till is hidden here.
               </p>
             ) : (
