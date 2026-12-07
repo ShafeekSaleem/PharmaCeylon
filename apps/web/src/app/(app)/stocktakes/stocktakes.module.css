@@ -2382,3 +2382,17 @@
   font-size: 0.8rem;
   color: var(--pc-muted-fg);
 }
+
+/* ── Stocktakes list, #205 Phase 4: a step that waits on someone else ─────────── */
+
+.nextQuiet {
+  font-size: 0.8125rem;
+  color: var(--pc-muted-fg);
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.nextQuiet:hover {
+  color: var(--pc-foreground);
+  text-decoration: underline;
+}
