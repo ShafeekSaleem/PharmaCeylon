@@ -1,0 +1,326 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Alert } from "@/components/alert";
+import {
+  ActionButton,
+  DateTimeField,
+  FormField,
+  Modal,
+  ModalButton,
+  ModalFooter,
+  PageHeader,
+  StatusBadge,
+} from "@/components/ui";
+import { IconMonitor } from "@/components/icons";
+import { fetchTenantBranches } from "@/lib/auth-client";
+import { notifyPosRolloutChanged } from "@/lib/branch-rollout";
+import { useAuth } from "@/lib/use-auth";
+import { useRoleAccess } from "@/lib/use-role-access";
+import { formatFallbackEnd } from "@/components/app-shell/pos-fallback-banner";
+import css from "../settings.module.css";
+import {
+  defaultFallbackEnd,
+  fallbackEndProblem,
+  rolloutApi,
+  toLocalInput,
+  type GoLiveCheck,
+  type PosRolloutAdminView,
+} from "./rollout-api";
+
+const CHECK_BADGE: Record<GoLiveCheck["status"], { text: string; variant: "success" | "danger" | "warning" }> = {
+  passed: { text: "Done", variant: "success" },
+  missing: { text: "Not yet", variant: "danger" },
+  pending: { text: "Can't check yet", variant: "warning" },
+};
+
+type Confirm = "live" | "not_live" | "end_fallback" | null;
+
+const errorText = (err: unknown, fallback: string) =>
+  err instanceof Error && err.message ? err.message : fallback;
+
+/**
+ * W2 #64 Phase B: the owner's switch for the selected branch. Go live (checkout moves to
+ * PharmaCeylon POS and the web till hides), and the web-POS fallback (D-W1) for a live branch
+ * whose counters can't sell: the owner sets when it ends, and it ends on its own then.
+ * The server enforces owner-only and audits every change; managers see the state read-only.
+ */
+export default function DesktopPosSettingsPage() {
+  const { branchId } = useAuth();
+  const { userRoles } = useRoleAccess();
+  const isOwner = userRoles.includes("owner");
+  const [branchName, setBranchName] = useState<string | null>(null);
+  const [view, setView] = useState<PosRolloutAdminView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<Confirm>(null);
+  const [fallbackOpen, setFallbackOpen] = useState(false);
+  const [endsAt, setEndsAt] = useState("");
+  const [reason, setReason] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!branchId) return;
+    setError(null);
+    try {
+      setView(await rolloutApi.get(branchId));
+    } catch (err) {
+      setError(errorText(err, "Couldn't load this branch's desktop POS state."));
+    }
+  }, [branchId]);
+
+  useEffect(() => {
+    setView(null);
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchTenantBranches().then(
+      (branches) => {
+        if (!cancelled) setBranchName(branches.find((b) => b.id === branchId)?.name ?? null);
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [branchId]);
+
+  async function run(action: () => Promise<PosRolloutAdminView>, failure: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      setView(await action());
+      notifyPosRolloutChanged();
+      return true;
+    } catch (err) {
+      setError(errorText(err, failure));
+      // Someone else may have changed it meanwhile; show what it is now.
+      void load();
+      return false;
+    } finally {
+      setBusy(false);
+      setConfirm(null);
+    }
+  }
+
+  function openFallback() {
+    setEndsAt(
+      view?.state === "fallback" && view.fallback
+        ? toLocalInput(new Date(view.fallback.endsAt))
+        : defaultFallbackEnd(),
+    );
+    setReason("");
+    setFormError(null);
+    setFallbackOpen(true);
+  }
+
+  async function submitFallback() {
+    if (!branchId || !view) return;
+    const problem = fallbackEndProblem(endsAt, view.maxFallbackHours);
+    if (problem) {
+      setFormError(problem);
+      return;
+    }
+    const ok = await run(
+      () =>
+        rolloutApi.startFallback(branchId, new Date(endsAt).toISOString(), reason.trim() || undefined),
+      "Couldn't start the web POS fallback.",
+    );
+    if (ok) setFallbackOpen(false);
+  }
+
+  const where = branchName ? `at ${branchName}` : "at this branch";
+
+  return (
+    <div>
+      <PageHeader
+        title="Desktop POS"
+        description="Move this branch's checkout to PharmaCeylon POS, and turn the web till back on for a while if the counters can't sell."
+      />
+      {error ? <Alert variant="error">{error}</Alert> : null}
+      {!view ? (
+        !error ? <p className={css.rowHint}>Loading…</p> : null
+      ) : (
+        <>
+          <section className={css.card} aria-labelledby="desktop-pos-state">
+            <h2 id="desktop-pos-state" className={css.cardTitle}>
+              <IconMonitor size={16} /> Checkout {where}
+            </h2>
+            {view.state === "not_live" ? (
+              <p className={css.cardDesc}>
+                <StatusBadge status="web_pos" label="Web POS" variant="muted" /> This branch still sells from the
+                web till. Once it goes live, checkout moves to PharmaCeylon POS on its counters and
+                the web till is hidden here.
+              </p>
+            ) : view.state === "live" ? (
+              <p className={css.cardDesc}>
+                <StatusBadge status="live" label="Live" variant="success" /> This branch sells from PharmaCeylon
+                POS
+                {view.liveSince ? ` since ${new Date(view.liveSince).toLocaleDateString()}` : ""}.
+                The web till is hidden here.
+              </p>
+            ) : (
+              <p className={css.cardDesc} role="status">
+                <StatusBadge status="fallback" label="Fallback" variant="warning" /> The web till is back on{" "}
+                {where} until{" "}
+                <time dateTime={view.fallback?.endsAt}>
+                  {view.fallback ? formatFallbackEnd(view.fallback.endsAt) : ""}
+                </time>
+                . Sales there are recorded as fallback sales, and it ends on its own then.
+              </p>
+            )}
+
+            {!isOwner ? (
+              <p className={css.rowHint}>Only an owner can change this.</p>
+            ) : view.state === "not_live" ? (
+              <div className={css.saveRow}>
+                <ActionButton disabled={busy || !view.canGoLive} onClick={() => setConfirm("live")}>
+                  Go live
+                </ActionButton>
+              </div>
+            ) : view.state === "live" ? (
+              <div className={css.saveRow}>
+                <ActionButton variant="secondary" disabled={busy} onClick={() => setConfirm("not_live")}>
+                  Move back to the web POS
+                </ActionButton>
+                <ActionButton disabled={busy} onClick={openFallback}>
+                  Start web POS fallback
+                </ActionButton>
+              </div>
+            ) : (
+              <div className={css.saveRow}>
+                <ActionButton variant="secondary" disabled={busy} onClick={openFallback}>
+                  Change end time
+                </ActionButton>
+                <ActionButton disabled={busy} onClick={() => setConfirm("end_fallback")}>
+                  End fallback now
+                </ActionButton>
+              </div>
+            )}
+          </section>
+
+          {view.state === "not_live" ? (
+            <section className={css.card} aria-labelledby="desktop-pos-checklist">
+              <h2 id="desktop-pos-checklist" className={css.cardTitle}>
+                Go-live checklist
+              </h2>
+              <p className={css.cardDesc}>
+                Every item has to be done before the branch can go live, so it always has somewhere
+                to sell. Counters are set up under Settings › Counters.
+              </p>
+              <ul aria-label="Go-live checklist" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {view.checklist.map((check) => (
+                  <li key={check.key} className={css.rowItem}>
+                    <span className={css.rowLabel} style={{ flex: 1 }}>
+                      {check.label}
+                    </span>
+                    <StatusBadge
+                      status={check.status}
+                      label={CHECK_BADGE[check.status].text}
+                      variant={CHECK_BADGE[check.status].variant}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </>
+      )}
+
+      <Modal
+        open={confirm !== null}
+        onClose={() => setConfirm(null)}
+        title={
+          confirm === "live"
+            ? "Go live with PharmaCeylon POS?"
+            : confirm === "not_live"
+              ? "Move back to the web POS?"
+              : "End the web POS fallback now?"
+        }
+        size="sm"
+        footer={
+          <ModalFooter>
+            <ModalButton onClick={() => setConfirm(null)}>Cancel</ModalButton>
+            <ModalButton
+              variant={confirm === "live" ? "primary" : "danger"}
+              loading={busy}
+              onClick={() => {
+                if (!branchId) return;
+                if (confirm === "live") void run(() => rolloutApi.goLive(branchId), "Couldn't go live.");
+                else if (confirm === "not_live")
+                  void run(() => rolloutApi.goNotLive(branchId), "Couldn't move back to the web POS.");
+                else void run(() => rolloutApi.endFallback(branchId), "Couldn't end the fallback.");
+              }}
+            >
+              {confirm === "live"
+                ? "Go live"
+                : confirm === "not_live"
+                  ? "Move back"
+                  : "End fallback"}
+            </ModalButton>
+          </ModalFooter>
+        }
+      >
+        <p className={css.rowHint}>
+          {confirm === "live"
+            ? `Checkout ${where} moves to PharmaCeylon POS. The web till, the New Sale button and POS links are hidden there, and the browser can no longer ring up sales.`
+            : confirm === "not_live"
+              ? `The web till comes back ${where} for good, and its counters stop being the only place to sell. To bridge a few hours or days, start a fallback instead.`
+              : `The web till is hidden ${where} again straight away, and checkout goes back to the counters.`}
+        </p>
+      </Modal>
+
+      <Modal
+        open={fallbackOpen}
+        onClose={() => setFallbackOpen(false)}
+        title={view?.state === "fallback" ? "Change when the fallback ends" : "Start web POS fallback"}
+        description={`Turns the web till back on ${where}, online only, until the time you set.`}
+        footer={
+          <ModalFooter>
+            <ModalButton onClick={() => setFallbackOpen(false)}>Cancel</ModalButton>
+            <ModalButton variant="primary" loading={busy} onClick={() => void submitFallback()}>
+              {view?.state === "fallback" ? "Save end time" : "Start fallback"}
+            </ModalButton>
+          </ModalFooter>
+        }
+      >
+        {formError ? <Alert variant="error">{formError}</Alert> : null}
+        <div className={css.formGrid}>
+          <label className={css.subLabel} htmlFor="fallback-ends-at">
+            Ends at
+          </label>
+          <DateTimeField
+            id="fallback-ends-at"
+            label="Ends at"
+            value={endsAt}
+            onChange={(value) => {
+              setEndsAt(value);
+              setFormError(null);
+            }}
+            min={toLocalInput(new Date()).slice(0, 10)}
+          />
+        </div>
+        {view?.state !== "fallback" ? (
+          <FormField
+            as="textarea"
+            label="Why the counters can't sell (optional)"
+            value={reason}
+            maxLength={500}
+            rows={2}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        ) : null}
+        <ul className={css.rowHint}>
+          <li>A banner shows on every page for this branch, and every sale is labelled a fallback sale.</li>
+          <li>
+            A prescription recorded on the web needs the recorder&apos;s current SLMC registration at
+            this branch, or a registered pharmacist&apos;s till-PIN co-sign.
+          </li>
+          <li>It ends on its own at the time you set, and starting and ending it are both audited.</li>
+        </ul>
+      </Modal>
+    </div>
+  );
+}

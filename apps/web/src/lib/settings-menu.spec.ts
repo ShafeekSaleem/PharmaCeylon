@@ -84,6 +84,7 @@ describe("settings menu (UI1 #205)", () => {
     const counter = SETTINGS_ITEMS.filter((item) => item.group === "counter");
     expect(counter.map((item) => [item.label, item.href])).toEqual([
       ["Counters", "/settings/counters"],
+      ["Desktop POS", "/settings/desktop-pos"],
       ["Receipts", "/settings/receipts"],
       ["Payments", "/settings/payments"],
       ["Offline selling", "/settings/offline-selling"],

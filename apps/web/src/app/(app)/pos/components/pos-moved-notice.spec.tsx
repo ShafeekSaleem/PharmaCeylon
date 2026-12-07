@@ -4,13 +4,29 @@ import { PosMovedNotice } from "./pos-moved-notice";
 
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 const canAccess = jest.fn();
+let roles: string[] = ["manager"];
 jest.mock("@/lib/use-role-access", () => ({
-  useRoleAccess: () => ({ canAccess }),
+  useRoleAccess: () => ({ canAccess, userRoles: roles }),
 }));
 
 beforeEach(() => {
   jest.mocked(apiJson).mockReset();
   canAccess.mockReset().mockReturnValue(true);
+  roles = ["manager"];
+});
+
+it("offers owners the web POS fallback; nobody else", async () => {
+  jest.mocked(apiJson).mockResolvedValue({ release: null } as never);
+  roles = ["owner"];
+  const { unmount } = render(<PosMovedNotice />);
+  expect(
+    await screen.findByRole("link", { name: "Turn on the web POS fallback" }),
+  ).toHaveAttribute("href", "/settings/desktop-pos");
+  unmount();
+  roles = ["manager"];
+  render(<PosMovedNotice />);
+  await screen.findByRole("link", { name: "Set up a counter" });
+  expect(screen.queryByRole("link", { name: /fallback/ })).not.toBeInTheDocument();
 });
 
 it("says checkout has moved and offers the installer once it is published", async () => {
