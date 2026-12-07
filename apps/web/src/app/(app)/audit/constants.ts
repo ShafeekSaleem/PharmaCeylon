@@ -21,6 +21,7 @@ export const MODULE_OPTIONS: { value: AuditModuleFilter; label: string }[] = [
   { value: "users", label: "Users & roles" },
   { value: "security", label: "Security" },
   { value: "counters", label: "Counters & shifts" },
+  { value: "daily_work", label: "Daily work" },
 ];
 
 /** Each value is matched against `eventName` with a case-insensitive substring filter. */

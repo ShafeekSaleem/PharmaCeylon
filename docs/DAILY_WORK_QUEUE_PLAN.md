@@ -141,6 +141,28 @@ Track a coverage matrix per source and surface (available / handoff / blocked / 
 named acceptance evidence, so the rollout cannot imply all apps support every action. Historical
 task outcomes come from audited domain transitions; queue telemetry is not a financial ledger.
 
+## Task history and reports (W10 #72)
+
+Daily work is a projection and keeps no completion state, so a task's history is read from the
+records each step already writes. Reports and the audit log map the four people in a task this way:
+
+| Who | Where it is recorded | Audit log (Users & roles → Audit) |
+| --- | --- | --- |
+| Requester | The document's own requester column (`requested_by`, `created_by`, `prepared_by`, `counted_by`) and `management_approval.requested_by_user_id` | The document's created / submitted event, under its module |
+| Approver | `management_approval.approved_by_user_id`, `approved_at`, `reason`; revocation in `revoked_at` / `revocation_reason` | The document's approved / rejected event, under its module |
+| Assigned worker and priority | `daily_work_item_state` holds only the current assignee and override | Module **Daily work**: `daily_work.assigned`, `daily_work.unassigned`, `daily_work.priority_set` (with its required reason), `daily_work.priority_reset`. Each payload has `itemId` (for example `po:<id>`), `from`, `to` and `previousVersion` |
+| Physical executor | The document's `executed_by` / posting columns and the counter's `terminal_command_receipt` | `terminal.command_executed` under **Counters & shifts**, with the counter, shift and approval evidence it ran under |
+
+Rules that follow from this:
+
+- A task is "done" when its document's status changes, never by a queue event. Completion,
+  cancellation and rejection are the document's transitions, so a report counts those.
+- Assigning or changing priority is coordination. It never appears as approval or execution, and
+  an assigned worker is not the executor unless the executor columns name them.
+- Reading or dismissing a notification is not an audit event and is not task history.
+- Escalate and snooze, once built, follow the same pattern: an audited `daily_work.*` event with a
+  reason, never a change to the document.
+
 ## Not delivered by this plan
 
 This is not a new generic approval engine, unrestricted cross-branch action API, offline approval

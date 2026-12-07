@@ -65,7 +65,8 @@ export type AuditModuleFilter =
   | "stocktakes"
   | "users"
   | "security"
-  | "counters";
+  | "counters"
+  | "daily_work";
 
 export type AuditActionFilter = "all" | string;
 export type AuditSeverityFilter = "all" | "critical";

@@ -15,6 +15,7 @@ export type AuditModuleKey =
   | "users"
   | "security"
   | "counters"
+  | "daily_work"
   | "settings";
 
 export const AUDIT_MODULE_EVENT_PREFIXES: Record<AuditModuleKey, string[]> = {
@@ -40,6 +41,9 @@ export const AUDIT_MODULE_EVENT_PREFIXES: Record<AuditModuleKey, string[]> = {
     "counter_work",
     "management_approval",
   ],
+  // W10 #72 / W11 #145: who assigned a task to whom and who changed its priority. The task's
+  // own outcome (approved, posted, executed) stays on its document's events above.
+  daily_work: ["daily_work"],
   settings: ["tenant", "branch", "tenant_settings"],
 };
 
