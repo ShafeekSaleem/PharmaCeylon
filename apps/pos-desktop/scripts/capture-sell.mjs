@@ -14,7 +14,7 @@ import { chromium } from "playwright";
 const appDir = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const suffix = process.argv[2] ?? "after";
 const dist = resolve(process.argv[3] ?? join(appDir, "dist/renderer"));
-const outDir = join(appDir, "../../docs/design/ui-redesign/screenshots/pr-sell");
+const outDir = join(appDir, "../../docs/design/ui-redesign/screenshots", process.env.SHOT_DIR ?? "pr-sell");
 
 const MIME = {
   ".html": "text/html",

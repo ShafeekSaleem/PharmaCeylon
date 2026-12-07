@@ -4,6 +4,7 @@ import { CategoryTaxonomyService } from "../catalog/category-taxonomy.service";
 import { TaxService } from "../pricing/tax.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
+import { counterQuickKeys } from "../tenant/quick-keys.service";
 
 const TOP_PRODUCTS_WINDOW_DAYS = 30;
 const FREQUENT_ITEMS_WINDOW_DAYS = 90;
@@ -311,6 +312,9 @@ export class PosService {
       maxDiscountPercent: Number(tenantVatSettings?.posMaxDiscountPercent ?? 10),
       nearExpiryDays,
       products,
+      /** UI1 #205: the branch's quick keys (Ctrl + 1–6), in key order. A key whose product isn't in
+       *  `products` can't add it now; the counter shows it as unavailable. */
+      quickKeys: await counterQuickKeys(this.prisma, tenantId, branchId),
       /** Active COMMERCIAL departments — drives the POS browsing chips (tenant-scoped, never empty departments the tenant hasn't enabled). */
       departments,
     };

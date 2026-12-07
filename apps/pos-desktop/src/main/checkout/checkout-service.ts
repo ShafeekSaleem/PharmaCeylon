@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   CatalogView,
+  QuickKey,
   CatalogProduct,
   CheckoutDraftView,
   CoSign,
@@ -170,6 +171,7 @@ export class CheckoutService {
       products: RawCatalogProduct[];
       vatRatePercent?: number;
       maxDiscountPercent?: number;
+      quickKeys?: unknown;
     }>("GET", "/sales/pos/catalog", { branchId: identity.branchId });
     const list = raw.products;
     const products: CatalogProduct[] = list
@@ -198,7 +200,12 @@ export class CheckoutService {
       typeof raw.maxDiscountPercent === "number" && raw.maxDiscountPercent >= 0 && raw.maxDiscountPercent <= 100
         ? raw.maxDiscountPercent
         : 10;
-    return { products, vatRatePercent: this.vatRatePercent, maxDiscountPercent };
+    return {
+      products,
+      vatRatePercent: this.vatRatePercent,
+      maxDiscountPercent,
+      quickKeys: quickKeysOf(raw.quickKeys),
+    };
   }
 
   /** Builds the request from the cached server catalog; the renderer supplies only ids and quantities. */
@@ -687,4 +694,31 @@ export class CheckoutService {
       // Nothing to clean: the PINs live only in this call's arguments.
     }
   }
+}
+
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** UI1 #205: the server's quick keys, keeping only well-formed ones (keys 1–6, once each). */
+export function quickKeysOf(raw: unknown): QuickKey[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  const keys: QuickKey[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const { key, productId, name } = entry as Record<string, unknown>;
+    if (
+      typeof key !== "number" ||
+      !Number.isInteger(key) ||
+      key < 1 ||
+      key > 6 ||
+      seen.has(key) ||
+      typeof productId !== "string" ||
+      !UUID_SHAPE.test(productId) ||
+      typeof name !== "string"
+    )
+      continue;
+    seen.add(key);
+    keys.push({ key, productId, name });
+  }
+  return keys.sort((a, b) => a.key - b.key);
 }

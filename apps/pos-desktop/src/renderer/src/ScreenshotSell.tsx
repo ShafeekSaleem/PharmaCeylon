@@ -65,6 +65,11 @@ export function installSellFixture() {
         products: sellShotProducts,
         vatRatePercent: 0,
         maxDiscountPercent: 10,
+        quickKeys: [11, 12, 14, 13, 16, 15].map((n, i) => ({
+          key: i + 1,
+          productId: id(n),
+          name: sellShotProducts.find((p) => p.productId === id(n))!.name,
+        })),
       }),
     listHolds: () =>
       ok([

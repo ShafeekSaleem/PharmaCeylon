@@ -145,6 +145,13 @@ together. It does not activate the terminal boundary or offline trading.
 status colours, counter theme default and lock), versioned and audited together. It has no
 stock/cash/grant/nomination effects and changes only how pages and receipts are drawn.
 
+## UI1 quick keys
+
+`PUT /tenant/branches/:branchId/quick-keys` is `management`: the branch's ordered list of up to
+six products the counter's Sell page puts on Ctrl + 1–6, versioned (the save names the version
+it loaded) and audited together. It has no stock/cash/grant/nomination effects; counters only
+read the list with the POS catalog.
+
 ## P1 offline-counter assignment (revised D13)
 
 Four routes, all `management`: `POST /terminals/offline-assignment/delegations`,

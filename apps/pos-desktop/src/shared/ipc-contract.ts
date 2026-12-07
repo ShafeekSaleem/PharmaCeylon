@@ -591,8 +591,20 @@ export const catalogSchema = z.object({
   /** The line discount anyone selling may give (`posMaxDiscountPercent`); above it a manager
    *  approves. Shown only: the server reads the setting again at checkout. */
   maxDiscountPercent: z.number().min(0).max(100),
+  /** UI1 #205: the branch's quick keys, Ctrl + `key`, in key order. A key whose product isn't in
+   *  `products` can't add it now. An older server sends none. */
+  quickKeys: z
+    .array(
+      z.object({
+        key: z.number().int().min(1).max(6),
+        productId: uuid,
+        name: z.string(),
+      }),
+    )
+    .optional(),
 });
 export type CatalogView = z.infer<typeof catalogSchema>;
+export type QuickKey = NonNullable<CatalogView["quickKeys"]>[number];
 
 export const customerSchema = z.object({
   customerId: uuid,

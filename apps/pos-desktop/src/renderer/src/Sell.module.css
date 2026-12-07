@@ -1440,3 +1440,91 @@
   font-weight: 600;
   color: var(--pos-text-3);
 }
+
+/* UI1 #205, decision 2: the branch's quick keys, two to a row. */
+.quickKeys {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0 14px 10px;
+  list-style: none;
+}
+
+.quickKey {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  width: 100%;
+  min-height: 72px;
+  padding: 9px 11px;
+  border: 1px solid var(--pos-line-strong);
+  border-radius: 10px;
+  background: var(--pos-surface);
+  color: var(--pos-text);
+  font: 500 13px/1.25 var(--pos-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.quickKey:hover:not(:disabled) {
+  background: var(--pos-surface-2);
+}
+
+.quickKey:focus-visible {
+  outline: none;
+  box-shadow: var(--pos-focus);
+}
+
+.quickKey:disabled {
+  background: var(--pos-surface-2);
+  color: var(--pos-text-3);
+  cursor: default;
+}
+
+.quickTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.quickName {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.quickKey small {
+  font-size: 11.5px;
+  color: var(--pos-text-3);
+}
+
+.quickKey small.quickOut {
+  font-weight: 600;
+  color: var(--pos-warn-ink);
+}
+
+/* 1024 × 640: find is a wide, short band, so the keys sit three to a row. */
+@container sell (max-width: 1060px) {
+  .quickKeys {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .quickKey {
+    min-height: 0;
+    padding: 7px 10px;
+  }
+
+  /* Out of stock keeps its word; the unit and stock line give way so both rows fit. */
+  .quickKey small:not(.quickOut) {
+    display: none;
+  }
+
+  .quickName {
+    -webkit-line-clamp: 1;
+  }
+}

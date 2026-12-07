@@ -18,6 +18,7 @@ import type {
   LocalShift,
   PrescriptionView,
   Printer,
+  QuickKey,
   Tender,
 } from "../../shared/ipc-contract";
 import { saleTotalMinor } from "../../shared/sale-total";
@@ -448,6 +449,8 @@ export function Sell({
     readRecentSold(safeStorage()),
   );
   const [reprintMessage, setReprintMessage] = useState<string | null>(null);
+  // UI1 #205, decision 2: the branch's quick keys, Ctrl + 1–6, read with the product list.
+  const [quickKeys, setQuickKeys] = useState<QuickKey[]>([]);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const cashRef = useRef<HTMLInputElement>(null);
@@ -518,6 +521,7 @@ export function Sell({
       setCatalog(result.value.products);
       setVatRatePercent(result.value.vatRatePercent);
       setMaxDiscountPercent(result.value.maxDiscountPercent);
+      setQuickKeys(result.value.quickKeys ?? []);
     });
   }, []);
   useEffect(refresh, [refresh]);
@@ -759,6 +763,7 @@ export function Sell({
     setCatalog(fresh.value.products);
     setVatRatePercent(fresh.value.vatRatePercent);
     setMaxDiscountPercent(fresh.value.maxDiscountPercent);
+    setQuickKeys(fresh.value.quickKeys ?? []);
     const result = await invoke(() => window.pos.recallHold({ holdId }));
     loadHolds();
     if (!result.ok) return setError(result.error.message);
@@ -898,6 +903,29 @@ export function Sell({
     );
   }
 
+  /** The product behind each quick key, when this counter can sell it now. */
+  const quickProducts = useMemo(() => {
+    const byId = new Map((catalog ?? []).map((p) => [p.productId, p]));
+    return quickKeys.map((k) => ({
+      ...k,
+      product: byId.get(k.productId) ?? null,
+    }));
+  }, [catalog, quickKeys]);
+
+  /** Ctrl + n: adds the key's product exactly as Enter adds a search result. */
+  function addQuick(n: number) {
+    const entry = quickProducts.find((k) => k.key === n);
+    if (!entry) return false;
+    if (!entry.product || entry.product.available <= 0) {
+      setError(
+        `${entry.name} isn't in stock here, so Ctrl + ${n} can't add it.`,
+      );
+      return;
+    }
+    setError(null);
+    add(entry.product);
+  }
+
   async function reprintLast() {
     if (!lastSale) return;
     setReprintMessage(null);
@@ -913,6 +941,16 @@ export function Sell({
   }
 
   // ---- keys (keymap.ts) ----
+  // Ctrl + 1–6: the branch's quick keys. Not while a sale is being completed or confirmed.
+  useKeyBinding(
+    "Ctrl+Digit",
+    (event) => {
+      const n = Number(event.key);
+      if (n < 1 || n > 6) return false;
+      return addQuick(n);
+    },
+    { enabled: !busy && !awaiting && catalog !== null },
+  );
   const canHold = !busy && !awaiting && lines.length > 0;
   const canComplete = canHold && !tenderShort;
   useKeyBinding("F6", () => focusSearch());
@@ -1144,6 +1182,51 @@ export function Sell({
                 Scan a barcode, or type part of a name. Enter adds the
                 highlighted product.
               </p>
+              {quickProducts.length > 0 && (
+                <section aria-labelledby="sell-quick">
+                  <h3 id="sell-quick" className={s.startH}>
+                    Quick keys
+                  </h3>
+                  <ul className={s.quickKeys}>
+                    {quickProducts.map((k) => {
+                      const p = k.product;
+                      const sellable = Boolean(p && p.available > 0);
+                      return (
+                        <li key={k.key}>
+                          <button
+                            type="button"
+                            className={s.quickKey}
+                            onClick={() => p && add(p)}
+                            disabled={!sellable}
+                            aria-keyshortcuts={`Control+${k.key}`}
+                          >
+                            <span className={s.quickTop}>
+                              <kbd className={s.key}>Ctrl {k.key}</kbd>
+                              {p && <b>Rs {money(minor(p.unitPrice))}</b>}
+                            </span>
+                            <span className={s.quickName}>
+                              {p ? productName(p) : k.name}
+                            </span>
+                            {sellable && p ? (
+                              <small>
+                                {[
+                                  p.unit ? `per ${p.unit}` : null,
+                                  p.needsPharmacist ? "Rx" : null,
+                                  `${p.available} in stock`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </small>
+                            ) : (
+                              <small className={s.quickOut}>Out of stock</small>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
               {recent.length > 0 && (
                 <section aria-labelledby="sell-recent">
                   <h3 id="sell-recent" className={s.startH}>
@@ -1394,7 +1477,9 @@ export function Sell({
                 <div className={s.ticketEmptyMsg}>
                   <Icon name="shopping-cart" />
                   <b>No items yet</b>
-                  Scan a barcode or search on the left to start a sale.
+                  {quickKeys.length > 0
+                    ? "Scan, search, or press Ctrl + 1–6 for a quick key."
+                    : "Scan a barcode or search on the left to start a sale."}
                 </div>
                 <div className={s.startActions}>
                   <button

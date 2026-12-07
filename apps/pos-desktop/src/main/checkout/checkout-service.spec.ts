@@ -566,6 +566,31 @@ describe("confirming someone else's unconfirmed sale", () => {
   });
 });
 
+describe("quick keys (UI1 #205)", () => {
+  it("passes the branch's quick keys on in key order, and none from an older server", async () => {
+    const checkout = service();
+    await expect(checkout.catalog()).resolves.toMatchObject({ quickKeys: [] });
+    const p = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    (catalogResponse as Record<string, unknown>).quickKeys = [
+      { key: 2, productId: p(2), name: "Two" },
+      { key: 1, productId: p(1), name: "One" },
+      { key: 1, productId: p(3), name: "Duplicate key" },
+      { key: 7, productId: p(4), name: "No such key" },
+      { key: 3, productId: "not-an-id", name: "Bad id" },
+    ];
+    try {
+      await expect(checkout.catalog()).resolves.toMatchObject({
+        quickKeys: [
+          { key: 1, productId: p(1), name: "One" },
+          { key: 2, productId: p(2), name: "Two" },
+        ],
+      });
+    } finally {
+      delete (catalogResponse as Record<string, unknown>).quickKeys;
+    }
+  });
+});
+
 describe("line discounts and the manager co-sign (P2b #103)", () => {
   it("shows the branch's discount limit, defaulting to 10% when an older server sends none", async () => {
     const checkout = service();
