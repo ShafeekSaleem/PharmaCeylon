@@ -188,3 +188,26 @@
 .rowCritical td {
   background: color-mix(in srgb, var(--pc-alert-error-bg) 65%, var(--pc-card-bg));
 }
+
+/* W10 #72: counter, shift, command and people cells; each name narrows the log to it. */
+.provenanceCell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.provenanceLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pc-primary);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.provenanceLink:hover,
+.provenanceLink:focus-visible {
+  text-decoration: underline;
+}

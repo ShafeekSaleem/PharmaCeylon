@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
 import {
@@ -36,7 +36,7 @@ import {
 } from "./constants";
 import { useAuditEvents } from "./hooks/use-audit-events";
 import { useAuditSummary } from "./hooks/use-audit-summary";
-import type { AuditEventRow, AuditFilters } from "./types";
+import type { AuditEventRow, AuditFilters, AuditProvenanceFilter } from "./types";
 import {
   auditEntityHref,
   auditEntityLabel,
@@ -48,6 +48,13 @@ import {
   summarizeAuditPayload,
   type AuditTone,
 } from "./utils";
+
+const PROVENANCE_KIND_LABEL: Record<AuditProvenanceFilter["kind"], string> = {
+  terminal: "Counter",
+  shift: "Shift",
+  command: "Command",
+  person: "Person",
+};
 
 const TONE_CLASS: Record<AuditTone, string> = {
   teal: scss.evTeal,
@@ -113,6 +120,7 @@ function AuditPageContent() {
     filters.branchScope,
     filters.entityName,
     filters.entityId,
+    filters.provenance?.id,
     effectiveBranchId,
   ]);
 
@@ -145,7 +153,8 @@ function AuditPageContent() {
     filters.action !== "all" ||
     filters.severity !== "all" ||
     filters.dateRange !== "all" ||
-    filters.branchScope !== "all";
+    filters.branchScope !== "all" ||
+    filters.provenance !== null;
 
   const activeFilterPills: FilterPill[] = [
     ...(filters.branchScope === "branch" ? [{ key: "branch", label: "This branch only" }] : []),
@@ -164,6 +173,9 @@ function AuditPageContent() {
           },
         ]
       : []),
+    ...(filters.provenance
+      ? [{ key: "provenance", label: `${PROVENANCE_KIND_LABEL[filters.provenance.kind]}: ${filters.provenance.label}` }]
+      : []),
   ];
 
   function clearFilters() {
@@ -178,6 +190,12 @@ function AuditPageContent() {
   function clearEntityScope() {
     setFilters((f) => ({ ...f, entityName: null, entityId: null, entityLabel: null }));
   }
+
+  /** W10 #72: clicking a counter, shift, command or person narrows the log to it. */
+  const filterBy = useCallback(
+    (provenance: AuditProvenanceFilter) => setFilters((f) => ({ ...f, provenance })),
+    [],
+  );
 
   const columns: Column<AuditEventRow>[] = useMemo(
     () => [
@@ -246,6 +264,82 @@ function AuditPageContent() {
         render: (row) => row.branch?.name ?? <span className={layoutCss.muted}>—</span>,
       },
       {
+        key: "counter",
+        header: "Counter / shift",
+        width: "160px",
+        render: (row) => {
+          const p = row.provenance;
+          if (!p?.terminal && !p?.shift && !p?.commandId) return <span className={layoutCss.muted}>—</span>;
+          return (
+            <span className={scss.provenanceCell}>
+              {p.terminal ? (
+                <button
+                  type="button"
+                  className={scss.provenanceLink}
+                  title="Show this counter's events"
+                  onClick={() => filterBy({ kind: "terminal", id: p.terminal!.id, label: p.terminal!.label ?? "Counter" })}
+                >
+                  {p.terminal.label ?? "Counter"}
+                </button>
+              ) : null}
+              {p.shift ? (
+                <button
+                  type="button"
+                  className={scss.provenanceLink}
+                  title="Show this shift's events"
+                  onClick={() => filterBy({ kind: "shift", id: p.shift!.id, label: p.shift!.number ?? "Shift" })}
+                >
+                  {p.shift.number ?? "Shift"}
+                </button>
+              ) : null}
+              {p.commandId ? (
+                <button
+                  type="button"
+                  className={scss.provenanceLink}
+                  title={`Command ${p.commandId}: show every event for it`}
+                  onClick={() => filterBy({ kind: "command", id: p.commandId!, label: `${p.commandId!.slice(0, 8)}…` })}
+                >
+                  Cmd {p.commandId.slice(0, 8)}
+                </button>
+              ) : null}
+            </span>
+          );
+        },
+      },
+      {
+        key: "people",
+        header: "Requested / approved / done by",
+        width: "200px",
+        render: (row) => {
+          const p = row.provenance;
+          const people = (
+            [
+              ["Requested", p?.requestedBy],
+              ["Approved", p?.approvedBy],
+              ["Done", p?.executedBy],
+            ] as const
+          ).filter(([, who]) => who);
+          if (people.length === 0) return <span className={layoutCss.muted}>—</span>;
+          return (
+            <span className={scss.provenanceCell}>
+              {people.map(([role, who]) => (
+                <span key={role}>
+                  <span className={layoutCss.muted}>{role}: </span>
+                  <button
+                    type="button"
+                    className={scss.provenanceLink}
+                    title="Show everything this person requested, approved or did"
+                    onClick={() => filterBy({ kind: "person", id: who!.id, label: who!.name ?? "Unknown" })}
+                  >
+                    {who!.name ?? "Unknown"}
+                  </button>
+                </span>
+              ))}
+            </span>
+          );
+        },
+      },
+      {
         key: "details",
         header: "Details",
         width: "230px",
@@ -259,7 +353,7 @@ function AuditPageContent() {
         },
       },
     ],
-    [],
+    [filterBy],
   );
 
   return (

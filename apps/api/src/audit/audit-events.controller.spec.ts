@@ -7,6 +7,10 @@ describe("AuditEventsController", () => {
   let prisma: {
     auditEvent: { findMany: jest.Mock; count: jest.Mock };
     product: { findMany: jest.Mock };
+    operationalTerminal: { findMany: jest.Mock };
+    terminalEnrollment: { findMany: jest.Mock };
+    tillShift: { findMany: jest.Mock };
+    appUser: { findMany: jest.Mock };
   };
   let controller: AuditEventsController;
 
@@ -21,6 +25,10 @@ describe("AuditEventsController", () => {
       product: {
         findMany: jest.fn().mockResolvedValue([]),
       },
+      operationalTerminal: { findMany: jest.fn().mockResolvedValue([]) },
+      terminalEnrollment: { findMany: jest.fn().mockResolvedValue([]) },
+      tillShift: { findMany: jest.fn().mockResolvedValue([]) },
+      appUser: { findMany: jest.fn().mockResolvedValue([]) },
     };
     controller = new AuditEventsController(prisma as unknown as PrismaService);
   });
@@ -116,9 +124,18 @@ describe("AuditEventsController", () => {
 
     const result = await controller.list(user);
 
+    const none = {
+      terminal: null,
+      enrollmentId: null,
+      shift: null,
+      commandId: null,
+      requestedBy: null,
+      approvedBy: null,
+      executedBy: null,
+    };
     expect(result.items).toEqual([
-      { id: "1", eventName: "sale.voided", critical: true, entityLabel: null },
-      { id: "2", eventName: "product.created", critical: false, entityLabel: null },
+      { id: "1", eventName: "sale.voided", critical: true, entityLabel: null, provenance: none },
+      { id: "2", eventName: "product.created", critical: false, entityLabel: null, provenance: none },
     ]);
     expect(result.total).toBe(0);
   });
@@ -144,5 +161,62 @@ describe("AuditEventsController", () => {
       "Panadol 500mg",
       "Amoxicillin 250mg",
     ]);
+  });
+
+  describe("counter provenance (W10 #72)", () => {
+    const T = "11111111-1111-4111-8111-111111111111";
+    const S = "22222222-2222-4222-8222-222222222222";
+    const U = "33333333-3333-4333-8333-333333333333";
+    const C = "44444444-4444-4444-8444-444444444444";
+
+    const listWith = (filters: { terminalId?: string; shiftId?: string; commandId?: string; personUserId?: string }) =>
+      controller.list(
+        user,
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        filters.terminalId, filters.shiftId, filters.commandId, filters.personUserId,
+      );
+
+    it("filters by counter, shift, command and person", async () => {
+      await listWith({ terminalId: T, shiftId: S, commandId: C, personUserId: U });
+
+      const and = prisma.auditEvent.findMany.mock.calls[0][0].where.AND;
+      expect(and).toHaveLength(4);
+      expect(JSON.stringify(and)).toContain(T);
+      expect(JSON.stringify(and)).toContain(S);
+      expect(JSON.stringify(and)).toContain(C);
+      expect(and[3].OR).toContainEqual({ actorUserId: U });
+    });
+
+    it("names the counter, shift and people on each row", async () => {
+      prisma.auditEvent.findMany.mockResolvedValue([
+        {
+          id: "1",
+          eventName: "till_shift.closed",
+          entityName: "till_shift",
+          entityId: S,
+          payload: { terminalId: T, closedByUserId: U, commandId: C, closeKind: "assisted" },
+        },
+      ]);
+      prisma.operationalTerminal.findMany.mockResolvedValue([{ id: T, label: "Front PC" }]);
+      prisma.tillShift.findMany.mockResolvedValue([{ id: S, shiftNumber: "S-0412" }]);
+      prisma.appUser.findMany.mockResolvedValue([{ id: U, fullName: "Asha Perera" }]);
+
+      const result = await controller.list(user);
+
+      expect(result.items[0]!.provenance).toEqual({
+        terminal: { id: T, label: "Front PC" },
+        enrollmentId: null,
+        shift: { id: S, number: "S-0412" },
+        commandId: C,
+        requestedBy: null,
+        approvedBy: null,
+        executedBy: { id: U, name: "Asha Perera" },
+      });
+      expect(prisma.tillShift.findMany).toHaveBeenCalledWith({
+        where: { tenantId: "tenant-1", id: { in: [S] } },
+        select: { id: true, shiftNumber: true },
+      });
+    });
   });
 });

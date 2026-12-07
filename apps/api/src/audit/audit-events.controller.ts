@@ -6,6 +6,7 @@ import { RequestUser } from "../security/interfaces/authenticated-request.interf
 import { PrismaService } from "../prisma/prisma.service";
 import { CRITICAL_AUDIT_EVENT_NAMES, eventNamePrefixesForModule, isCriticalAuditEvent } from "./audit-taxonomy";
 import { resolveAuditEntityLabels } from "./audit-entity-labels";
+import { auditProvenance, provenanceFilters, type AuditProvenance } from "./audit-provenance";
 
 @Controller("audit/events")
 export class AuditEventsController {
@@ -27,6 +28,11 @@ export class AuditEventsController {
     @Query("from") from?: string,
     @Query("to") to?: string,
     @Query("q") q?: string,
+    // W10 #72: counter, shift, command and person (requester, approver, executor or actor).
+    @Query("terminalId") terminalId?: string,
+    @Query("shiftId") shiftId?: string,
+    @Query("commandId") commandId?: string,
+    @Query("personUserId") personUserId?: string,
   ) {
     const takeN = Math.min(Math.max(take ? Number(take) : 25, 1), 100);
     const skipN = Math.max(skip ? Number(skip) : 0, 0);
@@ -53,6 +59,8 @@ export class AuditEventsController {
         ],
       });
     }
+
+    and.push(...provenanceFilters({ terminalId, shiftId, commandId, personUserId }));
 
     const where: Prisma.AuditEventWhereInput = {
       tenantId: user.tenantId,
@@ -86,16 +94,83 @@ export class AuditEventsController {
     ]);
 
     const labels = await resolveAuditEntityLabels(this.prisma, user.tenantId, items);
+    const provenance = items.map((e) => auditProvenance(e));
+    const names = await this.provenanceNames(user.tenantId, provenance);
 
     return {
-      items: items.map((e) => ({
+      items: items.map((e, i) => ({
         ...e,
         critical: isCriticalAuditEvent(e.eventName),
         entityLabel: labels.get(`${e.entityName}:${e.entityId}`) ?? null,
+        provenance: this.describe(provenance[i]!, names),
       })),
       total,
       take: takeN,
       skip: skipN,
     };
   }
+
+  /** Counter labels, shift numbers and people's names for the provenance columns, in 3 reads. */
+  private async provenanceNames(tenantId: string, rows: AuditProvenance[]) {
+    const ids = (pick: (p: AuditProvenance) => Array<string | null>) =>
+      Array.from(new Set(rows.flatMap(pick).filter((id): id is string => !!id && UUID.test(id))));
+    const terminalIds = ids((p) => [p.terminalId]);
+    const enrollmentIds = ids((p) => (p.terminalId ? [] : [p.enrollmentId]));
+    const shiftIds = ids((p) => [p.shiftId]);
+    const userIds = ids((p) => [p.requestedByUserId, p.approvedByUserId, p.executedByUserId]);
+    const [terminals, enrollments, shifts, users] = await Promise.all([
+      terminalIds.length
+        ? this.prisma.operationalTerminal.findMany({
+            where: { tenantId, id: { in: terminalIds } },
+            select: { id: true, label: true },
+          })
+        : [],
+      enrollmentIds.length
+        ? this.prisma.terminalEnrollment.findMany({
+            where: { tenantId, id: { in: enrollmentIds } },
+            select: { id: true, terminal: { select: { id: true, label: true } } },
+          })
+        : [],
+      shiftIds.length
+        ? this.prisma.tillShift.findMany({
+            where: { tenantId, id: { in: shiftIds } },
+            select: { id: true, shiftNumber: true },
+          })
+        : [],
+      userIds.length
+        ? this.prisma.appUser.findMany({
+            where: { id: { in: userIds }, tenantMemberships: { some: { tenantId } } },
+            select: { id: true, fullName: true },
+          })
+        : [],
+    ]);
+    return {
+      terminal: new Map(terminals.map((t) => [t.id, t.label])),
+      enrollment: new Map(enrollments.map((e) => [e.id, e.terminal])),
+      shift: new Map(shifts.map((s) => [s.id, s.shiftNumber])),
+      user: new Map(users.map((u) => [u.id, u.fullName])),
+    };
+  }
+
+  private describe(
+    p: AuditProvenance,
+    names: Awaited<ReturnType<AuditEventsController["provenanceNames"]>>,
+  ) {
+    const viaEnrollment = p.enrollmentId ? names.enrollment.get(p.enrollmentId) : undefined;
+    const terminalId = p.terminalId ?? viaEnrollment?.id ?? null;
+    const person = (id: string | null) => (id ? { id, name: names.user.get(id) ?? null } : null);
+    return {
+      terminal: terminalId
+        ? { id: terminalId, label: names.terminal.get(terminalId) ?? viaEnrollment?.label ?? null }
+        : null,
+      enrollmentId: p.enrollmentId,
+      shift: p.shiftId ? { id: p.shiftId, number: names.shift.get(p.shiftId) ?? null } : null,
+      commandId: p.commandId,
+      requestedBy: person(p.requestedByUserId),
+      approvedBy: person(p.approvedByUserId),
+      executedBy: person(p.executedByUserId),
+    };
+  }
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
