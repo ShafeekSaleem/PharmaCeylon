@@ -1,9 +1,19 @@
 import { redirect } from "next/navigation";
+import { ReturnsLanding } from "./returns-landing";
+import { queryString, type SearchParams } from "./query-string";
 
 /**
- * Customer returns are refunds at the till now, and supplier returns live under Purchasing — two
- * doors into the same list was the confusion the Module 2 test run found. Old links land here.
+ * Two kinds of return, two homes. Supplier returns live under Purchasing, and every existing link
+ * to one (`?return=`, `?status=`, `?productId=`…) is passed on with its query intact. Customer
+ * refunds are rung up at the till — PharmaCeylon POS at a live branch (W2 #64), the web till
+ * before that — and approved under Sales; a bare `/returns` says which is where.
  */
-export default function ReturnsPage() {
-  redirect("/purchasing/supplier-returns");
+export default async function ReturnsPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const query = queryString(await searchParams);
+  if (query) redirect(`/purchasing/supplier-returns?${query}`);
+  return <ReturnsLanding />;
 }
