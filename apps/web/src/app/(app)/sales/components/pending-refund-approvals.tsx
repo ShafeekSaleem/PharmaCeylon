@@ -12,7 +12,6 @@ import {
   DataTable,
   Modal,
   ModalFooter,
-  PageHeader,
   type Column,
 } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
@@ -278,10 +277,6 @@ function RefundQueue({ branchId }: { branchId: string }) {
 
   return (
     <div className={css.page}>
-      <PageHeader
-        subtitleOnly
-        description="Pending refund approvals for this branch, from Daily work. Review the request here; approved refunds wait at the counter."
-      />
       {error && <Alert variant="error">{error}</Alert>}
       {notice && <p role="status">{notice}</p>}
       <div className={css.toolbar}>

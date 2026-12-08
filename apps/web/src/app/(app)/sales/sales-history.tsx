@@ -8,7 +8,6 @@ import {
   ActiveFilterBanner,
   DataTable,
   FilterChips,
-  PageHeader,
   rowMenuColumn,
   type Column,
   type FilterPill,
@@ -34,19 +33,16 @@ import {
   PAYMENT_METHOD_LABELS,
 } from "./constants";
 import { EllipsisTip } from "./ellipsis-tip";
-import { offlineSyncBadge, saleStatusBadge } from "./sync-badges";
+import { saleExceptionBadges, saleWhere } from "./sale-row-display";
 import { useSalesChannelCounts } from "./hooks/use-sales-channel-counts";
 import { useSalesHistory, useSalesHistoryOptions } from "./hooks/use-sales-history";
 import { receiptScopeOptions, registersForPicker, tillLabelForId, type RegisterPickOption } from "./register-options";
 import { shiftOptionLabel, shiftsForPicker } from "./shift-options";
-import { saleTillCell } from "./till-display";
 import type { SaleListRow, SalesChannelChip, SalesFilters } from "./types";
 import {
   DASH,
-  channelLabel,
   formatDate,
   formatShiftDetail,
-  formatShiftRange,
   formatTime,
   paymentMethodsLabel,
 } from "./utils";
@@ -233,7 +229,7 @@ export default function SalesHistory() {
     {
       key: "receipt",
       header: "Receipt",
-      width: "11rem",
+      width: "13rem",
       render: (row) => (
         <span className={css.cellStack}>
           <span className={css.cellMain}>{row.invoiceNo}</span>
@@ -245,8 +241,8 @@ export default function SalesHistory() {
     },
     {
       key: "soldAt",
-      header: "Date",
-      width: "8.5rem",
+      header: "When",
+      width: "7rem",
       render: (row) => (
         <span className={css.cellStack}>
           <span>{formatDate(row.soldAt)}</span>
@@ -256,49 +252,32 @@ export default function SalesHistory() {
     },
     {
       key: "counter",
-      header: "Counter",
-      width: "7.5rem",
-      render: (row) => row.register?.label ?? DASH,
-    },
-    {
-      key: "till",
-      header: "Till",
-      width: "6.5rem",
-      render: (row) => saleTillCell(row),
-    },
-    {
-      key: "shift",
-      header: "Shift",
-      width: "8.5rem",
+      header: "Counter and shift",
+      width: "11rem",
       render: (row) => {
-        const text = row.shift ? formatShiftDetail(row.shift) : DASH;
-        return row.shift ? (
-          <EllipsisTip text={text}>
-            <span className={css.cellStack}>
-              <span>{formatShiftRange(row.shift)}</span>
-            </span>
-          </EllipsisTip>
-        ) : (
-          DASH
+        const where = saleWhere(row);
+        return (
+          <span className={css.cellStack}>
+            <span>{where.main}</span>
+            {where.sub ? (
+              <span className={css.cellSub} title={row.shift ? formatShiftDetail(row.shift) : undefined}>
+                {where.sub}
+              </span>
+            ) : null}
+          </span>
         );
       },
     },
     {
-      key: "channel",
-      header: "Channel",
-      width: "7rem",
-      render: (row) => channelLabel(row.channel),
-    },
-    {
       key: "seller",
       header: "Sold by",
-      width: "9rem",
+      width: "8.5rem",
       render: (row) => <EllipsisTip text={row.sellerName} />,
     },
     {
       key: "payment",
       header: "Payment",
-      width: "8.5rem",
+      width: "7.5rem",
       render: (row) => {
         const label = paymentMethodsLabel(row.paymentMethods);
         return label === DASH ? DASH : <EllipsisTip text={label} />;
@@ -307,21 +286,16 @@ export default function SalesHistory() {
     {
       key: "grandTotal",
       header: "Total",
-      width: "8.5rem",
+      width: "7.5rem",
       align: "right",
       render: (row) => <span className={css.amount}>{formatMoney(row.grandTotal)}</span>,
     },
     {
       key: "status",
       header: "Status",
-      width: "10.75rem",
-      render: (row) => saleStatusBadge(row.status),
-    },
-    {
-      key: "sync",
-      header: "Sync",
-      width: "9.25rem",
-      render: (row) => offlineSyncBadge(row.offlineSyncState ?? null, "list"),
+      width: "8rem",
+      align: "right",
+      render: (row) => saleExceptionBadges(row),
     },
     rowMenuColumn(rowActions, (row) => row.invoiceNo),
   ];
@@ -330,10 +304,6 @@ export default function SalesHistory() {
 
   return (
     <div className={css.page}>
-      <PageHeader
-        subtitleOnly
-        description="Every sale at this branch, newest first. Open one for its items, payments and a receipt copy."
-      />
 
       {history.error ? <Alert variant="error">{history.error}</Alert> : null}
 
@@ -397,7 +367,7 @@ export default function SalesHistory() {
         {history.error ? null : (
           <DataTable
             variant="list"
-            minTableWidth="1200px"
+            minTableWidth="980px"
             columns={columns}
             data={history.items}
             rowKey={(row) => row.id}

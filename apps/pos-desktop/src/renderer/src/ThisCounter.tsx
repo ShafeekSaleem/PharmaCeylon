@@ -483,7 +483,7 @@ function OfflineCounterPanel({
         backup?.usable ? ui.info : ui.warn,
         backup?.usable && expiresAt
           ? `Ready until ${relativeTime(expiresAt)}`
-          : "Not ready for an outage",
+          : "Not yet ready for an outage",
       ]
     : authorization || showEnrollmentAuthorizedWaiting
       ? [
