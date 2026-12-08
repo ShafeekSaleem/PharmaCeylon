@@ -1,0 +1,140 @@
+/* Settings page pattern, UI1 Phase 5 (#205): sections of one-line rows, one Save per page. */
+
+.section {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  padding-bottom: 0.5rem;
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 1rem 1.25rem 0.4rem;
+}
+
+.sectionTitles {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.sectionDesc {
+  margin: 0.15rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--ui-text-muted);
+}
+
+.sectionAction {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  padding: 0.625rem 1.25rem;
+  border-top: 1px solid var(--ui-line);
+}
+
+.rowText {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.rowLabel {
+  display: block;
+  font-weight: 500;
+  color: var(--ui-text);
+}
+
+.rowHint {
+  font-size: 0.78rem;
+  color: var(--ui-text-muted);
+}
+
+.rowWarning {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ui-warn-ink);
+}
+
+.rowControl {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-width: 0;
+  color: var(--ui-text);
+}
+
+.input {
+  width: 300px;
+  max-width: 100%;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 0.625rem;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 8px;
+  background: var(--ui-field);
+  font: inherit;
+  color: var(--ui-text);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+
+.muted {
+  color: var(--ui-text-muted);
+}
+
+.notice {
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface-raised);
+  color: var(--ui-text-2);
+  font-size: 0.85rem;
+}
+
+.noticeWarn {
+  border-color: var(--ui-warn-line);
+  background: var(--ui-warn-soft);
+  color: var(--ui-warn-ink);
+}
+
+.saveIdle {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.saveBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.75rem 1rem;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+}
+
+.saveText {
+  flex: 1 1 200px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
