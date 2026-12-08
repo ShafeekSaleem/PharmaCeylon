@@ -145,7 +145,7 @@ describe("the lock screen", () => {
     );
     expect(screen.getByText(/Shift open since/)).toBeTruthy();
     expect(document.body.textContent).toContain(
-      "Shift S-0412 is open on this till. Ana continues it. Anyone else hands over the shift with a cash count first.",
+      "Shift S-0412 is open on this till. Ana continues it; anyone else hands it over with a cash count first.",
     );
   });
 });

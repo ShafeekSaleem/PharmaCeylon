@@ -76,7 +76,7 @@ describe("Setup's Ctrl+Enter, now on the key map", () => {
     await renderEnroll();
     expect(
       screen
-        .getByRole("button", { name: /Enroll this computer/ })
+        .getByRole("button", { name: /Set up/ })
         .querySelector("kbd")?.textContent,
     ).toBe("Ctrl ↵");
   });

@@ -343,9 +343,25 @@ export function installReconnectFixture(shot: ReconnectShot) {
       }),
     getReadiness: () =>
       Promise.resolve({
-        ready: true,
+        ready: shot !== "other",
         checkedAt: new Date().toISOString(),
-        checks: [],
+        checks: [
+          ...(shot === "other"
+            ? [
+                {
+                  id: "offline-authority",
+                  label: "Offline backup",
+                  status: "not_ready" as const,
+                  detail: "No manager has chosen this counter as the branch's offline backup.",
+                },
+              ]
+            : []),
+          { id: "database", label: "Local database", status: "ok" as const, detail: "Open, schema 27" },
+          { id: "catalogue", label: "Price list and stock", status: "ok" as const, detail: "Copied 05:31, 1,284 products" },
+          { id: "printer", label: "Receipt printer", status: "ok" as const, detail: "EPSON TM-T82III is installed" },
+          { id: "clock", label: "Computer clock", status: "ok" as const, detail: "Within 2 seconds of the server" },
+          { id: "disk", label: "Free disk space", status: "ok" as const, detail: "41 GB free" },
+        ],
         offlineBackup: null,
       }),
     getDeviceState: () => Promise.resolve(device),

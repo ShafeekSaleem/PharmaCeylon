@@ -529,8 +529,8 @@ export function Stock({
         <div>
           <h1>Stock</h1>
           <p>
-            Look up any product, quarantine or release a batch, adjust and write
-            off. Large write-offs need a manager.
+            Look up any product. Quarantine, release, adjust or write off here;
+            orders and transfers are raised on the web.
           </p>
         </div>
         <span className={ui.grow} />
@@ -655,7 +655,7 @@ export function Stock({
           </ul>
           <div className={s.quick}>
             <div className={s.subH}>
-              Needs attention <span>{branchName}</span>
+              Needs attention at this branch <span>{branchName}</span>
             </div>
             <div className={s.att} aria-label="Needs attention">
               {attention === null ? (
@@ -666,7 +666,7 @@ export function Stock({
                     icon="calendar"
                     tone="rose"
                     title={expiringLabel}
-                    detail="Review and quarantine before they're sold"
+                    detail="Check them and quarantine before they are sold"
                     onClick={() => {
                       if (P6_EXPIRY_REVIEW_OPENS_QUARANTINE_SHEET)
                         setExpiryReviewPending(true);
@@ -677,7 +677,7 @@ export function Stock({
                     <AttentionRow
                       icon="alert-triangle"
                       tone="rose"
-                      title={`${attention.expiredBatches} expired batch${attention.expiredBatches === 1 ? "" : "es"} not yet held`}
+                      title={`${attention.expiredBatches} expired batch${attention.expiredBatches === 1 ? " is" : "es are"} still on the shelf`}
                       detail="Expired stock can't be sold; quarantine or write it off"
                       onClick={() => showTab("expired")}
                     />
@@ -686,14 +686,14 @@ export function Stock({
                     icon="alert-triangle"
                     tone="amber"
                     title={`${attention.quarantinedUnits} ${attention.quarantinedUnits === 1 ? "unit" : "units"} in quarantine`}
-                    detail={`Across ${attention.quarantinedProducts} product${attention.quarantinedProducts === 1 ? "" : "s"} · release, write off or return to supplier`}
+                    detail={`Across ${attention.quarantinedProducts} product${attention.quarantinedProducts === 1 ? "" : "s"} · release, write off or return to the supplier`}
                     onClick={() => showTab("quarantined")}
                   />
                   <AttentionRow
                     icon="package"
                     tone="blue"
-                    title={`${attention.lowStockProducts} product${attention.lowStockProducts === 1 ? "" : "s"} below reorder level`}
-                    detail="Purchase orders are raised on the web"
+                    title={`${attention.lowStockProducts} product${attention.lowStockProducts === 1 ? "" : "s"} below reorder point`}
+                    detail="Orders are raised on the web"
                     onClick={() => {
                       showTab("lookup");
                       setFilter("low");
@@ -765,12 +765,12 @@ export function Stock({
 
               <div className={cx(ui.tiles, s.tiles)}>
                 <div className={cx(ui.tile, s.tileMain)}>
-                  <small>Available</small>
+                  <small>Can sell now</small>
                   <b>
                     {product.totals.available}
                     <em>{units(product.totals.available)}</em>
                   </b>
-                  <span>Can be sold now</span>
+                  <span>Not held or promised</span>
                 </div>
                 <div className={ui.tile}>
                   <small>On hand</small>
@@ -954,7 +954,7 @@ export function Stock({
                 </div>
                 <div className={s.card}>
                   <div className={s.subH}>
-                    Recent movements <span>All batches</span>
+                    Last movements <span>All batches</span>
                   </div>
                   {product.movements.length === 0 && (
                     <div className={s.footN}>No movements yet.</div>

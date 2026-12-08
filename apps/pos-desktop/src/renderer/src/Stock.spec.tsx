@@ -192,7 +192,7 @@ describe("Stock lookup", () => {
     expect(screen.getByText("2 matches")).toBeTruthy();
     expect(screen.getByText("Below reorder (8)")).toBeTruthy();
     expect(pos.productStock).toHaveBeenCalledWith({ productId: AUGMENTIN });
-    const tiles = ["Available", "On hand", "Reserved", "Quarantined"].map(
+    const tiles = ["Can sell now", "On hand", "Reserved", "Quarantined"].map(
       (label) => screen.getAllByText(label).find((el) => el.tagName === "SMALL")!.parentElement!,
     );
     expect(tiles.map((t) => t.querySelector("b")!.textContent)).toEqual([
@@ -276,7 +276,7 @@ describe("Needs attention", () => {
     const list = screen.getByLabelText("Needs attention");
     expect(within(list).getByText("6 batches expire within 30 days")).toBeTruthy();
     expect(within(list).getByText("11 units in quarantine")).toBeTruthy();
-    expect(within(list).getByText("9 products below reorder level")).toBeTruthy();
+    expect(within(list).getByText("9 products below reorder point")).toBeTruthy();
     expect(screen.getByText("Kollupitiya")).toBeTruthy();
   });
 
@@ -289,7 +289,7 @@ describe("Needs attention", () => {
     fireEvent.click(screen.getByText("11 units in quarantine"));
     await settle();
     expect(pos.stockSearch).toHaveBeenLastCalledWith({ filter: "all", attention: "quarantined" });
-    fireEvent.click(screen.getByText("9 products below reorder level"));
+    fireEvent.click(screen.getByText("9 products below reorder point"));
     await settle();
     expect(pos.stockSearch).toHaveBeenLastCalledWith({ filter: "low" });
   });

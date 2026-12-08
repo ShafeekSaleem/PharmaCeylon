@@ -403,7 +403,7 @@ function EnrollPanel({ state, onState }: Props) {
   if (state.branches.length === 0)
     return (
       <div className={styles.form}>
-        <StepHead step="Step 3 of 4" title="Enroll this computer" />
+        <StepHead step="Step 3 of 4" title="Choose the counter" />
         <div className={cx(ui.note, ui.noteWarn)}>
           <Icon name="alert-triangle" />
           <div>
@@ -425,12 +425,14 @@ function EnrollPanel({ state, onState }: Props) {
       </div>
     );
 
+  const chosenCounter = counters?.find((c) => c.registerId === registerId) ?? null;
+
   return (
     <form className={styles.form} onSubmit={enroll} ref={form}>
       <StepHead
         step="Step 3 of 4"
-        title="Enroll this computer"
-        text={`Signed in as ${state.operator?.fullName ?? "you"}. Enrolling ties this computer to one counter at one branch. It only works at the computer itself, not over a remote connection.`}
+        title="Choose the counter"
+        text={`Signed in as ${state.operator?.fullName ?? "you"}. This ties the computer to one counter at one branch, and only works at the computer itself, not over a remote connection.`}
       />
       <div
         className={cx(ui.seg, styles.seg)}
@@ -452,13 +454,13 @@ function EnrollPanel({ state, onState }: Props) {
           onClick={() => setMode("code")}
           disabled={busy}
         >
-          <Icon name="lock" />I have an enrollment code
+          <Icon name="lock" />I have a one-time code
         </button>
       </div>
       <p className={styles.hint}>
         A manager picks the counter here. Anyone else signs in with their own
         account and enters a one-time code that a manager creates on the web, in
-        Settings → Counters &amp; devices.
+        Settings › Counters.
       </p>
       <div className={ui.f}>
         <label htmlFor="enroll-branch">Branch</label>
@@ -613,7 +615,7 @@ function EnrollPanel({ state, onState }: Props) {
       <div className={ui.f}>
         <label htmlFor="enroll-label" className={ui.label}>
           Name for this computer{" "}
-          <span>Shown on the web, in Counters &amp; devices</span>
+          <span>Shown on the web in Settings › Counters</span>
         </label>
         <input
           id="enroll-label"
@@ -642,7 +644,11 @@ function EnrollPanel({ state, onState }: Props) {
           disabled={busy || !canEnroll}
         >
           <Icon name="monitor" />
-          {busy ? "Working…" : "Enroll this computer"}
+          {busy
+            ? "Working…"
+            : mode === "counter" && chosenCounter
+              ? `Set up ${chosenCounter.label}`
+              : "Set up this computer"}
           <KeyHint keys="Ctrl+Enter" onPrimary />
         </button>
       </div>
@@ -763,13 +769,13 @@ export function SetupScreen({
         : "A manager, or someone with a code",
     },
     {
-      title: "Enroll this computer",
-      detail: "Choose the branch and the counter",
+      title: "Choose the counter",
+      detail: "Branch, counter and this computer's name",
     },
     {
       title: "Staff sign in",
       detail:
-        "Each person signs in here once while online to set or prepare their PIN",
+        "Each person signs in here once while online to prepare their PIN",
     },
   ];
 
@@ -824,8 +830,8 @@ export function SetupScreen({
             <div className={cx(ui.note, styles.after)}>
               <Icon name="info" />
               <div>
-                <b>Afterwards</b>, test the receipt printer on the This counter
-                page. The offline backup is chosen by the owner on the web.
+                <b>Afterwards:</b> print a test receipt on the This counter page.
+                The owner chooses the offline backup counter on the web.
               </div>
             </div>
           </div>

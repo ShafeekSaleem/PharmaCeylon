@@ -215,8 +215,8 @@ function ShiftNote({ shift }: { shift: LocalShift }) {
     <div className={cx(ui.note, styles.note)}>
       <Icon name="info" />
       <div>
-        <b>{name} is open on this till.</b> {first} continues it. Anyone else
-        hands over the shift with a cash count first.
+        <b>{name} is open on this till.</b> {first} continues it; anyone else
+        hands it over with a cash count first.
       </div>
     </div>
   );
@@ -384,8 +384,8 @@ export function SignInScreen({
             <div className={styles.who}>
               <h2>Who&apos;s at the counter?</h2>
               <p>
-                Pick your name and enter your personal PIN. Everything you do
-                here is recorded in your name.
+                Pick your name and enter your PIN. Everything you do here is
+                recorded in your name.
               </p>
               <div className={styles.staff}>
                 {people.map((person) => (
@@ -482,7 +482,7 @@ export function SignInScreen({
               />
               <ErrorLine error={strayError ? null : error} />
               <div className={styles.forgot}>
-                Forgot your PIN? Ask a manager to reset it on the web.
+                Forgot your PIN? A manager resets it on the web.
               </div>
             </div>
           </div>
