@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { Alert } from "@/components/alert";
 import { Modal, ModalFooter, ModalButton, FormField, ToggleSwitch } from "@/components/ui";
 import css from "../../settings.module.css";
-import hoursCss from "./branch-hours.module.css";
 import { createBranch, updateBranch } from "../api";
 import type { Branch } from "../types";
 
@@ -147,8 +145,12 @@ export function BranchFormModal({ open, onClose, onSaved, branch, canEditIdentit
     <Modal
       open={open}
       onClose={onClose}
-      title={branch ? `Edit Branch — ${branch.name}` : "Add Branch"}
-      description="Branch details are visible to staff assigned to it, and on invoices printed from that branch."
+      title={branch ? `Edit branch — ${branch.name}` : "Add branch"}
+      description={
+        branch
+          ? "Name, code, time zone and whether the branch is active. Contact, licence and hours are edited on the page."
+          : "Opening hours are set on the page once the branch is added."
+      }
       size="lg"
       canDismiss={!saving}
       footer={
@@ -157,7 +159,7 @@ export function BranchFormModal({ open, onClose, onSaved, branch, canEditIdentit
             Cancel
           </ModalButton>
           <ModalButton variant="primary" onClick={handleSave} loading={saving}>
-            {branch ? "Save Branch" : "Add Branch"}
+            {branch ? "Save branch" : "Add branch"}
           </ModalButton>
         </ModalFooter>
       }
@@ -213,22 +215,6 @@ export function BranchFormModal({ open, onClose, onSaved, branch, canEditIdentit
         <FormField label="Pharmacist SLMC registration no." value={form.pharmacistSlmcNo} onChange={(e) => set("pharmacistSlmcNo", e.target.value)} />
       </div>
 
-      {/* Hours are a structured schedule now, with their own page; counters sign them into the
-          permission they sell under offline. */}
-      <p className={css.modalSectionTitle}>Opening hours</p>
-      <div className={css.rowItem}>
-        <div>
-          <div className={css.rowLabel}>{branch ? hoursStatus(branch) : "Set after the branch is added"}</div>
-          <div className={css.rowHint}>
-            Routine hours, holidays and mandatory selling limits. Applies to counters after their next sync.
-          </div>
-        </div>
-        {branch ? (
-          <Link className={hoursCss.linkBtn} href={`/settings/branches/hours?branch=${branch.id}`} onClick={onClose}>
-            Edit hours
-          </Link>
-        ) : null}
-      </div>
       {branch && canEditIdentity ? (
         <div className={css.rowItem} style={{ marginTop: "0.75rem" }}>
           <div>

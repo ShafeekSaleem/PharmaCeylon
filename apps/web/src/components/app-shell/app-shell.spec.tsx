@@ -417,7 +417,7 @@ describe("#205 settings menu replaces the main sidebar", () => {
     await renderShell();
     const menu = screen.getByRole("navigation", { name: "Settings" });
     expect(within(menu).getByRole("link", { name: "Password & sign-in" })).toBeInTheDocument();
-    expect(within(menu).queryByRole("link", { name: "Branches" })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("link", { name: "Branches & hours" })).not.toBeInTheDocument();
     expect(within(menu).queryByRole("group", { name: /Pharmacy/ })).not.toBeInTheDocument();
   });
 

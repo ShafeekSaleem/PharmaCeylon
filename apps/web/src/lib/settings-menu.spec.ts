@@ -53,7 +53,7 @@ describe("settings menu (UI1 #205)", () => {
       "Approval Rules",
     ]);
     expect(searchSettings(ALL, "refund limit")[0]?.field).toBe("refund limit");
-    expect(searchSettings(ALL, "branches")[0]?.item.label).toBe("Branches");
+    expect(searchSettings(ALL, "branches")[0]?.item.label).toBe("Branches & hours");
     expect(searchSettings(ALL, "VAT").map((m) => m.item.label)).toContain("Catalog");
     expect(searchSettings(ALL, "accent colour")[0]?.item.label).toBe("Appearance");
     expect(searchSettings(ALL, "accent color")[0]?.item.label).toBe("Appearance");
@@ -72,7 +72,7 @@ describe("settings menu (UI1 #205)", () => {
   });
 
   it("maps a sub-page to its parent item", () => {
-    expect(settingsItemFor("/settings/branches/hours")?.label).toBe("Branches");
+    expect(settingsItemFor("/settings/branches/hours")?.label).toBe("Branches & hours");
     expect(settingsItemFor("/settings")).toBeUndefined();
     // Profitability folded into Catalog and redirects there.
     expect(settingsItemFor("/settings/profitability")?.label).toBe("Catalog");

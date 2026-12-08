@@ -140,7 +140,7 @@ it("groups the cards, states each group's scope and shows current values", async
   expect(card("Password & sign-in")).toHaveTextContent(
     "Pharmacy rule: passwords at least 8 characters",
   );
-  expect(card("Branches")).toHaveTextContent("2 branches");
+  expect(card("Branches & hours")).toHaveTextContent("2 branches");
   expect(card("Catalog")).toHaveTextContent("VAT 18%");
   expect(card("Approval Rules")).toHaveTextContent("3 of 5 rules on");
   // Only the toggles this person sees count: Low stock and Expiry, and Branch and pharmacy settings.
