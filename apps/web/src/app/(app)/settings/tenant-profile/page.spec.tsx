@@ -72,3 +72,13 @@ it("is read-only for people who cannot manage the profile", async () => {
   expect(screen.getByLabelText("City")).toBeDisabled();
   expect(screen.queryByRole("button", { name: /Save/ })).not.toBeInTheDocument();
 });
+
+it("explains a cleared name instead of saving", async () => {
+  render(<TenantProfilePage />);
+  fireEvent.change(await screen.findByLabelText("Name customers see"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(
+    await screen.findByText("The pharmacy needs a name customers see and a legal name."),
+  ).toBeInTheDocument();
+  expect(saveTenantProfile).not.toHaveBeenCalled();
+});

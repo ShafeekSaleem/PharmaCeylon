@@ -10,6 +10,8 @@ import sf from "../settings-form.module.css";
 import { SaveBar, SettingsNotice, SettingsRow, SettingsSection } from "../settings-form";
 import { fetchTenantProfile, saveTenantProfile } from "./api";
 import { MONTHS, PROFILE_FIELDS, profileChanges, toUpdate } from "./profile-fields";
+
+const REQUIRED_TEXT = new Set<string>(["displayName", "legalName"]);
 import type { TenantProfile } from "./types";
 
 /**
@@ -74,6 +76,7 @@ export default function TenantProfilePage() {
     }
   }
 
+  // displayName and legalName are non-nullable: keep "" so Save can explain what is missing.
   function text(key: (typeof PROFILE_FIELDS)[number]["key"], id: string, opts: { mono?: boolean; type?: string } = {}) {
     if (!draft) return null;
     return (
@@ -83,7 +86,7 @@ export default function TenantProfilePage() {
         style={opts.mono ? { fontFamily: "var(--pc-font-mono)" } : undefined}
         type={opts.type ?? "text"}
         value={(draft[key] as string | null) ?? ""}
-        onChange={(e) => set(key, (e.target.value || null) as never)}
+        onChange={(e) => set(key, (REQUIRED_TEXT.has(key) ? e.target.value : e.target.value || null) as never)}
         disabled={!canEdit}
       />
     );
