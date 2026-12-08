@@ -7,187 +7,237 @@ import {
   MAX_EXTERNAL_CARD_MERCHANTS,
   ONLINE_PAYMENT_METHODS,
   ONLINE_PAYMENT_METHOD_LABELS,
+  type OnlinePaymentMethod,
 } from "@pharmaceylon/shared";
-import { ActionButton, FormField, ToggleSwitch } from "@/components/ui";
-import { IconLock } from "@/components/icons";
-import css from "../settings.module.css";
-import { CounterPolicySection, SyncNote } from "../lib/counter-policy";
-import { fetchTenantSettings } from "../lib/tenant-settings";
+import { Alert } from "@/components/alert";
+import { ActionButton } from "@/components/ui";
+import { useAuth } from "@/lib/use-auth";
+import sf from "../settings-form.module.css";
+import { SaveBar, SettingsRow, SettingsSection, SettingsToggle } from "../settings-form";
+import { useCounterPolicy } from "../lib/counter-policy";
+import { savePosSettings } from "../lib/tenant-settings";
+import { useTenantSettings } from "../lib/use-tenant-settings";
+import { DEFAULT_METHODS, METHOD_HINTS, paymentChanges } from "./payments-model";
 
-const DEFAULT_LABELS: Record<string, string> = {
-  cash: "Cash",
-  card: "Card",
-  split: "Split",
-};
+/**
+ * Settings › Payments (UI1 Phase 5, #205). Ways to pay and card merchants are this branch's
+ * (its counter policy); how sales start is the whole pharmacy's. One Save stores whichever of
+ * the two changed.
+ */
+export function PaymentsCard() {
+  const { branchId } = useAuth();
+  const policy = useCounterPolicy(branchId);
+  const tenant = useTenantSettings();
+  const [defaultMethod, setDefaultMethod] = useState<string | null>(null);
+  const [tenantError, setTenantError] = useState<string | null>(null);
+  const [savingDefault, setSavingDefault] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  useEffect(() => setDefaultMethod(tenant.settings?.posDefaultPaymentMethod ?? null), [tenant.settings]);
 
-/** `refreshKey` re-reads the tenant default after the default payment method card saves. */
-export function PaymentsCard({ refreshKey = 0 }: { refreshKey?: number } = {}) {
-  // The default payment method is tenant-wide (the card above); card is this branch's choice.
-  const [tenantDefault, setTenantDefault] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    fetchTenantSettings().then(
-      (settings) => {
-        if (!cancelled) setTenantDefault(settings.posDefaultPaymentMethod);
-      },
-      () => {
-        // Without it the note is left out; the setting itself still saves.
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshKey]);
+  if (!branchId) return <p className={sf.muted}>Choose a branch to manage its payments.</p>;
+  const { view, saved } = policy;
+  if (!view || !saved) {
+    return policy.error ? <Alert variant="error">{policy.error}</Alert> : <p className={sf.muted}>Loading…</p>;
+  }
+
+  const p = view.policy;
+  const canEditBranch = view.canEdit;
+  const disabled = !canEditBranch || policy.saving;
+  const savedDefault = tenant.settings?.posDefaultPaymentMethod ?? null;
+  const changes = paymentChanges(saved.policy, p, savedDefault, defaultMethod);
+  const defaultChanged = defaultMethod !== null && defaultMethod !== savedDefault;
+  const policyChanged = changes.some((c) => c !== "how sales start");
+  const saving = policy.saving || savingDefault;
+
+  function edit(next: Partial<typeof p>) {
+    setJustSaved(false);
+    policy.edit({ ...p, ...next });
+  }
+
+  function toggleMethod(method: OnlinePaymentMethod, on: boolean) {
+    edit({
+      onlinePaymentMethods: on
+        ? [...p.onlinePaymentMethods, method]
+        : p.onlinePaymentMethods.filter((m) => m !== method),
+    });
+  }
+
+  async function handleSave() {
+    setTenantError(null);
+    let ok = true;
+    if (policyChanged) ok = await policy.save();
+    if (ok && defaultChanged && defaultMethod) {
+      setSavingDefault(true);
+      try {
+        tenant.setSettings(await savePosSettings({ posDefaultPaymentMethod: defaultMethod }));
+      } catch (e) {
+        ok = false;
+        setTenantError(e instanceof Error ? e.message : "How sales start could not be saved.");
+      } finally {
+        setSavingDefault(false);
+      }
+    }
+    setJustSaved(ok);
+  }
+
+  const setMerchants = (externalCardMerchants: typeof p.externalCardMerchants) => edit({ externalCardMerchants });
+  const effective = defaultMethod ? effectiveDefaultPaymentMethod(defaultMethod, p.onlinePaymentMethods) : null;
 
   return (
-    <CounterPolicySection
-      title="Payments"
-      saveLabel="Save payments"
-      description={
-        <>
-          <p className={css.cardDesc}>
-            How customers can pay at this branch&apos;s counters. Cash is always accepted, online
-            and offline.
-          </p>
-          <SyncNote />
-        </>
-      }
-    >
-      {({ view, disabled, edit }) => {
-        const { policy } = view;
-        const setMerchants = (externalCardMerchants: typeof policy.externalCardMerchants) =>
-          edit({ ...policy, externalCardMerchants });
-        return (
-          <>
-            <p className={css.subLabel}>Online counters</p>
-            <div className={css.rowItem}>
-              <span>Cash</span>
-              <span className={css.badgeLocked}>
-                <IconLock size={11} /> Always on
-              </span>
-            </div>
-            {ONLINE_PAYMENT_METHODS.map((method) => {
-              const label = `Accept ${ONLINE_PAYMENT_METHOD_LABELS[method].toLowerCase()} online`;
-              return (
-                <div key={method} className={css.rowItem}>
-                  <span>{ONLINE_PAYMENT_METHOD_LABELS[method]}</span>
-                  <ToggleSwitch
-                    label={label}
-                    checked={policy.onlinePaymentMethods.includes(method)}
-                    disabled={disabled}
-                    onChange={(on) =>
-                      edit({
-                        ...policy,
-                        onlinePaymentMethods: on
-                          ? [...policy.onlinePaymentMethods, method]
-                          : policy.onlinePaymentMethods.filter((m) => m !== method),
-                      })
-                    }
-                  />
-                </div>
-              );
-            })}
+    <>
+      {policy.error ? <Alert variant="error">{policy.error}</Alert> : null}
+      {tenantError ? <Alert variant="error">{tenantError}</Alert> : null}
+      {justSaved && changes.length === 0 ? <Alert variant="success">Payments saved.</Alert> : null}
 
-            {tenantDefault ? (
-              <DefaultMethodNote tenantDefault={tenantDefault} methods={policy.onlinePaymentMethods} />
-            ) : null}
+      <SettingsSection
+        title={`Ways to pay at ${view.branchName}`}
+        description="Applies to counters after their next sync."
+      >
+        <SettingsRow label="Cash" hint="Always on, needed for offline selling">
+          <span className={sf.toggleWord}>Always on</span>
+        </SettingsRow>
+        {ONLINE_PAYMENT_METHODS.map((method) => (
+          <SettingsRow key={method} label={ONLINE_PAYMENT_METHOD_LABELS[method]} hint={METHOD_HINTS[method]}>
+            <SettingsToggle
+              checked={p.onlinePaymentMethods.includes(method)}
+              onChange={(on) => toggleMethod(method, on)}
+              label={`Accept ${ONLINE_PAYMENT_METHOD_LABELS[method].toLowerCase()} online`}
+              disabled={disabled}
+            />
+          </SettingsRow>
+        ))}
+      </SettingsSection>
 
-            <p className={css.subLabel}>Offline counter</p>
-            <div className={css.rowItem}>
-              <span>Allow approved external card payments offline</span>
-              <ToggleSwitch
-                label="Allow approved external card payments offline"
-                checked={policy.offlineExternalCardEnabled}
-                disabled={disabled || !policy.offlineEnabled}
-                onChange={(enabled) => edit({ ...policy, offlineExternalCardEnabled: enabled })}
-              />
-            </div>
-            {!policy.offlineEnabled ? (
-              <p className={css.rowHint}>
-                Offline selling is off for this branch. Turn it on in{" "}
-                <Link href="/settings/offline-selling">Offline selling</Link> first.
-              </p>
-            ) : null}
-            <p className={css.rowHint}>
-              A card must be approved independently by its provider. The counter records its
-              original approval reference; it does not authorize cards. Provider and merchant IDs
-              identify where a reference must be unique. Enter identifiers only, never
-              credentials.
-            </p>
-            {policy.externalCardMerchants.map((merchant, index) => (
-              <div key={index} className={css.formGrid}>
-                <FormField
-                  label={`Provider ${index + 1}`}
-                  value={merchant.provider}
-                  maxLength={80}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    setMerchants(
-                      policy.externalCardMerchants.map((row, i) =>
-                        i === index ? { ...row, provider: event.target.value } : row,
-                      ),
-                    )
-                  }
-                />
-                <FormField
-                  label={`Merchant ID ${index + 1}`}
-                  value={merchant.merchantId}
-                  maxLength={120}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    setMerchants(
-                      policy.externalCardMerchants.map((row, i) =>
-                        i === index ? { ...row, merchantId: event.target.value } : row,
-                      ),
-                    )
-                  }
-                />
-                {view.canEdit ? (
-                  <ActionButton
-                    disabled={disabled}
-                    onClick={() =>
-                      setMerchants(policy.externalCardMerchants.filter((_, i) => i !== index))
-                    }
-                  >
-                    Remove merchant {index + 1}
-                  </ActionButton>
-                ) : null}
-              </div>
+      <SettingsSection title="How sales start" description="For every branch of the pharmacy.">
+        <SettingsRow
+          label="Default payment method"
+          htmlFor="payments-default"
+          hint={
+            effective && defaultMethod && effective !== defaultMethod
+              ? `${view.branchName} doesn't take card, so its counters start on cash instead.`
+              : "A branch that doesn't take card starts on cash instead, including for split."
+          }
+        >
+          <select
+            id="payments-default"
+            className={sf.input}
+            style={{ width: 160 }}
+            value={defaultMethod ?? ""}
+            onChange={(e) => {
+              setJustSaved(false);
+              setDefaultMethod(e.target.value);
+            }}
+            disabled={!tenant.canEdit || defaultMethod === null}
+          >
+            {DEFAULT_METHODS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
             ))}
-            {view.canEdit ? (
+          </select>
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Card merchants"
+        description="The counter records each card's approval reference; it does not take cards itself. Enter identifiers only, never passwords."
+        action={
+          canEditBranch ? (
+            <ActionButton
+              variant="secondary"
+              disabled={disabled || p.externalCardMerchants.length >= MAX_EXTERNAL_CARD_MERCHANTS}
+              onClick={() => setMerchants([...p.externalCardMerchants, { provider: "", merchantId: "" }])}
+            >
+              Add card merchant
+            </ActionButton>
+          ) : null
+        }
+      >
+        {p.externalCardMerchants.length === 0 ? (
+          <SettingsRow label="No card merchants yet" hint="Add the bank and merchant ID printed on each card terminal.">
+            {null}
+          </SettingsRow>
+        ) : null}
+        {p.externalCardMerchants.map((merchant, index) => (
+          <SettingsRow key={index} label={`Terminal ${index + 1}`}>
+            <input
+              aria-label={`Provider ${index + 1}`}
+              placeholder="Bank"
+              className={sf.input}
+              style={{ width: 180 }}
+              value={merchant.provider}
+              maxLength={80}
+              disabled={disabled}
+              onChange={(e) =>
+                setMerchants(p.externalCardMerchants.map((row, i) => (i === index ? { ...row, provider: e.target.value } : row)))
+              }
+            />
+            <input
+              aria-label={`Merchant ID ${index + 1}`}
+              placeholder="Merchant ID"
+              className={sf.input}
+              style={{ width: 180 }}
+              value={merchant.merchantId}
+              maxLength={120}
+              disabled={disabled}
+              onChange={(e) =>
+                setMerchants(
+                  p.externalCardMerchants.map((row, i) => (i === index ? { ...row, merchantId: e.target.value } : row)),
+                )
+              }
+            />
+            {canEditBranch ? (
               <ActionButton
-                disabled={
-                  disabled || policy.externalCardMerchants.length >= MAX_EXTERNAL_CARD_MERCHANTS
-                }
-                onClick={() =>
-                  setMerchants([...policy.externalCardMerchants, { provider: "", merchantId: "" }])
-                }
+                variant="secondary"
+                disabled={disabled}
+                onClick={() => setMerchants(p.externalCardMerchants.filter((_, i) => i !== index))}
               >
-                Add card merchant
+                Remove
               </ActionButton>
             ) : null}
-          </>
-        );
-      }}
-    </CounterPolicySection>
-  );
-}
+          </SettingsRow>
+        ))}
+      </SettingsSection>
 
-function DefaultMethodNote({
-  tenantDefault,
-  methods,
-}: {
-  tenantDefault: string;
-  methods: Parameters<typeof effectiveDefaultPaymentMethod>[1];
-}) {
-  const effective = effectiveDefaultPaymentMethod(tenantDefault, methods);
-  const chosen = DEFAULT_LABELS[tenantDefault] ?? tenantDefault;
-  return (
-    <p className={css.rowHint}>
-      Sales start on the default payment method above: {chosen}.
-      {effective !== tenantDefault
-        ? ` This branch doesn't take card, so its counters start on cash instead.`
-        : null}
-    </p>
+      <SettingsSection title="When a counter is offline">
+        <SettingsRow label="Cash" hint="Always allowed">
+          <span className={sf.toggleWord}>Always on</span>
+        </SettingsRow>
+        <SettingsRow
+          label="Card through a terminal"
+          hint="The terminal must work without the internet; the counter keeps the approval reference, checked against the merchants above"
+          warning={
+            !p.offlineEnabled ? (
+              <>
+                Offline selling is off for this branch. Turn it on in{" "}
+                <Link href="/settings/offline-selling">Offline selling</Link> first.
+              </>
+            ) : undefined
+          }
+        >
+          <SettingsToggle
+            checked={p.offlineExternalCardEnabled}
+            onChange={(on) => edit({ offlineExternalCardEnabled: on })}
+            label="Allow approved external card payments offline"
+            disabled={disabled || !p.offlineEnabled}
+          />
+        </SettingsRow>
+        <SettingsRow label="Mobile wallet and customer credit" hint="Never offline">
+          <span className={sf.toggleWord}>Off</span>
+        </SettingsRow>
+      </SettingsSection>
+
+      {canEditBranch || tenant.canEdit ? (
+        <SaveBar
+          changes={changes}
+          saving={saving}
+          onSave={handleSave}
+          onDiscard={() => {
+            policy.discard();
+            setDefaultMethod(savedDefault);
+          }}
+        />
+      ) : null}
+    </>
   );
 }

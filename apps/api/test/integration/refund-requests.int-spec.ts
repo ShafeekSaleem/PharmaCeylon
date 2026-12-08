@@ -97,7 +97,7 @@ const tx = <T>(run: (c: Prisma.TransactionClient) => Promise<T>) => prisma.$tran
 async function counterFor(who: string) {
   const owner = user(fx.ownerId);
   const device = terminalDevice();
-  const counter = await tx(c => trust.createCounter(c, owner, branch(), `Counter ${randomUUID().slice(0, 6)}`));
+  const counter = await tx(c => trust.createCounter(c, owner, branch(), `Counter ${randomUUID()}`));
   const enrollment = await tx(c => trust.beginEnrollment(c, owner, branch(), {
     registerId: counter.id, label: "Desk", keyId: randomUUID(), publicKeyHex: device.publicKeyHex,
   }));

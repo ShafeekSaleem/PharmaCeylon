@@ -90,7 +90,7 @@ const proof = (device: Device, a: LocalAttendanceAttestation, actor: RequestUser
 
 async function enroll() {
   const device = terminalDevice();
-  const counter = await tx((c) => trust.createCounter(c, owner, fx.mainBranchId, `Counter ${randomUUID().slice(0, 4)}`));
+  const counter = await tx((c) => trust.createCounter(c, owner, fx.mainBranchId, `Counter ${randomUUID()}`));
   const challenge = await tx((c) => trust.beginEnrollment(c, owner, fx.mainBranchId, {
     registerId: counter.id, keyId: randomUUID(), publicKeyHex: device.publicKeyHex, label: "PC",
   }));

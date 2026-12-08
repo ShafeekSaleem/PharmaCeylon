@@ -153,7 +153,7 @@ async function enrollOtherBranch(c: Counter): Promise<TerminalIdentity> {
     ],
     skipDuplicates: true,
   });
-  const register = await tx15((t) => trust.createCounter(t, c.owner, branchId, `Other ${randomUUID().slice(0, 4)}`));
+  const register = await tx15((t) => trust.createCounter(t, c.owner, branchId, `Other ${randomUUID()}`));
   const challenge = await tx15((t) =>
     trust.beginEnrollment(t, c.owner, branchId, {
       registerId: register.id,
