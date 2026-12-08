@@ -318,8 +318,8 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   // ── Stock & buying ──
   {
     href: "/settings/catalog",
-    label: "Catalog",
-    description: "Product display and VAT",
+    label: "Catalogue",
+    description: "VAT, margin target and product grouping",
     group: "stock",
     icon: (s) => <IconPackage size={s} />,
     // Profitability Target folded into Catalog; the old route redirects here.

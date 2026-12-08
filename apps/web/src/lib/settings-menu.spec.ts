@@ -54,7 +54,7 @@ describe("settings menu (UI1 #205)", () => {
     ]);
     expect(searchSettings(ALL, "refund limit")[0]?.field).toBe("refund limit");
     expect(searchSettings(ALL, "branches")[0]?.item.label).toBe("Branches & hours");
-    expect(searchSettings(ALL, "VAT").map((m) => m.item.label)).toContain("Catalog");
+    expect(searchSettings(ALL, "VAT").map((m) => m.item.label)).toContain("Catalogue");
     expect(searchSettings(ALL, "accent colour")[0]?.item.label).toBe("Appearance");
     expect(searchSettings(ALL, "accent color")[0]?.item.label).toBe("Appearance");
   });
@@ -75,7 +75,7 @@ describe("settings menu (UI1 #205)", () => {
     expect(settingsItemFor("/settings/branches/hours")?.label).toBe("Branches & hours");
     expect(settingsItemFor("/settings")).toBeUndefined();
     // Profitability folded into Catalog and redirects there.
-    expect(settingsItemFor("/settings/profitability")?.label).toBe("Catalog");
+    expect(settingsItemFor("/settings/profitability")?.label).toBe("Catalogue");
     expect(settingsItemFor("/settings/alerts-recipients")?.label).toBe("Counter alerts");
     expect(settingsItemFor("/settings/insights-reports")?.label).toBe("Insights & Reports");
   });
