@@ -6,14 +6,14 @@ import {
   fetchHolidaySuggestions,
   revokeHoursExtension,
 } from "../hours-api";
-import BranchHoursPage from "./page";
+import { BranchHoursPanel } from "./branch-hours-panel";
 
-let roles: Array<{ branchId: string; role: string }> = [];
-let keys: string[] = [];
-jest.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("branch=branch-1") }));
-jest.mock("@/lib/page-chrome-context", () => ({ usePageChrome: () => ({ setLastSegmentLabel: jest.fn() }) }));
-jest.mock("@/lib/permissions", () => ({ usePermissions: () => ({ permissionKeys: keys }) }));
-jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ user: { branchRoles: roles } }) }));
+// The page decides who may edit (owner: any branch; manager: their own); the panel takes the answer.
+let canEdit = true;
+let isOwner = false;
+function BranchHoursPage() {
+  return <BranchHoursPanel branchId="branch-1" canEdit={canEdit} isOwner={isOwner} />;
+}
 jest.mock("../hours-api", () => ({
   fetchBranchHours: jest.fn(),
   fetchHolidaySuggestions: jest.fn(),
@@ -51,8 +51,8 @@ const loaded: BranchHoursView = {
 };
 
 beforeEach(() => {
-  roles = [{ branchId: "branch-1", role: "manager" }];
-  keys = ["tenant.branches_view", "tenant.branches_manage"];
+  canEdit = true;
+  isOwner = false;
   (fetchBranchHours as jest.Mock).mockResolvedValue(loaded);
   (fetchHolidaySuggestions as jest.Mock).mockResolvedValue({ years: [{ year: 2026, source: null }], holidays: [] });
   (approveHoursExtension as jest.Mock).mockResolvedValue(loaded);
@@ -61,7 +61,7 @@ beforeEach(() => {
 
 it("lets the branch's manager edit routine hours, with mandatory limits left to the owner", async () => {
   render(<BranchHoursPage />);
-  expect(await screen.findByRole("heading", { name: "Opening hours — Colombo 03" })).toBeInTheDocument();
+  expect(await screen.findByRole("combobox", { name: "Monday" })).toBeInTheDocument();
   expect(fetchBranchHours).toHaveBeenCalledWith("branch-1");
   expect(screen.getByRole("combobox", { name: "Monday" })).toBeEnabled();
   expect(screen.getByRole("radio", { name: /No mandatory limit/ })).toBeDisabled();
@@ -69,13 +69,13 @@ it("lets the branch's manager edit routine hours, with mandatory limits left to 
 });
 
 it("lets the owner change mandatory limits on any branch", async () => {
-  roles = [{ branchId: "elsewhere", role: "owner" }];
+  isOwner = true;
   render(<BranchHoursPage />);
   expect(await screen.findByRole("radio", { name: /No mandatory limit/ })).toBeEnabled();
 });
 
 it("is read-only for a manager of another branch", async () => {
-  roles = [{ branchId: "elsewhere", role: "manager" }];
+  canEdit = false;
   render(<BranchHoursPage />);
   expect(await screen.findByRole("combobox", { name: "Monday" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Save hours" })).not.toBeInTheDocument();

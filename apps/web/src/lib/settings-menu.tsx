@@ -176,7 +176,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   },
   {
     href: "/settings/branches",
-    label: "Branches",
+    label: "Branches & hours",
     description: "Branch details, licences and opening hours",
     group: "pharmacy",
     icon: (s) => <IconMapPin size={s} />,

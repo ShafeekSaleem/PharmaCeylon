@@ -96,7 +96,7 @@ export default function TenantProfilePage() {
     <div className={css.page}>
       <PageHeader
         title="Pharmacy profile"
-        description="Everyone. Shown on receipts, invoices and purchase orders, and on the counter sign-in screen."
+        description="Shown on receipts, invoices and purchase orders, and on the counter sign-in screen."
       />
       <div className={css.panel}>
         {error ? <Alert variant="error">{error}</Alert> : null}
