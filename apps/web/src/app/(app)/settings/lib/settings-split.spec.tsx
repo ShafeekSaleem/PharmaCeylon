@@ -24,6 +24,7 @@ jest.mock("./tenant-settings", () => ({
 }));
 // The counter policy section reads the branch; these cards don't use it.
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId: "b-1" }) }));
+jest.mock("../tenant-profile/api", () => ({ fetchTenantProfile: jest.fn().mockRejectedValue(new Error("no")) }));
 
 const settings = {
   posQuickAddEnabled: true,
@@ -82,7 +83,7 @@ describe("Counters › How every counter sells", () => {
 describe("Receipts › Printed receipt", () => {
   it("saves the receipt fields and leaves auto-print alone when it didn't change", async () => {
     render(<ReceiptCard />);
-    fireEvent.change(await screen.findByLabelText("Footer text"), {
+    fireEvent.change(await screen.findByLabelText("Bottom line"), {
       target: { value: "Get well soon" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -99,9 +100,7 @@ describe("Receipts › Printed receipt", () => {
   it("sends auto-print on its own when it changed", async () => {
     render(<ReceiptCard />);
     fireEvent.click(
-      await screen.findByRole("switch", {
-        name: "Print the receipt after every sale",
-      }),
+      await screen.findByRole("switch", { name: "Print after every sale" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(savePosSettings).toHaveBeenCalledTimes(1));
