@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { IconInfo } from "@/components/icons";
 import { useReportsFilters } from "../lib/use-reports-filters";
 import { categoryDef, reportDef } from "../lib/nav-config";
-import { CategoryNav } from "./category-nav";
+import { ReportsSidebar } from "./reports-sidebar";
 import { FilterBar } from "./filter-bar";
 import { ReportSelect } from "./report-select";
 import { ComingSoonPanel } from "./coming-soon-panel";
@@ -304,12 +304,15 @@ export function ReportsWorkspace() {
   }
 
   return (
-    <div className={css.page}>
-      <p style={{ margin: "0 0 0.6rem", fontSize: "0.83rem", color: "var(--pc-muted-fg)" }}>
-        Performance, profitability, and stock risk insights for smarter decisions.
-      </p>
-
-      <CategoryNav category={category} report={report} onNavigate={navigate} branchCount={branchCount} />
+    <div className={css.layout}>
+      <ReportsSidebar category={category} report={report} onNavigate={navigate} branchCount={branchCount} />
+      <div className={css.page}>
+      <div className={css.reportHead}>
+        <h2>{activeReport?.label ?? activeCategory.label}</h2>
+        <p>
+          Every report follows the branch and scope below; choose All branches to compare branches.
+        </p>
+      </div>
 
       <FilterBar
         branches={branches}
@@ -534,6 +537,7 @@ export function ReportsWorkspace() {
       ) : (
         <ComingSoonPanel label={activeReport?.label ?? "This report"} />
       )}
+      </div>
     </div>
   );
 }

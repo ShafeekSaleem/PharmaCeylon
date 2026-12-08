@@ -245,7 +245,7 @@ export function ProductSalesSection({ scope, isOwner, days, onNavigate, onExport
             key: "view-margin",
             icon: <IconEye size={16} />,
             tone: "muted" as const,
-            title: "View Margin in Product Profitability",
+            title: "View margin by product",
             description: "This page is demand only — see cost, gross profit and margin % per product.",
             count: 1,
             countLabel: "report",
