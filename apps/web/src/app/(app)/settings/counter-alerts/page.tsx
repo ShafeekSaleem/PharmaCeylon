@@ -8,12 +8,14 @@ import {
   type CounterAlertRule,
 } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import { ActionButton, PageHeader, ToggleSwitch } from "@/components/ui";
-import { IconBell } from "@/components/icons";
+import { PageHeader } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { usePermissions } from "@/lib/permissions";
 import css from "../settings.module.css";
+import sf from "../settings-form.module.css";
+import { SaveBar, SettingsNotice, SettingsRow, SettingsSection, SettingsToggle } from "../settings-form";
 import { fetchApprovalRoles, type ApprovalRoleOption } from "../lib/tenant-settings";
+import { ALERT_GROUPS, alertChanges, tellsLine } from "./alert-groups";
 
 const ENDPOINT = "/tenant/settings/counter-alerts";
 /** Shown if the role list can't be loaded, so the recipients still read sensibly. */
@@ -25,24 +27,31 @@ const BUILT_IN_ROLES: ApprovalRoleOption[] = [
   { key: "cashier", name: "Cashier", isSystem: true },
 ];
 
+/**
+ * Settings › Counter alerts (UI1 Phase 5, #205): when something at a counter needs a person, which
+ * roles hear about it. Recipients & channels folded in here; each person still chooses what they
+ * receive in Notifications.
+ */
 export default function CounterAlertsSettingsPage() {
   const { permissionKeys } = usePermissions();
   const canEdit = permissionKeys.includes("tenant.management");
   const [view, setView] = useState<CounterAlertPolicyView | null>(null);
+  const [saved, setSaved] = useState<CounterAlertPolicyView | null>(null);
   const [roles, setRoles] = useState<ApprovalRoleOption[]>(BUILT_IN_ROLES);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     apiJson<CounterAlertPolicyView>(ENDPOINT).then(
       (result) => {
-        if (!cancelled) setView(result);
+        if (cancelled) return;
+        setView(result);
+        setSaved(result);
       },
       (err) => {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : "Couldn't load counter alerts.");
+        if (!cancelled) setError(err instanceof Error ? err.message : "Couldn't load counter alerts.");
       },
     );
     fetchApprovalRoles().then(
@@ -59,16 +68,17 @@ export default function CounterAlertsSettingsPage() {
   }, []);
 
   function editRule(next: CounterAlertRule) {
-    setView((current) =>
-      current && {
-        ...current,
-        policy: {
-          ...current.policy,
-          rules: current.policy.rules.map((rule) => (rule.type === next.type ? next : rule)),
+    setJustSaved(false);
+    setView(
+      (current) =>
+        current && {
+          ...current,
+          policy: {
+            ...current.policy,
+            rules: current.policy.rules.map((rule) => (rule.type === next.type ? next : rule)),
+          },
         },
-      },
     );
-    setSaved(false);
   }
 
   async function save() {
@@ -80,16 +90,15 @@ export default function CounterAlertsSettingsPage() {
     }
     setSaving(true);
     setError(null);
-    setSaved(false);
     try {
-      setView(
-        await apiJson<CounterAlertPolicyView>(ENDPOINT, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ expectedVersion: view.version, policy: parsed.value }),
-        }),
-      );
-      setSaved(true);
+      const result = await apiJson<CounterAlertPolicyView>(ENDPOINT, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedVersion: view.version, policy: parsed.value }),
+      });
+      setView(result);
+      setSaved(result);
+      setJustSaved(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save counter alerts.");
     } finally {
@@ -105,88 +114,105 @@ export default function CounterAlertsSettingsPage() {
       .map((key) => ({ key, name: key, isSystem: false })),
   ];
   const disabled = !canEdit || saving;
+  const changes =
+    view && saved ? alertChanges(saved.policy.rules, view.policy.rules, (t) => COUNTER_ALERT_LABELS[t].label) : [];
+  const unreachable = view?.unreachableTypes ?? [];
 
   return (
-    <div>
+    <div className={css.page}>
       <PageHeader
         title="Counter alerts"
-        description="Which counter problems raise an alert, and which roles receive it. Every branch uses the same rules."
+        description="When something at a counter needs a person, who hears about it. Each person still chooses what they receive in Notifications."
       />
-      {error ? <Alert variant="error">{error}</Alert> : null}
-      {view && view.unreachableTypes.length > 0 ? (
-        <Alert variant="warning">
-          {view.unreachableTypes.map((type) => COUNTER_ALERT_LABELS[type].label).join(", ")}{" "}
-          lost {view.unreachableTypes.length === 1 ? "its" : "their"} only recipient role when it
-          was deleted, so nobody receives {view.unreachableTypes.length === 1 ? "it" : "them"}.
-          Choose who gets {view.unreachableTypes.length === 1 ? "it" : "them"}, or switch{" "}
-          {view.unreachableTypes.length === 1 ? "it" : "them"} off, and save.
-        </Alert>
-      ) : null}
-      {view ? (
-        <section className={css.card} aria-label="Counter alerts">
-          <h2 className={css.cardTitle}>
-            <IconBell size={16} /> Alert types and recipients
-          </h2>
-          <p className={css.cardDesc}>
-            Staff receive an alert only at branches where they hold that role. Alerts appear in the
-            notification bell. Ones about a counter&apos;s state (offline, sync, permission, stock
-            update, stock cases, incident notes) clear themselves once the problem is fixed.
-          </p>
-          {view.policy.rules.map((rule) => {
-            const { label, hint } = COUNTER_ALERT_LABELS[rule.type];
-            return (
-              <div key={rule.type} className={css.rowItem}>
-                <div style={{ flex: 1 }}>
-                  <div className={css.rowLabel}>{label}</div>
-                  <div className={css.rowHint}>{hint}</div>
-                  {rule.enabled ? (
-                    <div className={css.chipRow} role="group" aria-label={`${label} recipients`}>
-                      {shown(rule).map((role) => {
-                        const on = rule.recipientRoleKeys.includes(role.key);
-                        return (
-                          <button
-                            key={role.key}
-                            type="button"
-                            aria-pressed={on}
-                            className={`${css.chip}${on ? ` ${css.chipOn}` : ""}`}
-                            disabled={disabled}
-                            onClick={() =>
-                              editRule({
-                                ...rule,
-                                recipientRoleKeys: on
-                                  ? rule.recipientRoleKeys.filter((key) => key !== role.key)
-                                  : [...rule.recipientRoleKeys, role.key],
-                              })
-                            }
-                          >
-                            {role.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-                <ToggleSwitch
-                  label={`Send ${label.toLowerCase()} alerts`}
-                  checked={rule.enabled}
-                  disabled={disabled}
-                  onChange={(enabled) => editRule({ ...rule, enabled })}
-                />
-              </div>
-            );
-          })}
-          {canEdit ? (
-            <div className={css.saveRow}>
-              {saved ? <span role="status">Saved.</span> : null}
-              <ActionButton onClick={save} disabled={saving}>
-                {saving ? "Saving…" : "Save counter alerts"}
-              </ActionButton>
-            </div>
-          ) : null}
-        </section>
-      ) : !error ? (
-        <p className={css.rowHint}>Loading…</p>
-      ) : null}
+      <div className={css.panel}>
+        {error ? <Alert variant="error">{error}</Alert> : null}
+        {justSaved && changes.length === 0 ? <Alert variant="success">Counter alerts saved.</Alert> : null}
+        {unreachable.length > 0 ? (
+          <Alert variant="warning">
+            {unreachable.map((type) => COUNTER_ALERT_LABELS[type].label).join(", ")} lost{" "}
+            {unreachable.length === 1 ? "its" : "their"} only recipient role when it was deleted, so nobody receives{" "}
+            {unreachable.length === 1 ? "it" : "them"}. Choose who gets {unreachable.length === 1 ? "it" : "them"}, or
+            switch {unreachable.length === 1 ? "it" : "them"} off, and save.
+          </Alert>
+        ) : null}
+        {!canEdit ? <SettingsNotice>Only owners and managers can change counter alerts.</SettingsNotice> : null}
+
+        {view ? (
+          <>
+            {ALERT_GROUPS.map((group) => (
+              <SettingsSection key={group.title} title={group.title}>
+                {group.types.map((type) => {
+                  const rule = view.policy.rules.find((r) => r.type === type);
+                  if (!rule) return null;
+                  const { label, hint } = COUNTER_ALERT_LABELS[type];
+                  return (
+                    <SettingsRow
+                      key={type}
+                      label={label}
+                      hint={
+                        <>
+                          {hint} · {tellsLine(rule, roles).replace(/^Tells/, "tells")}
+                          {rule.enabled ? (
+                            <span className={css.chipRow} style={{ marginTop: "0.4rem" }} role="group" aria-label={`${label} recipients`}>
+                              {shown(rule).map((role) => {
+                                const on = rule.recipientRoleKeys.includes(role.key);
+                                return (
+                                  <button
+                                    key={role.key}
+                                    type="button"
+                                    aria-pressed={on}
+                                    className={`${css.chip}${on ? ` ${css.chipOn}` : ""}`}
+                                    disabled={disabled}
+                                    onClick={() =>
+                                      editRule({
+                                        ...rule,
+                                        recipientRoleKeys: on
+                                          ? rule.recipientRoleKeys.filter((key) => key !== role.key)
+                                          : [...rule.recipientRoleKeys, role.key],
+                                      })
+                                    }
+                                  >
+                                    {role.name}
+                                  </button>
+                                );
+                              })}
+                            </span>
+                          ) : null}
+                        </>
+                      }
+                    >
+                      <SettingsToggle
+                        checked={rule.enabled}
+                        onChange={(enabled) => editRule({ ...rule, enabled })}
+                        label={`Send ${label.toLowerCase()} alerts`}
+                        disabled={disabled}
+                      />
+                    </SettingsRow>
+                  );
+                })}
+              </SettingsSection>
+            ))}
+
+            <SettingsSection
+              title="How alerts arrive"
+              description="Staff receive an alert only at branches where they hold that role. Ones about a counter's state clear themselves once the problem is fixed."
+            >
+              <SettingsRow label="Notification bell" hint="In the app, for everyone the alert tells">
+                <span className={sf.toggleWord}>Always on</span>
+              </SettingsRow>
+              <SettingsRow label="Email digest" hint="Not sent yet: there is no daily email in this version">
+                <span className={sf.toggleWord}>Not available</span>
+              </SettingsRow>
+            </SettingsSection>
+
+            {canEdit ? (
+              <SaveBar changes={changes} saving={saving} onSave={() => void save()} onDiscard={() => setView(saved)} />
+            ) : null}
+          </>
+        ) : !error ? (
+          <p className={sf.muted}>Loading…</p>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -408,7 +408,7 @@ describe("#205 settings menu replaces the main sidebar", () => {
       "aria-current",
       "page",
     );
-    expect(within(menu).getByRole("link", { name: "Recipients & Channels" })).toBeInTheDocument();
+    expect(within(menu).getByRole("link", { name: "Counter alerts" })).toBeInTheDocument();
   });
 
   it("shows only your own pages without tenant management", async () => {

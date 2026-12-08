@@ -277,7 +277,6 @@ Object.assign(PAGE_TITLES, {
   "/settings/catalog/categories": "Categories",
   "/settings/catalog/tags": "Tags",
   "/settings/profitability": "Profitability",
-  "/settings/alerts-recipients": "Recipients & Channels",
   "/settings/insights-reports": "Insights & Reports",
 } satisfies Record<string, string>);
 // Settings pages take their display names from the settings menu, so the breadcrumb, the page
