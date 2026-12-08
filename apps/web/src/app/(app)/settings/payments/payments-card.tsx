@@ -34,7 +34,49 @@ export function PaymentsCard() {
   const [justSaved, setJustSaved] = useState(false);
   useEffect(() => setDefaultMethod(tenant.settings?.posDefaultPaymentMethod ?? null), [tenant.settings]);
 
-  if (!branchId) return <p className={sf.muted}>Choose a branch to manage its payments.</p>;
+  async function saveDefault(): Promise<boolean> {
+    if (!defaultMethod) return true;
+    setTenantError(null);
+    setSavingDefault(true);
+    try {
+      tenant.setSettings(await savePosSettings({ posDefaultPaymentMethod: defaultMethod }));
+      return true;
+    } catch (e) {
+      setTenantError(e instanceof Error ? e.message : "How sales start could not be saved.");
+      return false;
+    } finally {
+      setSavingDefault(false);
+    }
+  }
+
+  if (!branchId) {
+    // With no branch chosen, the pharmacy-wide default is still editable on its own.
+    const savedDefault = tenant.settings?.posDefaultPaymentMethod ?? null;
+    const changed = defaultMethod !== null && defaultMethod !== savedDefault;
+    return (
+      <>
+        {tenantError ? <Alert variant="error">{tenantError}</Alert> : null}
+        {justSaved && !changed ? <Alert variant="success">Payments saved.</Alert> : null}
+        <p className={sf.muted}>Choose a branch to manage its ways to pay and card merchants.</p>
+        <HowSalesStart
+          value={defaultMethod}
+          onChange={(m) => {
+            setJustSaved(false);
+            setDefaultMethod(m);
+          }}
+          disabled={!tenant.canEdit}
+        />
+        {tenant.canEdit ? (
+          <SaveBar
+            changes={changed ? ["how sales start"] : []}
+            saving={savingDefault}
+            onSave={async () => setJustSaved(await saveDefault())}
+            onDiscard={() => setDefaultMethod(savedDefault)}
+          />
+        ) : null}
+      </>
+    );
+  }
   const { view, saved } = policy;
   if (!view || !saved) {
     return policy.error ? <Alert variant="error">{policy.error}</Alert> : <p className={sf.muted}>Loading…</p>;
@@ -66,17 +108,7 @@ export function PaymentsCard() {
     setTenantError(null);
     let ok = true;
     if (policyChanged) ok = await policy.save();
-    if (ok && defaultChanged && defaultMethod) {
-      setSavingDefault(true);
-      try {
-        tenant.setSettings(await savePosSettings({ posDefaultPaymentMethod: defaultMethod }));
-      } catch (e) {
-        ok = false;
-        setTenantError(e instanceof Error ? e.message : "How sales start could not be saved.");
-      } finally {
-        setSavingDefault(false);
-      }
-    }
+    if (ok && defaultChanged) ok = await saveDefault();
     setJustSaved(ok);
   }
 
@@ -108,35 +140,19 @@ export function PaymentsCard() {
         ))}
       </SettingsSection>
 
-      <SettingsSection title="How sales start" description="For every branch of the pharmacy.">
-        <SettingsRow
-          label="Default payment method"
-          htmlFor="payments-default"
-          hint={
-            effective && defaultMethod && effective !== defaultMethod
-              ? `${view.branchName} doesn't take card, so its counters start on cash instead.`
-              : "A branch that doesn't take card starts on cash instead, including for split."
-          }
-        >
-          <select
-            id="payments-default"
-            className={sf.input}
-            style={{ width: 160 }}
-            value={defaultMethod ?? ""}
-            onChange={(e) => {
-              setJustSaved(false);
-              setDefaultMethod(e.target.value);
-            }}
-            disabled={!tenant.canEdit || defaultMethod === null}
-          >
-            {DEFAULT_METHODS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </SettingsRow>
-      </SettingsSection>
+      <HowSalesStart
+        value={defaultMethod}
+        onChange={(m) => {
+          setJustSaved(false);
+          setDefaultMethod(m);
+        }}
+        disabled={!tenant.canEdit}
+        hint={
+          effective && defaultMethod && effective !== defaultMethod
+            ? `${view.branchName} doesn't take card, so its counters start on cash instead.`
+            : undefined
+        }
+      />
 
       <SettingsSection
         title="Card merchants"
@@ -239,5 +255,38 @@ export function PaymentsCard() {
         />
       ) : null}
     </>
+  );
+}
+
+function HowSalesStart({
+  value,
+  onChange,
+  disabled,
+  hint = "A branch that doesn't take card starts on cash instead, including for split.",
+}: {
+  value: string | null;
+  onChange: (method: string) => void;
+  disabled: boolean;
+  hint?: string;
+}) {
+  return (
+    <SettingsSection title="How sales start" description="For every branch of the pharmacy.">
+      <SettingsRow label="Default payment method" htmlFor="payments-default" hint={hint}>
+        <select
+          id="payments-default"
+          className={sf.input}
+          style={{ width: 160 }}
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          disabled={disabled || value === null}
+        >
+          {DEFAULT_METHODS.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </SettingsRow>
+    </SettingsSection>
   );
 }
