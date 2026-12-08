@@ -45,14 +45,18 @@ import css from "./users.module.css";
 const PAGE_SIZE = 10;
 
 const isRole = (role: string) => (u: AdminUser) => u.isActive && u.userBranchRoles.some((r) => r.role === role);
+const isOwnerOrManager = (u: AdminUser) => u.userBranchRoles.some((r) => r.role === "owner" || r.role === "manager");
 
-/** Chips from the UI1 Phase 5 board; each one replaces the role, status and owners filters. */
+/**
+ * Chips from the UI1 Phase 5 board; each one replaces the role, status and owners filters.
+ * The role chips count and list active staff only (deactivated people sit under Deactivated).
+ */
 const STAFF_CHIPS: { id: StaffChip; label: string; match: (u: AdminUser) => boolean }[] = [
   { id: "all", label: "All", match: () => true },
   {
     id: "owners-managers",
     label: "Owners and managers",
-    match: (u) => u.userBranchRoles.some((r) => r.role === "owner" || r.role === "manager"),
+    match: (u) => u.isActive && isOwnerOrManager(u),
   },
   { id: "pharmacist", label: "Pharmacists", match: isRole("pharmacist") },
   { id: "cashier", label: "Cashiers", match: isRole("cashier") },
@@ -118,7 +122,6 @@ function UsersContent() {
   );
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [ownersManagersOnly, setOwnersManagersOnly] = useState(false);
-  const [multiBranchOnly, setMultiBranchOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [addOpen, setAddOpen] = useState(false);
   const [manageStaffId, setManageStaffId] = useState<string | null>(null);
@@ -152,7 +155,7 @@ function UsersContent() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, roleFilter, branchFilter, statusFilter, ownersManagersOnly, multiBranchOnly]);
+  }, [debouncedSearch, roleFilter, branchFilter, statusFilter, ownersManagersOnly]);
 
   const branchOptions = useMemo(
     () => [
@@ -180,9 +183,6 @@ function UsersContent() {
       if (ownersManagersOnly && !u.userBranchRoles.some((r) => r.role === "owner" || r.role === "manager")) {
         return false;
       }
-      if (multiBranchOnly && new Set(u.userBranchRoles.map((r) => r.branchId)).size <= 1) {
-        return false;
-      }
       return true;
     });
   }, [
@@ -192,7 +192,6 @@ function UsersContent() {
     branchFilter,
     statusFilter,
     ownersManagersOnly,
-    multiBranchOnly,
   ]);
 
   const hasActiveFilters =
@@ -200,8 +199,7 @@ function UsersContent() {
     roleFilter !== "all" ||
     branchFilter !== "all" ||
     statusFilter !== "all" ||
-    ownersManagersOnly ||
-    multiBranchOnly;
+    ownersManagersOnly;
 
   const activeFilterPills: FilterPill[] = [
     ...(roleFilter !== "all"
@@ -224,7 +222,6 @@ function UsersContent() {
         ]
       : []),
     ...(ownersManagersOnly ? [{ key: "ownersManagers", label: "Owners & managers only" }] : []),
-    ...(multiBranchOnly ? [{ key: "multiBranch", label: "Multi-branch only" }] : []),
   ];
 
   function clearFilters() {
@@ -234,7 +231,6 @@ function UsersContent() {
     setBranchFilter("all");
     setStatusFilter("all");
     setOwnersManagersOnly(false);
-    setMultiBranchOnly(false);
   }
 
   const paged = useMemo(() => {
@@ -244,9 +240,7 @@ function UsersContent() {
 
   const summary = useMemo(() => {
     const active = users.filter((u) => u.isActive);
-    const ownersManagers = active.filter((u) =>
-      u.userBranchRoles.some((r) => r.role === "owner" || r.role === "manager"),
-    ).length;
+    const ownersManagers = active.filter(isOwnerOrManager).length;
     return { active: active.length, ownersManagers };
   }, [users]);
 
@@ -258,18 +252,17 @@ function UsersContent() {
 
   const activeChip: StaffChip | null = (() => {
     const roleChip = roleFilter === "pharmacist" || roleFilter === "cashier" || roleFilter === "inventory_clerk";
-    if (multiBranchOnly) return null;
     if (statusFilter === "inactive") return roleFilter === "all" && !ownersManagersOnly ? "inactive" : null;
-    if (statusFilter !== "all") return null;
-    if (ownersManagersOnly) return roleFilter === "all" ? "owners-managers" : null;
-    if (roleChip) return roleFilter as StaffChip;
-    return roleFilter === "all" ? "all" : null;
+    if (statusFilter === "active") {
+      if (ownersManagersOnly) return roleFilter === "all" ? "owners-managers" : null;
+      return roleChip ? (roleFilter as StaffChip) : null;
+    }
+    return roleFilter === "all" && !ownersManagersOnly ? "all" : null;
   })();
 
   function applyChip(chip: StaffChip) {
-    setMultiBranchOnly(false);
     setOwnersManagersOnly(chip === "owners-managers");
-    setStatusFilter(chip === "inactive" ? "inactive" : "all");
+    setStatusFilter(chip === "inactive" ? "inactive" : chip === "all" ? "all" : "active");
     setRoleFilter(chip === "pharmacist" || chip === "cashier" || chip === "inventory_clerk" ? chip : "all");
   }
 
