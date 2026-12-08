@@ -92,7 +92,7 @@ function BranchesContent() {
     <div>
       <PageHeader
         title="Branches & hours"
-        description="Everyone. Opening hours decide when a shift counts as long-open and when offline selling permission ends."
+        description="Opening hours decide when a shift counts as long-open and when offline selling permission ends."
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
 
