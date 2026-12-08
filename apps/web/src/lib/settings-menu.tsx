@@ -149,7 +149,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   // ── Pharmacy ──
   {
     href: "/settings/tenant-profile",
-    label: "Organization Profile",
+    label: "Pharmacy profile",
     description: "Legal name, registration and contact details",
     group: "pharmacy",
     icon: (s) => <IconHome size={s} />,

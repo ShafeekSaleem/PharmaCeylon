@@ -427,7 +427,7 @@ describe("#205 settings menu replaces the main sidebar", () => {
       { label: "Counters" },
     ]);
     expect(buildBreadcrumbs("/settings/tenant-profile").at(-1)).toEqual({
-      label: "Organization Profile",
+      label: "Pharmacy profile",
     });
   });
 });

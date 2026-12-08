@@ -1,40 +1,43 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { formatDisplayDate } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import { PageHeader, ActionButton, FormField, ImageUpload, SelectField } from "@/components/ui";
+import { ImageUpload, PageHeader } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
 import css from "../settings.module.css";
+import sf from "../settings-form.module.css";
+import { SaveBar, SettingsNotice, SettingsRow, SettingsSection } from "../settings-form";
 import { fetchTenantProfile, saveTenantProfile } from "./api";
+import { MONTHS, PROFILE_FIELDS, profileChanges, toUpdate } from "./profile-fields";
 import type { TenantProfile } from "./types";
 
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
-
+/**
+ * Settings › Pharmacy profile (UI1 Phase 5, #205). Everyone: shown on receipts, invoices and
+ * purchase orders. Grouped by what each part is for; currency, date order and time zone are
+ * facts for a Sri Lankan pharmacy, so they are shown, not offered as choices.
+ */
 export default function TenantProfilePage() {
   const { permissionKeys } = usePermissions();
   const canEdit = permissionKeys.includes("tenant.profile_manage");
 
-  const [profile, setProfile] = useState<TenantProfile | null>(null);
-  const [savedProfile, setSavedProfile] = useState<TenantProfile | null>(null);
+  const [draft, setDraft] = useState<TenantProfile | null>(null);
+  const [saved, setSaved] = useState<TenantProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     fetchTenantProfile()
       .then((p) => {
-        if (!cancelled) {
-          setProfile(p);
-          setSavedProfile(p);
-        }
+        if (cancelled) return;
+        setDraft(p);
+        setSaved(p);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load tenant profile");
+        if (!cancelled) setError(e instanceof Error ? e.message : "The pharmacy profile could not be loaded.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -44,166 +47,151 @@ export default function TenantProfilePage() {
     };
   }, []);
 
+  const changes = useMemo(() => (saved && draft ? profileChanges(saved, draft) : []), [saved, draft]);
+
   function set<K extends keyof TenantProfile>(key: K, value: TenantProfile[K]) {
-    setProfile((p) => (p ? { ...p, [key]: value } : p));
-    setSaved(false);
+    setJustSaved(false);
+    setDraft((p) => (p ? { ...p, [key]: value } : p));
   }
 
-  const isDirty = Boolean(profile && savedProfile && JSON.stringify(profile) !== JSON.stringify(savedProfile));
-
   async function handleSave() {
-    if (!profile) return;
+    if (!draft) return;
+    if (!draft.displayName.trim() || !draft.legalName.trim()) {
+      setError("The pharmacy needs a name customers see and a legal name.");
+      return;
+    }
     setError(null);
-    setSaved(false);
     setSaving(true);
     try {
-      const updated = await saveTenantProfile({
-        displayName: profile.displayName,
-        legalName: profile.legalName,
-        currency: profile.currency,
-        dateFormat: profile.dateFormat,
-        fiscalYearStartMonth: profile.fiscalYearStartMonth,
-        businessRegistrationNo: profile.businessRegistrationNo,
-        logoUrl: profile.logoUrl,
-        addressLine1: profile.addressLine1,
-        addressLine2: profile.addressLine2,
-        city: profile.city,
-        postalCode: profile.postalCode,
-        email: profile.email,
-        phone: profile.phone,
-        taxIdentificationNo: profile.taxIdentificationNo,
-        vatRegistrationNo: profile.vatRegistrationNo,
-      });
-      setProfile(updated);
-      setSavedProfile(updated);
-      setSaved(true);
+      const updated = await saveTenantProfile(toUpdate(draft));
+      setDraft(updated);
+      setSaved(updated);
+      setJustSaved(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save tenant profile");
+      setError(e instanceof Error ? e.message : "The pharmacy profile could not be saved.");
     } finally {
       setSaving(false);
     }
   }
 
-  return (
-    <div>
-      <PageHeader
-        title="Organization Profile"
-        description="Legal, tax and contact details used on documents and compliance exports."
+  function text(key: (typeof PROFILE_FIELDS)[number]["key"], id: string, opts: { mono?: boolean; type?: string } = {}) {
+    if (!draft) return null;
+    return (
+      <input
+        id={id}
+        className={sf.input}
+        style={opts.mono ? { fontFamily: "var(--pc-font-mono)" } : undefined}
+        type={opts.type ?? "text"}
+        value={(draft[key] as string | null) ?? ""}
+        onChange={(e) => set(key, (e.target.value || null) as never)}
+        disabled={!canEdit}
       />
-      {error ? <Alert variant="error">{error}</Alert> : null}
-      {saved ? <Alert variant="success">Tenant profile saved.</Alert> : null}
+    );
+  }
 
-      {loading || !profile ? (
-        <p className={css.rowHint}>Loading…</p>
-      ) : (
-      <div className={css.card}>
-        <div className={css.profileIdentity}>
-          <ImageUpload
-            value={profile?.logoUrl}
-            folder="tenant-logos"
-            onChange={(url) => set("logoUrl", url)}
-            disabled={!canEdit || loading}
-          />
-          <div>
-            <div className={css.avatarTitle}>Pharmacy logo</div>
-            <div className={css.rowHint}>Used on receipts and invoices. JPEG, PNG or WebP; maximum 2 MB.</div>
-          </div>
-        </div>
+  return (
+    <div className={css.page}>
+      <PageHeader
+        title="Pharmacy profile"
+        description="Everyone. Shown on receipts, invoices and purchase orders, and on the counter sign-in screen."
+      />
+      <div className={css.panel}>
+        {error ? <Alert variant="error">{error}</Alert> : null}
+        {justSaved && changes.length === 0 ? <Alert variant="success">Pharmacy profile saved.</Alert> : null}
 
-        <p className={css.subLabel}>Legal identity</p>
-        <div className={css.formGrid}>
-          <FormField
-            label="Display name"
-            value={profile?.displayName ?? ""}
-            onChange={(e) => set("displayName", e.target.value)}
-            disabled={!canEdit || loading}
-          />
-          <FormField
-            label="Legal name"
-            value={profile?.legalName ?? ""}
-            onChange={(e) => set("legalName", e.target.value)}
-            disabled={!canEdit || loading}
-          />
-          <FormField
-            label="Tenant code"
-            value={profile?.code ?? ""}
-            disabled
-            hint="System-assigned, cannot be changed."
-          />
-          <FormField label="Compliance region" value={profile?.complianceRegion ?? ""} disabled />
-          <FormField label="Timezone" value={profile?.timezone ?? ""} disabled />
-          <FormField
-            label="Business registration no."
-            value={profile?.businessRegistrationNo ?? ""}
-            onChange={(e) => set("businessRegistrationNo", e.target.value || null)}
-            disabled={!canEdit || loading}
-          />
-          <FormField
-            label="Tax identification no. (TIN)"
-            value={profile?.taxIdentificationNo ?? ""}
-            onChange={(e) => set("taxIdentificationNo", e.target.value || null)}
-            disabled={!canEdit || loading}
-          />
-          <FormField
-            label="VAT registration no."
-            value={profile?.vatRegistrationNo ?? ""}
-            onChange={(e) => set("vatRegistrationNo", e.target.value || null)}
-            disabled={!canEdit || loading}
-          />
-        </div>
-
-        <p className={css.subLabel}>Registered contact</p>
-        <div className={css.formGrid}>
-          <FormField label="Email" type="email" value={profile?.email ?? ""} onChange={(e) => set("email", e.target.value || null)} disabled={!canEdit || loading} />
-          <FormField label="Phone" type="tel" value={profile?.phone ?? ""} onChange={(e) => set("phone", e.target.value || null)} disabled={!canEdit || loading} />
-          <FormField label="Address line 1" value={profile?.addressLine1 ?? ""} onChange={(e) => set("addressLine1", e.target.value || null)} disabled={!canEdit || loading} />
-          <FormField label="Address line 2" value={profile?.addressLine2 ?? ""} onChange={(e) => set("addressLine2", e.target.value || null)} disabled={!canEdit || loading} />
-          <FormField label="City" value={profile?.city ?? ""} onChange={(e) => set("city", e.target.value || null)} disabled={!canEdit || loading} />
-          <FormField label="Postal code" value={profile?.postalCode ?? ""} onChange={(e) => set("postalCode", e.target.value || null)} disabled={!canEdit || loading} />
-        </div>
-
-        <p className={css.subLabel}>Operating defaults — apply across every branch</p>
-        <div className={css.formGrid}>
-          <SelectField
-            label="Currency"
-            value={profile?.currency ?? "LKR"}
-            onChange={(v) => set("currency", v)}
-            disabled={!canEdit || loading}
-            options={[{ value: "LKR", label: "LKR — Sri Lankan Rupee" }]}
-          />
-          <SelectField
-            label="Date format"
-            value={profile?.dateFormat ?? "DD/MM/YYYY"}
-            onChange={(v) => set("dateFormat", v)}
-            disabled={!canEdit || loading}
-            options={[
-              { value: "DD/MM/YYYY", label: "DD/MM/YYYY" },
-              { value: "MM/DD/YYYY", label: "MM/DD/YYYY" },
-              { value: "YYYY-MM-DD", label: "YYYY-MM-DD" },
-            ]}
-          />
-          <SelectField
-            label="Fiscal year start"
-            value={String(profile?.fiscalYearStartMonth ?? 1)}
-            onChange={(v) => set("fiscalYearStartMonth", Number(v))}
-            disabled={!canEdit || loading}
-            options={MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))}
-          />
-        </div>
-
-        {canEdit ? (
-          <div className={css.saveRow}>
-            <ActionButton onClick={handleSave} disabled={saving || loading || !profile || !isDirty}>
-              {saving ? "Saving…" : "Save changes"}
-            </ActionButton>
-          </div>
+        {loading || !draft || !saved ? (
+          <p className={sf.muted}>Loading…</p>
         ) : (
-          <p className={css.rowHint} style={{ marginTop: "0.75rem" }}>
-            Only the owner can change the tenant profile.
-          </p>
+          <>
+            {!canEdit ? <SettingsNotice>Only the owner can change the pharmacy profile.</SettingsNotice> : null}
+
+            <SettingsSection title="Name and logo">
+              <SettingsRow label="Logo" hint="Printed at the top of receipts and invoices. JPEG, PNG or WebP, up to 2 MB.">
+                <ImageUpload
+                  value={draft.logoUrl}
+                  folder="tenant-logos"
+                  onChange={(url) => set("logoUrl", url)}
+                  disabled={!canEdit}
+                />
+              </SettingsRow>
+              <SettingsRow label="Name customers see" htmlFor="tp-display">
+                {text("displayName", "tp-display")}
+              </SettingsRow>
+              <SettingsRow label="Legal name" htmlFor="tp-legal" hint="On invoices and purchase orders">
+                {text("legalName", "tp-legal")}
+              </SettingsRow>
+            </SettingsSection>
+
+            <SettingsSection title="Registration">
+              <SettingsRow label="Business registration" htmlFor="tp-br">
+                {text("businessRegistrationNo", "tp-br", { mono: true })}
+              </SettingsRow>
+              <SettingsRow label="Tax number (TIN)" htmlFor="tp-tin">
+                {text("taxIdentificationNo", "tp-tin", { mono: true })}
+              </SettingsRow>
+              <SettingsRow label="VAT registration" htmlFor="tp-vat">
+                {text("vatRegistrationNo", "tp-vat", { mono: true })}
+              </SettingsRow>
+              <SettingsRow label="Pharmacy code" hint="Set when the pharmacy was created; it cannot change.">
+                <span style={{ fontFamily: "var(--pc-font-mono)" }}>{draft.code}</span>
+              </SettingsRow>
+            </SettingsSection>
+
+            <SettingsSection title="Head office contact">
+              <SettingsRow label="Address" htmlFor="tp-addr1">
+                {text("addressLine1", "tp-addr1")}
+              </SettingsRow>
+              <SettingsRow label="Address, second line" htmlFor="tp-addr2">
+                {text("addressLine2", "tp-addr2")}
+              </SettingsRow>
+              <SettingsRow label="City" htmlFor="tp-city">
+                {text("city", "tp-city")}
+              </SettingsRow>
+              <SettingsRow label="Postal code" htmlFor="tp-postal">
+                {text("postalCode", "tp-postal")}
+              </SettingsRow>
+              <SettingsRow label="Phone" htmlFor="tp-phone">
+                {text("phone", "tp-phone", { type: "tel" })}
+              </SettingsRow>
+              <SettingsRow label="Email" htmlFor="tp-email">
+                {text("email", "tp-email", { type: "email" })}
+              </SettingsRow>
+            </SettingsSection>
+
+            <SettingsSection title="Money and dates" description="Fixed for a pharmacy in Sri Lanka; only the financial year can change.">
+              <SettingsRow label="Currency">
+                <span>Sri Lankan rupee · LKR on the web, Rs at the counter</span>
+              </SettingsRow>
+              <SettingsRow label="Dates">
+                <span>Day, month, year · {formatDisplayDate(new Date())}</span>
+              </SettingsRow>
+              <SettingsRow label="Time zone">
+                <span>{draft.timezone}</span>
+              </SettingsRow>
+              <SettingsRow label="Financial year starts" htmlFor="tp-fy">
+                <select
+                  id="tp-fy"
+                  className={sf.input}
+                  style={{ width: 180 }}
+                  value={String(draft.fiscalYearStartMonth)}
+                  onChange={(e) => set("fiscalYearStartMonth", Number(e.target.value))}
+                  disabled={!canEdit}
+                >
+                  {MONTHS.map((m, i) => (
+                    <option key={m} value={String(i + 1)}>
+                      1 {m}
+                    </option>
+                  ))}
+                </select>
+              </SettingsRow>
+            </SettingsSection>
+
+            {canEdit ? (
+              <SaveBar changes={changes} saving={saving} onSave={handleSave} onDiscard={() => setDraft(saved)} />
+            ) : null}
+          </>
         )}
       </div>
-      )}
     </div>
   );
 }
