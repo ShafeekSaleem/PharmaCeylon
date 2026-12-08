@@ -1565,7 +1565,7 @@ Two read paths per entity, deliberately different, because a counter picker and 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /customers?q=` | POS picker. Capped at 50, **active only** — the till must never attach a retired profile to a new sale. |
-| `GET /customers/directory` | Customers page. `q`, `status` (`all`/`active`/`inactive`), `page`, `pageSize` (max 100); returns `{ items, total, page, pageSize }` and includes deactivated records. |
+| `GET /customers/directory` | Customers page. `q`, `status` (`all`/`active`/`inactive`), `page`, `pageSize` (max 100); returns `{ items, total, page, pageSize }` and includes deactivated records. Each item also carries `lastVisitAt` and `spend` (posted sales only), `activePrescriptions` (no end date, or ending today or later in the tenant's time zone) and `nextPrescriptionEnd` (the soonest of those end dates). |
 | `GET /customers/:id/profile` | Profile plus purchase and prescription history, and lifetime-value stats. |
 | `PATCH /customers/:id` | Partial update; `customers.manage`. |
 | `GET /prescriptions?q=` | POS picker, branch-scoped, capped at 50. |

@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import {
   IconDownload,
@@ -13,6 +14,7 @@ import {
   ActionButton,
   ActiveFilterBanner,
   DataTable,
+  FilterChips,
   PageHeader,
   StatusBadge,
   type Column,
@@ -20,7 +22,6 @@ import {
 } from "@/components/ui";
 import { RowMenu } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
-import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
 import { CustomerDetailModal } from "./components/customer-detail-modal";
 import { CustomerFormModal } from "./components/customer-form-modal";
 import { useCustomersList } from "./hooks/use-customers";
@@ -31,12 +32,13 @@ import {
   type CustomerListItem,
   type CustomerStatusFilter,
 } from "./types";
-import { exportCustomersCsv, formatDate } from "./utils";
+import { exportCustomersCsv } from "./utils";
+import { lastVisitLabel, prescriptionLine, visitsLine } from "./customer-row-display";
 
-const STATUS_OPTIONS = [
-  { value: "all", label: "All customers" },
-  { value: "active", label: "Active" },
-  { value: "inactive", label: "Deactivated" },
+const STATUS_CHIPS: { id: CustomerStatusFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "active", label: "Active" },
+  { id: "inactive", label: "Inactive" },
 ];
 
 /** `useSearchParams` needs a Suspense boundary for this route to stay static. */
@@ -85,7 +87,7 @@ function CustomersPageContent() {
     if (status !== "all") {
       list.push({
         key: "status",
-        label: status === "active" ? "Active only" : "Deactivated only",
+        label: status === "active" ? "Active only" : "Inactive only",
       });
     }
     return list;
@@ -118,7 +120,15 @@ function CustomersPageContent() {
       getValue: (r) => r.fullName,
       render: (r) => (
         <div className={css.nameCell}>
-          <span className={css.nameMain}>{r.fullName}</span>
+          <span className={css.nameMain}>
+            {r.fullName}
+            {r.isActive ? null : (
+              <>
+                {" "}
+                <StatusBadge status="inactive" label="Inactive" />
+              </>
+            )}
+          </span>
           <span className={css.nameSub}>
             {[r.phone, r.email].filter(Boolean).join(" · ") || "No contact details"}
           </span>
@@ -126,43 +136,38 @@ function CustomersPageContent() {
       ),
     },
     {
+      key: "lastVisit",
+      header: "Last visit",
+      width: "8rem",
+      render: (r) => <span>{lastVisitLabel(r)}</span>,
+    },
+    {
       key: "sales",
-      header: "Purchases",
-      align: "right",
-      width: "7rem",
-      sortable: true,
-      getValue: (r) => r._count.sales,
-      render: (r) => <span className={css.countCell}>{r._count.sales}</span>,
+      header: "Bought",
+      width: "11rem",
+      render: (r) => {
+        const line = visitsLine(r);
+        return (
+          <div className={css.nameCell}>
+            <span>{line.main}</span>
+            {line.sub ? <span className={css.nameSub}>{line.sub}</span> : null}
+          </div>
+        );
+      },
     },
     {
       key: "prescriptions",
       header: "Prescriptions",
-      align: "right",
-      width: "8rem",
-      sortable: true,
-      getValue: (r) => r._count.prescriptions,
-      render: (r) => (
-        <span className={css.countCell}>{r._count.prescriptions}</span>
-      ),
-    },
-    {
-      key: "createdAt",
-      header: "Registered",
-      width: "9rem",
-      sortable: true,
-      getValue: (r) => r.createdAt,
-      render: (r) => <span className={css.muted}>{formatDate(r.createdAt)}</span>,
-    },
-    {
-      key: "status",
-      header: "Status",
-      width: "7rem",
-      render: (r) =>
-        r.isActive ? (
-          <StatusBadge status="active" />
-        ) : (
-          <StatusBadge status="inactive" label="Deactivated" />
-        ),
+      width: "10rem",
+      render: (r) => {
+        const line = prescriptionLine(r);
+        return (
+          <div className={css.nameCell}>
+            <span>{line.main}</span>
+            {line.runsOut ? <span className={css.runsOut}>{line.runsOut}</span> : null}
+          </div>
+        );
+      },
     },
     {
       key: "actions",
@@ -200,7 +205,11 @@ function CustomersPageContent() {
     <div>
       <PageHeader
         title="Customers"
-        description="The people you dispense to — purchase history, prescriptions and contact details."
+        description={
+          loading && total === 0
+            ? "The people you dispense to: what they bought, their prescriptions and how to reach them."
+            : `${total.toLocaleString(DISPLAY_LOCALE)} ${status === "inactive" ? "inactive " : status === "active" ? "active " : ""}customer${total === 1 ? "" : "s"} · what they bought, their prescriptions and how to reach them`
+        }
         actions={
           <>
             <ActionButton
@@ -236,14 +245,14 @@ function CustomersPageContent() {
             }}
           />
         </div>
-        <InventoryFilterSelect
-          label="Status"
-          value={status}
-          onChange={(v) => {
-            setStatus(v as CustomerStatusFilter);
+        <FilterChips<CustomerStatusFilter>
+          label="Customer status"
+          chips={STATUS_CHIPS}
+          active={status}
+          onChange={(id) => {
+            setStatus(id);
             setPage(1);
           }}
-          options={STATUS_OPTIONS}
         />
       </div>
 

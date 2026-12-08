@@ -26,13 +26,18 @@ describe("CustomersService", () => {
         create: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      tenant: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo" }) },
       sale: {
+        groupBy: jest.fn().mockResolvedValue([]),
         findMany: jest.fn().mockResolvedValue([]),
         aggregate: jest
           .fn()
           .mockResolvedValue({ _sum: { grandTotal: null }, _count: 0 }),
       },
-      prescription: { findMany: jest.fn().mockResolvedValue([]) },
+      prescription: {
+        findMany: jest.fn().mockResolvedValue([]),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
     };
     service = new CustomersService(prisma as never);
   });
@@ -72,6 +77,43 @@ describe("CustomersService", () => {
       expect(or).toHaveLength(3);
       // Trimmed, so a stray space from the search box doesn't miss everything.
       expect(or[0].fullName.contains).toBe("priya");
+    });
+
+    it("adds last visit, spend and active prescriptions for the page, tenant-scoped", async () => {
+      prisma.customer.findMany.mockResolvedValue([
+        { ...customer, _count: { sales: 3, prescriptions: 2 } },
+        { ...customer, id: "cust-2", _count: { sales: 0, prescriptions: 0 } },
+      ]);
+      prisma.sale.groupBy.mockResolvedValue([
+        {
+          customerId: "cust-1",
+          _max: { soldAt: new Date("2026-12-07T05:00:00Z") },
+          _sum: { grandTotal: { toFixed: () => "12500.00" } },
+        },
+      ]);
+      prisma.prescription.groupBy.mockResolvedValue([
+        { customerId: "cust-1", _count: { _all: 2 }, _min: { validUntil: new Date("2026-12-15") } },
+      ]);
+
+      const { items } = await service.list("t1", {});
+
+      const saleArgs = prisma.sale.groupBy.mock.calls[0][0];
+      expect(saleArgs.where).toEqual({ tenantId: "t1", customerId: { in: ["cust-1", "cust-2"] }, status: "posted" });
+      const rxArgs = prisma.prescription.groupBy.mock.calls[0][0];
+      expect(rxArgs.where.tenantId).toBe("t1");
+      expect(rxArgs.where.OR[0]).toEqual({ validUntil: null });
+      expect(items[0]).toMatchObject({
+        spend: "12500.00",
+        activePrescriptions: 2,
+        lastVisitAt: new Date("2026-12-07T05:00:00Z"),
+        nextPrescriptionEnd: new Date("2026-12-15"),
+      });
+      expect(items[1]).toMatchObject({ spend: "0.00", activePrescriptions: 0, lastVisitAt: null });
+    });
+
+    it("skips the activity queries for an empty page", async () => {
+      await service.list("t1", {});
+      expect(prisma.sale.groupBy).not.toHaveBeenCalled();
     });
 
     it("caps the page size so a crafted request can't dump the directory", async () => {

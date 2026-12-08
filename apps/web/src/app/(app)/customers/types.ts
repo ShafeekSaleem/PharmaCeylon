@@ -16,6 +16,13 @@ export type Customer = {
 
 export type CustomerListItem = Customer & {
   _count: { sales: number; prescriptions: number };
+  /** Activity for the list (UI1 Phase 5); absent from an older API. */
+  lastVisitAt?: string | null;
+  /** Posted sales only, "0.00" when none. */
+  spend?: string;
+  activePrescriptions?: number;
+  /** Soonest end date among active prescriptions (`YYYY-MM-DD…`); null when none ends. */
+  nextPrescriptionEnd?: string | null;
 };
 
 export type CustomerListResponse = {

@@ -1,0 +1,37 @@
+import { formatDayMonth } from "@pharmaceylon/shared";
+import { formatMoney } from "@/lib/money";
+import type { CustomerListItem } from "./types";
+
+/** A prescription ending this many days ahead or sooner is flagged on the list. */
+export const RUNS_OUT_SOON_DAYS = 14;
+
+export function visitsLine(row: CustomerListItem): { main: string; sub: string | null } {
+  const n = row._count.sales;
+  const main = n === 0 ? "No purchases" : `${n} visit${n === 1 ? "" : "s"}`;
+  const sub = n > 0 && row.spend ? `${formatMoney(row.spend)} in total` : null;
+  return { main, sub };
+}
+
+export function lastVisitLabel(row: CustomerListItem): string {
+  return row.lastVisitAt ? formatDayMonth(row.lastVisitAt) : "Never";
+}
+
+/** "2 active" plus "Runs out 15 Dec" when the soonest one ends within two weeks. */
+export function prescriptionLine(
+  row: CustomerListItem,
+  today: Date = new Date(),
+): { main: string; runsOut: string | null } {
+  const active = row.activePrescriptions;
+  if (active === undefined) {
+    const n = row._count.prescriptions;
+    return { main: n === 0 ? "None" : `${n} on file`, runsOut: null };
+  }
+  const main = active === 0 ? (row._count.prescriptions > 0 ? "None active" : "None") : `${active} active`;
+  if (!row.nextPrescriptionEnd || active === 0) return { main, runsOut: null };
+  const end = new Date(row.nextPrescriptionEnd);
+  const days = Math.floor((end.getTime() - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86_400_000);
+  return {
+    main,
+    runsOut: days <= RUNS_OUT_SOON_DAYS ? `Runs out ${formatDayMonth(end, { timeZone: "UTC" })}` : null,
+  };
+}
