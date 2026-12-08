@@ -4,7 +4,8 @@ import { apiJson } from "@/lib/auth-client";
 import { PaymentsCard } from "./payments-card";
 import { savePosSettings } from "../lib/tenant-settings";
 
-jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId: "branch-a" }) }));
+let authBranch: string | null = "branch-a";
+jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId: authBranch }) }));
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 jest.mock("@/lib/permissions", () => ({ usePermissions: () => ({ permissionKeys: ["tenant.management"] }) }));
 jest.mock("../lib/tenant-settings", () => ({
@@ -29,6 +30,7 @@ const cardSwitch = { name: "Allow approved external card payments offline" };
 const puts = () => (apiJson as jest.Mock).mock.calls.filter((c) => c[1]?.method === "PUT");
 
 beforeEach(() => {
+  authBranch = "branch-a";
   tenantDefault = "cash";
   (apiJson as jest.Mock).mockReset();
   (apiJson as jest.Mock).mockResolvedValue(view);
@@ -87,4 +89,18 @@ it("can't turn on offline card while the branch doesn't sell offline", async () 
   render(<PaymentsCard />);
   expect(await screen.findByRole("switch", cardSwitch)).toBeDisabled();
   expect(screen.getByText(/Offline selling is off for this branch/)).toBeInTheDocument();
+});
+
+it("still lets the pharmacy-wide default be changed when no branch is chosen", async () => {
+  authBranch = null;
+  render(<PaymentsCard />);
+  expect(screen.getByText(/Choose a branch to manage its ways to pay/)).toBeInTheDocument();
+  const select = await screen.findByLabelText("Default payment method");
+  await waitFor(() => expect(select).not.toBeDisabled());
+  fireEvent.change(select, { target: { value: "card" } });
+  expect(screen.getByText("1 unsaved change: how sales start")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(savePosSettings).toHaveBeenCalledWith({ posDefaultPaymentMethod: "card" }));
+  expect(puts()).toHaveLength(0);
+  expect(await screen.findByText("Payments saved.")).toBeInTheDocument();
 });
