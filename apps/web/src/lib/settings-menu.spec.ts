@@ -76,7 +76,7 @@ describe("settings menu (UI1 #205)", () => {
     expect(settingsItemFor("/settings")).toBeUndefined();
     // Profitability folded into Catalog and redirects there.
     expect(settingsItemFor("/settings/profitability")?.label).toBe("Catalog");
-    expect(settingsItemFor("/settings/alerts-recipients")?.label).toBe("Recipients & Channels");
+    expect(settingsItemFor("/settings/alerts-recipients")?.label).toBe("Counter alerts");
     expect(settingsItemFor("/settings/insights-reports")?.label).toBe("Insights & Reports");
   });
 

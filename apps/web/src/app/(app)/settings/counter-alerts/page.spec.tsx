@@ -42,7 +42,7 @@ it("saves the loaded version with a custom role added and an alert switched off"
   const group = await screen.findByRole("group", { name: "Counter offline recipients" });
   fireEvent.click(within(group).getByRole("button", { name: "Shift lead" }));
   fireEvent.click(screen.getByRole("switch", { name: "Send incident note alerts" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save counter alerts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(apiJson).toHaveBeenCalledWith(
       "/tenant/settings/counter-alerts",
@@ -67,7 +67,7 @@ it("won't save an alert that is on with nobody to receive it", async () => {
   const group = await screen.findByRole("group", { name: "Counter offline recipients" });
   fireEvent.click(within(group).getByRole("button", { name: "Owner" }));
   fireEvent.click(within(group).getByRole("button", { name: "Manager" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save counter alerts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await screen.findByText(/Choose who gets "Counter offline"/)).toBeInTheDocument();
   expect((apiJson as jest.Mock).mock.calls.some((c) => c[1]?.method === "PUT")).toBe(false);
 });
@@ -76,7 +76,7 @@ it("is read-only without settings access", async () => {
   permissionKeys = [];
   render(<CounterAlertsSettingsPage />);
   expect((await screen.findAllByRole("switch"))[0]).toBeDisabled();
-  expect(screen.queryByRole("button", { name: "Save counter alerts" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Save/ })).not.toBeInTheDocument();
 });
 
 it("warns about alerts whose only recipient role was deleted", async () => {
@@ -93,4 +93,14 @@ it("warns about alerts whose only recipient role was deleted", async () => {
   expect(
     await screen.findByText(/Counter offline lost its only recipient role when it was deleted/),
   ).toBeInTheDocument();
+});
+
+it("groups the alerts and says who each one tells", async () => {
+  render(<CounterAlertsSettingsPage />);
+  const connection = await screen.findByRole("region", { name: "Connection" });
+  expect(connection).toHaveTextContent("Counter offline");
+  expect(connection).toHaveTextContent("tells Manager and Owner");
+  expect(screen.getByRole("region", { name: "How alerts arrive" })).toHaveTextContent("Email digest");
+  fireEvent.click(screen.getByRole("switch", { name: "Send incident note alerts" }));
+  expect(screen.getByText("1 unsaved change: incident note")).toBeInTheDocument();
 });
