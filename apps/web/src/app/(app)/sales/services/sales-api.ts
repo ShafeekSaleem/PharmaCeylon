@@ -96,6 +96,14 @@ export function fetchIncidentNoteByRecordId(recordId: string): Promise<SaleIncid
   );
 }
 
+/** Refund requests waiting at this branch (the Daily work queue the approvals view reads). */
+export function fetchRefundApprovalsTotal(branchId: string): Promise<number> {
+  const params = new URLSearchParams({ page: "1", pageSize: "1", kind: "sale_refund.approve", filter: "all" });
+  return apiJson<{ total: number }>(`/dashboard/work?${params}`, {
+    headers: { "x-branch-id": branchId },
+  }).then((p) => p.total);
+}
+
 export function fetchPaymentRecovery(page: number, pageSize = PAGE_SIZE): Promise<SalesQueuePage<PaymentRecoveryRow>> {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   return apiJson(`/sales/payment-recovery?${params}`);

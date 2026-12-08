@@ -5,7 +5,7 @@ import { useQueueDeepLink } from "../lib/use-queue-deep-link";
 import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
-import { ActionButton, DataTable, PageHeader, SegmentedTabs, type Column } from "@/components/ui";
+import { ActionButton, DataTable, SegmentedTabs, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
 import { isSalesQueueForbidden, SalesQueueAccessDenied } from "./sales-queue-access";
 import {
@@ -201,10 +201,6 @@ export default function SalesIncidentNotes() {
   if (permissionDenied) {
     return (
       <div className={css.page}>
-        <PageHeader
-          subtitleOnly
-          description="Incident notes recorded at the counter that still need a back-office look."
-        />
         <SalesQueueAccessDenied />
       </div>
     );
@@ -212,10 +208,6 @@ export default function SalesIncidentNotes() {
 
   return (
     <div className={css.page}>
-      <PageHeader
-        subtitleOnly
-        description="Incident notes recorded at the counter that still need a back-office look. Read-only until recovery actions ship."
-      />
       {error ? <Alert variant="error">{error}</Alert> : null}
       {notice ? (
         <SalesQueueDeepLinkNotice message={notice} onDismiss={dismissNotice} />

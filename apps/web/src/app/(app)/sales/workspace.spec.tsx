@@ -19,7 +19,7 @@ beforeEach(() => {
 it("keeps history and pending approvals within Sales", () => {
   const view = render(<SalesPage />);
   expect(screen.getByText("History content")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Pending approvals" })).toHaveAttribute("href", "/sales?view=pending-approvals");
+  expect(screen.getByRole("link", { name: /Refunds to approve/ })).toHaveAttribute("href", "/sales?view=pending-approvals");
   mockParams = new URLSearchParams("view=pending-approvals&request=refund-1");
   view.rerender(<SalesPage />);
   expect(screen.getByText("Module pending review")).toBeInTheDocument();
@@ -39,12 +39,12 @@ it("does not mount approval review for a history-only role even via deep link", 
   expect(screen.queryByText("Module pending review")).not.toBeInTheDocument();
 });
 
-it("hides recovery queue tabs without tenant.management", () => {
+it("hides recovery queue cards without tenant.management", () => {
   mockKeys = ["sales.view", "returns.approve"];
   render(<SalesPage />);
   expect(screen.queryByRole("link", { name: /Incident notes/ })).not.toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: /Payment recovery/ })).not.toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: /Unresolved money/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Payments to recover/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Money not matched/ })).not.toBeInTheDocument();
 });
 
 it("falls back from a queue deep link when tenant.management is missing", () => {
@@ -55,12 +55,12 @@ it("falls back from a queue deep link when tenant.management is missing", () => 
   expect(screen.queryByText("Incident queue")).not.toBeInTheDocument();
 });
 
-it("shows recovery queue tabs with tenant.management", () => {
+it("shows recovery queue cards with tenant.management", () => {
   mockKeys = ["sales.view", "tenant.management"];
   render(<SalesPage />);
   expect(screen.getByRole("link", { name: /Incident notes/ })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Payment recovery/ })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Unresolved money/ })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Payments to recover/ })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Money not matched/ })).toBeInTheDocument();
 });
 
 it("falls back to sales history for an unknown view query", () => {
@@ -77,11 +77,11 @@ it("deep links open Phase D tabs with matching hrefs", () => {
     "href",
     "/sales?view=incident-notes",
   );
-  expect(screen.getByRole("link", { name: /Payment recovery/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Payments to recover/ })).toHaveAttribute(
     "href",
     "/sales?view=payment-recovery",
   );
-  expect(screen.getByRole("link", { name: /Unresolved money/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Money not matched/ })).toHaveAttribute(
     "href",
     "/sales?view=unresolved-money",
   );
@@ -97,4 +97,11 @@ it("deep links open Phase D tabs with matching hrefs", () => {
   mockParams = new URLSearchParams("view=unresolved-money");
   view.rerender(<SalesPage />);
   expect(screen.getByText("Money queue")).toBeInTheDocument();
+});
+
+it("offers a way back to all sales from a queue", () => {
+  mockParams = new URLSearchParams("view=incident-notes");
+  render(<SalesPage />);
+  expect(screen.getByRole("link", { name: "← All sales" })).toHaveAttribute("href", "/sales");
+  expect(screen.getByRole("link", { name: /Incident notes/ })).toHaveAttribute("aria-current", "page");
 });

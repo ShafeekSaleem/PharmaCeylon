@@ -124,7 +124,8 @@ it("lists sales with Phase B columns and channel chip counts", async () => {
   expect(screen.queryByText("Till 1")).not.toBeInTheDocument();
   expect(screen.getAllByText("Desktop").length).toBeGreaterThan(0);
   expect(screen.getByText("LKR 1,250.00")).toBeInTheDocument();
-  expect(screen.getByText("Completed")).toBeInTheDocument();
+  // A plain completed sale carries no badge; only refunds, voids and unposted offline sales do.
+  expect(screen.queryByText("Completed")).not.toBeInTheDocument();
   expect(screen.getAllByTestId("filter-chip-count")[0]).toHaveTextContent("3");
 
   const query = lastListHistoryQuery();
@@ -341,14 +342,15 @@ it("applies the sync filter from the Filters panel", async () => {
   );
 });
 
-it("shows sync pills and full-text hovers on cut-off cells", async () => {
+it("marks offline sales and badges only the ones not fully posted", async () => {
   historyPages = [
     {
       items: [
         row({
           sellerName: "Nimal Perera with a very long display name",
           paymentMethods: ["cash", "card", "mobile_wallet"],
-          offlineSyncState: "accepted",
+          offlineSyncState: "pending_stock_posting",
+          status: "partially_refunded",
           shift: {
             id: "shift-2",
             shiftNumber: "S-0099",
@@ -363,8 +365,9 @@ it("shows sync pills and full-text hovers on cut-off cells", async () => {
     },
   ];
   render(<SalesHistory />);
-  await screen.findByText("Accepted");
-  expect(screen.getByText("Completed")).toBeInTheDocument();
+  await screen.findByText("Pending stock");
+  expect(screen.getByText("Partly refunded")).toBeInTheDocument();
+  expect(screen.getByText(/Shift S-0099 · .* · Sold offline/)).toBeInTheDocument();
   expect(
     screen.getByText("Nimal Perera with a very long display name").getAttribute("data-tooltip"),
   ).toContain("Nimal Perera with a very long display name");

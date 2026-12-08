@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { PageHeader } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
 import { useAuth } from "@/lib/use-auth";
 import SalesCollectedMoney from "./components/sales-collected-money";
@@ -10,14 +11,25 @@ import SalesIncidentNotes from "./components/sales-incident-notes";
 import SalesPaymentRecovery from "./components/sales-payment-recovery";
 import PendingRefundApprovals from "./components/pending-refund-approvals";
 import { useSalesQueueCounts } from "./hooks/use-sales-queue-counts";
+import { SalesNeedsAction } from "./components/sales-needs-action";
 import {
   isSalesRecoveryQueueView,
   isSalesWorkspaceView,
-  salesViewHref,
   type SalesWorkspaceView,
 } from "./sales-views";
 import SalesHistory from "./sales-history";
 import css from "./sales.module.css";
+
+const VIEW_DESCRIPTIONS: Record<SalesWorkspaceView | "history", string> = {
+  history: "Every sale at this branch, newest first. Open one for its items, payments and a receipt copy.",
+  "pending-approvals":
+    "Refunds over the counter limit wait here. Review the request; an approved refund is paid out at the counter.",
+  "payment-recovery": "Card payments that did not go through at the counter. Read-only until manager actions ship.",
+  "unresolved-money":
+    "Card money collected at the counter that is not yet tied to a completed sale. Read-only until counter resolution ships.",
+  "incident-notes":
+    "Notes written at the counter that still need a back-office look. Read-only until recovery actions ship.",
+};
 
 export default function SalesPage() {
   return (
@@ -25,11 +37,6 @@ export default function SalesPage() {
       <SalesWorkspace />
     </Suspense>
   );
-}
-
-function tabCount(n: number | null): string {
-  if (n === null) return "";
-  return ` (${n})`;
 }
 
 function resolveView(
@@ -58,50 +65,20 @@ function SalesWorkspace() {
   const mayViewSales = permissionKeys.includes("sales.view");
   const mayApprove = permissionKeys.includes("returns.approve");
   const mayManage = permissionKeys.includes("tenant.management");
-  const queueCounts = useSalesQueueCounts(branchId, mayManage);
+  const queueCounts = useSalesQueueCounts(branchId, mayManage, mayApprove);
   if (loading && !hasLoadedOnce) return null;
 
   const view = resolveView(params.get("view"), mayViewSales, mayApprove, mayManage);
 
   return (
     <div className={css.page}>
-      <nav className={css.workspaceTabs} aria-label="Sales views">
-        {mayViewSales && (
-          <Link href="/sales" aria-current={view === "history" ? "page" : undefined}>
-            Sales history
-          </Link>
-        )}
-        {mayApprove && (
-          <Link
-            href="/sales?view=pending-approvals"
-            aria-current={view === "pending-approvals" ? "page" : undefined}
-          >
-            Pending approvals
-          </Link>
-        )}
-        {mayManage && (
-          <>
-            <Link
-              href={salesViewHref("incident-notes")}
-              aria-current={view === "incident-notes" ? "page" : undefined}
-            >
-              Incident notes{tabCount(queueCounts.incidentNotes)}
-            </Link>
-            <Link
-              href={salesViewHref("payment-recovery")}
-              aria-current={view === "payment-recovery" ? "page" : undefined}
-            >
-              Payment recovery{tabCount(queueCounts.paymentRecovery)}
-            </Link>
-            <Link
-              href={salesViewHref("unresolved-money")}
-              aria-current={view === "unresolved-money" ? "page" : undefined}
-            >
-              Unresolved money{tabCount(queueCounts.collectedMoney)}
-            </Link>
-          </>
-        )}
-      </nav>
+      <PageHeader subtitleOnly description={VIEW_DESCRIPTIONS[view]} />
+      <SalesNeedsAction counts={queueCounts} mayApprove={mayApprove} mayManage={mayManage} view={view} />
+      {view !== "history" && mayViewSales ? (
+        <Link href="/sales" className={css.backLink}>
+          ← All sales
+        </Link>
+      ) : null}
       {view === "pending-approvals" ? (
         <PendingRefundApprovals />
       ) : view === "incident-notes" ? (

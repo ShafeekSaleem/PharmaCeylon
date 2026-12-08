@@ -5,7 +5,7 @@ import { useQueueDeepLink } from "../lib/use-queue-deep-link";
 import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
-import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
+import { ActionButton, DataTable, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
 import { isSalesQueueForbidden, SalesQueueAccessDenied } from "./sales-queue-access";
 import {
@@ -155,10 +155,6 @@ export default function SalesPaymentRecovery() {
   if (permissionDenied) {
     return (
       <div className={css.page}>
-        <PageHeader
-          subtitleOnly
-          description="Card payments held at the counter for recovery."
-        />
         <SalesQueueAccessDenied />
       </div>
     );
@@ -166,10 +162,6 @@ export default function SalesPaymentRecovery() {
 
   return (
     <div className={css.page}>
-      <PageHeader
-        subtitleOnly
-        description="Card payments held at the counter for recovery. Read-only until manager actions ship."
-      />
       {error ? <Alert variant="error">{error}</Alert> : null}
       {notice ? (
         <SalesQueueDeepLinkNotice message={notice} onDismiss={dismissNotice} />

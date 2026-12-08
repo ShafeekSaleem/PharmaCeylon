@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueueDeepLink } from "../lib/use-queue-deep-link";
 import { useSalesRecoveryDeepLink } from "../lib/sales-recovery-deep-link";
 import { Alert } from "@/components/alert";
-import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
+import { ActionButton, DataTable, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
 import { isSalesQueueForbidden, SalesQueueAccessDenied } from "./sales-queue-access";
 import {
@@ -153,10 +153,6 @@ export default function SalesCollectedMoney() {
   if (permissionDenied) {
     return (
       <div className={css.page}>
-        <PageHeader
-          subtitleOnly
-          description="Card money collected at the counter that is not yet tied to a completed sale."
-        />
         <SalesQueueAccessDenied />
       </div>
     );
@@ -164,10 +160,6 @@ export default function SalesCollectedMoney() {
 
   return (
     <div className={css.page}>
-      <PageHeader
-        subtitleOnly
-        description="Card money collected at the counter that is not yet tied to a completed sale. Read-only until counter resolution ships."
-      />
       {error ? <Alert variant="error">{error}</Alert> : null}
       {notice ? (
         <SalesQueueDeepLinkNotice message={notice} onDismiss={dismissNotice} />
