@@ -133,7 +133,7 @@ async function enrollCounter(
   invoiceNo?: string,
 ) {
   const device = terminalDevice();
-  const created = await tx((c) => trust.createCounter(c, ownerUser, branchId, `Till ${randomUUID().slice(0, 4)}`));
+  const created = await tx((c) => trust.createCounter(c, ownerUser, branchId, `Till ${randomUUID()}`));
   const challenge = await tx((c) =>
     trust.beginEnrollment(c, ownerUser, branchId, {
       registerId: created.id,

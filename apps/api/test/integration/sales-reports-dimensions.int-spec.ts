@@ -116,7 +116,7 @@ async function enrollAndSell(
   const ownerUser = requestUser(tenant.tenantId, ownerId);
   const clerkUser = requestUser(tenant.tenantId, clerkId);
   const created = await tx((c) =>
-    trust.createCounter(c, ownerUser, branchId, `Till ${randomUUID().slice(0, 4)}`),
+    trust.createCounter(c, ownerUser, branchId, `Till ${randomUUID()}`),
   );
   const challenge = await tx((c) =>
     trust.beginEnrollment(c, ownerUser, branchId, {
