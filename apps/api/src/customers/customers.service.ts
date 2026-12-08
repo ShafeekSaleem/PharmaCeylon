@@ -5,6 +5,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
 import { PRESCRIPTION_PEOPLE_SELECT, withPrescriptionPeople } from "./prescriptions.service";
+import { businessToday, safeTimeZone } from "../common/business-date.util";
 
 const CUSTOMER_SELECT = {
   id: true,
@@ -92,7 +93,55 @@ export class CustomersService {
       this.prisma.customer.count({ where }),
     ]);
 
-    return { items, total, page, pageSize };
+    return { items: await this.withListActivity(tenantId, items), total, page, pageSize };
+  }
+
+  /**
+   * Last visit, spend and prescriptions for one page of the list (UI1 Phase 5 board), in two
+   * grouped queries rather than one per row. Spend counts posted sales only, as the profile
+   * does; a prescription is active when it has no end date or ends today or later in the
+   * tenant's time zone.
+   */
+  private async withListActivity<T extends { id: string }>(tenantId: string, items: T[]) {
+    if (items.length === 0) return [];
+    const ids = items.map((c) => c.id);
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { timezone: true },
+    });
+    const today = businessToday(safeTimeZone(tenant?.timezone));
+    const [sales, prescriptions] = await Promise.all([
+      this.prisma.sale.groupBy({
+        by: ["customerId"],
+        where: { tenantId, customerId: { in: ids }, status: "posted" },
+        _max: { soldAt: true },
+        _sum: { grandTotal: true },
+      }),
+      this.prisma.prescription.groupBy({
+        by: ["customerId"],
+        where: {
+          tenantId,
+          customerId: { in: ids },
+          OR: [{ validUntil: null }, { validUntil: { gte: today } }],
+        },
+        _count: { _all: true },
+        _min: { validUntil: true },
+      }),
+    ]);
+    const saleBy = new Map(sales.map((g) => [g.customerId, g]));
+    const rxBy = new Map(prescriptions.map((g) => [g.customerId, g]));
+    return items.map((c) => {
+      const sale = saleBy.get(c.id);
+      const rx = rxBy.get(c.id);
+      return {
+        ...c,
+        lastVisitAt: sale?._max.soldAt ?? null,
+        spend: sale?._sum.grandTotal?.toFixed(2) ?? "0.00",
+        activePrescriptions: rx?._count._all ?? 0,
+        /** The soonest end date among active prescriptions; null when none ends. */
+        nextPrescriptionEnd: rx?._min.validUntil ?? null,
+      };
+    });
   }
 
   async getOne(tenantId: string, id: string) {

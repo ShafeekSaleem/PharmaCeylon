@@ -208,3 +208,9 @@
   color: var(--pc-foreground);
   overflow-wrap: anywhere;
 }
+
+.runsOut {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--pc-alert-warning-text);
+}
