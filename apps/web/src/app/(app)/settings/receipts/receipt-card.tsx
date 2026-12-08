@@ -47,6 +47,8 @@ export function ReceiptCard() {
     setSaving(true);
     try {
       let updated = await saveReceiptSettings(toReceiptUpdate(draft));
+      // Keep what was saved even if the auto-print save below fails, so the Save bar only names what is left.
+      setSettings(updated);
       // Auto-print is stored with the counter settings, so it goes there, and only when changed.
       if (draft.posAutoPrintReceipt !== settings.posAutoPrintReceipt) {
         updated = await savePosSettings({ posAutoPrintReceipt: draft.posAutoPrintReceipt });
