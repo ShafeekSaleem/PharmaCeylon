@@ -20,25 +20,25 @@ export type ApprovalRule = {
 };
 
 export const APPROVAL_RULES: ApprovalRule[] = [
-  { key: "controlled", label: "Controlled substance sales", locked: true, isOn: () => true },
+  { key: "controlled", label: "Controlled medicines", locked: true, isOn: () => true },
   {
     key: "purchaseOrders",
-    label: "Purchase orders over a threshold",
+    label: "Purchase orders over",
     isOn: (s) => s.approvalRequiredPurchaseOrderThreshold != null,
   },
   {
     key: "transfers",
-    label: "Branch stock transfers",
+    label: "Every transfer between branches",
     isOn: (s) => s.approvalRequiredForBranchTransfers,
   },
   {
     key: "refunds",
-    label: "Refunds over a threshold",
+    label: "Refunds over",
     isOn: (s) => s.approvalRequiredReturnThreshold != null,
   },
   {
     key: "writeOffs",
-    label: "Write-offs over a threshold",
+    label: "Write-offs over",
     isOn: (s) => s.approvalRequiredWriteOffThreshold != null,
   },
 ];

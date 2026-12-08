@@ -343,7 +343,7 @@ describe("#205 settings menu replaces the main sidebar", () => {
       "href",
       "/dashboard",
     );
-    expect(within(menu).getByRole("link", { name: "Approval Rules" })).toHaveAttribute(
+    expect(within(menu).getByRole("link", { name: "Approval rules" })).toHaveAttribute(
       "aria-current",
       "page",
     );

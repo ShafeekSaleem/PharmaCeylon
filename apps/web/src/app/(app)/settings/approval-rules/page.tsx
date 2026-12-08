@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Alert } from "@/components/alert";
-import { PageHeader, ActionButton, FormField, ToggleSwitch } from "@/components/ui";
-import { IconCheckCircle, IconLock, IconUsers } from "@/components/icons";
+import { PageHeader } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
 import css from "../settings.module.css";
-import { approvalRuleLabel } from "./rules";
+import sf from "../settings-form.module.css";
+import { SaveBar, SettingsNotice, SettingsRow, SettingsSection, SettingsToggle } from "../settings-form";
 import { SyncNote } from "../lib/counter-policy";
 import {
   fetchApprovalRoles,
@@ -15,6 +15,17 @@ import {
   type ApprovalRoleOption,
   type TenantSettings,
 } from "../lib/tenant-settings";
+import { approvalRuleLabel } from "./rules";
+import {
+  DEFAULT_THRESHOLDS,
+  SELF_APPROVAL_PRESETS,
+  approvalChanges,
+  presetFor,
+  roleNames,
+  rolesFor,
+  type SelfApprovalPreset,
+  type ThresholdKey,
+} from "./approval-model";
 
 /** Shown if the role list can't be loaded, so the setting still reads sensibly. */
 const BUILT_IN_ROLES: ApprovalRoleOption[] = [
@@ -25,10 +36,12 @@ const BUILT_IN_ROLES: ApprovalRoleOption[] = [
   { key: "cashier", name: "Cashier", isSystem: true },
 ];
 
-const DEFAULT_PO_THRESHOLD = 50000;
-const DEFAULT_RETURN_THRESHOLD = 5000;
-const DEFAULT_WRITE_OFF_THRESHOLD = 5000;
-
+/**
+ * Settings › Approval rules (UI1 Phase 5, #205). Above these amounts a second person must agree;
+ * under them the person doing it finishes alone, and it is still recorded. Approving and doing
+ * are separate: an approver can agree from anywhere online, and whatever moves stock or cash is
+ * then done at the counter against the version that was approved.
+ */
 export default function ApprovalRulesPage() {
   const { permissionKeys } = usePermissions();
   const canEdit = permissionKeys.includes("tenant.management");
@@ -36,21 +49,26 @@ export default function ApprovalRulesPage() {
   // that holds a manager to a second approver, so it is the owner's to change.
   const canEditSelfApproval = permissionKeys.includes("tenant.approval_rules");
 
+  const [saved, setSaved] = useState<TenantSettings | null>(null);
   const [draft, setDraft] = useState<TenantSettings | null>(null);
   const [roles, setRoles] = useState<ApprovalRoleOption[]>(BUILT_IN_ROLES);
-  const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+  // "Chosen roles" stays open once picked, even if the switches happen to match a preset.
+  const [choosing, setChoosing] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     fetchTenantSettings()
       .then((s) => {
-        if (!cancelled) setDraft(s);
+        if (cancelled) return;
+        setSaved(s);
+        setDraft(s);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load settings");
+        if (!cancelled) setError(e instanceof Error ? e.message : "The approval rules could not be loaded.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -67,10 +85,16 @@ export default function ApprovalRulesPage() {
     };
   }, []);
 
+  const changes = useMemo(() => (saved && draft ? approvalChanges(saved, draft) : []), [saved, draft]);
+
+  function update(patch: Partial<TenantSettings>) {
+    setJustSaved(false);
+    setDraft((d) => (d ? { ...d, ...patch } : d));
+  }
+
   async function handleSave() {
     if (!draft) return;
     setError(null);
-    setSaved(false);
     setSaving(true);
     try {
       const updated = await saveApprovalsSettings({
@@ -82,263 +106,194 @@ export default function ApprovalRulesPage() {
         // is refused, which used to fail a manager's whole save.
         ...(canEditSelfApproval ? { selfApprovalRoleKeys: draft.selfApprovalRoleKeys } : {}),
       });
+      setSaved(updated);
       setDraft(updated);
-      setSaved(true);
+      setJustSaved(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save");
+      setError(e instanceof Error ? e.message : "The approval rules could not be saved.");
     } finally {
       setSaving(false);
     }
   }
 
+  function threshold(key: ThresholdKey, rule: Parameters<typeof approvalRuleLabel>[0], hint: ReactNode) {
+    if (!draft) return null;
+    const value = draft[key];
+    const label = approvalRuleLabel(rule);
+    const id = `approval-${rule}`;
+    return (
+      <SettingsRow label={label} htmlFor={value != null ? id : undefined} hint={hint}>
+        {value != null ? (
+          <>
+            <span className={sf.unit}>LKR</span>
+            <input
+              id={id}
+              className={`${sf.input} ${sf.amount}`}
+              type="number"
+              min={0}
+              value={value}
+              onChange={(e) => update({ [key]: Number(e.target.value) } as Partial<TenantSettings>)}
+              disabled={!canEdit}
+            />
+          </>
+        ) : null}
+        <SettingsToggle
+          checked={value != null}
+          onChange={(on) => update({ [key]: on ? DEFAULT_THRESHOLDS[key] : null } as Partial<TenantSettings>)}
+          label={`Approval for ${label.toLowerCase()} an amount`}
+          disabled={!canEdit}
+        />
+      </SettingsRow>
+    );
+  }
+
+  const preset: SelfApprovalPreset = draft ? (choosing ? "chosen" : presetFor(draft.selfApprovalRoleKeys)) : "chosen";
+
   return (
-    <div>
+    <div className={css.page}>
       <PageHeader
-        title="Approval Rules"
-        description="Choose which requests need a second person's approval, and who may approve their own."
+        title="Approval rules"
+        description="Above these amounts a second person must agree. Under them, the person doing it finishes alone and it is still recorded."
       />
-      {error ? <Alert variant="error">{error}</Alert> : null}
-      {saved ? <Alert variant="success">Approval rules saved.</Alert> : null}
+      <div className={css.panel}>
+        {error ? <Alert variant="error">{error}</Alert> : null}
+        {justSaved && changes.length === 0 ? <Alert variant="success">Approval rules saved.</Alert> : null}
 
-      {loading || !draft ? (
-        <p className={css.rowHint}>Loading…</p>
-      ) : (
-        <div className={css.card}>
-          <div className={css.cardHead}>
-            <div>
-              <h2 className={css.cardTitle}>
-                <IconCheckCircle size={16} /> Approval Rules
-              </h2>
-              <p className={css.cardDesc}>
-                Approving and doing are separate. An approver can approve from anywhere online,
-                here on the web. Whatever moves stock or cash — receiving goods, writing off stock,
-                dispatching a transfer, paying a refund — is then done at the counter, against the
-                exact version that was approved. If the request changes in a way that matters
-                after approval, it needs approving again.
-              </p>
-            </div>
-          </div>
+        {loading || !draft ? (
+          <p className={sf.muted}>Loading…</p>
+        ) : (
+          <>
+            {!canEdit ? <SettingsNotice>Only owners and managers can change approval rules.</SettingsNotice> : null}
 
-          <div className={css.rowItem}>
-            <div>
-              <div className={css.rowLabel}>{approvalRuleLabel("controlled")}</div>
-              <div className={css.rowHint}>
-                Enforced by the API for regulatory compliance — cannot be disabled here.
-              </div>
-            </div>
-            <span className={css.badgeLocked}>
-              <IconLock size={11} /> Locked
-            </span>
-          </div>
+            <SettingsSection
+              title="At the counter"
+              description="An offline counter cannot refund at all; it waits until it is back online."
+            >
+              <SettingsRow
+                label={approvalRuleLabel("controlled")}
+                hint="A pharmacist, manager or owner signs off every sale. Required by law, so it cannot be switched off."
+              >
+                <span className={sf.toggleWord}>Always on</span>
+              </SettingsRow>
+              {threshold(
+                "approvalRequiredReturnThreshold",
+                "refunds",
+                <>
+                  A manager PIN at the counter, or send it to the web · approved by people who can approve returns
+                  <SyncNote />
+                </>,
+              )}
+              {threshold(
+                "approvalRequiredWriteOffThreshold",
+                "writeOffs",
+                "Waits for someone who can approve write-offs, unless their own role may approve it",
+              )}
+            </SettingsSection>
 
-          <div className={css.rowItem}>
-            <div style={{ flex: 1 }}>
-              <div className={css.rowLabel}>{approvalRuleLabel("purchaseOrders")}</div>
-              <div className={css.rowHint}>
-                Orders at or above this value wait for someone who can approve purchase orders before they are issued.
-              </div>
-              {draft.approvalRequiredPurchaseOrderThreshold != null ? (
-                <div style={{ marginTop: "0.5rem", maxWidth: 220 }}>
-                  <FormField
-                    label="Threshold amount"
-                    type="number"
-                    min={0}
-                    value={draft.approvalRequiredPurchaseOrderThreshold}
-                    onChange={(e) =>
-                      setDraft((d) =>
-                        d ? { ...d, approvalRequiredPurchaseOrderThreshold: Number(e.target.value) } : d,
-                      )
-                    }
-                    disabled={!canEdit}
-                  />
-                </div>
-              ) : null}
-            </div>
-            <ToggleSwitch
-              checked={draft.approvalRequiredPurchaseOrderThreshold != null}
-              onChange={(v) =>
-                setDraft((d) =>
-                  d
-                    ? {
-                        ...d,
-                        approvalRequiredPurchaseOrderThreshold: v ? DEFAULT_PO_THRESHOLD : null,
-                      }
-                    : d,
-                )
-              }
-              disabled={!canEdit}
-              label="Require approval for purchase orders over a threshold"
-            />
-          </div>
-
-          <div className={css.rowItem}>
-            <div>
-              <div className={css.rowLabel}>{approvalRuleLabel("transfers")}</div>
-              <div className={css.rowHint}>
-                Transfers wait for someone who can approve transfers at the sending branch before stock is reserved and shipped.
-              </div>
-            </div>
-            <ToggleSwitch
-              checked={draft.approvalRequiredForBranchTransfers}
-              onChange={(v) =>
-                setDraft((d) => (d ? { ...d, approvalRequiredForBranchTransfers: v } : d))
-              }
-              disabled={!canEdit}
-              label="Require approval for branch stock transfers"
-            />
-          </div>
-
-          <div className={css.rowItem}>
-            <div style={{ flex: 1 }}>
-              <div className={css.rowLabel}>{approvalRuleLabel("refunds")}</div>
-              <div className={css.rowHint}>
-                Refunds at or above this value need someone who can approve returns. They can
-                approve remotely from Sales, or by entering their own PIN at the counter. Either
-                way the refund is paid out and the goods taken back at the counter.
-              </div>
-              <SyncNote>Offline counters can&apos;t refund at all.</SyncNote>
-              {draft.approvalRequiredReturnThreshold != null ? (
-                <div style={{ marginTop: "0.5rem", maxWidth: 220 }}>
-                  <FormField
-                    label="Threshold amount"
-                    type="number"
-                    min={0}
-                    value={draft.approvalRequiredReturnThreshold}
-                    onChange={(e) =>
-                      setDraft((d) =>
-                        d ? { ...d, approvalRequiredReturnThreshold: Number(e.target.value) } : d,
-                      )
-                    }
-                    disabled={!canEdit}
-                  />
-                </div>
-              ) : null}
-            </div>
-            <ToggleSwitch
-              checked={draft.approvalRequiredReturnThreshold != null}
-              onChange={(v) =>
-                setDraft((d) =>
-                  d ? { ...d, approvalRequiredReturnThreshold: v ? DEFAULT_RETURN_THRESHOLD : null } : d,
-                )
-              }
-              disabled={!canEdit}
-              label="Require approval for customer returns over a threshold"
-            />
-          </div>
-
-          <div className={css.rowItem}>
-            <div style={{ flex: 1 }}>
-              <div className={css.rowLabel}>{approvalRuleLabel("writeOffs")}</div>
-              <div className={css.rowHint}>
-                Write-offs worth this much or more wait for someone who can write off stock — unless
-                they entered it and their role may approve its own requests.
-              </div>
-              {draft.approvalRequiredWriteOffThreshold != null ? (
-                <div style={{ marginTop: "0.5rem", maxWidth: 220 }}>
-                  <FormField
-                    label="Threshold amount"
-                    type="number"
-                    min={0}
-                    value={draft.approvalRequiredWriteOffThreshold}
-                    onChange={(e) =>
-                      setDraft((d) =>
-                        d ? { ...d, approvalRequiredWriteOffThreshold: Number(e.target.value) } : d,
-                      )
-                    }
-                    disabled={!canEdit}
-                  />
-                </div>
-              ) : null}
-            </div>
-            <ToggleSwitch
-              checked={draft.approvalRequiredWriteOffThreshold != null}
-              onChange={(v) =>
-                setDraft((d) =>
-                  d ? { ...d, approvalRequiredWriteOffThreshold: v ? DEFAULT_WRITE_OFF_THRESHOLD : null } : d,
-                )
-              }
-              disabled={!canEdit}
-              label="Require approval for write-offs over a threshold"
-            />
-          </div>
-
-        </div>
-      )}
-
-      {!loading && draft ? (
-        <div className={css.card} style={{ marginTop: "1rem" }}>
-          <div className={css.cardHead}>
-            <div>
-              <h2 className={css.cardTitle}>
-                <IconUsers size={16} /> Approving your own requests
-              </h2>
-              <p className={css.cardDesc}>
-                Roles switched on can approve their own orders, transfers, returns and stocktakes.
-                Everyone else needs a second approver.
-              </p>
-              {canEdit && !canEditSelfApproval ? (
-                <p className={css.cardDesc}>
-                  Only the owner can change this.
-                </p>
-              ) : null}
-            </div>
-          </div>
-
-          {roles.map((role) => {
-            const on = draft.selfApprovalRoleKeys.includes(role.key);
-            return (
-              <div key={role.key} className={css.rowItem}>
-                <div>
-                  <div className={css.rowLabel}>{role.name}</div>
-                  <div className={css.rowHint}>
-                    {on
-                      ? "May approve requests they raised"
-                      : "Needs someone else to approve their requests"}
-                    {role.isSystem ? "" : " · Custom role"}
-                  </div>
-                </div>
-                <ToggleSwitch
-                  checked={on}
-                  onChange={(value) =>
-                    setDraft((d) =>
-                      d
-                        ? {
-                            ...d,
-                            selfApprovalRoleKeys: value
-                              ? [...new Set([...d.selfApprovalRoleKeys, role.key])]
-                              : d.selfApprovalRoleKeys.filter((key) => key !== role.key),
-                          }
-                        : d,
-                    )
-                  }
-                  disabled={!canEditSelfApproval}
-                  label={`${role.name} may approve their own requests`}
+            <SettingsSection title="Buying and stock">
+              {threshold(
+                "approvalRequiredPurchaseOrderThreshold",
+                "purchaseOrders",
+                "Before it can be sent to the supplier · approved by people who can approve purchase orders",
+              )}
+              <SettingsRow
+                label={approvalRuleLabel("transfers")}
+                hint="Before the sending branch can reserve and dispatch it · approved by people who can approve transfers there"
+              >
+                <SettingsToggle
+                  checked={draft.approvalRequiredForBranchTransfers}
+                  onChange={(on) => update({ approvalRequiredForBranchTransfers: on })}
+                  label="Approval for every transfer between branches"
+                  disabled={!canEdit}
                 />
+              </SettingsRow>
+            </SettingsSection>
+
+            <SettingsSection
+              title="Approving your own"
+              description="Who may approve their own orders, transfers, returns and stocktakes. Everyone else always needs a second person."
+            >
+              {canEdit && !canEditSelfApproval ? (
+                <div className={sf.choices}>
+                  <span className={sf.muted}>Only the owner can change this.</span>
+                </div>
+              ) : null}
+              <div className={sf.choices} role="radiogroup" aria-label="Who may approve their own">
+                {SELF_APPROVAL_PRESETS.map((p) => (
+                  <label key={p.key} className={sf.choice}>
+                    <input
+                      type="radio"
+                      name="self-approval"
+                      checked={preset === p.key}
+                      onChange={() => {
+                        setChoosing(false);
+                        update({ selfApprovalRoleKeys: rolesFor(p.key) });
+                      }}
+                      disabled={!canEditSelfApproval}
+                    />
+                    <span>{p.label}</span>
+                  </label>
+                ))}
+                <label className={sf.choice}>
+                  <input
+                    type="radio"
+                    name="self-approval"
+                    checked={preset === "chosen"}
+                    onChange={() => setChoosing(true)}
+                    disabled={!canEditSelfApproval}
+                  />
+                  <span>
+                    Roles I choose
+                    {preset === "chosen" && draft.selfApprovalRoleKeys.length > 0 ? (
+                      <span className={sf.rowHint}> · {roleNames(draft.selfApprovalRoleKeys, roles)}</span>
+                    ) : null}
+                  </span>
+                </label>
               </div>
-            );
-          })}
+              {preset === "chosen"
+                ? roles.map((role) => {
+                    const on = draft.selfApprovalRoleKeys.includes(role.key);
+                    return (
+                      <SettingsRow key={role.key} label={role.name} hint={role.isSystem ? undefined : "Custom role"}>
+                        <SettingsToggle
+                          checked={on}
+                          onChange={(value) =>
+                            update({
+                              selfApprovalRoleKeys: value
+                                ? [...new Set([...draft.selfApprovalRoleKeys, role.key])]
+                                : draft.selfApprovalRoleKeys.filter((key) => key !== role.key),
+                            })
+                          }
+                          disabled={!canEditSelfApproval}
+                          label={`${role.name} may approve their own requests`}
+                        />
+                      </SettingsRow>
+                    );
+                  })
+                : null}
+            </SettingsSection>
 
-          {draft.selfApprovalRoleKeys.length === 0 ? (
-            <Alert variant="warning">
-              Nobody can approve their own requests. If one person runs this pharmacy alone, their orders
-              and transfers will wait with no one to approve them.
-            </Alert>
-          ) : null}
+            {draft.selfApprovalRoleKeys.length === 0 ? (
+              <SettingsNotice tone="warn">
+                Nobody can approve their own requests. If one person runs this pharmacy alone, their orders and
+                transfers will wait with no one to approve them.
+              </SettingsNotice>
+            ) : null}
 
-        </div>
-      ) : null}
-
-      {/* One save for the whole page. It used to sit inside the owner-only card, so a manager could
-          change a threshold and had no way to keep it. */}
-      {!loading && draft && canEdit ? (
-        <div className={css.saveRow}>
-          {error ? <span className={css.saveError}>{error}</span> : null}
-          {saved ? <span className={css.saveOk}>Saved</span> : null}
-          <ActionButton onClick={handleSave} disabled={saving}>
-            {saving ? "Saving…" : "Save changes"}
-          </ActionButton>
-        </div>
-      ) : null}
+            {canEdit ? (
+              <SaveBar
+                changes={changes}
+                saving={saving}
+                onSave={handleSave}
+                onDiscard={() => {
+                  setChoosing(false);
+                  setDraft(saved);
+                }}
+              />
+            ) : null}
+          </>
+        )}
+      </div>
     </div>
   );
 }

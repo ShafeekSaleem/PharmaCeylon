@@ -142,7 +142,7 @@ it("groups the cards, states each group's scope and shows current values", async
   );
   expect(card("Branches & hours")).toHaveTextContent("2 branches");
   expect(card("Catalog")).toHaveTextContent("VAT 18%");
-  expect(card("Approval Rules")).toHaveTextContent("3 of 5 rules on");
+  expect(card("Approval rules")).toHaveTextContent("3 of 5 rules on");
   // Only the toggles this person sees count: Low stock and Expiry, and Branch and pharmacy settings.
   expect(card("Notifications")).toHaveTextContent("1 alert type turned off");
   // "Counters & receipts" and "Counters & devices" are four pages now, each with its value.
@@ -225,9 +225,9 @@ it("finds a setting by a field inside it, announces the count and opens the firs
   fireEvent.change(search, { target: { value: "refund limit" } });
   const results = screen.getByRole("region", { name: "Search results" });
   expect(within(results).getByRole("status")).toHaveTextContent(
-    "1 setting found. Enter opens Approval Rules.",
+    "1 setting found. Enter opens Approval rules.",
   );
-  expect(within(results).getByRole("link", { name: /Approval Rules/ })).toHaveTextContent(
+  expect(within(results).getByRole("link", { name: /Approval rules/ })).toHaveTextContent(
     "Includes “refund limit”",
   );
   expect(screen.queryByRole("region", { name: "You" })).not.toBeInTheDocument();
