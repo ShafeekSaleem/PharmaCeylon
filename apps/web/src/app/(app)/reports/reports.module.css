@@ -5140,3 +5140,125 @@ button.mirrorRow:hover {
   font-size: 12.5px;
   color: var(--pc-muted-fg);
 }
+
+/* UI1 Phase 5 board: every report in one grouped list on the left. */
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.layout > .page {
+  flex: 999 1 600px;
+  min-width: 0;
+}
+
+.sidebar {
+  flex: 0 1 220px;
+  min-width: 190px;
+  position: sticky;
+  top: 1rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0.6rem 0.5rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md, 10px);
+  background: var(--pc-card-bg);
+}
+
+.sidebarSearch {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.1rem;
+  margin: 0 0.25rem 0.35rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  color: var(--pc-muted-fg);
+  background: var(--pc-input-bg);
+}
+
+.sidebarSearch input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.sidebarSearch:focus-within {
+  border-color: var(--pc-primary);
+  box-shadow: 0 0 0 3px var(--pc-focus-ring);
+}
+
+.sidebarGroup {
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebarHeading {
+  padding: 0.6rem 0.6rem 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pc-muted-fg);
+}
+
+.sidebarItem {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.38rem 0.6rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebarItem:hover {
+  background: var(--pc-muted-bg);
+}
+
+.sidebarItem:focus-visible {
+  outline: 2px solid var(--pc-focus-ring);
+  outline-offset: 1px;
+}
+
+.sidebarItemActive,
+.sidebarItemActive:hover {
+  background: var(--pc-primary-soft);
+  color: var(--pc-primary);
+  font-weight: 600;
+}
+
+.sidebarEmpty {
+  margin: 0.4rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--pc-muted-fg);
+}
+
+.reportHead {
+  margin-bottom: 0.75rem;
+}
+
+.reportHead h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.reportHead p {
+  margin: 0.15rem 0 0;
+  font-size: 0.83rem;
+  color: var(--pc-muted-fg);
+}
