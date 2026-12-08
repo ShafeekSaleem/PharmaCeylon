@@ -44,7 +44,7 @@ describe("PENDING_SETTINGS", () => {
   });
 
   /**
-   * Both are hardcoded to the safe behaviour and Operations already renders them
+   * Both are hardcoded to the safe behaviour and Stock rules already renders them
    * as "Locked" with an accurate explanation, so they must not be re-labelled as
    * merely pending — that would read as "coming later" for a permanent rule.
    */
