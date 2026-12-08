@@ -73,13 +73,11 @@ export type QuickCapsule = {
  * merging on top of whatever is already selected.
  */
 export const QUICK_CAPSULES: QuickCapsule[] = [
-  { key: "all", label: "All activity", module: "all", severity: "all", dateRange: "all" },
-  { key: "today", label: "Today", module: "all", severity: "all", dateRange: "today" },
+  { key: "all", label: "All", module: "all", severity: "all", dateRange: "all" },
   { key: "critical", label: "Critical", module: "all", severity: "critical", dateRange: "all" },
-  { key: "sales", label: "Sales", module: "sales", severity: "all", dateRange: "all" },
-  { key: "purchasing", label: "Purchasing", module: "purchasing", severity: "all", dateRange: "all" },
-  { key: "inventory", label: "Inventory", module: "inventory", severity: "all", dateRange: "all" },
-  { key: "users", label: "Users & roles", module: "users", severity: "all", dateRange: "all" },
-  { key: "security", label: "Security", module: "security", severity: "all", dateRange: "all" },
+  { key: "security", label: "Sign-ins", module: "security", severity: "all", dateRange: "all" },
+  { key: "sales", label: "Sales and money", module: "sales", severity: "all", dateRange: "all" },
+  { key: "inventory", label: "Stock", module: "inventory", severity: "all", dateRange: "all" },
+  { key: "users", label: "Users and roles", module: "users", severity: "all", dateRange: "all" },
   { key: "counters", label: "Counters", module: "counters", severity: "all", dateRange: "all" },
 ];
