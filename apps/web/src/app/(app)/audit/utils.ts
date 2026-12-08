@@ -122,6 +122,8 @@ export function auditEntityHref(entityName: string, entityId: string): string | 
       return `/returns?return=${entityId}`;
     case "supplier":
       return `/suppliers?supplier=${entityId}`;
+    case "sale":
+      return `/sales/${entityId}`;
     default:
       return null;
   }

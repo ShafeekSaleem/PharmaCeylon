@@ -4,20 +4,14 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
-import {
-  IconActivity,
-  IconAlertTriangle,
-  IconDownload,
-  IconLock,
-  IconSearch,
-  IconUsers,
-} from "@/components/icons";
+import { DISPLAY_LOCALE, formatDayMonth, formatDisplayTime } from "@pharmaceylon/shared";
+import { IconActivity, IconDownload, IconSearch } from "@/components/icons";
 import {
   ActionButton,
   ActiveFilterBanner,
   DataTable,
   PageHeader,
-  StatCard,
+  FilterChips,
   StatusBadge,
   type Column,
   type FilterPill,
@@ -44,7 +38,6 @@ import {
   auditEventTone,
   exportAuditEventsCsv,
   formatAuditEventLabel,
-  formatDateTime,
   summarizeAuditPayload,
   type AuditTone,
 } from "./utils";
@@ -62,6 +55,10 @@ const TONE_CLASS: Record<AuditTone, string> = {
   amber: scss.evAmber,
   red: scss.evRed,
 };
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString(DISPLAY_LOCALE)} ${n === 1 ? one : many}`;
+}
 
 export default function AuditPage() {
   return (
@@ -201,106 +198,100 @@ function AuditPageContent() {
     () => [
       {
         key: "createdAt",
-        header: "Date & time",
-        width: "150px",
-        render: (row) => <span className={layoutCss.muted}>{formatDateTime(row.createdAt)}</span>,
-      },
-      {
-        key: "event",
-        header: "Event",
-        width: "230px",
-        render: (row) => {
-          const tone = auditEventTone(row.eventName, row.critical);
-          const Icon = auditEventIcon(row.eventName);
-          return (
-            <span className={scss.eventCell}>
-              <span className={`${scss.evIcon} ${TONE_CLASS[tone]}`}>
-                <Icon size={13} />
-              </span>
-              {formatAuditEventLabel(row.eventName)}
-              {row.critical ? (
-                <StatusBadge
-                  status="critical"
-                  variant="danger"
-                  label={row.eventName.startsWith("auth.") ? "Security" : "Critical"}
-                />
-              ) : null}
-            </span>
-          );
-        },
-      },
-      {
-        key: "entity",
-        header: "Entity",
-        width: "230px",
-        render: (row) => {
-          const href = auditEntityHref(row.entityName, row.entityId);
-          const typeLabel = auditEntityLabel(row.entityName);
-          const display = row.entityLabel ?? `${row.entityId.slice(0, 8)}…`;
-          return (
-            <span className={scss.entityCell} title={display}>
-              <span className={scss.entityType}>{typeLabel} · </span>
-              {href ? (
-                <Link href={href} className={scss.entityLink}>
-                  {display}
-                </Link>
-              ) : (
-                <span className={layoutCss.muted}>{display}</span>
-              )}
-            </span>
-          );
-        },
+        header: "When",
+        width: "6.5rem",
+        render: (row) => (
+          <span className={scss.stack}>
+            <span>{formatDisplayTime(row.createdAt)}</span>
+            <span className={scss.sub}>{formatDayMonth(row.createdAt)}</span>
+          </span>
+        ),
       },
       {
         key: "actor",
-        header: "Actor",
-        width: "140px",
+        header: "Who",
+        width: "10rem",
         render: (row) => row.actor?.fullName ?? <span className={layoutCss.muted}>System</span>,
       },
       {
-        key: "branch",
-        header: "Branch",
-        width: "110px",
-        render: (row) => row.branch?.name ?? <span className={layoutCss.muted}>—</span>,
+        key: "event",
+        header: "What happened",
+        render: (row) => {
+          const tone = auditEventTone(row.eventName, row.critical);
+          const Icon = auditEventIcon(row.eventName);
+          const href = auditEntityHref(row.entityName, row.entityId);
+          const display = row.entityLabel ?? `${row.entityId.slice(0, 8)}…`;
+          const summary = summarizeAuditPayload(row.eventName, row.payload);
+          return (
+            <span className={scss.whatCell}>
+              <span className={`${scss.evIcon} ${TONE_CLASS[tone]}`}>
+                <Icon size={13} />
+              </span>
+              <span className={scss.stack}>
+                <span>
+                  {formatAuditEventLabel(row.eventName)}
+                  <span className={scss.entityType}> · {auditEntityLabel(row.entityName)} </span>
+                  {href ? (
+                    <Link href={href} className={scss.entityLink}>
+                      {display}
+                    </Link>
+                  ) : (
+                    <span className={layoutCss.muted}>{display}</span>
+                  )}
+                </span>
+                {summary ? (
+                  <span className={scss.sub} title={summary}>
+                    {summary}
+                  </span>
+                ) : null}
+              </span>
+            </span>
+          );
+        },
       },
       {
-        key: "counter",
-        header: "Counter / shift",
-        width: "160px",
+        key: "where",
+        header: "Where",
+        width: "11rem",
         render: (row) => {
           const p = row.provenance;
-          if (!p?.terminal && !p?.shift && !p?.commandId) return <span className={layoutCss.muted}>—</span>;
+          const hasCounter = Boolean(p?.terminal || p?.shift || p?.commandId);
           return (
-            <span className={scss.provenanceCell}>
-              {p.terminal ? (
-                <button
-                  type="button"
-                  className={scss.provenanceLink}
-                  title="Show this counter's events"
-                  onClick={() => filterBy({ kind: "terminal", id: p.terminal!.id, label: p.terminal!.label ?? "Counter" })}
-                >
-                  {p.terminal.label ?? "Counter"}
-                </button>
-              ) : null}
-              {p.shift ? (
-                <button
-                  type="button"
-                  className={scss.provenanceLink}
-                  title="Show this shift's events"
-                  onClick={() => filterBy({ kind: "shift", id: p.shift!.id, label: p.shift!.number ?? "Shift" })}
-                >
-                  {p.shift.number ?? "Shift"}
-                </button>
-              ) : null}
-              {p.commandId ? (
-                <button
-                  type="button"
-                  className={scss.provenanceLink}
-                  title={`Command ${p.commandId}: show every event for it`}
-                  onClick={() => filterBy({ kind: "command", id: p.commandId!, label: `${p.commandId!.slice(0, 8)}…` })}
-                >
-                  Cmd {p.commandId.slice(0, 8)}
-                </button>
+            <span className={scss.stack}>
+              <span>{row.branch?.name ?? <span className={layoutCss.muted}>Every branch</span>}</span>
+              {hasCounter && p ? (
+                <span className={`${scss.provenanceCell} ${scss.sub}`}>
+                  {p.terminal ? (
+                    <button
+                      type="button"
+                      className={scss.provenanceLink}
+                      title="Show this counter's events"
+                      onClick={() => filterBy({ kind: "terminal", id: p.terminal!.id, label: p.terminal!.label ?? "Counter" })}
+                    >
+                      {p.terminal.label ?? "Counter"}
+                    </button>
+                  ) : null}
+                  {p.shift ? (
+                    <button
+                      type="button"
+                      className={scss.provenanceLink}
+                      title="Show this shift's events"
+                      onClick={() => filterBy({ kind: "shift", id: p.shift!.id, label: p.shift!.number ?? "Shift" })}
+                    >
+                      {p.shift.number ?? "Shift"}
+                    </button>
+                  ) : null}
+                  {p.commandId ? (
+                    <button
+                      type="button"
+                      className={scss.provenanceLink}
+                      title={`Command ${p.commandId}: show every event for it`}
+                      onClick={() => filterBy({ kind: "command", id: p.commandId!, label: `${p.commandId!.slice(0, 8)}…` })}
+                    >
+                      Cmd {p.commandId.slice(0, 8)}
+                    </button>
+                  ) : null}
+                </span>
               ) : null}
             </span>
           );
@@ -308,27 +299,27 @@ function AuditPageContent() {
       },
       {
         key: "people",
-        header: "Requested / approved / done by",
-        width: "200px",
+        header: "Asked, approved, done",
+        width: "12rem",
         render: (row) => {
           const p = row.provenance;
           const people = (
             [
-              ["Requested", p?.requestedBy],
+              ["Asked", p?.requestedBy],
               ["Approved", p?.approvedBy],
               ["Done", p?.executedBy],
             ] as const
           ).filter(([, who]) => who);
           if (people.length === 0) return <span className={layoutCss.muted}>—</span>;
           return (
-            <span className={scss.provenanceCell}>
+            <span className={scss.stack}>
               {people.map(([role, who]) => (
                 <span key={role}>
                   <span className={layoutCss.muted}>{role}: </span>
                   <button
                     type="button"
                     className={scss.provenanceLink}
-                    title="Show everything this person requested, approved or did"
+                    title="Show everything this person asked for, approved or did"
                     onClick={() => filterBy({ kind: "person", id: who!.id, label: who!.name ?? "Unknown" })}
                   >
                     {who!.name ?? "Unknown"}
@@ -340,17 +331,18 @@ function AuditPageContent() {
         },
       },
       {
-        key: "details",
-        header: "Details",
-        width: "230px",
-        render: (row) => {
-          const summary = summarizeAuditPayload(row.eventName, row.payload);
-          return (
-            <span className={scss.detailsCell} title={summary ?? undefined}>
-              {summary ?? "—"}
-            </span>
-          );
-        },
+        key: "critical",
+        header: <span className={scss.srOnly}>Critical</span>,
+        width: "6rem",
+        align: "right",
+        render: (row) =>
+          row.critical ? (
+            <StatusBadge
+              status="critical"
+              variant="danger"
+              label={row.eventName.startsWith("auth.") ? "Security" : "Critical"}
+            />
+          ) : null,
       },
     ],
     [filterBy],
@@ -361,7 +353,11 @@ function AuditPageContent() {
       <PageHeader
         subtitleOnly
         floatingActions
-        description="Tenant-wide activity trail — every create, update, and status change across products, orders, sales, and users, with who did it and when."
+        description={
+          totals
+            ? `Today ${plural(totals.eventsToday, "event")} by ${plural(totals.activeActors, "person", "people")} · every change, sale and sign-in, with who did it and where · cannot be edited`
+            : "Every change, sale and sign-in, with who did it and where · cannot be edited"
+        }
         actions={
           <ActionButton
             variant="secondary"
@@ -389,65 +385,40 @@ function AuditPageContent() {
         />
       ) : null}
 
-      <div className={scss.kpiRow}>
-        <StatCard
-          size="sm"
-          title="Events today"
-          value={totals?.eventsToday ?? "—"}
-          subtitle="Since midnight"
-          icon={<IconActivity size={16} />}
-          iconTone="info"
-          active={filters.dateRange === "today"}
-          onClick={() => setFilters((f) => ({ ...f, dateRange: f.dateRange === "today" ? "all" : "today" }))}
-        />
-        <StatCard
-          size="sm"
-          title="Active actors"
-          value={totals?.activeActors ?? "—"}
-          subtitle="Staff who logged actions today"
-          icon={<IconUsers size={16} />}
-          iconTone="primary"
-          active={filters.dateRange === "today"}
-          onClick={() => setFilters((f) => ({ ...f, dateRange: f.dateRange === "today" ? "all" : "today" }))}
-        />
-        <StatCard
-          size="sm"
-          title="Critical actions"
-          value={totals?.criticalActions ?? "—"}
-          subtitle="Voids, deletions, role changes"
-          icon={<IconAlertTriangle size={16} />}
-          iconTone="danger"
-          active={filters.severity === "critical"}
-          onClick={() => setFilters((f) => ({ ...f, severity: f.severity === "critical" ? "all" : "critical" }))}
-        />
-        <StatCard
-          size="sm"
-          title="Failed logins"
-          value={totals?.failedLogins ?? "—"}
-          subtitle="Since midnight"
-          icon={<IconLock size={16} />}
-          iconTone="danger"
-          active={filters.action === "login_failed"}
-          onClick={() =>
-            setFilters((f) => ({ ...f, action: f.action === "login_failed" ? "all" : "login_failed" }))
-          }
-        />
-      </div>
+      {totals && (totals.criticalActions > 0 || totals.failedLogins > 0) ? (
+        <section className={scss.attention} aria-label="Needs a look">
+          {totals.criticalActions > 0 ? (
+            <button
+              type="button"
+              className={scss.attentionItem}
+              aria-pressed={filters.severity === "critical" && filters.dateRange === "today"}
+              onClick={() => setFilters((f) => ({ ...f, severity: "critical", dateRange: "today", module: "all" }))}
+            >
+              {plural(totals.criticalActions, "critical action")} today
+            </button>
+          ) : null}
+          {totals.failedLogins > 0 ? (
+            <button
+              type="button"
+              className={scss.attentionItem}
+              aria-pressed={filters.action === "login_failed" && filters.dateRange === "today"}
+              onClick={() => setFilters((f) => ({ ...f, action: "login_failed", dateRange: "today" }))}
+            >
+              {plural(totals.failedLogins, "failed sign-in")} today
+            </button>
+          ) : null}
+        </section>
+      ) : null}
 
-      <div className={scss.capsuleRow} role="tablist" aria-label="Quick filters">
-        {QUICK_CAPSULES.map((c) => (
-          <button
-            key={c.key}
-            type="button"
-            role="tab"
-            aria-selected={activeCapsuleKey === c.key}
-            className={`${scss.capsule} ${activeCapsuleKey === c.key ? scss.capsuleActive : ""}`}
-            onClick={() => applyCapsule(c)}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
+      <FilterChips
+        label="Quick filters"
+        chips={QUICK_CAPSULES.map((c) => ({ id: c.key, label: c.label }))}
+        active={activeCapsuleKey}
+        onChange={(key) => {
+          const capsule = QUICK_CAPSULES.find((c) => c.key === key);
+          if (capsule) applyCapsule(capsule);
+        }}
+      />
 
       <div className={layoutCss.toolbar}>
         <div className={scss.scopeToggle} role="tablist" aria-label="Branch scope">
