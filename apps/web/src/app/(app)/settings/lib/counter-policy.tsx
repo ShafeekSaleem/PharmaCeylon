@@ -47,26 +47,32 @@ export function CounterPolicySection(props: SectionProps) {
   );
 }
 
-function BranchPolicyEditor({
-  branchId,
-  title,
-  saveLabel,
-  description,
-  validate,
-  onSaved,
-  children,
-}: SectionProps & { branchId: string }) {
+/**
+ * One branch's counter policy document, loaded and saved with the version it was read at. For
+ * pages that lay the policy out themselves; `CounterPolicySection` wraps it in a card.
+ * `saved` is the document as last loaded or saved, so a page can say what changed.
+ */
+export function useCounterPolicy(
+  branchId: string | null,
+  { validate, onSaved }: Pick<SectionProps, "validate" | "onSaved"> = {},
+) {
   const [view, setView] = useState<CounterPolicyView | null>(null);
+  const [saved, setSavedView] = useState<CounterPolicyView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const endpoint = `/tenant/branches/${branchId}/counter-policy`;
+  const [justSaved, setJustSaved] = useState(false);
+  const endpoint = branchId ? `/tenant/branches/${branchId}/counter-policy` : null;
 
   useEffect(() => {
+    if (!endpoint) return;
     let cancelled = false;
+    setView(null);
+    setSavedView(null);
     apiJson<CounterPolicyView>(endpoint).then(
       (result) => {
-        if (!cancelled) setView(result);
+        if (cancelled) return;
+        setView(result);
+        setSavedView(result);
       },
       (err) => {
         if (!cancelled)
@@ -80,25 +86,31 @@ function BranchPolicyEditor({
 
   function edit(policy: CounterPolicyView["policy"]) {
     setView((current) => current && { ...current, policy });
-    setSaved(false);
+    setJustSaved(false);
   }
 
-  async function save() {
-    if (!view) return;
+  function discard() {
+    setView(saved);
+    setError(null);
+  }
+
+  /** Resolves true when saved; false when refused, with `error` set. */
+  async function save(): Promise<boolean> {
+    if (!view || !endpoint) return false;
     const problem = validate?.(view);
     if (problem) {
       setError(problem);
-      setSaved(false);
-      return;
+      setJustSaved(false);
+      return false;
     }
     const parsed = validateCounterPolicy(view.policy);
     if (!parsed.ok) {
       setError(parsed.message);
-      return;
+      return false;
     }
     setSaving(true);
     setError(null);
-    setSaved(false);
+    setJustSaved(false);
     try {
       const result = await apiJson<CounterPolicyView>(endpoint, {
         method: "PUT",
@@ -106,14 +118,34 @@ function BranchPolicyEditor({
         body: JSON.stringify({ expectedVersion: view.version, policy: parsed.value }),
       });
       setView(result);
-      setSaved(true);
+      setSavedView(result);
+      setJustSaved(true);
       onSaved?.(result);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save counter settings.");
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  return { view, saved, error, saving, justSaved, edit, save, discard };
+}
+
+function BranchPolicyEditor({
+  branchId,
+  title,
+  saveLabel,
+  description,
+  validate,
+  onSaved,
+  children,
+}: SectionProps & { branchId: string }) {
+  const { view, error, saving, justSaved: saved, edit, save } = useCounterPolicy(branchId, {
+    validate,
+    onSaved,
+  });
 
   return (
     <section className={css.card} aria-label={title}>

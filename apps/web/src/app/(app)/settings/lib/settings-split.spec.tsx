@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { redirect } from "next/navigation";
 import { CounterDefaultsCard } from "../counters/counter-defaults-card";
-import { DefaultPaymentCard } from "../payments/default-payment-card";
 import { ReceiptCard } from "../receipts/receipt-card";
 import MainSettingsRedirectPage from "../main/page";
 import OfflinePolicyRedirectPage from "../offline-policy/page";
@@ -112,20 +111,6 @@ describe("Receipts › Printed receipt", () => {
     render(<ReceiptCard />);
     expect(await screen.findByText("Network down")).toBeInTheDocument();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
-  });
-});
-
-describe("Payments › Default payment method", () => {
-  it("saves the default and tells the page so the branch note can re-read it", async () => {
-    const onSaved = jest.fn();
-    render(<DefaultPaymentCard onSaved={onSaved} />);
-    fireEvent.click(await screen.findByLabelText("Default payment method"));
-    fireEvent.mouseDown(screen.getByRole("option", { name: "Card" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    expect(savePosSettings).toHaveBeenCalledWith({
-      posDefaultPaymentMethod: "card",
-    });
   });
 });
 

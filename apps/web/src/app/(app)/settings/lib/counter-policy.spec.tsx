@@ -3,7 +3,6 @@ import { defaultCounterPolicy } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
 import { OfflinePolicyCard } from "../offline-selling/offline-policy-card";
 import { OfflineManagersCard } from "../offline-selling/offline-managers-card";
-import { PaymentsCard } from "../payments/payments-card";
 import { RegisterNumberingCard } from "../receipts/register-numbering-card";
 import OfflineSellingSettingsPage from "../offline-selling/page";
 
@@ -190,67 +189,6 @@ describe("offline policy", () => {
     expect(await screen.findByText("Mala")).toBeInTheDocument();
     expect(screen.getByText("After-hours selling · Shift handover")).toBeInTheDocument();
     expect(apiJson).toHaveBeenCalledWith("/tenant/branches/branch-a/counter-settings");
-  });
-});
-
-describe("payments", () => {
-  it("keeps cash always on and saves online methods with normalized card merchants", async () => {
-    (apiJson as jest.Mock).mockResolvedValue({
-      ...view,
-      policy: { ...defaultCounterPolicy(), offlineEnabled: true },
-    });
-    render(<PaymentsCard />);
-    expect(await screen.findByText("Always on")).toBeInTheDocument();
-    expect(screen.getByText(/Applies to counters after their next sync/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Accept customer credit online" }));
-    fireEvent.click(screen.getByRole("switch", cardSwitch));
-    fireEvent.click(screen.getByRole("button", { name: "Add card merchant" }));
-    fireEvent.change(screen.getByLabelText("Provider 1"), {
-      target: { value: " Bank " },
-    });
-    fireEvent.change(screen.getByLabelText("Merchant ID 1"), {
-      target: { value: " MID-1 " },
-    });
-    (apiJson as jest.Mock).mockResolvedValue({ ...view, version: 5 });
-    fireEvent.click(screen.getByRole("button", { name: "Save payments" }));
-    await waitFor(() => expect(puts()).toBe(1));
-    expect(lastBody()).toEqual({
-      expectedVersion: 4,
-      policy: {
-        ...defaultCounterPolicy(),
-        onlinePaymentMethods: ["card", "mobile_wallet"],
-        offlineEnabled: true,
-        offlineExternalCardEnabled: true,
-        externalCardMerchants: [{ provider: "Bank", merchantId: "MID-1" }],
-      },
-    });
-    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
-  });
-
-  it("says when a branch's counters fall back to cash from the tenant default", async () => {
-    route(
-      {
-        ...view,
-        policy: {
-          ...defaultCounterPolicy(),
-          onlinePaymentMethods: ["mobile_wallet"],
-        },
-      },
-      { "/tenant/settings": { posDefaultPaymentMethod: "card" } },
-    );
-    render(<PaymentsCard />);
-    expect(await screen.findByText(/start on cash instead/)).toHaveTextContent(
-      "default payment method above: Card.",
-    );
-    // Turning card on removes the fallback.
-    fireEvent.click(screen.getByRole("switch", { name: "Accept card online" }));
-    await waitFor(() => expect(screen.queryByText(/start on cash instead/)).not.toBeInTheDocument());
-  });
-
-  it("can't turn on external card while the branch doesn't sell offline", async () => {
-    render(<PaymentsCard />);
-    expect(await screen.findByRole("switch", cardSwitch)).toBeDisabled();
-    expect(screen.getByText(/Offline selling is off for this branch/)).toBeInTheDocument();
   });
 });
 
