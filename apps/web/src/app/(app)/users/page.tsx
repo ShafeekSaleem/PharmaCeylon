@@ -4,12 +4,9 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
 import {
-  IconBox,
-  IconCheckCircle,
   IconMail,
   IconRefresh,
   IconSearch,
-  IconShield,
   IconTrash,
   IconUserPlus,
   IconUsers,
@@ -19,8 +16,7 @@ import {
   ActiveFilterBanner,
   DataTable,
   PageHeader,
-  StatCard,
-  StatGrid,
+  FilterChips,
   StatusBadge,
   type Column,
   type FilterPill,
@@ -42,10 +38,31 @@ import { ManageStaffModal } from "./components/manage-staff-modal";
 import { ROLE_COLORS, ROLE_FILTER_OPTIONS, ROLE_LABELS, STATUS_FILTER_OPTIONS } from "./constants";
 import { useAdminUsers } from "./hooks/use-admin-users";
 import type { AdminUser, BranchFilter, RoleFilter, StaffInvitation, StatusFilter } from "./types";
-import { formatDate, roleDisplayName, staffInitials } from "./utils";
+import { formatDate, staffInitials } from "./utils";
+import { staffBranches, staffRoles, type StaffChip } from "./staff-row-display";
 import css from "./users.module.css";
 
 const PAGE_SIZE = 10;
+
+const isRole = (role: string) => (u: AdminUser) => u.isActive && u.userBranchRoles.some((r) => r.role === role);
+const isOwnerOrManager = (u: AdminUser) => u.userBranchRoles.some((r) => r.role === "owner" || r.role === "manager");
+
+/**
+ * Chips from the UI1 Phase 5 board; each one replaces the role, status and owners filters.
+ * The role chips count and list active staff only (deactivated people sit under Deactivated).
+ */
+const STAFF_CHIPS: { id: StaffChip; label: string; match: (u: AdminUser) => boolean }[] = [
+  { id: "all", label: "All", match: () => true },
+  {
+    id: "owners-managers",
+    label: "Owners and managers",
+    match: (u) => u.isActive && isOwnerOrManager(u),
+  },
+  { id: "pharmacist", label: "Pharmacists", match: isRole("pharmacist") },
+  { id: "cashier", label: "Cashiers", match: isRole("cashier") },
+  { id: "inventory_clerk", label: "Inventory clerks", match: isRole("inventory_clerk") },
+  { id: "inactive", label: "Deactivated", match: (u) => !u.isActive },
+];
 
 export default function UsersPage() {
   return (
@@ -105,7 +122,6 @@ function UsersContent() {
   );
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [ownersManagersOnly, setOwnersManagersOnly] = useState(false);
-  const [multiBranchOnly, setMultiBranchOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [addOpen, setAddOpen] = useState(false);
   const [manageStaffId, setManageStaffId] = useState<string | null>(null);
@@ -139,7 +155,7 @@ function UsersContent() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, roleFilter, branchFilter, statusFilter, ownersManagersOnly, multiBranchOnly]);
+  }, [debouncedSearch, roleFilter, branchFilter, statusFilter, ownersManagersOnly]);
 
   const branchOptions = useMemo(
     () => [
@@ -167,9 +183,6 @@ function UsersContent() {
       if (ownersManagersOnly && !u.userBranchRoles.some((r) => r.role === "owner" || r.role === "manager")) {
         return false;
       }
-      if (multiBranchOnly && new Set(u.userBranchRoles.map((r) => r.branchId)).size <= 1) {
-        return false;
-      }
       return true;
     });
   }, [
@@ -179,7 +192,6 @@ function UsersContent() {
     branchFilter,
     statusFilter,
     ownersManagersOnly,
-    multiBranchOnly,
   ]);
 
   const hasActiveFilters =
@@ -187,8 +199,7 @@ function UsersContent() {
     roleFilter !== "all" ||
     branchFilter !== "all" ||
     statusFilter !== "all" ||
-    ownersManagersOnly ||
-    multiBranchOnly;
+    ownersManagersOnly;
 
   const activeFilterPills: FilterPill[] = [
     ...(roleFilter !== "all"
@@ -211,7 +222,6 @@ function UsersContent() {
         ]
       : []),
     ...(ownersManagersOnly ? [{ key: "ownersManagers", label: "Owners & managers only" }] : []),
-    ...(multiBranchOnly ? [{ key: "multiBranch", label: "Multi-branch only" }] : []),
   ];
 
   function clearFilters() {
@@ -221,7 +231,6 @@ function UsersContent() {
     setBranchFilter("all");
     setStatusFilter("all");
     setOwnersManagersOnly(false);
-    setMultiBranchOnly(false);
   }
 
   const paged = useMemo(() => {
@@ -229,20 +238,33 @@ function UsersContent() {
     return filteredRows.slice(start, start + PAGE_SIZE);
   }, [page, filteredRows]);
 
-  const kpis = useMemo(() => {
-    const total = users.length;
-    const active = users.filter((u) => u.isActive).length;
-    const ownersManagers = users.filter((u) =>
-      u.userBranchRoles.some((r) => r.role === "owner" || r.role === "manager"),
-    ).length;
-    const multiBranch = users.filter(
-      (u) => new Set(u.userBranchRoles.map((r) => r.branchId)).size > 1,
-    ).length;
-    const coveredBranches = new Set(
-      users.flatMap((u) => (u.isActive ? u.userBranchRoles.map((r) => r.branchId) : [])),
-    ).size;
-    return { total, active, ownersManagers, multiBranch, coveredBranches };
+  const summary = useMemo(() => {
+    const active = users.filter((u) => u.isActive);
+    const ownersManagers = active.filter(isOwnerOrManager).length;
+    return { active: active.length, ownersManagers };
   }, [users]);
+
+  const chipCounts = useMemo(() => {
+    const counts = {} as Record<StaffChip, number>;
+    for (const chip of STAFF_CHIPS) counts[chip.id] = users.filter(chip.match).length;
+    return counts;
+  }, [users]);
+
+  const activeChip: StaffChip | null = (() => {
+    const roleChip = roleFilter === "pharmacist" || roleFilter === "cashier" || roleFilter === "inventory_clerk";
+    if (statusFilter === "inactive") return roleFilter === "all" && !ownersManagersOnly ? "inactive" : null;
+    if (statusFilter === "active") {
+      if (ownersManagersOnly) return roleFilter === "all" ? "owners-managers" : null;
+      return roleChip ? (roleFilter as StaffChip) : null;
+    }
+    return roleFilter === "all" && !ownersManagersOnly ? "all" : null;
+  })();
+
+  function applyChip(chip: StaffChip) {
+    setOwnersManagersOnly(chip === "owners-managers");
+    setStatusFilter(chip === "inactive" ? "inactive" : chip === "all" ? "all" : "active");
+    setRoleFilter(chip === "pharmacist" || chip === "cashier" || chip === "inventory_clerk" ? chip : "all");
+  }
 
   const columns: Column<AdminUser>[] = useMemo(
     () => [
@@ -270,6 +292,12 @@ function UsersContent() {
                 {row.fullName}
               </button>
               {row.id === user?.id ? <span className={css.youBadge}>You</span> : null}
+              {row.isActive ? null : (
+                <>
+                  {" "}
+                  <StatusBadge status="inactive" label="Deactivated" />
+                </>
+              )}
               <div className={css.personEmail}>{row.email}</div>
             </div>
           </div>
@@ -277,33 +305,35 @@ function UsersContent() {
       },
       {
         key: "roles",
-        header: "Roles & branches",
-        width: "460px",
+        header: "Role",
+        width: "190px",
         render: (row) =>
           row.userBranchRoles.length === 0 ? (
-            <span className={layoutCss.muted}>No roles assigned</span>
+            <span className={layoutCss.muted}>No role yet</span>
           ) : (
-            <div className={css.roleChips}>
-              {row.userBranchRoles.map((mapping) => (
-                <span key={mapping.id} className={css.roleChip}>
-                  <span
-                    className={css.roleDot}
-                    style={{ background: ROLE_COLORS[mapping.role] }}
-                    aria-hidden
-                  />
-                  {roleDisplayName(mapping)} · {branchNameById.get(mapping.branchId) ?? "—"}
-                </span>
-              ))}
-            </div>
+            <span className={css.roleLine}>
+              <span
+                className={css.roleDot}
+                style={{ background: ROLE_COLORS[row.userBranchRoles[0].role] }}
+                aria-hidden
+              />
+              {staffRoles(row)}
+            </span>
           ),
       },
       {
-        key: "status",
-        header: "Status",
-        width: "110px",
-        render: (row) => (
-          <StatusBadge status={row.isActive ? "active" : "inactive"} label={row.isActive ? "Active" : "Deactivated"} />
-        ),
+        key: "branches",
+        header: "Branches",
+        width: "210px",
+        render: (row) => {
+          const b = staffBranches(row, (id) => branchNameById.get(id), branches.length);
+          return (
+            <div className={css.personText}>
+              <span>{b.main}</span>
+              {b.sub ? <div className={css.personEmail}>{b.sub}</div> : null}
+            </div>
+          );
+        },
       },
       {
         key: "createdAt",
@@ -351,7 +381,7 @@ function UsersContent() {
         },
       },
     ],
-    [branchNameById, canManageUsers, isOwner, user?.id],
+    [branchNameById, branches.length, canManageUsers, isOwner, user?.id],
   );
 
   return (
@@ -359,7 +389,17 @@ function UsersContent() {
       <PageHeader
         subtitleOnly
         floatingActions
-        description="Staff access, branch assignments, and roles across your pharmacy business."
+        description={
+          loading && users.length === 0
+            ? "Who can sign in, what each role may do, and at which branches."
+            : [
+                `${summary.active} staff across ${branches.length} branch${branches.length === 1 ? "" : "es"}`,
+                `${summary.ownersManagers} owner${summary.ownersManagers === 1 ? "" : "s"} and managers`,
+                ...(canCreateUsers && invitations.length > 0
+                  ? [`${invitations.length} invitation${invitations.length === 1 ? "" : "s"} not yet accepted`]
+                  : []),
+              ].join(" · ")
+        }
         actions={
           canCreateUsers ? (
             <ActionButton
@@ -375,57 +415,12 @@ function UsersContent() {
 
       {error ? <Alert variant="error">{error}</Alert> : null}
 
-      <StatGrid columns={5} className={css.kpiRow}>
-        <StatCard
-          size="sm"
-          title="Total staff"
-          value={kpis.total}
-          subtitle={`Across ${branches.length} branches`}
-          icon={<IconUsers size={16} />}
-          iconTone="info"
-          active={!hasActiveFilters}
-          onClick={clearFilters}
-        />
-        <StatCard
-          size="sm"
-          title="Active"
-          value={kpis.active}
-          subtitle={kpis.total - kpis.active > 0 ? `${kpis.total - kpis.active} deactivated` : "All active"}
-          icon={<IconCheckCircle size={16} />}
-          iconTone="success"
-          active={statusFilter === "active"}
-          onClick={() => setStatusFilter((s) => (s === "active" ? "all" : "active"))}
-        />
-        <StatCard
-          size="sm"
-          title="Owners & managers"
-          value={kpis.ownersManagers}
-          subtitle="Admin-level access"
-          icon={<IconShield size={16} />}
-          iconTone="primary"
-          active={ownersManagersOnly}
-          onClick={() => setOwnersManagersOnly((v) => !v)}
-        />
-        <StatCard
-          size="sm"
-          title="Multi-branch staff"
-          value={kpis.multiBranch}
-          subtitle="Cover more than 1 branch"
-          icon={<IconBox size={16} />}
-          iconTone="warning"
-          active={multiBranchOnly}
-          onClick={() => setMultiBranchOnly((v) => !v)}
-        />
-        <StatCard
-          size="sm"
-          title="Branches covered"
-          value={`${kpis.coveredBranches} / ${branches.length}`}
-          subtitle="By an active staff member"
-          icon={<IconUsers size={16} />}
-          iconTone="info"
-          showMenu={false}
-        />
-      </StatGrid>
+      <FilterChips<StaffChip>
+        label="Staff groups"
+        chips={STAFF_CHIPS.map((c) => ({ id: c.id, label: c.label, count: chipCounts[c.id] }))}
+        active={activeChip}
+        onChange={applyChip}
+      />
 
       <div className={layoutCss.toolbar}>
         <div className={layoutCss.searchWrap}>
@@ -450,12 +445,6 @@ function UsersContent() {
           value={branchFilter}
           options={branchOptions}
           onChange={(v) => setBranchFilter(v as BranchFilter)}
-        />
-        <InventoryFilterSelect
-          label="Status"
-          value={statusFilter}
-          options={STATUS_FILTER_OPTIONS}
-          onChange={(v) => setStatusFilter(v as StatusFilter)}
         />
         <span className={layoutCss.toolbarSpacer} />
       </div>
