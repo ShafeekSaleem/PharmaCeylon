@@ -41,38 +41,15 @@ const STATUS_PILL: Record<CheckStatus, string | undefined> = {
   not_ready: ui.neutral,
 };
 
-/** The readiness checks in the mockup's three groups; any check not listed lands in the first. */
-const GROUPS: { title: string; ids: string[] }[] = [
-  {
-    title: "This computer",
-    ids: [
-      "database",
-      "schema",
-      "credential-store",
-      "disk",
-      "backups",
-      "device",
-      "printer",
-    ],
-  },
-  {
-    title: "Staff and records",
-    ids: ["staff", "offline-managers", "unconfirmed", "card-money", "support-records"],
-  },
-  {
-    title: "Offline backup",
-    ids: ["grant", "catalogue", "receipt-numbers", "clock", "sync"],
-  },
-];
-
-function grouped(checks: ReadinessCheck[]) {
-  const known = new Set(GROUPS.flatMap((g) => g.ids));
-  return GROUPS.map((group, index) => ({
-    title: group.title,
-    checks: checks.filter(
-      (c) => group.ids.includes(c.id) || (index === 0 && !known.has(c.id)),
-    ),
-  })).filter((group) => group.checks.length > 0);
+/** Checks that need a person first, then the ones that pass (UI1 Phase 5 board). */
+function splitChecks(checks: ReadinessCheck[]): {
+  needYou: ReadinessCheck[];
+  pass: ReadinessCheck[];
+} {
+  return {
+    needYou: checks.filter((c) => c.status !== "ok"),
+    pass: checks.filter((c) => c.status === "ok"),
+  };
 }
 
 function Readiness({
@@ -82,27 +59,28 @@ function Readiness({
   readiness: ReadinessReport | null;
   onCheck: () => void;
 }) {
+  const split = readiness ? splitChecks(readiness.checks) : null;
+  const needYou = split?.needYou.length ?? 0;
   return (
     <div className={cx(ui.panel, styles.readiness)}>
       <div className={cx(ui.ph, styles.ph)}>
-        <h2>Readiness</h2>
-        {readiness && (
-          <span className={styles.phNote}>
-            Checked {time(new Date(readiness.checkedAt))}
-          </span>
-        )}
+        <h2>Ready for an outage?</h2>
         {readiness && (
           <span
-            className={cx(
-              ui.pill,
-              readiness.ready ? ui.ok : ui.warn,
-              styles.right,
-            )}
+            className={cx(ui.pill, readiness.ready ? ui.ok : ui.warn)}
           >
             <Icon name={readiness.ready ? "check" : "alert-triangle"} />
             {readiness.ready
-              ? "Ready to sell during an outage"
-              : "Not ready for an outage"}
+              ? "Yes"
+              : needYou > 0
+                ? `Not yet · ${needYou} check${needYou === 1 ? " needs" : "s need"} you`
+                : "Not yet"}
+          </span>
+        )}
+        {readiness && (
+          <span className={cx(styles.phNote, styles.right)}>
+            Checked {time(new Date(readiness.checkedAt))}. Selling online is not
+            affected.
           </span>
         )}
         <button
@@ -115,39 +93,53 @@ function Readiness({
         </button>
       </div>
       <div className={styles.scroll}>
-        {readiness === null ? (
+        {readiness === null || split === null ? (
           <p className={cx(ui.muted, styles.loading)}>Checking…</p>
         ) : (
-          grouped(readiness.checks).map((group) => (
-            <div key={group.title}>
-              <div className={ui.subH}>{group.title}</div>
-              <div className={styles.rdG}>
-                {group.checks.map((check) => (
+          <>
+            {readiness.checks.length === 0 && (
+              <p className={cx(ui.muted, styles.loading)}>
+                No checks have run on this computer yet.
+              </p>
+            )}
+            {split.needYou.length > 0 && (
+              <div className={styles.rdG} aria-label="Checks that need you">
+                {split.needYou.map((check) => (
                   <div key={check.id} className={styles.rd}>
                     <span className={cx(ui.pill, STATUS_PILL[check.status])}>
-                      {check.status === "ok" && <Icon name="check" />}
                       {STATUS_LABEL[check.status]}
                     </span>
                     <b>{check.label}</b>
-                    <span
-                      className={cx(
-                        styles.d,
-                        check.status !== "ok" && styles.dWrap,
-                      )}
-                      title={check.detail}
-                    >
+                    <span className={cx(styles.d, styles.dWrap)} title={check.detail}>
                       {check.detail}
                     </span>
                   </div>
                 ))}
               </div>
-            </div>
-          ))
+            )}
+            {split.pass.length > 0 && (
+              <div>
+                <div className={ui.subH}>
+                  {split.pass.length} check{split.pass.length === 1 ? " passes" : "s pass"}
+                </div>
+                <div className={styles.rdG} aria-label="Checks that pass">
+                  {split.pass.map((check) => (
+                    <div key={check.id} className={styles.rd}>
+                      <span className={cx(ui.pill, STATUS_PILL.ok)}>
+                        <Icon name="check" />
+                        {STATUS_LABEL.ok}
+                      </span>
+                      <b>{check.label}</b>
+                      <span className={styles.d} title={check.detail}>
+                        {check.detail}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         )}
-      </div>
-      <div className={styles.rdFoot}>
-        Each check shows OK, Check, Failed or Not set up. The counter is ready
-        for an outage only when every check is OK.
       </div>
     </div>
   );
@@ -740,8 +732,8 @@ export function ThisCounterPage({
         <div>
           <h1>This counter</h1>
           <p>
-            This computer&apos;s details, readiness checks, receipt printer and
-            offline backup.
+            This computer, whether it is ready for an outage, its receipt
+            printer and the offline backup.
           </p>
         </div>
       </div>
