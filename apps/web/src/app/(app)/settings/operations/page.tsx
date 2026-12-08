@@ -2,421 +2,178 @@
 
 import { useEffect, useState } from "react";
 import { Alert } from "@/components/alert";
-import { PageHeader, ActionButton, FormField, SelectField, ToggleSwitch } from "@/components/ui";
-import { IconBox, IconClipboardList, IconTruck, IconClipboard } from "@/components/icons";
+import { PageHeader } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
 import css from "../settings.module.css";
-import { SettingLabel, pendingFieldProps } from "../components/pending-badge";
-import { isPendingSetting } from "../lib/pending-settings";
+import sf from "../settings-form.module.css";
+import { SaveBar, SettingsNotice, SettingsRow, SettingsSection } from "../settings-form";
 import {
   fetchTenantSettings,
   saveInventorySettings,
   savePurchasingSettings,
-  saveTransfersReturnsSettings,
-  saveStocktakeSettings,
   type TenantSettings,
 } from "../lib/tenant-settings";
+import { STOCK_RULE_FIELDS, stockRuleChanges, type StockRuleKey } from "./stock-rules-model";
 
+/**
+ * Settings › Stock rules (UI1 Phase 5, #205; was Operations). The four numbers here change how
+ * stock is warned about and received. The rest of the board (picking order, order numbers,
+ * payment terms, count method, return window) is shown as what happens today: those settings
+ * are stored but nothing reads them yet, so offering them as choices would mislead.
+ */
 export default function OperationsSettingsPage() {
   const { permissionKeys } = usePermissions();
   const canEdit = permissionKeys.includes("tenant.management");
 
-  const [settings, setSettings] = useState<TenantSettings | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [saved, setSaved] = useState<TenantSettings | null>(null);
+  const [draft, setDraft] = useState<TenantSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    fetchTenantSettings()
-      .then((s) => {
-        if (!cancelled) setSettings(s);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load settings");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    fetchTenantSettings().then(
+      (s) => {
+        if (cancelled) return;
+        setSaved(s);
+        setDraft(s);
+      },
+      (e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : "The stock rules could not be loaded.");
+      },
+    );
     return () => {
       cancelled = true;
     };
   }, []);
 
-  return (
-    <div>
-      <PageHeader
-        title="Operations"
-        description="Inventory & stock policies, purchasing, transfers & returns, and stocktake defaults."
-      />
-      {error ? <Alert variant="error">{error}</Alert> : null}
+  const changes = saved && draft ? stockRuleChanges(saved, draft) : [];
 
-      {loading || !settings ? (
-        <p className={css.rowHint}>Loading…</p>
-      ) : (
-        <div className={css.panel}>
-          <InventoryCard settings={settings} onSaved={setSettings} canEdit={canEdit} />
-          <PurchasingCard settings={settings} onSaved={setSettings} canEdit={canEdit} />
-          <TransfersReturnsCard settings={settings} onSaved={setSettings} canEdit={canEdit} />
-          <StocktakeCard settings={settings} onSaved={setSettings} canEdit={canEdit} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-type CardProps = {
-  settings: TenantSettings;
-  onSaved: (s: TenantSettings) => void;
-  canEdit: boolean;
-};
-
-function InventoryCard({ settings, onSaved, canEdit }: CardProps) {
-  const [draft, setDraft] = useState(settings);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  function setNumber(key: StockRuleKey, text: string) {
+    setJustSaved(false);
+    setDraft((d) => (d ? { ...d, [key]: text === "" ? 0 : Number(text) } : d));
+  }
 
   async function handleSave() {
+    if (!saved || !draft) return;
+    if (STOCK_RULE_FIELDS.some((f) => !Number.isFinite(draft[f.key]) || draft[f.key] < 0)) {
+      setError("Each number must be zero or more.");
+      return;
+    }
     setError(null);
     setSaving(true);
     try {
-      const updated = await saveInventorySettings({
-        lowStockThresholdUnits: Number(draft.lowStockThresholdUnits),
-        expiryWarningDays: Number(draft.expiryWarningDays),
-        defaultStockView: draft.defaultStockView,
-        stockPickingMethod: draft.stockPickingMethod,
-        barcodeAdjustmentsEnabled: draft.barcodeAdjustmentsEnabled,
-        requireBatchExpiryOnGoodsReceipt: draft.requireBatchExpiryOnGoodsReceipt,
-      });
-      onSaved(updated);
+      let updated = saved;
+      const changed = (key: StockRuleKey) => saved[key] !== draft[key];
+      if (changed("expiryWarningDays") || changed("lowStockThresholdUnits")) {
+        updated = await saveInventorySettings({
+          expiryWarningDays: draft.expiryWarningDays,
+          lowStockThresholdUnits: draft.lowStockThresholdUnits,
+        });
+      }
+      if (changed("goodsReceiptOverTolerancePercent") || changed("purchasePriceVarianceTolerancePercent")) {
+        updated = await savePurchasingSettings({
+          goodsReceiptOverTolerancePercent: draft.goodsReceiptOverTolerancePercent,
+          purchasePriceVarianceTolerancePercent: draft.purchasePriceVarianceTolerancePercent,
+        });
+      }
+      setSaved(updated);
       setDraft(updated);
+      setJustSaved(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save");
+      setError(e instanceof Error ? e.message : "The stock rules could not be saved.");
     } finally {
       setSaving(false);
     }
   }
 
-  const toggles: { key: keyof TenantSettings; label: string }[] = [
-    { key: "barcodeAdjustmentsEnabled", label: "Enable barcode scan for stock adjustments" },
-    {
-      key: "requireBatchExpiryOnGoodsReceipt",
-      label: "Require batch & expiry entry on every goods receipt",
-    },
-  ];
-
-  return (
-    <div className={css.card}>
-      <div className={css.cardHead}>
-        <div>
-          <h2 className={css.cardTitle}>
-            <IconBox size={16} /> Inventory &amp; Stock Policies
-          </h2>
-          <p className={css.cardDesc}>Business rules used when tracking and picking stock across every branch.</p>
-        </div>
-      </div>
-      {error ? <Alert variant="error">{error}</Alert> : null}
-      <div className={css.formGrid}>
-        <FormField
-          label="Low stock threshold (units)"
+  function number(key: StockRuleKey, id: string, unit: string) {
+    if (!draft) return null;
+    return (
+      <>
+        <input
+          id={id}
+          className={`${sf.input} ${sf.amount}`}
+          style={{ width: 100 }}
           type="number"
           min={0}
-          value={draft.lowStockThresholdUnits}
-          onChange={(e) => setDraft((d) => ({ ...d, lowStockThresholdUnits: Number(e.target.value) }))}
+          value={draft[key]}
+          onChange={(e) => setNumber(key, e.target.value)}
           disabled={!canEdit}
-          hint="Alert when a batch's quantity on hand falls below this number."
         />
-        <FormField
-          label="Expiry warning window (days)"
-          type="number"
-          min={0}
-          value={draft.expiryWarningDays}
-          onChange={(e) => setDraft((d) => ({ ...d, expiryWarningDays: Number(e.target.value) }))}
-          disabled={!canEdit}
-          hint="Warn when a batch is within this many days of its expiry date."
-        />
-        <SelectField
-          label="Default stock view"
-          value={draft.defaultStockView}
-          onChange={(v) => setDraft((d) => ({ ...d, defaultStockView: v }))}
-          {...pendingFieldProps("defaultStockView", { disabled: !canEdit })}
-          options={[
-            { value: "batch", label: "Batch-level" },
-            { value: "summary", label: "Summary" },
-          ]}
-        />
-        <SelectField
-          label="Stock picking method"
-          value={draft.stockPickingMethod}
-          onChange={(v) => setDraft((d) => ({ ...d, stockPickingMethod: v }))}
-          {...pendingFieldProps("stockPickingMethod", { disabled: !canEdit, hint: "Which batch POS and dispensing pick from first." })}
-          options={[
-            { value: "fefo", label: "FEFO — First Expiry, First Out" },
-            { value: "fifo", label: "FIFO — First In, First Out" },
-          ]}
-        />
-      </div>
-      {toggles.map((row) => (
-        <div key={row.key} className={css.rowItem}>
-          <SettingLabel settingKey={row.key} label={row.label} />
-          <ToggleSwitch
-            checked={Boolean(draft[row.key])}
-            onChange={(v) => setDraft((d) => ({ ...d, [row.key]: v }))}
-            disabled={!canEdit || isPendingSetting(row.key)}
-            label={row.label}
-          />
-        </div>
-      ))}
-      <div className={css.rowItem}>
-        <div>
-          <div className={css.rowLabel}>Expired-batch sales are blocked</div>
-          <div className={css.rowHint}>Mandatory safety control; cannot be disabled.</div>
-        </div>
-        <span className={css.badgeLocked}>Locked</span>
-      </div>
-      <div className={css.rowItem}>
-        <div>
-          <div className={css.rowLabel}>Negative stock is blocked</div>
-          <div className={css.rowHint}>Prevents untraceable overselling and inventory drift.</div>
-        </div>
-        <span className={css.badgeLocked}>Locked</span>
-      </div>
-      {canEdit ? (
-        <div className={css.saveRow}>
-          <ActionButton onClick={handleSave} disabled={saving}>
-            {saving ? "Saving…" : "Save changes"}
-          </ActionButton>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function PurchasingCard({ settings, onSaved, canEdit }: CardProps) {
-  const [draft, setDraft] = useState(settings);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleSave() {
-    setError(null);
-    setSaving(true);
-    try {
-      const updated = await savePurchasingSettings({
-        poNumberPrefix: draft.poNumberPrefix,
-        defaultSupplierPaymentTermsDays: Number(draft.defaultSupplierPaymentTermsDays),
-        goodsReceiptOverTolerancePercent: Number(draft.goodsReceiptOverTolerancePercent),
-        purchasePriceVarianceTolerancePercent: Number(
-          draft.purchasePriceVarianceTolerancePercent,
-        ),
-      });
-      onSaved(updated);
-      setDraft(updated);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save");
-    } finally {
-      setSaving(false);
-    }
+        <span className={sf.unit}>{unit}</span>
+      </>
+    );
   }
 
   return (
-    <div className={css.card}>
-      <div className={css.cardHead}>
-        <div>
-          <h2 className={css.cardTitle}>
-            <IconClipboardList size={16} /> Purchasing Defaults
-          </h2>
-          <p className={css.cardDesc}>Defaults applied to new purchase orders.</p>
-        </div>
-      </div>
-      {error ? <Alert variant="error">{error}</Alert> : null}
-      <div className={css.formGrid}>
-        <FormField
-          label="PO number prefix"
-          value={draft.poNumberPrefix}
-          onChange={(e) => setDraft((d) => ({ ...d, poNumberPrefix: e.target.value }))}
-          {...pendingFieldProps("poNumberPrefix", { disabled: !canEdit })}
-        />
-        <FormField
-          label="Default supplier payment terms (days)"
-          type="number"
-          min={0}
-          value={draft.defaultSupplierPaymentTermsDays}
-          onChange={(e) =>
-            setDraft((d) => ({ ...d, defaultSupplierPaymentTermsDays: Number(e.target.value) }))
-          }
-          {...pendingFieldProps("defaultSupplierPaymentTermsDays", { disabled: !canEdit })}
-        />
-        <FormField
-          label="Accept over-delivery up to (%)"
-          type="number"
-          min={0}
-          max={100}
-          value={draft.goodsReceiptOverTolerancePercent}
-          onChange={(e) =>
-            setDraft((d) => ({
-              ...d,
-              goodsReceiptOverTolerancePercent: Number(e.target.value),
-            }))
-          }
-          hint="Suppliers round up to a carton. Above this, booking the extra in needs someone who approves purchase orders. 0 means every over-delivery needs approval."
-          {...pendingFieldProps("goodsReceiptOverTolerancePercent", { disabled: !canEdit })}
-        />
-        <FormField
-          label="Accept price increases up to (%)"
-          type="number"
-          min={0}
-          max={100}
-          value={draft.purchasePriceVarianceTolerancePercent}
-          onChange={(e) =>
-            setDraft((d) => ({
-              ...d,
-              purchasePriceVarianceTolerancePercent: Number(e.target.value),
-            }))
-          }
-          hint="When a delivery is billed above the price the order agreed. Above this, booking it in needs someone who approves purchase orders. A price drop never needs approval."
-          {...pendingFieldProps("purchasePriceVarianceTolerancePercent", { disabled: !canEdit })}
-        />
-      </div>
-      {canEdit ? (
-        <div className={css.saveRow}>
-          <ActionButton onClick={handleSave} disabled={saving}>
-            {saving ? "Saving…" : "Save changes"}
-          </ActionButton>
-        </div>
-      ) : null}
-    </div>
-  );
-}
+    <div className={css.page}>
+      <PageHeader title="Stock rules" description="How stock is picked, warned about and received." />
+      <div className={css.panel}>
+        {error ? <Alert variant="error">{error}</Alert> : null}
+        {justSaved && changes.length === 0 ? <Alert variant="success">Stock rules saved.</Alert> : null}
 
-function TransfersReturnsCard({ settings, onSaved, canEdit }: CardProps) {
-  const [draft, setDraft] = useState(settings);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+        {!draft ? (
+          !error ? <p className={sf.muted}>Loading…</p> : null
+        ) : (
+          <>
+            <SettingsNotice>
+              Always on, for safety: expired batches and stock below zero can never be sold.
+            </SettingsNotice>
 
-  async function handleSave() {
-    setError(null);
-    setSaving(true);
-    try {
-      const updated = await saveTransfersReturnsSettings({
-        defaultReturnWindowDays: Number(draft.defaultReturnWindowDays),
-        requireTransferReasonNote: draft.requireTransferReasonNote,
-      });
-      onSaved(updated);
-      setDraft(updated);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save");
-    } finally {
-      setSaving(false);
-    }
-  }
+            <SettingsSection title="Selling order">
+              <SettingsRow label="Which batch sells first" hint="Not a choice yet">
+                <span>Nearest expiry first</span>
+              </SettingsRow>
+            </SettingsSection>
 
-  return (
-    <div className={css.card}>
-      <div className={css.cardHead}>
-        <div>
-          <h2 className={css.cardTitle}>
-            <IconTruck size={16} /> Transfers &amp; Returns Defaults
-          </h2>
-          <p className={css.cardDesc}>Defaults for moving stock between branches and handling customer returns.</p>
-        </div>
-      </div>
-      {error ? <Alert variant="error">{error}</Alert> : null}
-      <div className={css.formGrid}>
-        <FormField
-          label="Default return window (days)"
-          type="number"
-          min={0}
-          value={draft.defaultReturnWindowDays}
-          onChange={(e) => setDraft((d) => ({ ...d, defaultReturnWindowDays: Number(e.target.value) }))}
-          {...pendingFieldProps("defaultReturnWindowDays", { disabled: !canEdit })}
-        />
-      </div>
-      <div className={css.rowItem} style={{ marginTop: "0.5rem" }}>
-        <SettingLabel
-          settingKey="requireTransferReasonNote"
-          label="Require a reason note on every stock transfer"
-        />
-        <ToggleSwitch
-          checked={draft.requireTransferReasonNote}
-          onChange={(v) => setDraft((d) => ({ ...d, requireTransferReasonNote: v }))}
-          disabled
-          label="Require a reason note on every stock transfer"
-        />
-      </div>
-      {canEdit ? (
-        <div className={css.saveRow}>
-          <ActionButton onClick={handleSave} disabled={saving}>
-            {saving ? "Saving…" : "Save changes"}
-          </ActionButton>
-        </div>
-      ) : null}
-    </div>
-  );
-}
+            <SettingsSection title="Warnings">
+              <SettingsRow label="Expiry warning" htmlFor="rules-expiry" hint="Batches this close to expiry are flagged">
+                {number("expiryWarningDays", "rules-expiry", "days ahead")}
+              </SettingsRow>
+              <SettingsRow
+                label="Low stock, when a product has no reorder point"
+                htmlFor="rules-low"
+                hint="A product's own reorder point wins when it has one"
+              >
+                {number("lowStockThresholdUnits", "rules-low", "units")}
+              </SettingsRow>
+            </SettingsSection>
 
-function StocktakeCard({ settings, onSaved, canEdit }: CardProps) {
-  const [draft, setDraft] = useState(settings);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+            <SettingsSection title="Receiving">
+              <SettingsRow label="Batch and expiry on every line" hint="Not required yet; the receiver may leave expiry blank">
+                <span className={sf.toggleWord}>Off</span>
+              </SettingsRow>
+              <SettingsRow label="Accept extra units up to" htmlFor="rules-over" hint="Beyond it, someone who can approve purchases agrees">
+                {number("goodsReceiptOverTolerancePercent", "rules-over", "% over the order")}
+              </SettingsRow>
+              <SettingsRow label="Accept a higher price up to" htmlFor="rules-price" hint="Beyond it, someone who can approve purchases agrees. A lower price never needs approval.">
+                {number("purchasePriceVarianceTolerancePercent", "rules-price", "% over the order")}
+              </SettingsRow>
+            </SettingsSection>
 
-  async function handleSave() {
-    setError(null);
-    setSaving(true);
-    try {
-      const updated = await saveStocktakeSettings({
-        stocktakeDefaultCountMethod: draft.stocktakeDefaultCountMethod,
-        stocktakeVarianceTolerancePercent: Number(draft.stocktakeVarianceTolerancePercent),
-      });
-      onSaved(updated);
-      setDraft(updated);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save");
-    } finally {
-      setSaving(false);
-    }
-  }
+            <SettingsSection title="Orders, counts and returns" description="What happens today; not choices yet.">
+              <SettingsRow label="Order numbers">
+                <span>The standard format</span>
+              </SettingsRow>
+              <SettingsRow label="Supplier payment terms">
+                <span>Each supplier&apos;s own, 30 days if none</span>
+              </SettingsRow>
+              <SettingsRow label="Stocktake counts">
+                <span>Chosen for each stocktake</span>
+              </SettingsRow>
+              <SettingsRow label="Customer returns">
+                <span>Accepted whatever the sale&apos;s age</span>
+              </SettingsRow>
+            </SettingsSection>
 
-  return (
-    <div className={css.card}>
-      <div className={css.cardHead}>
-        <div>
-          <h2 className={css.cardTitle}>
-            <IconClipboard size={16} /> Stocktake Defaults
-          </h2>
-          <p className={css.cardDesc}>Defaults applied when a new stocktake is started.</p>
-        </div>
+            {canEdit ? (
+              <SaveBar changes={changes} saving={saving} onSave={() => void handleSave()} onDiscard={() => setDraft(saved)} />
+            ) : null}
+          </>
+        )}
       </div>
-      {error ? <Alert variant="error">{error}</Alert> : null}
-      <div className={css.formGrid}>
-        <SelectField
-          label="Default count method"
-          value={draft.stocktakeDefaultCountMethod}
-          onChange={(v) => setDraft((d) => ({ ...d, stocktakeDefaultCountMethod: v }))}
-          {...pendingFieldProps("stocktakeDefaultCountMethod", { disabled: !canEdit })}
-          options={[
-            { value: "full", label: "Full count" },
-            { value: "cycle", label: "Cycle count" },
-          ]}
-        />
-        <FormField
-          label="Variance tolerance (%)"
-          type="number"
-          min={0}
-          max={100}
-          step={0.1}
-          value={draft.stocktakeVarianceTolerancePercent}
-          onChange={(e) =>
-            setDraft((d) => ({ ...d, stocktakeVarianceTolerancePercent: Number(e.target.value) }))
-          }
-          {...pendingFieldProps("stocktakeVarianceTolerancePercent", { disabled: !canEdit })}
-        />
-      </div>
-      {canEdit ? (
-        <div className={css.saveRow}>
-          <ActionButton onClick={handleSave} disabled={saving}>
-            {saving ? "Saving…" : "Save changes"}
-          </ActionButton>
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -341,8 +341,8 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   },
   {
     href: "/settings/operations",
-    label: "Operations",
-    description: "Stock, purchasing, returns and stocktakes",
+    label: "Stock rules",
+    description: "Expiry and low-stock warnings, receiving limits",
     group: "stock",
     icon: (s) => <IconTruck size={s} />,
     adminOnly: true,

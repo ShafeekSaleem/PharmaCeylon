@@ -57,9 +57,9 @@ export const PENDING_SETTINGS: Partial<Record<keyof TenantSettings, PendingNote>
 
   // ── Inventory ──
   // Not listed here: `blockExpiredBatchSalesAtPos` and `allowNegativeStock`.
-  // Both are hardcoded to the safe behaviour, and Operations already renders
-  // them as "Locked" with an accurate explanation rather than as live toggles —
-  // that surface is honest, so marking them pending would be wrong.
+  // Both are hardcoded to the safe behaviour, and Stock rules already states
+  // them as always on rather than offering live toggles — that surface is
+  // honest, so marking them pending would be wrong.
   stockPickingMethod: { note: "Stock is always picked FEFO — earliest expiry first." },
   requireBatchExpiryOnGoodsReceipt: { note: "Expiry dates aren't required on receipt yet." },
   barcodeAdjustmentsEnabled: { note: "Barcode adjustments aren't built yet." },
