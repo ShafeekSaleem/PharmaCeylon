@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ActionButton } from "@/components/ui";
+import { ActionButton, ToggleSwitch } from "@/components/ui";
 import sf from "./settings-form.module.css";
 
 /**
@@ -115,5 +115,27 @@ export function SaveBar({
         {saving ? "Saving…" : "Save changes"}
       </ActionButton>
     </div>
+  );
+}
+
+/** A switch that also says On or Off in words, so its state never rests on colour. */
+export function SettingsToggle({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <span className={sf.toggle}>
+      <ToggleSwitch checked={checked} onChange={onChange} label={label} disabled={disabled} />
+      <span className={sf.toggleWord} aria-hidden="true">
+        {checked ? "On" : "Off"}
+      </span>
+    </span>
   );
 }

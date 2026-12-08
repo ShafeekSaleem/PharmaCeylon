@@ -138,3 +138,15 @@
   font-weight: 600;
   color: var(--ui-text);
 }
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.toggleWord {
+  min-width: 1.75rem;
+  font-size: 0.8125rem;
+  color: var(--ui-text-2);
+}

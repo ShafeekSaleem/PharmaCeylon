@@ -8,53 +8,70 @@ import type { NotificationPreferences } from "@/lib/notifications-client";
  *  toggle for something it could realistically receive. `salesEnabled` exists on the
  *  preferences record for a future category but has no generator yet, so it's left out here
  *  rather than showing a toggle that does nothing. */
+export type NotificationGroup = "decision" | "stock" | "people";
+
+export const NOTIFICATION_GROUPS: { key: NotificationGroup; title: string }[] = [
+  { key: "decision", title: "Needs your decision" },
+  { key: "stock", title: "Stock safety" },
+  { key: "people", title: "People and settings" },
+];
+
 export const NOTIFICATION_PREFERENCE_ROWS: Array<{
   key: keyof NotificationPreferences;
   label: string;
   hint: string;
   permission: string;
+  /** Grouped like the dashboard's work queue (UI1 Phase 5). */
+  group: NotificationGroup;
 }> = [
   {
     key: "inventoryEnabled",
-    label: "Inventory",
-    hint: "Low stock and stock-health warnings",
+    label: "Low stock",
+    hint: "Products below their reorder point and other stock-health warnings",
     permission: "inventory.view",
+    group: "stock",
   },
   {
     key: "expiryEnabled",
     label: "Expiry",
-    hint: "Near-expiry and expired batch warnings",
+    hint: "Batches close to expiry, and expired batches still on the shelf",
     permission: "inventory.view",
+    group: "stock",
   },
   {
     key: "purchasingEnabled",
-    label: "Purchasing",
-    hint: "Approvals, overdue orders and receiving",
+    label: "Purchase orders",
+    hint: "Orders to approve, orders the supplier is late with, and deliveries to book in",
     permission: "purchasing.view",
+    group: "decision",
   },
   {
     key: "transfersEnabled",
     label: "Transfers",
-    hint: "Approvals and incoming stock",
+    hint: "Transfers to approve and stock on its way to you",
     permission: "transfers.view",
+    group: "decision",
   },
   {
     key: "stocktakesEnabled",
     label: "Stocktakes",
-    hint: "Reviews, approvals and posting",
+    hint: "Counts to review, approve or post",
     permission: "stocktakes.use",
+    group: "decision",
   },
   {
     key: "complianceEnabled",
-    label: "Access & Approvals",
-    hint: "Staff and role/permission changes",
+    label: "Staff and roles",
+    hint: "Someone added, removed, or given a different role or permission",
     permission: "users.view",
+    group: "people",
   },
   {
     key: "systemEnabled",
-    label: "Branch & Tenant",
-    hint: "Branch and tenant-wide settings changes",
+    label: "Branch and pharmacy settings",
+    hint: "A branch or a pharmacy-wide setting changed",
     permission: "tenant.management",
+    group: "people",
   },
 ];
 
