@@ -712,8 +712,8 @@ function EnrollmentNotice({ state }: { state: DeviceState }) {
           <div>
             <b>This counter is switched off.</b> This computer&apos;s key was
             revoked in the back office, so it can&apos;t sell. It still holds
-            its counter: to use it again, a manager retires it in Settings →
-            Counters &amp; devices, then signs in here to enroll it again.
+            its counter: to use it again, a manager retires it in Settings ›
+            Counters, then signs in here to enroll it again.
           </div>
         </div>
       )}
