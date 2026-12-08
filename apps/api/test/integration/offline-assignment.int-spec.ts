@@ -66,7 +66,7 @@ const code = (promise: Promise<unknown>) =>
 async function enrolledTarget(branchId = fx.mainBranchId) {
   const owner = user(fx.ownerId);
   const device = terminalDevice();
-  const counter = await tx((c) => trust.createCounter(c, owner, branchId, `Counter ${randomUUID().slice(0, 6)}`));
+  const counter = await tx((c) => trust.createCounter(c, owner, branchId, `Counter ${randomUUID()}`));
   const enrollment = await tx((c) =>
     trust.beginEnrollment(c, owner, branchId, { registerId: counter.id, label: "Desk", keyId: randomUUID(), publicKeyHex: device.publicKeyHex }),
   );

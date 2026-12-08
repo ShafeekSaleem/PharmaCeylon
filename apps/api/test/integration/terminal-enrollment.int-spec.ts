@@ -1462,7 +1462,7 @@ describe("GET enrollment status for This counter", () => {
     const foreignOwner = user(foreign.ownerId);
     foreignOwner.tenantId = foreign.tenantId;
     const device = terminalDevice();
-    const counterRow = await tx((c) => trust.createCounter(c, foreignOwner, foreign.mainBranchId, `Foreign ${randomUUID().slice(0, 6)}`));
+    const counterRow = await tx((c) => trust.createCounter(c, foreignOwner, foreign.mainBranchId, `Foreign ${randomUUID()}`));
     const challenge = await tx((c) =>
       trust.beginEnrollment(c, foreignOwner, foreign.mainBranchId, {
         registerId: counterRow.id,
@@ -1488,7 +1488,7 @@ describe("GET enrollment status for This counter", () => {
 
   it("returns offline backup authorization, activation, and full names for this enrollment only", async () => {
     const device = terminalDevice();
-    const counterRow = await tx((c) => trust.createCounter(c, owner, fx.mainBranchId, `Desk A ${randomUUID().slice(0, 6)}`));
+    const counterRow = await tx((c) => trust.createCounter(c, owner, fx.mainBranchId, `Desk A ${randomUUID()}`));
     const challenge = await tx((c) =>
       trust.beginEnrollment(c, owner, fx.mainBranchId, {
         registerId: counterRow.id,
