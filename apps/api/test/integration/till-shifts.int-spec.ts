@@ -99,7 +99,7 @@ const record = (device: Device, a: LocalAttendanceAttestation, actor: RequestUse
 /** A freshly enrolled counter (its own till). */
 async function enroll() {
   const device = terminalDevice();
-  const { id: registerId } = await tx((c) => trust.createCounter(c, owner, fx.mainBranchId, `Till ${randomUUID().slice(0, 4)}`));
+  const { id: registerId } = await tx((c) => trust.createCounter(c, owner, fx.mainBranchId, `Till ${randomUUID()}`));
   const challenge = await tx((c) =>
     trust.beginEnrollment(c, owner, fx.mainBranchId, {
       registerId,

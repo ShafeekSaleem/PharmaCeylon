@@ -369,7 +369,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   // ── Reports & alerts ──
   {
     href: "/settings/approval-rules",
-    label: "Approval Rules",
+    label: "Approval rules",
     description: "What needs a second person to approve",
     group: "alerts",
     icon: (s) => <IconCheckCircle size={s} />,

@@ -50,7 +50,7 @@ describe("settings menu (UI1 #205)", () => {
 
   it("finds a page by name and by a field inside it", () => {
     expect(searchSettings(ALL, "refund limit").map((m) => m.item.label)).toEqual([
-      "Approval Rules",
+      "Approval rules",
     ]);
     expect(searchSettings(ALL, "refund limit")[0]?.field).toBe("refund limit");
     expect(searchSettings(ALL, "branches")[0]?.item.label).toBe("Branches & hours");

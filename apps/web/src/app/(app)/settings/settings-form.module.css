@@ -150,3 +150,36 @@
   font-size: 0.8125rem;
   color: var(--ui-text-2);
 }
+
+.amount {
+  width: 140px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  font-size: 0.8125rem;
+  color: var(--ui-text-muted);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem 1.25rem 0.75rem;
+  border-top: 1px solid var(--ui-line);
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.5rem 0.25rem;
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+.choice input {
+  margin-top: 0.2rem;
+  accent-color: var(--ui-accent);
+}
