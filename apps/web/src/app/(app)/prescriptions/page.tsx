@@ -3,11 +3,13 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { DISPLAY_LOCALE, formatDayMonth } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import { IconFileText, IconSearch } from "@/components/icons";
 import {
   ActiveFilterBanner,
   DataTable,
+  FilterChips,
   PageHeader,
   StatusBadge,
   type Column,
@@ -15,8 +17,7 @@ import {
 } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
-import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
-import { formatDate } from "../customers/utils";
+import { validityLabel } from "./rx-row-display";
 import css from "../customers/customers.module.css";
 import {
   checkedByLabel,
@@ -27,10 +28,10 @@ import {
 
 const PAGE_SIZE = 25;
 
-const VALIDITY_OPTIONS = [
-  { value: "all", label: "All prescriptions" },
-  { value: "valid", label: "Still valid" },
-  { value: "expired", label: "Expired" },
+const VALIDITY_CHIPS = [
+  { id: "all", label: "All" },
+  { id: "valid", label: "Still valid" },
+  { id: "expired", label: "Expired" },
 ];
 
 type PrescriptionRow = PrescriptionPeople & {
@@ -123,11 +124,19 @@ function PrescriptionsPageContent() {
   const columns: Column<PrescriptionRow>[] = [
     {
       key: "rxNumber",
-      header: "Rx number",
-      width: "9rem",
+      header: "Prescription",
+      width: "12rem",
       sortable: true,
       getValue: (r) => r.rxNumber,
-      render: (r) => <span className={css.nameMain}>{r.rxNumber}</span>,
+      render: (r) => (
+        <div className={css.nameCell}>
+          <span className={css.nameMain}>{r.rxNumber}</span>
+          <span className={css.nameSub}>Issued {formatDayMonth(r.issuedOn, { timeZone: "UTC" })}</span>
+          <span className={css.nameSub} title={`Recorded by ${r.recordedBy.fullName}`}>
+            Recorded by <span>{r.recordedBy.fullName}</span>
+          </span>
+        </div>
+      ),
     },
     {
       key: "patientName",
@@ -166,39 +175,30 @@ function PrescriptionsPageContent() {
       ),
     },
     {
-      key: "recordedBy",
-      header: "Recorded by",
-      sortable: true,
-      getValue: (r) => r.recordedBy.fullName,
-      render: (r) => <span className={css.nameMain}>{r.recordedBy.fullName}</span>,
-    },
-    {
       key: "checkedBy",
-      header: "Pharmacist checked by",
+      header: "Checked by",
       sortable: true,
       getValue: (r) => r.checkedBy?.fullName ?? "",
       render: (r) => {
         const checked = checkedByLabel(r.checkedBy);
         return (
           <div className={css.nameCell}>
-            <span className={r.checkedBy ? css.nameMain : css.muted}>{checked.name}</span>
-            <span className={css.nameSub}>{checked.detail}</span>
+            {r.checkedBy ? (
+              <span className={css.nameMain}>{checked.name}</span>
+            ) : (
+              <span>
+                <StatusBadge status="not_checked" label={checked.name} variant="warning" />
+              </span>
+            )}
+            <span className={css.nameSub} title={checked.detail}>{checked.detail}</span>
           </div>
         );
       },
     },
     {
-      key: "issuedOn",
-      header: "Issued",
-      width: "8rem",
-      sortable: true,
-      getValue: (r) => r.issuedOn,
-      render: (r) => <span className={css.muted}>{formatDate(r.issuedOn)}</span>,
-    },
-    {
       key: "sales",
       header: "Dispensed",
-      width: "14rem",
+      width: "13rem",
       getValue: (r) => r._count.sales,
       render: (r) => {
         const latest = r.dispensings?.[0];
@@ -208,7 +208,9 @@ function PrescriptionsPageContent() {
             <span className={r._count.sales ? css.nameMain : css.muted}>{label.main}</span>
             {label.detail && latest ? (
               <span className={css.nameSub}>
-                <Link href={`/sales/${latest.saleId}`}>{label.detail}</Link>
+                <Link href={`/sales/${latest.saleId}`} title={label.detail} aria-label={label.detail}>
+                  {formatDayMonth(latest.dispensedAt)} · {latest.invoiceNo}
+                </Link>
               </span>
             ) : null}
           </div>
@@ -217,15 +219,17 @@ function PrescriptionsPageContent() {
     },
     {
       key: "validUntil",
-      header: "Validity",
+      header: "Valid",
       width: "10rem",
       render: (r) => {
-        if (!r.validUntil) return <span className={css.muted}>No expiry</span>;
-        const expired = new Date(r.validUntil) < new Date();
-        return (
+        const v = validityLabel(r.validUntil);
+        return v.tone === "plain" ? (
+          <span className={css.muted}>{v.label}</span>
+        ) : (
           <StatusBadge
-            status={expired ? "expired" : "active"}
-            label={expired ? "Expired" : `To ${formatDate(r.validUntil)}`}
+            status={v.tone === "late" ? "expired" : "expiring"}
+            label={v.label}
+            variant={v.tone === "late" ? "danger" : "warning"}
           />
         );
       },
@@ -236,13 +240,15 @@ function PrescriptionsPageContent() {
     <div>
       <PageHeader
         title="Prescriptions"
-        description="The dispensing register for this branch — what was presented, who checked it, what was dispensed against it and by whom."
+        description={
+          <>
+            Dispensing register for this branch
+            {!loading ? ` · ${total.toLocaleString(DISPLAY_LOCALE)} ${validity === "valid" ? "still valid" : validity === "expired" ? "expired" : "recorded"}` : ""}
+            {" · "}read-only here. Prescriptions are recorded, checked by a registered pharmacist and dispensed at the
+            counter in PharmaCeylon POS, where the pharmacist&apos;s SLMC registration is checked.
+          </>
+        }
       />
-
-      <p className={css.muted}>
-        Read-only. Prescriptions are recorded, checked by a registered pharmacist and dispensed at the counter in
-        PharmaCeylon POS, where the pharmacist&apos;s SLMC registration is checked.
-      </p>
 
       {error ? <Alert variant="error">{error}</Alert> : null}
       {!branchId ? (
@@ -266,14 +272,14 @@ function PrescriptionsPageContent() {
             }}
           />
         </div>
-        <InventoryFilterSelect
+        <FilterChips
           label="Validity"
-          value={validity}
-          onChange={(v) => {
-            setValidity(v);
+          chips={VALIDITY_CHIPS}
+          active={validity}
+          onChange={(id) => {
+            setValidity(id);
             setPage(1);
           }}
-          options={VALIDITY_OPTIONS}
         />
       </div>
 

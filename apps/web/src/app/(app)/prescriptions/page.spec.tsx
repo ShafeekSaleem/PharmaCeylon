@@ -53,8 +53,8 @@ describe("the prescription register", () => {
   it("shows who recorded each prescription and which pharmacist checked it, with their SLMC number", async () => {
     render(<PrescriptionsPage />);
     const cosigned = (await screen.findByText("RX-00041")).closest("tr")!;
-    expect(screen.getByRole("columnheader", { name: /Recorded by/ })).toBeTruthy();
-    expect(screen.getByRole("columnheader", { name: /Pharmacist checked by/ })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: /Checked by/ })).toBeTruthy();
+    expect(within(cosigned).getByText(/Recorded by/)).toBeTruthy();
     expect(within(cosigned).getByText("Sachini Rathnayake")).toBeTruthy();
     expect(within(cosigned).getByText("Dilshan Wickramasinghe")).toBeTruthy();
     expect(within(cosigned).getByText("SLMC PH-1234")).toBeTruthy();
@@ -76,6 +76,7 @@ describe("what was dispensed, and where it happens (W5 #67)", () => {
     expect(within(row).getByText("2 times")).toBeInTheDocument();
     const latest = within(row).getByRole("link", { name: "Last INV-0009 · Dilshan Wickramasinghe · SLMC PH-1234" });
     expect(latest).toHaveAttribute("href", "/sales/sale-9");
+    expect(latest).toHaveTextContent("5 Nov · INV-0009");
     const other = screen.getByText("RX-00042").closest("tr")!;
     expect(within(other).getByText("Not yet")).toBeInTheDocument();
   });
