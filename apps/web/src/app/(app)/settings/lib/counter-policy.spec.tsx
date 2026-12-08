@@ -53,6 +53,7 @@ describe("offline policy", () => {
     render(<OfflinePolicyCard />);
     expect(await screen.findByRole("switch", offlineSwitch)).not.toBeChecked();
     expect(screen.getByText(/one is assigned in Counters/)).toBeInTheDocument();
+    expect(screen.getByText("None chosen yet")).toBeInTheDocument();
     expect(screen.getByText(/Applies to counters after their next sync/)).toBeInTheDocument();
     expect(screen.getByText(/instantly revoke/)).toBeInTheDocument();
     expect(screen.getByText("Offline permission lasts 24 hours")).toBeInTheDocument();
@@ -75,7 +76,8 @@ describe("offline policy", () => {
     });
     render(<OfflinePolicyCard />);
     fireEvent.click(await screen.findByRole("switch", offlineSwitch));
-    fireEvent.click(screen.getByRole("button", { name: "Save offline policy" }));
+    expect(screen.getByText("1 unsaved change: offline selling")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(puts()).toBe(1));
     expect(lastBody()).toMatchObject({
       expectedVersion: 4,
@@ -85,13 +87,13 @@ describe("offline policy", () => {
 
   it("shows a stale-version refusal without reporting success", async () => {
     render(<OfflinePolicyCard />);
-    await screen.findByRole("switch", offlineSwitch);
+    fireEvent.click(await screen.findByRole("switch", offlineSwitch));
     (apiJson as jest.Mock).mockRejectedValue(
       new Error("Counter settings changed. Reload them before saving again."),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save offline policy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText(/Counter settings changed/)).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText("Offline selling saved.")).not.toBeInTheDocument();
   });
 
   it("discards branch A's unsaved policy and ignores its delayed read after switching to B", async () => {
@@ -119,7 +121,8 @@ describe("offline policy", () => {
       }),
     );
     expect(screen.getByRole("switch", offlineSwitch)).not.toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Save offline policy" }));
+    fireEvent.click(screen.getByRole("switch", offlineSwitch));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
       expect(apiJson).toHaveBeenLastCalledWith(
         "/tenant/branches/branch-b/counter-policy",
@@ -137,7 +140,7 @@ describe("offline policy", () => {
     (apiJson as jest.Mock).mockResolvedValue({ ...view, canEdit: false });
     rerender(<OfflinePolicyCard />);
     expect(await screen.findByRole("switch", offlineSwitch)).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Save offline policy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Save/ })).not.toBeInTheDocument();
   });
 
   it("re-reads the offline managers after the policy on the same page saves", async () => {
@@ -166,7 +169,7 @@ describe("offline policy", () => {
     render(<OfflineSellingSettingsPage />);
     expect(await screen.findByText(/Offline selling is off at this branch/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", offlineSwitch));
-    fireEvent.click(screen.getByRole("button", { name: "Save offline policy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
       expect(screen.queryByText(/Offline selling is off at this branch/)).not.toBeInTheDocument(),
     );

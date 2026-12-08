@@ -10,8 +10,7 @@ import type {
 import { Alert } from "@/components/alert";
 import { apiJson } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
-import css from "../settings.module.css";
-import { SyncNote } from "../lib/counter-policy";
+import { SettingsRow, SettingsSection } from "../settings-form";
 import { managerCounterStatus } from "./offline-manager-status";
 
 const ACTION_LABELS: Record<OfflineManagerAction, string> = {
@@ -55,30 +54,31 @@ function Managers({ branchId, refreshKey }: { branchId: string; refreshKey: numb
   }, [branchId, refreshKey]);
 
   return (
-    <section className={css.card} aria-label="Offline managers">
-      <h2 className={css.cardTitle}>Offline managers</h2>
-      <p className={css.cardDesc}>
-        While a counter is offline, only these staff can let selling continue past routine closing
-        time, or count and close an absent cashier&apos;s shift. Each signs in with their own PIN,
-        gives a reason, and can&apos;t override mandatory hours or the
-        offline permission&apos;s expiry. Change who holds these in{" "}
-        <Link href="/users/roles">Users &amp; Roles</Link> (&ldquo;Acknowledge after-hours selling
-        offline&rdquo; and &ldquo;Close an absent cashier&apos;s shift offline&rdquo;).
-      </p>
-      <SyncNote>
-        Holding the permission isn&apos;t enough: a manager must also be prepared on the offline
-        counter, and its offline permission must have renewed since. Each row says where they stand.
-      </SyncNote>
+    <SettingsSection
+      title="Offline managers"
+      description={
+        <>
+          While a counter is offline, only these staff can let selling continue past closing time, or count and
+          close an absent cashier&apos;s shift. Each signs in with their own PIN and gives a reason. Who holds
+          this is set in <Link href="/users/roles">Users &amp; roles</Link>; each must also be prepared on the
+          backup counter while it is online.
+        </>
+      }
+    >
       {error ? <Alert variant="error">{error}</Alert> : null}
       {settings && !settings.offlineEnabled ? (
-        <p className={css.rowHint}>
-          Offline selling is off at this branch, so nobody acts as an offline manager until it is
-          turned on.
-        </p>
+        <SettingsRow
+          label="Nobody acts offline yet"
+          hint="Offline selling is off at this branch, so nobody acts as an offline manager until it is turned on."
+        >
+          {null}
+        </SettingsRow>
       ) : null}
       {settings ? (
         settings.offlineManagers.length === 0 ? (
-          <p className={css.rowHint}>Nobody at this branch holds either permission.</p>
+          <SettingsRow label="Nobody holds the permission" hint="Nobody at this branch holds either permission.">
+            {null}
+          </SettingsRow>
         ) : (
           settings.offlineManagers.map((staff) => {
             const status =
@@ -86,24 +86,30 @@ function Managers({ branchId, refreshKey }: { branchId: string; refreshKey: numb
                 ? managerCounterStatus(staff.userId, staff.offlineManagerActions, card)
                 : null;
             return (
-              <div key={staff.userId} className={css.rowItem}>
-                <span>{staff.name}</span>
-                <span className={css.rowHint}>
-                  {staff.offlineManagerActions.map((a) => ACTION_LABELS[a]).join(" · ")}
-                  {status ? (
-                    <>
-                      <br />
-                      <span data-tone={status.tone}>{status.text}</span>
-                    </>
-                  ) : null}
-                </span>
-              </div>
+              <SettingsRow
+                key={staff.userId}
+                label={staff.name}
+                hint={
+                  <>
+                    {staff.offlineManagerActions.map((a) => ACTION_LABELS[a]).join(" · ")}
+                    {status && status.tone === "ok" ? (
+                      <>
+                        <br />
+                        <span data-tone={status.tone}>{status.text}</span>
+                      </>
+                    ) : null}
+                  </>
+                }
+                warning={status && status.tone !== "ok" ? <span data-tone={status.tone}>{status.text}</span> : undefined}
+              >
+                {null}
+              </SettingsRow>
             );
           })
         )
       ) : !error ? (
-        <p className={css.rowHint}>Loading…</p>
+        <SettingsRow label="Loading…">{null}</SettingsRow>
       ) : null}
-    </section>
+    </SettingsSection>
   );
 }

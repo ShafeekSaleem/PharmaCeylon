@@ -183,3 +183,13 @@
   margin-top: 0.2rem;
   accent-color: var(--ui-accent);
 }
+
+/* A heading between groups of sections on one page. */
+.groupHeading {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
