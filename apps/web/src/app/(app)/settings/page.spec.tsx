@@ -136,8 +136,8 @@ it("groups the cards, states each group's scope and shows current values", async
   expect(screen.getByRole("region", { name: "At the counter" })).toHaveTextContent("Everyone");
 
   expect(await screen.findByText("Demo Pharmacy")).toBeInTheDocument();
-  expect(card("My Profile")).toHaveTextContent("Seed Owner · owner@example.test");
-  expect(card("Password & Login")).toHaveTextContent(
+  expect(card("My profile")).toHaveTextContent("Seed Owner · owner@example.test");
+  expect(card("Password & sign-in")).toHaveTextContent(
     "Pharmacy rule: passwords at least 8 characters",
   );
   expect(card("Branches")).toHaveTextContent("2 branches");
@@ -246,7 +246,7 @@ it("shows only your own settings without tenant management", async () => {
   render(<SettingsHomePage />);
   expect(screen.queryByRole("region", { name: /Needs attention/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Pharmacy" })).not.toBeInTheDocument();
-  expect(card("Password & Login")).toBeInTheDocument();
+  expect(card("Password & sign-in")).toBeInTheDocument();
   expect(
     await screen.findByText("Pharmacy rule: passwords at least 8 characters"),
   ).toBeInTheDocument();
@@ -259,8 +259,8 @@ it("makes no admin reads at a desktop-live branch without back-office access", a
   render(<SettingsHomePage />);
   expect(screen.queryByRole("region", { name: /Needs attention/ })).not.toBeInTheDocument();
   expect(screen.getAllByRole("link")).toHaveLength(3);
-  expect(card("My Profile")).toBeInTheDocument();
-  expect(card("Password & Login")).toBeInTheDocument();
+  expect(card("My profile")).toBeInTheDocument();
+  expect(card("Password & sign-in")).toBeInTheDocument();
   expect(card("Appearance")).toBeInTheDocument();
   expect(await screen.findByText("Seed Owner · owner@example.test")).toBeInTheDocument();
   expect(fetchTenantSettings).not.toHaveBeenCalled();
