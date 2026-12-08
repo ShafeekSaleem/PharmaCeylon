@@ -1,22 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { formatDisplayDate } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import { PageHeader, ActionButton, FormField, ImageUpload } from "@/components/ui";
+import { ImageUpload, PageHeader } from "@/components/ui";
+import { fetchTenantBranches, type TenantBranch } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
 import { formatAllowedRoles, type RoleName } from "@/lib/role-access";
 import css from "../settings.module.css";
+import sf from "../settings-form.module.css";
+import { SaveBar, SettingsRow, SettingsSection } from "../settings-form";
 import { fetchMyProfile, removeMyAvatar, saveMyProfile } from "./api";
+import { branchSummary, profileChanges, splitName } from "./profile-model";
 import type { MyProfile } from "./types";
-import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
-function splitName(fullName: string): { first: string; last: string } {
-  const trimmed = fullName.trim();
-  const idx = trimmed.indexOf(" ");
-  if (idx === -1) return { first: trimmed, last: "" };
-  return { first: trimmed.slice(0, idx), last: trimmed.slice(idx + 1) };
-}
-
+/**
+ * Settings › My profile (UI1 Phase 5, #205). Only your account: your name and photo appear on
+ * approvals, receipts you print and the audit log. Where you work is read-only here and says
+ * where it is changed.
+ */
 export default function MyProfilePage() {
   const { user, refreshUser } = useAuth();
 
@@ -24,15 +26,18 @@ export default function MyProfilePage() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
+  const [branches, setBranches] = useState<TenantBranch[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  const currentName = [firstName.trim(), lastName.trim()].filter(Boolean).join(" ");
-  const isDirty = Boolean(
-    profile && (currentName !== profile.fullName || phone.trim() !== (profile.phone ?? "")),
-  );
+  function reset(p: MyProfile) {
+    const { first, last } = splitName(p.fullName);
+    setFirstName(first);
+    setLastName(last);
+    setPhone(p.phone ?? "");
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -40,24 +45,31 @@ export default function MyProfilePage() {
       .then((p) => {
         if (cancelled) return;
         setProfile(p);
-        const { first, last } = splitName(p.fullName);
-        setFirstName(first);
-        setLastName(last);
-        setPhone(p.phone ?? "");
+        reset(p);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load your profile");
+        if (!cancelled) setError(e instanceof Error ? e.message : "Your profile could not be loaded.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    fetchTenantBranches().then(
+      (list) => !cancelled && setBranches(list),
+      () => !cancelled && setBranches([]),
+    );
     return () => {
       cancelled = true;
     };
   }, []);
 
+  const changes = useMemo(
+    () => (profile ? profileChanges(profile, { firstName, lastName, phone }) : []),
+    [profile, firstName, lastName, phone],
+  );
+
   async function handleSave() {
-    if (!currentName) {
+    const fullName = [firstName.trim(), lastName.trim()].filter(Boolean).join(" ");
+    if (!fullName) {
       setError("Your name is required.");
       return;
     }
@@ -65,106 +77,91 @@ export default function MyProfilePage() {
     setSaved(false);
     setSaving(true);
     try {
-      const updated = await saveMyProfile({ fullName: currentName, phone: phone.trim() || null });
+      const updated = await saveMyProfile({ fullName, phone: phone.trim() || null });
       setProfile(updated);
+      reset(updated);
       await refreshUser();
       setSaved(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save your profile");
+      setError(e instanceof Error ? e.message : "Your profile could not be saved.");
     } finally {
       setSaving(false);
     }
   }
 
+  const roles = formatAllowedRoles(Array.from(new Set(user?.roles ?? [])) as RoleName[]);
+  const isOwner = Boolean(user?.roles.includes("owner"));
+
   return (
-    <div>
+    <div className={css.page}>
       <PageHeader
-        title="My Profile"
-        description="Your personal account details. Also reachable from the avatar menu in the top bar."
+        title="My profile"
+        description="Only your account. Your name and photo appear on approvals, receipts you print and the audit log."
       />
-      {error ? <Alert variant="error">{error}</Alert> : null}
-      {saved ? <Alert variant="success">Profile saved.</Alert> : null}
+      <div className={css.panel}>
+        {error ? <Alert variant="error">{error}</Alert> : null}
+        {saved && changes.length === 0 ? <Alert variant="success">Profile saved.</Alert> : null}
 
-      {loading || !profile ? (
-        <p className={css.rowHint}>Loading…</p>
-      ) : (
-      <div className={css.card}>
-        <div className={css.avatarRow}>
-          <ImageUpload
-            value={profile?.avatarUrl}
-            folder="avatars"
-            endpoint="/auth/me/avatar"
-            shape="avatar"
-            onRemove={removeMyAvatar}
-            onChange={(url) => {
-              setProfile((p) => (p ? { ...p, avatarUrl: url } : p));
-              void refreshUser();
-            }}
-            disabled={loading}
-          />
-          <div className={css.avatarCopy}>
-            <div className={css.avatarTitle}>Profile photo</div>
-            <div className={css.rowHint}>JPEG, PNG or WebP. Maximum 2 MB.</div>
-            <div className={css.rowHint}>Click the photo to replace it, or drag a file onto the empty circle.</div>
-          </div>
-        </div>
+        {loading || !profile ? (
+          <p className={sf.muted}>Loading…</p>
+        ) : (
+          <>
+            <SettingsSection title="About you">
+              <SettingsRow label="Photo" hint="JPEG, PNG or WebP, up to 2 MB. Click the photo to replace it.">
+                <ImageUpload
+                  value={profile.avatarUrl}
+                  folder="avatars"
+                  endpoint="/auth/me/avatar"
+                  shape="avatar"
+                  onRemove={removeMyAvatar}
+                  onChange={(url) => {
+                    setProfile((p) => (p ? { ...p, avatarUrl: url } : p));
+                    void refreshUser();
+                  }}
+                />
+              </SettingsRow>
+              <SettingsRow label="First name" htmlFor="profile-first">
+                <input id="profile-first" className={sf.input} value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" />
+              </SettingsRow>
+              <SettingsRow label="Last name" htmlFor="profile-last">
+                <input id="profile-last" className={sf.input} value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" />
+              </SettingsRow>
+              <SettingsRow
+                label="Phone"
+                htmlFor="profile-phone"
+                hint="So colleagues and the owner can reach you"
+              >
+                <input
+                  id="profile-phone"
+                  className={sf.input}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="e.g. 077 123 4567"
+                  inputMode="tel"
+                  autoComplete="tel"
+                />
+              </SettingsRow>
+              <SettingsRow label="Email" hint="You sign in with it. An owner changes it in Users & roles.">
+                <span>{profile.email}</span>
+              </SettingsRow>
+            </SettingsSection>
 
-        <div className={css.formGrid}>
-          <FormField
-            label="First name"
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
-            disabled={loading}
-          />
-          <FormField
-            label="Last name"
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-            disabled={loading}
-          />
-          <FormField
-            label="Email"
-            value={profile?.email ?? ""}
-            disabled
-            hint="Contact an administrator to change your sign-in email."
-          />
-          <FormField
-            label="Phone number"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            disabled={loading}
-          />
-        </div>
+            <SettingsSection title="Where you work" description="Set by an owner in Users & roles">
+              <SettingsRow label="Role">
+                <span>{roles || "—"}</span>
+              </SettingsRow>
+              <SettingsRow label="Branches">
+                <span>{branchSummary(isOwner, user?.branchRoles ?? [], branches)}</span>
+              </SettingsRow>
+              <SettingsRow label="Member since">
+                <span>{formatDisplayDate(profile.createdAt)}</span>
+              </SettingsRow>
+            </SettingsSection>
 
-        <p className={css.subLabel}>Account</p>
-        <div className={css.infoRow}>
-          <span className={css.infoLabel}>Role</span>
-          <span className={`${css.chip} ${css.chipOn}`}>
-            {formatAllowedRoles((user?.roles ?? []) as RoleName[]) || "—"}
-          </span>
-        </div>
-        <div className={css.infoRow}>
-          <span className={css.infoLabel}>Branch access</span>
-          <span className={css.infoValue}>
-            {user?.roles.includes("owner")
-              ? "All branches"
-              : `${user?.branchRoles.length ?? 0} branch${(user?.branchRoles.length ?? 0) === 1 ? "" : "es"}`}
-          </span>
-        </div>
-        <div className={css.infoRow}>
-          <span className={css.infoLabel}>Member since</span>
-          <span className={css.infoValue}>
-            {profile ? new Date(profile.createdAt).toLocaleDateString(DISPLAY_LOCALE, { year: "numeric", month: "short" }) : "—"}
-          </span>
-        </div>
-
-        <div className={css.saveRow}>
-          <ActionButton onClick={handleSave} disabled={saving || loading || !isDirty}>
-            {saving ? "Saving…" : "Save changes"}
-          </ActionButton>
-        </div>
+            <SaveBar changes={changes} saving={saving} onSave={handleSave} onDiscard={() => reset(profile)} />
+          </>
+        )}
       </div>
-      )}
     </div>
   );
 }
