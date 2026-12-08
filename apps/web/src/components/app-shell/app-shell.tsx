@@ -996,7 +996,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   Work at your branch counter in PharmaCeylon POS. You can manage your personal
                   account here.
                 </p>
-                <Link href="/settings/my-profile">My Profile</Link>
+                <Link href="/settings/my-profile">My profile</Link>
                 {" · "}
                 <Link href="/settings/password-login">Password &amp; Security</Link>
                 {" · "}

@@ -74,7 +74,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   // ── You ──
   {
     href: "/settings/my-profile",
-    label: "My Profile",
+    label: "My profile",
     description: "Your name, photo and contact details",
     group: "you",
     icon: (s) => <IconUser size={s} />,
@@ -92,7 +92,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   },
   {
     href: "/settings/password-login",
-    label: "Password & Login",
+    label: "Password & sign-in",
     description: "Change your password and sign out other devices",
     group: "you",
     icon: (s) => <IconLock size={s} />,

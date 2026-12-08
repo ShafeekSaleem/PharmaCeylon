@@ -391,8 +391,8 @@ describe("#205 settings menu replaces the main sidebar", () => {
     const menu = await screen.findByRole("navigation", { name: "Settings" });
     expect(within(menu).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Settings",
-      "My Profile",
-      "Password & Login",
+      "My profile",
+      "Password & sign-in",
       "Appearance",
     ]);
     // The dashboard would only say "Use PharmaCeylon POS", so there is no link back to it.
@@ -416,7 +416,7 @@ describe("#205 settings menu replaces the main sidebar", () => {
     mockKeys = [];
     await renderShell();
     const menu = screen.getByRole("navigation", { name: "Settings" });
-    expect(within(menu).getByRole("link", { name: "Password & Login" })).toBeInTheDocument();
+    expect(within(menu).getByRole("link", { name: "Password & sign-in" })).toBeInTheDocument();
     expect(within(menu).queryByRole("link", { name: "Branches" })).not.toBeInTheDocument();
     expect(within(menu).queryByRole("group", { name: /Pharmacy/ })).not.toBeInTheDocument();
   });

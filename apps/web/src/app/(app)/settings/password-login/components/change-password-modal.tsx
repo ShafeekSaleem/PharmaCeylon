@@ -62,7 +62,7 @@ export function ChangePasswordModal({ open, onClose }: Props) {
         reset();
         onClose();
       }}
-      title="Change Password"
+      title="Change password"
       description="You'll be signed out of every device and need to sign back in."
       canDismiss={!saving}
       footer={
@@ -78,7 +78,7 @@ export function ChangePasswordModal({ open, onClose }: Props) {
             Cancel
           </ModalButton>
           <ModalButton variant="primary" onClick={handleSubmit} loading={saving}>
-            Change Password
+            Change password
           </ModalButton>
         </ModalFooter>
       }
