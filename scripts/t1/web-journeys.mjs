@@ -9,7 +9,12 @@
 // app on :3000 already running. Screenshots and logs go to test-results/t1/.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createWriteStream, mkdirSync, writeFileSync } from "node:fs";
+import {
+  createWriteStream,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -582,6 +587,60 @@ try {
       await page.getByText("Sold Offline", { exact: true }).first().waitFor();
       await shot(page, "w10-offline-activity");
 
+      // The sales: by channel, the rows add up to the report's total, and offline sales are named.
+      const summary = page.waitForResponse(
+        (r) =>
+          /\/api\/v1\/reports\/sales-summary\?days=30(&|$)/.test(r.url()) &&
+          !/reportGroupBy/.test(r.url()) &&
+          r.ok(),
+      );
+      await open(page, "/reports?category=sales&report=sales-summary");
+      const total = await (await summary).json();
+      const byChannel = page.waitForResponse(
+        (r) =>
+          /\/api\/v1\/reports\/sales-summary\?.*reportGroupBy=channel/.test(
+            r.url(),
+          ) && r.ok(),
+      );
+      await page
+        .locator("button")
+        .filter({ hasText: /^Channel$/ })
+        .click();
+      const channels = await (await byChannel).json();
+      const channelSum = channels.breakdown.reduce(
+        (n, row) => n + Number(row.grandTotal),
+        0,
+      );
+      assert.equal(
+        Math.round(channelSum * 100),
+        Math.round(Number(total.grandTotal) * 100),
+        "channels add up to the total",
+      );
+      assert.equal(
+        channels.breakdown.reduce((n, row) => n + row.count, 0),
+        total.count,
+      );
+      // The card around the "Sales by Channel" heading (card > head > title > h3).
+      const card = page
+        .getByRole("heading", { name: "Sales by Channel" })
+        .locator("xpath=ancestor::div[3]");
+      for (const row of channels.breakdown) {
+        const amount = Number(row.grandTotal).toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+        await card
+          .getByText(new RegExp(amount.replace(/[.,]/g, "\\$&")))
+          .first()
+          .waitFor();
+      }
+      if (channels.breakdown.some((row) => row.channel === "offline"))
+        await card
+          .getByText(/offline/i)
+          .first()
+          .waitFor();
+      await shot(page, "w10-sales-by-channel");
+
       // A batch's stock: the batch list shows what the ledger adds up to.
       const [batch] = await prisma.$queryRaw`
       SELECT b.batch_no AS "batchNo", bs.on_hand_qty AS "onHand",
@@ -606,6 +665,264 @@ try {
         ),
       );
       await shot(page, "w10-batch");
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
+
+  // W5 #67: "At a live branch every operations page only plans, approves and shows status", and
+  // "held write-offs at a live branch: no Post on the web". Approving on the web hands the physical
+  // step to the counter at Main (live); at Negombo (not live yet) the same approval leaves the web
+  // button, which shows the check is looking for the right thing.
+  await journey(
+    "W5: approving at a live branch hands the physical step to the counter",
+    async () => {
+      const { page, context, errors } = await signedIn(OWNER, MAIN, {
+        width: 1366,
+        height: 900,
+      });
+      const NEGOMBO = branchId("NEGOMBO");
+      const csrf = async () =>
+        (await context.cookies()).find((c) => c.name === "pc_csrf")?.value;
+      const post = async (path, branch, body) =>
+        page.evaluate(
+          async ({ path, branch, body, token }) => {
+            const r = await fetch(`/api/v1${path}`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-branch-id": branch,
+                "X-CSRF-Token": token,
+              },
+              body: JSON.stringify(body),
+            });
+            return { status: r.status, body: await r.json().catch(() => null) };
+          },
+          { path, branch, body, token: await csrf() },
+        );
+      const useBranch = (id) =>
+        page.evaluate(
+          (b) => localStorage.setItem("pharmaceylon_branch_id", b),
+          id,
+        );
+
+      for (const [code, branch, live] of [
+        ["MAIN", MAIN, true],
+        ["NEGOMBO", NEGOMBO, false],
+      ]) {
+        await useBranch(branch);
+        // A transfer: approve it on the web, then look for the dispatch.
+        const transfer = await prisma.transfer.findFirst({
+          where: {
+            tenantId: tenant.id,
+            fromBranchId: branch,
+            status: { in: ["requested", "approved"] },
+            executionApprovalId: null,
+          },
+          orderBy: { createdAt: "desc" },
+          select: { transferNumber: true },
+        });
+        assert.ok(transfer, `a transfer to approve at ${code}`);
+        await open(page, "/transfers");
+        await page
+          .getByText(transfer.transferNumber, { exact: true })
+          .first()
+          .click();
+        let dialog = page.getByRole("dialog").first();
+        await dialog
+          .getByRole("button", { name: "Approve", exact: true })
+          .click();
+        await dialog.waitFor({ state: "hidden" });
+        await page
+          .getByText(transfer.transferNumber, { exact: true })
+          .first()
+          .click();
+        dialog = page.getByRole("dialog").first();
+        await dialog.waitFor();
+        await page.waitForTimeout(500);
+        const ship = dialog.getByRole("button", { name: "Ship / dispatch" });
+        if (live) {
+          await dialog
+            .getByRole("status")
+            .filter({ hasText: "Approved — waiting at the counter" })
+            .getByText(/Dispatch the goods in PharmaCeylon POS/)
+            .waitFor();
+          assert.equal(
+            await ship.count(),
+            0,
+            "no Ship on the web at a live branch",
+          );
+        } else
+          assert.equal(await ship.count(), 1, "Ship on the web before go-live");
+        await shot(page, `w5-transfer-${code.toLowerCase()}`);
+        await page.keyboard.press("Escape");
+
+        // A write-off: requested remotely, approved on the web, posted only at the counter.
+        const [batch] = await prisma.$queryRaw`
+        SELECT b.id, b.product_id AS "productId" FROM batch b JOIN batch_stock bs ON bs.batch_id = b.id
+        WHERE b.tenant_id = ${tenant.id}::uuid AND bs.branch_id = ${branch}::uuid
+          AND bs.on_hand_qty - bs.quarantined_qty - bs.reserved_qty > 2 AND b.expiry_date > now() + interval '60 days'
+        ORDER BY bs.on_hand_qty DESC LIMIT 1`;
+        assert.ok(batch, `a stocked batch at ${code}`);
+        const requested = await post("/inventory/adjustment-requests", branch, {
+          kind: "damaged",
+          productId: batch.productId,
+          batchId: batch.id,
+          qty: 1,
+          reason: "T1: dropped box (drill)",
+        });
+        assert.ok(
+          requested.status < 300,
+          `write-off request: ${requested.status} ${JSON.stringify(requested.body)}`,
+        );
+        await open(page, "/inventory");
+        const row = page.getByText("T1: dropped box (drill)").first();
+        await row.waitFor();
+        await page
+          .getByRole("button", { name: "Approve write-off", exact: true })
+          .first()
+          .click();
+        await page
+          .getByText(/Write-off approved/)
+          .first()
+          .waitFor();
+        const postButton = page.getByRole("button", { name: "Post write-off" });
+        if (live) {
+          await page
+            .getByRole("status")
+            .filter({ hasText: "Post the write-off" })
+            .first()
+            .waitFor();
+          assert.equal(
+            await postButton.count(),
+            0,
+            "no Post write-off on the web at a live branch",
+          );
+        } else await postButton.first().waitFor();
+        await shot(page, `w5-write-off-${code.toLowerCase()}`);
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
+
+  // W8 #70: "Onboarding and Daily work agree for a fresh tenant." A new owner registers, verifies
+  // the emailed code (console delivery: read from the API's log), creates the workspace, and the
+  // dashboard's Daily work lists exactly the setup steps Get started says are open.
+  await journey(
+    "W8: a fresh tenant's Get started and Daily work agree",
+    async () => {
+      const context = await browser.newContext({
+        viewport: { width: 1366, height: 900 },
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(15_000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const email = `t1-owner-${randomUUID().slice(0, 8)}@example.test`;
+      await page.goto(`${WEB}/register`, { waitUntil: "networkidle" });
+      await page.getByLabel("First name").fill("Tara");
+      await page.getByLabel("Last name").fill("Perera");
+      await page.getByLabel("Email", { exact: false }).first().fill(email);
+      await page.locator("input[type=password]").nth(0).fill("T1-pass-2026!");
+      await page.locator("input[type=password]").nth(1).fill("T1-pass-2026!");
+      await page.getByRole("checkbox").check();
+      await page
+        .getByRole("button", { name: "Create account and continue" })
+        .click();
+      await page.waitForURL(/verify-email/);
+      const apiLog = process.env.T1_API_LOG ?? resolve(out, "api.log");
+      let code;
+      for (let i = 0; i < 40 && !code; i++) {
+        await delay(250);
+        const log = readFileSync(apiLog, "utf8");
+        code = [
+          ...log.matchAll(
+            new RegExp(
+              `code for ${email.replace(/[.+]/g, "\\$&")}: (\\d{6})`,
+              "g",
+            ),
+          ),
+        ].pop()?.[1];
+      }
+      assert.ok(code, "the verification code reached the API log");
+      await page.getByLabel("Verification code").fill(code);
+      await page.getByRole("button", { name: "Verify email" }).click();
+      await page.getByRole("heading", { name: "Email verified" }).waitFor();
+      await page.goto(`${WEB}/onboarding`, { waitUntil: "networkidle" });
+      // Pharmacy, first branch, preferences, review: fill what each step requires and go on.
+      for (let step = 0; step < 4; step++) {
+        await page.waitForTimeout(800);
+        for (const input of await page
+          .locator(
+            "input[type=text], input[type=email], input[type=tel], textarea",
+          )
+          .all()) {
+          if (!(await input.isVisible()) || (await input.inputValue()))
+            continue;
+          const label = (
+            await input.evaluate(
+              (e) =>
+                e.labels?.[0]?.textContent ??
+                e.getAttribute("aria-label") ??
+                "",
+            )
+          ).toLowerCase();
+          if (label.includes("optional")) continue;
+          await input.fill(
+            label.includes("email")
+              ? "shop@example.test"
+              : label.includes("phone")
+                ? "771234567"
+                : label.includes("code")
+                  ? "T1F"
+                  : "T1 Fresh " + label.split(/\W/)[0],
+          );
+        }
+        await page
+          .getByRole("button", {
+            name: /^(Continue|Create pharmacy workspace)$/,
+          })
+          .click();
+      }
+      await page.waitForURL(/get-started/, { timeout: 30_000 });
+
+      const readinessResponse = page.waitForResponse(
+        (r) => /\/api\/v1\/setup\/readiness/.test(r.url()) && r.ok(),
+      );
+      await page.goto(`${WEB}/get-started`, { waitUntil: "networkidle" });
+      const readiness = await (await readinessResponse).json();
+      const open = readiness.tasks
+        .filter((t) => !t.optional && !t.complete && t.available)
+        .map((t) => t.title)
+        .sort();
+      assert.ok(open.length > 0, "a fresh tenant has setup steps open");
+      for (const title of open)
+        await page.getByText(title, { exact: true }).first().waitFor();
+      await shot(page, "w8-get-started");
+
+      const workResponse = page.waitForResponse(
+        (r) =>
+          /\/api\/v1\/dashboard\/work\?/.test(r.url()) &&
+          /pageSize=(?!1&|1$)/.test(r.url()) &&
+          r.ok(),
+      );
+      await page.goto(`${WEB}/dashboard`, { waitUntil: "networkidle" });
+      const work = await (await workResponse).json();
+      const setup = work.items.filter((i) => i.category === "setup");
+      assert.deepEqual(
+        setup.map((i) => i.title).sort(),
+        open,
+        "Daily work lists exactly the open setup steps",
+      );
+      assert.ok(
+        setup.every((i) => i.where === "web" && !i.approval),
+        "setup steps are web work, not decisions",
+      );
+      await page.getByText("To do at this branch").first().waitFor();
+      for (const item of setup)
+        await page.getByText(item.title).first().waitFor();
+      await shot(page, "w8-dashboard");
       assert.deepEqual(errors, []);
       await context.close();
     },
