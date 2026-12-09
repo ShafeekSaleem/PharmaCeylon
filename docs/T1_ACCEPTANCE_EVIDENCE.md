@@ -324,12 +324,17 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
 ## UI redesign — UI1 #205
 
 1. **Every page matches its mockup in light and dark.** **Owner.**
-2. **No horizontal scroll at 1366 × 768 and 1024 × 640; web usable at 390 px.** **Partly.**
-   Web: `scripts/t1/web-journeys.mjs` "UI1" loads all 47 signed-in pages at 1366 × 768 and 390 px and fails on any sideways
-   scroll (it found the audit log at 1,664 px wide, fixed in the same PR). Desktop: the Sell page at
-   1366 × 768 and 1024 × 640 in `keyboard-sale.mjs`, Returns and Cash & shift in
-   `keyboard-return-close.mjs`. Still needs: the other desktop pages at 1024 × 640 (**Next**). Finding: on the desktop's sale-complete screen at 1024 × 640 the "Recall a
-   held sale" and "Start a return" buttons sit under the customer card.
+2. **No horizontal scroll at 1366 × 768 and 1024 × 640; web usable at 390 px.** **Proven.**
+   Web: `scripts/t1/web-journeys.mjs` "UI1" loads all 47 signed-in pages at 1366 × 768, 1024 × 640
+   and 390 px and fails on any sideways scroll (it found the audit log at 1,664 px wide, fixed in
+   the same PR). Desktop: `apps/pos-desktop/scripts/desktop-fit.mjs` loads every screenshot fixture
+   state (Sell, Cash & shift, Returns, Counter work, Stock, the offline and reconnect screens, an
+   unenrolled counter) and all six rail pages of the real App, at both sizes in light and dark
+   (92 screens), and fails if the window or any scrolling panel is wider than it shows; Sell,
+   Returns and Cash & shift are also driven at both sizes by `keyboard-sale.mjs` and
+   `keyboard-return-close.mjs`. Separate finding, not a sideways scroll: on the desktop's
+   sale-complete screen at 1024 × 640 the "Recall a held sale" and "Start a return" buttons sit
+   under the customer card (#375).
 3. **Automated contrast check passes for all token pairs, both themes, both status sets.** **Proven.** `apps/web/src/app/tokens.spec.ts`, `packages/shared/test/pharmacy-appearance.test.cjs`, desktop `desk/main/theme.spec`.
 4. **Keyboard-only sale, return and shift close still work on desktop.** **Proven.** Sale: P2b box 4
    (`keyboard-sale.mjs`). Return and shift close: `apps/pos-desktop/scripts/keyboard-return-close.mjs`

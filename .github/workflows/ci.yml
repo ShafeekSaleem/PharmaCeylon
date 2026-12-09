@@ -129,11 +129,12 @@ jobs:
         env:
           T1_BROWSER_TEST_ACK: ephemeral-database
 
-      - name: T1 desktop shell and keyboard-only sale, return and shift close
+      - name: T1 desktop shell, page fit and keyboard-only sale, return and shift close
         run: |
           npm run build:screenshot -w pos-desktop
           KEYBOARD_SALE_SHOTS=test-results/t1/keyboard-sale node apps/pos-desktop/scripts/keyboard-sale.mjs
           KEYBOARD_SALE_SHOTS=test-results/t1/keyboard-return-close node apps/pos-desktop/scripts/keyboard-return-close.mjs
+          DESKTOP_FIT_SHOTS=test-results/t1/desktop-fit node apps/pos-desktop/scripts/desktop-fit.mjs
           SHELL_JOURNEY_SHOTS=test-results/t1/shell node apps/pos-desktop/scripts/shell-journey.mjs
 
       - name: Retain T1 journey screenshots and logs
