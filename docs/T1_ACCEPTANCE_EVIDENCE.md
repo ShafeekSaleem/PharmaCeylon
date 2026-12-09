@@ -327,13 +327,19 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
 2. **No horizontal scroll at 1366 × 768 and 1024 × 640; web usable at 390 px.** **Partly.**
    Web: `scripts/t1/web-journeys.mjs` "UI1" loads all 47 signed-in pages at 1366 × 768 and 390 px and fails on any sideways
    scroll (it found the audit log at 1,664 px wide, fixed in the same PR). Desktop: the Sell page at
-   1366 × 768 and 1024 × 640 in `keyboard-sale.mjs`. Still needs: the other desktop pages at
-   1024 × 640 (**Next**). Finding: on the desktop's sale-complete screen at 1024 × 640 the "Recall a
+   1366 × 768 and 1024 × 640 in `keyboard-sale.mjs`, Returns and Cash & shift in
+   `keyboard-return-close.mjs`. Still needs: the other desktop pages at 1024 × 640 (**Next**). Finding: on the desktop's sale-complete screen at 1024 × 640 the "Recall a
    held sale" and "Start a return" buttons sit under the customer card.
 3. **Automated contrast check passes for all token pairs, both themes, both status sets.** **Proven.** `apps/web/src/app/tokens.spec.ts`, `packages/shared/test/pharmacy-appearance.test.cjs`, desktop `desk/main/theme.spec`.
-4. **Keyboard-only sale, return and shift close still work on desktop.** **Partly.** Sale: P2b box 4.
-   Return and shift close by keys: `desk/renderer/src/Returns.spec`, `desk/renderer/src/CashShift.spec`
-   (unit level). Still needs: the same end-to-end keys-only run for a return and a shift close (**Next**).
+4. **Keyboard-only sale, return and shift close still work on desktop.** **Proven.** Sale: P2b box 4
+   (`keyboard-sale.mjs`). Return and shift close: `apps/pos-desktop/scripts/keyboard-return-close.mjs`
+   drives the real Returns and Cash & shift pages with keys only, at 1366 × 768 and 1024 × 640, light
+   and dark: F6 and the receipt number find the sale, + / Q / ↓ / S choose two items and where they
+   go, the reason by its letter, the manager's PIN for a refund over the limit, F12 refunds; then the
+   drawer is counted note by note with Tab, the short count's note typed and Ctrl+Enter closes the
+   shift. It checks exactly what was sent (lines, dispositions, reason, co-sign; count lines, total,
+   note) and the "Refunded" and "Last close" results on screen. Unit level as well:
+   `desk/renderer/src/Returns.spec`, `desk/renderer/src/CashShift.spec`.
 5. **No behaviour, permission or data change beyond what the epic lists.** **Owner** (each UI1 PR description).
 
 ## Windows release and branch pilot — P7 #53

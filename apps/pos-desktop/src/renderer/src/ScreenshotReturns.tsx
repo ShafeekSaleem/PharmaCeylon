@@ -2,15 +2,18 @@
  * The real Returns page on fixture answers, for screenshot captures (UI1 #205). Not shipped in the
  * Electron app — built only into screenshot.html. `?page=returns&state=empty|refund`: the page
  * before a sale is found, and a sale found with two items coming back over the refund limit.
+ * `state=journey` starts empty and records every refund sent in `window.__journey`, for the
+ * keyboard-only return test (scripts/keyboard-return-close.mjs).
  */
 import type { ReturnSale } from "../../shared/ipc-contract";
 
-export type ReturnsShotState = "empty" | "refund";
+export type ReturnsShotState = "empty" | "refund" | "journey";
 
 export function returnsShotState(search: string): ReturnsShotState | null {
   const params = new URLSearchParams(search);
   if (params.get("page") !== "returns") return null;
-  return params.get("state") === "refund" ? "refund" : "empty";
+  const state = params.get("state");
+  return state === "refund" || state === "journey" ? state : "empty";
 }
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -66,6 +69,9 @@ export const returnsShotSale: ReturnSale = {
 
 export function installReturnsFixture() {
   const ok = <T,>(value: T) => Promise.resolve({ ok: true as const, value });
+  const sent: Record<string, unknown[]> = {};
+  const record = (name: string, input: unknown) => (sent[name] ??= []).push(input);
+  (window as unknown as { __journey: typeof sent }).__journey = sent;
   const pos = {
     refundsReady: () =>
       ok([
@@ -82,7 +88,32 @@ export function installReturnsFixture() {
         },
       ]),
     returnsToday: () => ok([]),
-    returnFindSale: () => ok(returnsShotSale),
+    returnFindSale: (input: unknown) => {
+      record("returnFindSale", input);
+      return ok(returnsShotSale);
+    },
+    submitReturn: (input: {
+      lines: { productId: string; qty: number }[];
+      coSign?: { approverUserId: string };
+    }) => {
+      record("submitReturn", input);
+      const amountMinor = input.lines.reduce((sum, l) => {
+        const line = returnsShotSale.lines.find((x) => x.productId === l.productId);
+        return sum + Math.round((Number(line?.paidTotal ?? 0) * 100 * l.qty) / (line?.soldQty ?? 1));
+      }, 0);
+      return ok({
+        status: "refunded" as const,
+        refund: {
+          refundRequestId: id(51),
+          requestNumber: "RF-0032",
+          amountMinor,
+          refundedTo: [{ method: "card", amountMinor }],
+          alreadyApplied: false,
+          requestedBy: "Sachini Rathnayake",
+          approvedBy: input.coSign ? "Dilini Fernando" : null,
+        },
+      });
+    },
     returnSearchSales: () => ok([]),
     listRefundApprovers: () => ok([{ userId: id(60), fullName: "Dilini Fernando", hasPin: true }]),
   };

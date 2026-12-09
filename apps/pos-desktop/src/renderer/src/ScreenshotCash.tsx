@@ -2,16 +2,18 @@
  * The real Cash & shift page on fixture answers, for screenshot captures (UI1 #205). Not shipped in
  * the Electron app — built only into screenshot.html. `?page=cash&state=close|long|open`:
  * closing a normal shift, closing one left open too long, and opening a shift after the last close.
+ * `state=journey` is the normal close, recording every close sent in `window.__journey`, for the
+ * keyboard-only shift close test (scripts/keyboard-return-close.mjs).
  */
 import type { LocalShift, ShiftState, ShiftSummary } from "../../shared/ipc-contract";
 
-export type CashShotState = "close" | "long" | "open";
+export type CashShotState = "close" | "long" | "open" | "journey";
 
 export function cashShotState(search: string): CashShotState | null {
   const params = new URLSearchParams(search);
   if (params.get("page") !== "cash") return null;
   const state = params.get("state");
-  return state === "long" || state === "open" ? state : "close";
+  return state === "long" || state === "open" || state === "journey" ? state : "close";
 }
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -124,7 +126,24 @@ export function cashShotShift(shot: CashShotState): ShiftState {
 
 export function installCashFixture() {
   const ok = <T,>(value: T) => Promise.resolve({ ok: true as const, value });
+  const sent: Record<string, unknown[]> = {};
+  (window as unknown as { __journey: typeof sent }).__journey = sent;
   const pos = {
+    closeShift: (input: { count: { totalMinor: number }; varianceNote?: string }) => {
+      (sent.closeShift ??= []).push(input);
+      const open = current(6);
+      const closed: LocalShift = {
+        ...open,
+        status: "closed",
+        sync: "pending",
+        closedAt: new Date().toISOString(),
+        closedByName: open.staffName,
+        closingCashCountMinor: input.count.totalMinor,
+        varianceMinor: input.count.totalMinor - open.expectedCashMinor,
+        varianceNote: input.varianceNote ?? null,
+      };
+      return ok<ShiftState>({ current: null, lastClosed: closed, unsynced: [closed] });
+    },
     cashPayoutsReady: () => ok([]),
     cardAttempts: () => ok([]),
     listShifts: () => ok([]),
