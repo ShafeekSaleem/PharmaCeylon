@@ -225,12 +225,14 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
    `int/counter-work`, `int/daily-work-supplier-payout`, `int/refund-requests` (W4 through shared Daily work).
 3. **At a live branch every operations page only plans, approves and shows status.** **Partly.**
    Proven in the API: `int/browser-counter-cutover`, `int/stock-adjustments` (W5),
-   `int/import-stock`. Still needs: a browser walk through each operations page at a live branch (**Next**).
+   `int/import-stock`. Browser: `scripts/t1/web-journeys.mjs` "W5" approves a transfer and a write-off at live Main and finds
+   no Ship or Post, only the counter handoff, while Negombo (not live) shows Ship and Post write-off.
+   Still needs: the same browser check for returns, deliveries, stocktakes and opening stock (**Next**).
 4. **Each handoff ships with its split and desktop screen.** **Proven** by `docs/COUNTER_WORK_COVERAGE.md` (each kind lists its desktop pane and tests).
-5. **Held write-offs at a live branch: no Post on the web; posts once at the counter; a corrected one cannot post on its old approval.** **Partly.**
-   Proven in the API: `int/held-approvals` ("correcting a held write-off on the web"),
-   `int/terminal-execution` (held write-off posts once). Still needs: the browser check that Post
-   is absent (**Next**).
+5. **Held write-offs at a live branch: no Post on the web; posts once at the counter; a corrected one cannot post on its old approval.** **Proven.**
+   Browser: `scripts/t1/web-journeys.mjs` "W5" (a write-off approved on the web at live Main shows "Post the write-off in
+   PharmaCeylon POS" and no Post write-off button). API: `int/held-approvals` ("correcting a held
+   write-off on the web"), `int/terminal-execution` (held write-off posts once).
 
 ## Web back office
 
@@ -272,7 +274,10 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
 
 ### W8 #70
 
-1. **Onboarding and Daily work agree for a fresh tenant.** **Partly.** API proven (`int/w8-daily-work-setup`, comment of 4 Dec on #275). Still needs: browser walk-through (**Next**).
+1. **Onboarding and Daily work agree for a fresh tenant.** **Proven.**
+   `scripts/t1/web-journeys.mjs` "W8": a new owner registers, verifies the emailed code, creates the workspace through the
+   four onboarding steps, and the dashboard's Daily work lists exactly the setup steps Get started
+   shows as open (as web work, not decisions). API: `int/w8-daily-work-setup`.
 2. **Fresh tenant completes get-started and rings its first sale on an enrolled desktop.** **Pilot.**
 
 ### W9 #71
@@ -288,13 +293,12 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
 1. **Reporting uses domain evidence including offline acceptance/settlement.** **Proven.**
    `int/sales-reports-dimensions` (offline sale on its counter business day), `int/offline-reports`,
    `int/sales-history-attribution` (mutually exclusive sync states), `int/money-control-reports`.
-2. **A shift's cash, a day's sales and a batch's stock reconcile from the web, offline periods labelled.** **Partly.**
-   API proven: `int/shift-cash-report`, `int/sales-reports-dimensions` ("breakdown by channel sums
-   to the unfiltered report total"), `int/stock` (totals equal the ledger). Browser: `scripts/t1/web-journeys.mjs` "W10"
-   (a closed shift's drawer adds up line by line to Expected and Counted − Expected = Difference;
-   offline shifts and the Offline selling report labelled; a batch on the batch list shows what the
-   ledger sums to). **Partly** until the day's sales total is checked against its breakdown in the
-   browser (**Next**).
+2. **A shift's cash, a day's sales and a batch's stock reconcile from the web, offline periods labelled.** **Proven.**
+   Browser: `scripts/t1/web-journeys.mjs` "W10": a closed shift's drawer adds up line by line to Expected and Counted −
+   Expected = Difference; offline shifts and the Offline selling report are labelled; Sales by
+   Channel rows (web, counter online, counter offline) add up to the report's total and count and
+   show each amount; a batch on the batch list shows what its ledger sums to. API:
+   `int/shift-cash-report`, `int/sales-reports-dimensions`, `int/stock`.
 
 ### W11 #145
 
