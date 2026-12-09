@@ -264,13 +264,14 @@ try {
     process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {},
   );
 
-  // UI1 #205: "No horizontal page scroll at 1366 × 768 … web pages usable at 390 px wide."
+  // UI1 #205: "No horizontal page scroll at 1366 × 768 and 1024 × 640 … web usable at 390 px wide."
   await journey(
-    "UI1: no page scrolls sideways at 1366 × 768 or 390 px",
+    "UI1: no page scrolls sideways at 1366 × 768, 1024 × 640 or 390 px",
     async () => {
       const wide = [];
       for (const viewport of [
         { width: 1366, height: 768 },
+        { width: 1024, height: 640 },
         { width: 390, height: 844 },
       ]) {
         const { page, context } = await signedIn(OWNER, MAIN, viewport);
