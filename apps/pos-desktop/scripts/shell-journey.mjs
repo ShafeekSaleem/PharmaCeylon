@@ -242,6 +242,13 @@ try {
         /Panadol 500mg/,
         "Kamala does not see Nimal's sale",
       );
+      // Nimal's shift is still open on this till, so Kamala can't sell until it is handed over.
+      await page
+        .getByRole("heading", {
+          name: "Nimal Perera's shift is open on this till",
+        })
+        .waitFor();
+      await page.getByRole("button", { name: "Go to Cash & shift" }).waitFor();
       await shot(page, "switched-person");
       const calls = await page.evaluate(() => window.__shell);
       assert.deepEqual(calls, [
