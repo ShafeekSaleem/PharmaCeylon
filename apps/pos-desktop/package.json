@@ -13,8 +13,8 @@
     "capture:work": "node scripts/capture-counter-work.mjs",
     "lint": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "jest",
-    "package": "npm run build && electron-builder --win dir",
-    "dist": "npm run build && electron-builder --win nsis",
+    "package": "npm run build && electron-builder --win dir --publish never",
+    "dist": "npm run build && electron-builder --win nsis --publish never",
     "check:package": "node scripts/check-package.mjs",
     "smoke": "node scripts/smoke.mjs"
   },

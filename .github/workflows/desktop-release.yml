@@ -1,0 +1,89 @@
+name: Desktop release
+
+# P7 #53: a tag like pos-v0.2.0 builds the Windows counter installer and puts it,
+# with the update feed (latest.yml + blockmap) and SHA-256 sums, on a DRAFT GitHub
+# release. Counters only see a release once the owner publishes the draft, so
+# publishing is the go-ahead and deleting the draft is the stop.
+on:
+  push:
+    tags: ["pos-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing pos-v* tag to rebuild (the draft is replaced)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write # create the draft release and upload its files
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Tag must match the app version
+        shell: bash
+        run: node apps/pos-desktop/scripts/check-release-tag.mjs "$RELEASE_TAG"
+
+      - name: Install desktop dependencies
+        run: npm ci -w pos-desktop -w @pharmaceylon/shared
+
+      - name: Build shared package
+        run: npm run build -w @pharmaceylon/shared
+
+      - name: Type-check and test desktop
+        run: |
+          npm run lint -w pos-desktop
+          npm test -w pos-desktop -- --runInBand
+
+      # Signing turns on when the WIN_CSC_LINK secret (base64 .pfx or https URL)
+      # exists; without it the installer is unsigned and the release notes say so.
+      - name: Build the installer and update feed
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          # Public settings built into the app (src/main/build-config.ts), from repository
+          # variables: the production server address and the offline-grant verification key.
+          POS_BUILD_API_BASE_URL: ${{ vars.POS_API_BASE_URL }}
+          POS_BUILD_OFFLINE_AUTHORITY_KEY_ID: ${{ vars.POS_OFFLINE_AUTHORITY_KEY_ID }}
+          POS_BUILD_OFFLINE_AUTHORITY_PUBLIC_KEY: ${{ vars.POS_OFFLINE_AUTHORITY_PUBLIC_KEY }}
+        run: |
+          if [ -z "$CSC_LINK" ]; then
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            unset CSC_LINK CSC_KEY_PASSWORD
+          fi
+          npm run dist -w pos-desktop
+
+      - name: Check packaged app (fuses, archive contents, native binaries, checksums)
+        run: npm run check:package -w pos-desktop
+
+      - name: Packaged smoke test
+        run: npm run smoke -w pos-desktop -- --packaged
+
+      # Only a build that passed both checks reaches the draft.
+      - name: Put the build on a draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNED: ${{ secrets.WIN_CSC_LINK != '' }}
+          BUILT_SERVER_URL: ${{ vars.POS_API_BASE_URL }}
+          BUILT_OFFLINE_KEY: ${{ vars.POS_OFFLINE_AUTHORITY_KEY_ID != '' && vars.POS_OFFLINE_AUTHORITY_PUBLIC_KEY != '' }}
+        run: node apps/pos-desktop/scripts/publish-release-draft.mjs "$RELEASE_TAG"
