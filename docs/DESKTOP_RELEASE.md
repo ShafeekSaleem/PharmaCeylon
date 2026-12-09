@@ -53,6 +53,10 @@ for the counter app: counters read the newest published release as their update 
 5. **Publish the draft.** Counters see the release only from this moment. To stop a rollout
    before it spreads, set the release back to draft (or delete it); counters that have not
    updated yet will not see it.
+6. **Tell the back office.** Set the API's `DESKTOP_RELEASE_VERSION`, `DESKTOP_RELEASE_URL` (the
+   installer's download link on the release), `DESKTOP_RELEASE_SHA256`, `DESKTOP_RELEASE_NOTES_URL`
+   (the release page) and `DESKTOP_RELEASE_PUBLISHED_AT`, and restart the API. *Settings →
+   Counters* then offers the download and lists counters still on an older version.
 
 ## Settings built into a release
 
