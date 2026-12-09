@@ -32,8 +32,12 @@
   font-size: 0.78rem;
   color: var(--pc-muted-fg);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Up to two lines, broken anywhere: a 64-character command hash must not widen the table
+     past the page (T1 #275, UI1 no sideways scroll at 1366 × 768). The full text is the title. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
 .whatCell {

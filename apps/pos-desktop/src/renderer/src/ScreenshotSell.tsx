@@ -4,13 +4,15 @@
  */
 import type { CatalogProduct } from "../../shared/ipc-contract";
 
-export type SellShotState = "empty" | "long-shift" | "progress";
+export type SellShotState = "empty" | "long-shift" | "progress" | "journey";
 
 export function sellShotState(search: string): SellShotState | null {
   const params = new URLSearchParams(search);
   if (params.get("page") !== "sell") return null;
   const state = params.get("state");
-  return state === "long-shift" || state === "progress" ? state : "empty";
+  return state === "long-shift" || state === "progress" || state === "journey"
+    ? state
+    : "empty";
 }
 
 const id = (n: number) =>
@@ -92,9 +94,91 @@ export function installSellFixture() {
     searchPrescriptions: () => ok([]),
     listApprovers: () => ok([]),
   };
+  // T1 #275: `state=journey` answers every call a whole sale makes, and keeps each request on
+  // `window.__journey` so a browser test driven by the keyboard alone can check what was sent.
+  const journey =
+    new URLSearchParams(window.location.search).get("state") === "journey";
   Object.defineProperty(window, "pos", {
-    value: pos,
+    value: journey ? { ...pos, ...journeyAnswers(ok) } : pos,
     configurable: true,
     writable: true,
   });
+}
+
+/** A controlled prescription item, a customer, a prescription and the people who co-sign. */
+export const journeyControlled = product(
+  17,
+  "Diazepam 5mg Tablets",
+  "50.00",
+  30,
+  {
+    needsPharmacist: true,
+    requiresPrescription: true,
+    isControlled: true,
+  },
+);
+
+function journeyAnswers(ok: <T>(value: T) => Promise<{ ok: true; value: T }>) {
+  const calls: Record<string, unknown[]> = {};
+  (window as unknown as { __journey: typeof calls }).__journey = calls;
+  const record =
+    <T,>(name: string, answer: (input: unknown) => T) =>
+    (input: unknown) => {
+      (calls[name] ??= []).push(input);
+      return answer(input);
+    };
+  const customer = {
+    customerId: id(70),
+    fullName: "Kamala Perera",
+    phone: "+94 77 123 4567",
+  };
+  return {
+    catalog: () =>
+      ok({
+        products: [...sellShotProducts, journeyControlled],
+        vatRatePercent: 0,
+        maxDiscountPercent: 10,
+        quickKeys: [],
+      }),
+    searchCustomers: record("searchCustomers", () => ok([customer])),
+    searchPrescriptions: record("searchPrescriptions", () =>
+      ok([
+        {
+          prescriptionId: id(71),
+          rxNumber: "RX-0042",
+          patientName: customer.fullName,
+          doctorName: "S. Fernando",
+          issuedOn: "2026-12-01",
+          validUntil: "2027-01-01",
+          expired: false,
+          customerId: customer.customerId,
+          customerName: customer.fullName,
+        },
+      ]),
+    ),
+    listApprovers: () =>
+      ok([{ userId: id(72), fullName: "Nirosha Pharmacist", hasPin: true }]),
+    listDiscountApprovers: () =>
+      ok([{ userId: id(73), fullName: "Nimal Manager", hasPin: true }]),
+    submitCheckout: record("submitCheckout", () =>
+      ok({
+        saleId: id(74),
+        invoiceNo: "KOL-T1-000123",
+        soldAt: new Date().toISOString(),
+        subtotal: "200.00",
+        taxTotal: "0.00",
+        discountTotal: "50.00",
+        grandTotal: "150.00",
+        amountPaid: "150.00",
+        changeDue: "0.00",
+        sellerName: "Sachini Rathnayake",
+        discountApproverName: "Nimal Manager",
+        lines: [],
+        payments: [],
+      }),
+    ),
+    printSaleReceipt: record("printSaleReceipt", () =>
+      Promise.resolve({ ok: true }),
+    ),
+  };
 }

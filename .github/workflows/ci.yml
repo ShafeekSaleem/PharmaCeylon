@@ -122,6 +122,27 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+      # T1 #275: browser journeys on the demo data (live branch, fallback, counters, dashboard,
+      # reports, no sideways scroll) and a keyboard-only sale on the real desktop Sell page.
+      - name: T1 web journeys in Chromium
+        run: node scripts/t1/web-journeys.mjs
+        env:
+          T1_BROWSER_TEST_ACK: ephemeral-database
+
+      - name: T1 keyboard-only desktop sale
+        run: |
+          npm run build:screenshot -w pos-desktop
+          KEYBOARD_SALE_SHOTS=test-results/t1/keyboard-sale node apps/pos-desktop/scripts/keyboard-sale.mjs
+
+      - name: Retain T1 journey screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: t1-journeys-${{ github.sha }}
+          path: test-results/t1/
+          retention-days: 7
+          if-no-files-found: ignore
+
   # P7 #53: the counter app is only ever installed on Windows, so build the real
   # installer there and prove the packaged binary starts (encrypted store, DPAPI key,
   # sandboxed renderer, backup worker). Unsigned until a signing certificate is added.

@@ -19,6 +19,13 @@ tests in 80 files and desktop 1,280 tests in 92 files, all passing locally and i
 [CI run 48248383590](https://github.com/ShafeekSaleem/PharmaCeylon/actions/runs/48248383590).
 `T1:` marks tests added by this epic.
 
+Browser journeys run in CI after the dashboard checks: `scripts/t1/web-journeys.mjs` drives the
+built web app and API on the demo data (`prisma:seed` + `seed:counters`) in Chromium, and
+`apps/pos-desktop/scripts/keyboard-sale.mjs` drives the desktop Sell page in its screenshot build.
+Screenshots land in the `t1-journeys-<sha>` CI artifact. Locally:
+`T1_BROWSER_TEST_ACK=ephemeral-database DATABASE_URL=<disposable db> node scripts/t1/web-journeys.mjs`
+after building api and web (`T1_ONLY=W2,W6` picks journeys).
+
 ## Backend, permissions and offline authorization
 
 ### P1 #47
@@ -90,10 +97,13 @@ tests in 80 files and desktop 1,280 tests in 92 files, all passing locally and i
    ("refuses to activate from a remote session"), `int/counter-work`.
 2. **Opens on Sell after sign-in; every v1 page reachable from the rail; unusable pages hidden; unenrolled device opens on setup.** **Next** (desktop shell test to add).
 3. **Each page matches its mockup in light and dark at 1366 × 768 and 1024 × 640.** **Owner** (side-by-side screenshots to be sent).
-4. **Keyboard-only full sale: scan, customer, prescription with PIN, discount, cash plus card, receipt.** **Next.**
-   The pieces are tested one at a time in `desk/renderer/src/Sell.spec` ("Sell's keys", "line
-   discounts on F9") and `desk/renderer/src/keymap.spec`; one end-to-end keyboard sale is still to
-   be written.
+4. **Keyboard-only full sale: scan, customer, prescription with PIN, discount, cash plus card, receipt.** **Proven.**
+   `apps/pos-desktop/scripts/keyboard-sale.mjs` (CI step "T1 keyboard-only desktop sale"): the
+   real Sell page, keys only, at 1366 × 768 and 1024 × 640 in light and dark: F7 customer, two
+   scans, a controlled line linked to RX-0042 with the pharmacist's PIN, F9 discount over the limit
+   with the manager's PIN, card plus cash split, F12, print receipt. It checks the exact checkout
+   payload and the print call. The pieces also have unit tests in `desk/renderer/src/Sell.spec`
+   and `desk/renderer/src/keymap.spec`.
 5. **Nothing P2 does gets worse; the desktop suite passes.** **Proven.** 1,280/1,280 desktop tests pass (see baseline).
 6. **Locking from any page returns to full-screen sign-in; switching person keeps P2's draft rules.** **Next** (shell test to add).
 7. **Shifts: one per till; no sale without one; expected cash; variance kept; manager closes absent cashier's shift; restart during close loses nothing.** **Proven.**
@@ -218,10 +228,11 @@ tests in 80 files and desktop 1,280 tests in 92 files, all passing locally and i
 
 1. **Assignment and priority changes cannot bypass self-approval, clinical or physical-execution rules.** **Proven.**
    `acc/t1-daily-work-never-approves`, `int/daily-work-assignment`.
-2. **Owner sees on the web who can work at which counter with what offline capability, and revokes it.** **Partly.**
-   Proven in the API: `int/offline-counter-card`, `int/terminal-enrollment`. Still needs: the
-   browser walk-through (**Next**).
-3. **No screen sets a PIN on the web.** **Owner.** Finding: the legacy web POS (`/pos`) still has a
+2. **Owner sees on the web who can work at which counter with what offline capability, and revokes it.** **Proven.**
+   `scripts/t1/web-journeys.mjs` "W6" (the offline counter's staff list, authorizing and reporting a computer lost from
+   Settings → Counters), with `int/offline-counter-card`, `int/terminal-enrollment`.
+3. **No screen sets a PIN on the web.** **Pilot** (owner decision, 9 Dec: keep the dialog
+   until the web POS is deleted, then tick this box). Finding: the legacy web POS (`/pos`) still has a
    "Set till PIN" dialog (`pos-set-pin-modal.tsx`, `POST /sales/pos/me/pos-pin`). The API refuses
    it at a live branch outside a fallback (`PIN_SET_AT_COUNTER`, `pharmacist-approval.service.spec`),
    but it works at branches not yet live. It goes away when the web POS is deleted (P7 Phase E,
@@ -231,16 +242,21 @@ tests in 80 files and desktop 1,280 tests in 92 files, all passing locally and i
 
 ### W6 #68
 
-1. **Owner enrolls, nominates, monitors and replaces every counter from the web.** **Next** (browser journey).
+1. **Owner enrolls, nominates, monitors and replaces every counter from the web.** **Proven.**
+   `scripts/t1/web-journeys.mjs` "W6: Settings → Counters": every counter shows last heard from, app version and open shift,
+   the quiet warning shows, a new counter gets its one-time code, Counter 2 is authorized as the
+   offline counter (nothing nominated until it activates), Counter 3 is reported lost (audited),
+   and the branch picker offers every branch.
 2. **Authorization alone never nominates or issues a grant.** **Proven.** `int/offline-assignment`, `int/offline-activation`.
 3. **Migration applied on live Postgres; browser walk-through of Settings → Counters.** **Partly.**
-   Proven: every migration applies to an empty Postgres in CI and in `int/terminal-check-in`.
-   Still needs: the browser walk-through (**Next**).
+   Proven: every migration applies to an empty Postgres in CI and in `int/terminal-check-in`;
+   the browser walk-through is `scripts/t1/web-journeys.mjs` "W6". Still needs: the migration on the live production
+   database (**Pilot**, no production host yet).
 4. **Packaged build checks in every minute online and stops offline and after sign-out.** **Windows.**
 5. **Authorize, activate at the counter, web clears the wait; replacement waits for D11.** **Partly.**
    Proven in the API: `int/offline-assignment`, `int/offline-activation`, `int/offline-counter-card`.
    Still needs: the real counter (**Windows**).
-6. **Report a nominated counter lost.** **Partly.** Proven in the API: `int/terminal-lost-device`. Still needs: the browser dialog (**Next**) and the real counter stopping (**Windows**).
+6. **Report a nominated counter lost.** **Partly.** Proven in the API (`int/terminal-lost-device`) and the browser dialog (`scripts/t1/web-journeys.mjs` "W6"). Still needs: the real counter stopping (**Windows**).
 7. **Real signed installer on Settings → Counters.** **Pilot** (needs the P7 release and production host).
 8. **Packaged check-in carries its health report.** **Windows.**
 
@@ -251,7 +267,11 @@ tests in 80 files and desktop 1,280 tests in 92 files, all passing locally and i
 
 ### W9 #71
 
-1. **Manager's dashboard surfaces every counter problem and every job waiting at a counter.** **Partly.** API proven (`int/dashboard` "counter-attention query", `int/counter-journal-status`, `int/offline-authority` W9 block). Still needs: browser check (**Next**).
+1. **Manager's dashboard surfaces every counter problem and every job waiting at a counter.** **Proven.**
+   `scripts/t1/web-journeys.mjs` "W9": the manager's dashboard lists every counter with its state (the quiet one "Not heard
+   from"), the offline sales waiting on a stock case, and an "At the counter" tab whose count matches
+   the API and lists the jobs. API: `int/dashboard` "counter-attention query",
+   `int/counter-journal-status`, `int/offline-authority` W9 block.
 
 ### W10 #72
 
@@ -260,8 +280,11 @@ tests in 80 files and desktop 1,280 tests in 92 files, all passing locally and i
    `int/sales-history-attribution` (mutually exclusive sync states), `int/money-control-reports`.
 2. **A shift's cash, a day's sales and a batch's stock reconcile from the web, offline periods labelled.** **Partly.**
    API proven: `int/shift-cash-report`, `int/sales-reports-dimensions` ("breakdown by channel sums
-   to the unfiltered report total"), `int/stock` (totals equal the ledger). Still needs: browser
-   check (**Next**).
+   to the unfiltered report total"), `int/stock` (totals equal the ledger). Browser: `scripts/t1/web-journeys.mjs` "W10"
+   (a closed shift's drawer adds up line by line to Expected and Counted − Expected = Difference;
+   offline shifts and the Offline selling report labelled; a batch on the batch list shows what the
+   ledger sums to). **Partly** until the day's sales total is checked against its breakdown in the
+   browser (**Next**).
 
 ### W11 #145
 
@@ -275,16 +298,28 @@ tests in 80 files and desktop 1,280 tests in 92 files, all passing locally and i
 
 ### W2 #64
 
-1. **No web page links to checkout at a live branch outside a fallback.** **Next** (browser journey).
-2. **A fallback restores web checkout for that branch only, ends on time, is audited and visible in reports.** **Partly.** API proven: `int/pos-rollout`, `int/till-shifts` ("lifts the denial while an owner's fallback runs"), `int/sales-history-attribution` (fallback history). Still needs: browser (**Next**).
+1. **No web page links to checkout at a live branch outside a fallback.** **Proven.** `scripts/t1/web-journeys.mjs` "W2: no page links
+   to web checkout" (every page, owner and cashier; `/pos` shows the moved notice).
+2. **A fallback restores web checkout for that branch only, ends on time, is audited and visible in reports.** **Proven.**
+   `scripts/t1/web-journeys.mjs` "W2: a fallback restores web checkout": started from Settings → Desktop POS, a sale on the
+   web till, Kandy still moved, the sale marked Fallback on its page and under the Fallback filter
+   in Sales, the till gone once the end time passes, and `branch.pos_fallback_started` audited.
+   API: `int/pos-rollout`, `int/till-shifts`, `int/sales-history-attribution`.
 3. **Nothing a manager needs from the old POS page is lost before it is hidden.** **Owner.**
 
 ## UI redesign — UI1 #205
 
 1. **Every page matches its mockup in light and dark.** **Owner.**
-2. **No horizontal scroll at 1366 × 768 and 1024 × 640; web usable at 390 px.** **Next** (browser sweep).
+2. **No horizontal scroll at 1366 × 768 and 1024 × 640; web usable at 390 px.** **Partly.**
+   Web: `scripts/t1/web-journeys.mjs` "UI1" loads all 47 signed-in pages at 1366 × 768 and 390 px and fails on any sideways
+   scroll (it found the audit log at 1,664 px wide, fixed in the same PR). Desktop: the Sell page at
+   1366 × 768 and 1024 × 640 in `keyboard-sale.mjs`. Still needs: the other desktop pages at
+   1024 × 640 (**Next**). Finding: on the desktop's sale-complete screen at 1024 × 640 the "Recall a
+   held sale" and "Start a return" buttons sit under the customer card.
 3. **Automated contrast check passes for all token pairs, both themes, both status sets.** **Proven.** `apps/web/src/app/tokens.spec.ts`, `packages/shared/test/pharmacy-appearance.test.cjs`, desktop `desk/main/theme.spec`.
-4. **Keyboard-only sale, return and shift close still work on desktop.** **Next** (with P2b box 4).
+4. **Keyboard-only sale, return and shift close still work on desktop.** **Partly.** Sale: P2b box 4.
+   Return and shift close by keys: `desk/renderer/src/Returns.spec`, `desk/renderer/src/CashShift.spec`
+   (unit level). Still needs: the same end-to-end keys-only run for a return and a shift close (**Next**).
 5. **No behaviour, permission or data change beyond what the epic lists.** **Owner** (each UI1 PR description).
 
 ## Windows release and branch pilot — P7 #53
