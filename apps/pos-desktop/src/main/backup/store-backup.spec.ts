@@ -236,6 +236,30 @@ describe("the backup schedule", () => {
     expect(listStoreBackups(backupsDir)).toHaveLength(3);
   });
 
+  it("backs up on demand before an app update, even when nothing is due (P7 #53)", async () => {
+    const schedule = startStoreBackups({
+      db: local.db,
+      keyPath: local.keyPath,
+      backupsDir,
+      protector: thisUser,
+      appVersion: "1",
+      runCopy: copyInThisThread,
+      report: jest.fn(),
+      now: () => NOW,
+      timer: false,
+    });
+    await schedule.idle();
+    // No counter in the store: nothing worth keeping.
+    expect(await schedule.backupNow("before_update")).toBeNull();
+
+    seedDevice(local.db);
+    expect((await schedule.tick())?.manifest.reason).toBe("startup");
+    expect(await schedule.tick()).toBeNull();
+    expect((await schedule.backupNow("before_update"))?.manifest.reason).toBe("before_update");
+    expect(listStoreBackups(backupsDir)).toHaveLength(2);
+    schedule.stop();
+  });
+
   it("reports a failed backup and keeps the till running", async () => {
     seedDevice(local.db);
     const report = jest.fn();

@@ -68,7 +68,8 @@ if (existsSync(archive)) {
       f.endsWith("/screenshot.html") ||
       f.endsWith(".map") ||
       /^\/src\//.test(f) ||
-      /\.(ts|tsx)$/.test(f.replace(/\.d\.ts$/, "")),
+      // The app's own TypeScript; dependencies may ship .ts alongside their JavaScript.
+      (!f.startsWith("/node_modules/") && /\.(ts|tsx)$/.test(f.replace(/\.d\.ts$/, ""))),
   );
   check("archive holds the production build only", offending.length === 0, offending.slice(0, 5).join(", "));
   check("archive has the main entry", files.includes("/dist/main/index.js"));

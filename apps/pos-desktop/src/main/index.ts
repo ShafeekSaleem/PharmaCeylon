@@ -36,6 +36,9 @@ import {
 } from "./backup/store-backup";
 import { setting } from "./build-config";
 import { createLogger } from "./logging/logger";
+import { createAppUpdater } from "./update/electron-updater";
+import { updateHolds } from "./update/update-holds";
+import { UpdateService } from "./update/update-service";
 import { printTestReceipt } from "./printing/test-receipt";
 import { printHtml } from "./printing/print-html";
 import { printCopies } from "./printing/print-copies";
@@ -263,6 +266,8 @@ function refreshBrandAfter<T extends { ok: boolean }>(result: T): T {
 }
 let store: LocalStore | null = null;
 let storeBackups: StoreBackupSchedule | null = null;
+/** P7 #53: app updates; null until the store is open. */
+let appUpdates: UpdateService | null = null;
 let terminal: TerminalService | null = null;
 let checkout: CheckoutService | null = null;
 let dispensing: DispensingService | null = null;
@@ -530,6 +535,22 @@ function registerIpc(
         schemaVersion,
         packaged: app.isPackaged,
       }),
+      getAppUpdate: () =>
+        appUpdates?.status() ?? {
+          phase: "off",
+          currentVersion: app.getVersion(),
+          availableVersion: null,
+          percent: null,
+          lastCheckedAt: null,
+          holds: [],
+          problem: null,
+        },
+      installAppUpdate: async () => {
+        if (!appUpdates)
+          return { ok: false, error: { code: "NO_UPDATE", message: "No downloaded update is waiting." } };
+        const installed = await appUpdates.install();
+        return installed.ok ? { ok: true, value: {} } : installed;
+      },
       getReadiness: async () => {
         const [printers, disk] = await Promise.all([
           printerFacts(terminal?.lastTestReceipt()?.printerName ?? null),
@@ -1463,6 +1484,26 @@ async function start(): Promise<void> {
   });
   storeBackups = backups;
   app.once("before-quit", () => backups.stop());
+
+  // P7 #53: only an installed build updates itself (POS_DISABLE_UPDATES=1 turns it off, e.g. on a
+  // test PC that must stay on one version).
+  const openStore = store;
+  appUpdates = new UpdateService({
+    updater:
+      app.isPackaged && process.env.POS_DISABLE_UPDATES !== "1"
+        ? createAppUpdater(logger)
+        : null,
+    currentVersion: app.getVersion(),
+    holds: () => updateHolds(openStore.db, currentEnrollmentId() ?? null),
+    backup: async () => {
+      // A store with no counter holds nothing to restore, and is not backed up.
+      if (!currentEnrollmentId()) return;
+      if (!(await backups.backupNow("before_update")))
+        throw new Error("The pre-update backup did not complete.");
+    },
+    logger,
+  });
+  app.once("before-quit", appUpdates.start());
 
   logger.info("startup.ready", {
     appVersion: app.getVersion(),

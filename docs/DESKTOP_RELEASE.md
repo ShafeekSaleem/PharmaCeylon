@@ -100,3 +100,47 @@ npm run smoke -w pos-desktop -- --packaged
 `npm run package -w pos-desktop` builds only the unpacked folder (`release\win-unpacked`),
 which is enough for the package check and the smoke test. On Linux, `package` and
 `check:package` work, but the NSIS installer needs Wine and the smoke test needs Windows.
+
+## App updates on the counter
+
+Installed counters update from the newest **published** release (drafts are invisible):
+
+- About two minutes after start, and every four hours, the app checks the feed. A newer version
+  downloads in the background and is checked against the SHA-512 in `latest.yml`. Once releases
+  are signed, electron-builder also records the publisher in the app, and a download signed by
+  anyone else is refused.
+- Nothing installs on its own, not even when the app closes. *This counter → App updates* shows
+  "Version x ready to install". Someone at the counter chooses **Install and restart**, is
+  reminded to finish the sale on screen, then **Back up and install**.
+- The update waits, and the panel says why, while anything has not reached the server: an
+  outage's reconnect drain, offline records not yet accepted, a journal that needs online
+  recovery, or online sales and signed actions with no confirmed outcome. The main process checks
+  this again at the moment of installing.
+- Just before installing, the store is backed up (`before_update`). If that backup fails, the
+  update does not start.
+- The installer runs silently and reopens the app. Because the app is installed for all users
+  (`perMachine`), **Windows asks for an administrator**. If nobody can approve, choose *No*; the
+  app has already closed, so open Curalio POS again from the Start menu and install later.
+- Shifts, staff sign-ins and the offline journal survive the restart; the startup checks resume
+  only verified state.
+- Development builds never update. On a test PC that must stay on one version, set the
+  environment variable `POS_DISABLE_UPDATES=1`.
+
+## Rolling back
+
+The local store only migrates forward, and an older app refuses a store whose schema is newer
+than it knows (`SCHEMA_NEWER_THAN_APP`). So the safe way back is **forward**:
+
+1. **Stop the spread.** Set the bad release back to draft (or delete it). Counters that have not
+   downloaded it no longer find it. A counter that already downloaded it keeps offering it until
+   the app restarts, so tell branches not to install it.
+2. **Ship the fix as a higher version.** Revert the change on `develop`, bump the patch version
+   (for example 0.2.0 → 0.2.1) and release it as usual. Counters on the bad version update to it
+   like any other release; the updater never installs a lower version.
+3. **Only if a counter cannot start at all** on the bad version: install the previous installer by
+   hand (from its GitHub release). If the bad version changed the local schema, the old app
+   refuses the store. Move the current `data` folder aside, so the app starts on an empty store
+   and offers its backups, and restore the `before_update` backup taken just before the update.
+   An update only installs once everything has reached the server, so that backup holds no unsent
+   sales; sales made on the bad version afterwards may need the journal recovery the app asks
+   for. Do this with support on the line.

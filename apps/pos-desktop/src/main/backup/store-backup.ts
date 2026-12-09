@@ -52,6 +52,8 @@ const PARTIAL_PREFIX = ".partial-";
 
 export type BackupReason =
   | "before_upgrade"
+  /** P7 #53: just before an app update installs, chosen at the counter. */
+  | "before_update"
   | "startup"
   | "journal_changed"
   | "scheduled";
@@ -740,6 +742,11 @@ export type StoreBackupSchedule = {
   tick(): Promise<StoreBackup | null>;
   /** The backup running now, if any (null when none is). */
   idle(): Promise<StoreBackup | null>;
+  /**
+   * A backup now, whether or not one is due, after any running one finishes. Resolves null when
+   * it failed (reported) or the store holds no counter.
+   */
+  backupNow(reason: BackupReason): Promise<StoreBackup | null>;
   /** Stops the timer and abandons a backup in progress (its partial folder is pruned later). */
   stop(): void;
   status(): StoreBackupStatus;
@@ -873,6 +880,11 @@ export function startStoreBackups(options: {
   return {
     tick,
     idle: () => running?.result ?? Promise.resolve(null),
+    backupNow: async (reason) => {
+      await (running?.result ?? null);
+      if (stopped || !readStoreFacts(options.db).enrollmentId) return null;
+      return take(reason);
+    },
     stop: () => {
       stopped = true;
       if (interval) clearInterval(interval);
