@@ -308,6 +308,10 @@
   white-space: nowrap;
 }
 
+.batchNumber {
+  white-space: nowrap;
+}
+
 .amount {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

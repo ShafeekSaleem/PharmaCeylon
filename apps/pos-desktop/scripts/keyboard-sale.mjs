@@ -119,6 +119,7 @@ async function sale({ width, height, theme }) {
   await step("pharmacist", ["Enter"]);
   await expectFocus("Nirosha Pharmacist's PIN");
   await step("pharmacist-pin", [{ type: "2468" }, "Enter"]);
+  await expectFocus("Scan or search");
 
   // 50% off the controlled line: over the 10% limit, so a manager approves with their PIN.
   await step("discount", ["F9", { type: "50" }]);
@@ -141,7 +142,30 @@ async function sale({ width, height, theme }) {
   ]);
   await step("complete", ["F12"]);
   await page.getByText("Sale complete").waitFor();
-  await tabTo("Print receipt");
+  await expectFocus("Print receipt");
+  const ticket = page.getByRole("region", { name: "Current sale" });
+  const customer = await ticket
+    .getByRole("button", { name: "Add customer" })
+    .locator("..")
+    .boundingBox();
+  assert.ok(customer, "the customer card is visible");
+  for (const name of [/^Recall a held sale/, "Start a return"]) {
+    const action = ticket.getByRole("button", { name });
+    const box = await action.boundingBox();
+    assert.ok(
+      box && box.y >= customer.y + customer.height,
+      `${name} is below the customer card`,
+    );
+    assert.ok(
+      await action.evaluate((button) => {
+        const { left, top, width } = button.getBoundingClientRect();
+        return button.contains(
+          document.elementFromPoint(left + width / 2, top + 4),
+        );
+      }),
+      `${name} is visible at its top edge`,
+    );
+  }
   await step("receipt", ["Enter"]);
   await page.getByText("Receipt sent to the printer.").waitFor();
 
