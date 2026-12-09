@@ -12,6 +12,8 @@ files:
   - "!**/koffi/build/koffi/{darwin,freebsd,linux,openbsd,musl}_*"
   - "!**/koffi/build/koffi/win32_{arm64,ia32}"
   - "!**/koffi/{src,vendor}"
+  # Source maps (the app's and its dependencies') are not shipped to counters.
+  - "!**/*.map"
 asar: true
 asarUnpack:
   - "**/*.node"
