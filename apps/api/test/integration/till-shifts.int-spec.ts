@@ -648,3 +648,86 @@ describe("a branch live on PharmaCeylon POS sells only at its counters (P1 #47, 
     await expect(code(webSale(clerk))).resolves.toBe("SALE_AT_COUNTER");
   });
 });
+
+/**
+ * T1 #275, from P2 #48: "At least two enrolled terminals at one branch trade online with separate
+ * tills/staff attribution; wrong-branch staff/devices and revoked devices fail" and "Central
+ * concurrent checkout sells the last available unit once; held-cart recall/claim is atomic."
+ */
+describe("T1: two counters trading at one branch", () => {
+  it("sell at the same time, each sale on its own till, shift and seller, each drawer counting only its own", async () => {
+    const front = await enroll();
+    const back = await enroll();
+    const atFront = await signIn(front, clerk);
+    const atBack = await signIn(back, manager);
+    const frontShift = (await open(clerk, atFront.workSessionId)).shift.workSessionId;
+    const backShift = (await open(manager, atBack.workSessionId)).shift.workSessionId;
+    expect(atFront.tillId).not.toBe(atBack.tillId);
+
+    const cash = [{ method: PaymentMethod.cash, amount: "15.00" }];
+    const sold = await Promise.all([
+      ...Array.from({ length: 3 }, () => sell(clerk, atFront.workSessionId, cash)),
+      ...Array.from({ length: 2 }, () => sell(manager, atBack.workSessionId, cash)),
+    ]);
+    const rows = await prisma.sale.findMany({
+      where: { tenantId: fx.tenantId, id: { in: sold.map((s) => s!.id) } },
+      include: { payments: true },
+    });
+    const front3 = rows.filter((r) => r.tillId === atFront.tillId);
+    const back2 = rows.filter((r) => r.tillId === atBack.tillId);
+    expect(front3).toHaveLength(3);
+    expect(back2).toHaveLength(2);
+    expect(front3.every((r) => r.shiftId === frontShift && r.soldBy === clerk.userId)).toBe(true);
+    expect(back2.every((r) => r.shiftId === backShift && r.soldBy === manager.userId)).toBe(true);
+    expect(rows.flatMap((r) => r.payments).every((p) => p.shiftId === (front3.some((r) => r.id === p.saleId) ? frontShift : backShift))).toBe(true);
+
+    const frontLive = await shifts.detail(clerk, fx.mainBranchId, atFront.workSessionId, frontShift);
+    const backLive = await shifts.detail(manager, fx.mainBranchId, atBack.workSessionId, backShift);
+    expect(frontLive.summary.expectedCashMinor).toBe(500_000 + 3 * 1_500);
+    expect(backLive.summary.expectedCashMinor).toBe(500_000 + 2 * 1_500);
+  });
+
+  it("sell the last unit once when both counters try for it", async () => {
+    const lastOne = await createStockedBatch(prisma, stock, fx, { qty: 1 });
+    const front = await enroll();
+    const back = await enroll();
+    const atFront = await signIn(front, clerk);
+    const atBack = await signIn(back, manager);
+    await open(clerk, atFront.workSessionId);
+    await open(manager, atBack.workSessionId);
+    const sellLast = (who: RequestUser, sessionId: string) =>
+      sales.checkout(fx.tenantId, fx.mainBranchId, who.userId, [],
+        { items: [{ productId: fx.productId, batchId: lastOne, qty: 1, unitPrice: "15.00" }] } as never,
+        randomUUID(), { user: who, workSessionId: sessionId });
+    const results = await Promise.allSettled([sellLast(clerk, atFront.workSessionId), sellLast(manager, atBack.workSessionId)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const stockRow = await prisma.batchStock.findUniqueOrThrow({ where: { batchId: lastOne } });
+    expect(stockRow.onHandQty).toBe(0);
+    expect(await prisma.saleItem.count({ where: { tenantId: fx.tenantId, batchId: lastOne } })).toBe(1);
+  });
+
+  it("refuse staff from another branch, and a revoked counter, and sell nothing", async () => {
+    const front = await enroll();
+    // A cashier whose only role is at the other branch.
+    const stranger = await prisma.appUser.create({
+      data: { tenantId: fx.tenantId, email: `galle-${randomUUID().slice(0, 8)}@it.test`, fullName: "Galle cashier", passwordHash: "not-used" },
+    });
+    await prisma.tenantMembership.create({ data: { tenantId: fx.tenantId, userId: stranger.id } });
+    await prisma.userBranchRole.create({
+      data: { tenantId: fx.tenantId, branchId: fx.otherBranchId, userId: stranger.id, role: RoleName.cashier },
+    });
+    await expect(signIn(front, user(stranger.id))).rejects.toThrow();
+    expect(await prisma.terminalStaffSession.count({ where: { tenantId: fx.tenantId, staffUserId: stranger.id } })).toBe(0);
+
+    // A counter of this branch cannot be used for the other branch either.
+    await expect(tx((c) => trust.beginSession(c, owner, fx.otherBranchId, front.identity))).rejects.toThrow();
+
+    const atFront = await signIn(front, clerk);
+    await open(clerk, atFront.workSessionId);
+    await tx((c) => trust.revokeEnrollment(c, owner, fx.mainBranchId, front.identity.enrollmentId, "Lost"));
+    const before = await prisma.sale.count({ where: { tenantId: fx.tenantId, tillId: atFront.tillId } });
+    await expect(sell(clerk, atFront.workSessionId)).rejects.toThrow();
+    await expect(signIn(front, clerk)).rejects.toThrow();
+    expect(await prisma.sale.count({ where: { tenantId: fx.tenantId, tillId: atFront.tillId } })).toBe(before);
+  });
+});
