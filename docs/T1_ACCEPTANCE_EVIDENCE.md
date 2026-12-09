@@ -95,7 +95,12 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
    `int/terminal-verification` ("rejects unknown/remote attendance evidence including for an
    owner"), `desk/main/attendance/remote-tools.spec`, `desk/main/terminal/terminal-service.spec`
    ("refuses to activate from a remote session"), `int/counter-work`.
-2. **Opens on Sell after sign-in; every v1 page reachable from the rail; unusable pages hidden; unenrolled device opens on setup.** **Next** (desktop shell test to add).
+2. **Opens on Sell after sign-in; every v1 page reachable from the rail; unusable pages hidden; unenrolled device opens on setup.** **Proven.**
+   `apps/pos-desktop/scripts/shell-journey.mjs` (CI step "T1 desktop shell and keyboard-only sale"),
+   on the real `App` over the screenshot fixture (`?app=online|custom|unenrolled`): opens on Sell,
+   each of the six rail pages becomes the current page, a custom role without counter work has no
+   Counter work item, and an unenrolled computer shows "Set up this counter" with no rail. The rule
+   for Counter work is unit-tested in `desk/renderer/src/counter-work-nav.spec`.
 3. **Each page matches its mockup in light and dark at 1366 × 768 and 1024 × 640.** **Owner** (side-by-side screenshots to be sent).
 4. **Keyboard-only full sale: scan, customer, prescription with PIN, discount, cash plus card, receipt.** **Proven.**
    `apps/pos-desktop/scripts/keyboard-sale.mjs` (CI step "T1 keyboard-only desktop sale"): the
@@ -105,7 +110,12 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
    payload and the print call. The pieces also have unit tests in `desk/renderer/src/Sell.spec`
    and `desk/renderer/src/keymap.spec`.
 5. **Nothing P2 does gets worse; the desktop suite passes.** **Proven.** 1,280/1,280 desktop tests pass (see baseline).
-6. **Locking from any page returns to full-screen sign-in; switching person keeps P2's draft rules.** **Next** (shell test to add).
+6. **Locking from any page returns to full-screen sign-in; switching person keeps P2's draft rules.** **Proven.**
+   `apps/pos-desktop/scripts/shell-journey.mjs`: Lock from each of the six pages shows the
+   full-screen "Locked" sign-in with the work hidden, and unlocking returns to the same page. A
+   wrong PIN stays locked. The same person unlocking gets their sale back; another person signing
+   in at the lock screen starts on Sell with their own sale (Sell is keyed to the work session) and
+   meets the shift handover rule.
 7. **Shifts: one per till; no sale without one; expected cash; variance kept; manager closes absent cashier's shift; restart during close loses nothing.** **Proven.**
    `int/till-shifts` (every rule by name), `desk/renderer/src/CashShift.spec` ("a restart during a
    close loses nothing"), `desk/main/shifts/shift-service.spec`.

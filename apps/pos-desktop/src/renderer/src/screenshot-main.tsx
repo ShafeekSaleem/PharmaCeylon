@@ -5,11 +5,19 @@ import "./tokens.css";
 import "./shell.css";
 import { App } from "./App";
 import { ScreenshotShell } from "./ScreenshotShell";
-import { installReconnectFixture, reconnectShot } from "./ScreenshotReconnect";
+import {
+  appShot,
+  installAppFixture,
+  installReconnectFixture,
+  reconnectShot,
+} from "./ScreenshotReconnect";
 
 // P4 #50, slice 4c: the real App on fixture answers (`?reconnect=drain`, …).
 const reconnect = reconnectShot(window.location.search);
 if (reconnect) installReconnectFixture(reconnect);
+// T1 #275: the real App signed in, locked or unenrolled (`?app=online|custom|unenrolled`).
+const app = appShot(window.location.search);
+if (app) installAppFixture(app);
 
 function ThemeFromQuery() {
   useEffect(() => {
@@ -23,6 +31,6 @@ function ThemeFromQuery() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeFromQuery />
-    {reconnect ? <App /> : <ScreenshotShell />}
+    {reconnect || app ? <App /> : <ScreenshotShell />}
   </StrictMode>,
 );

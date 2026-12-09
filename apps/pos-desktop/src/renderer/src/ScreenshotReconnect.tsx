@@ -352,15 +352,41 @@ export function installReconnectFixture(shot: ReconnectShot) {
                   id: "offline-authority",
                   label: "Offline backup",
                   status: "not_ready" as const,
-                  detail: "No manager has chosen this counter as the branch's offline backup.",
+                  detail:
+                    "No manager has chosen this counter as the branch's offline backup.",
                 },
               ]
             : []),
-          { id: "database", label: "Local database", status: "ok" as const, detail: "Open, schema 27" },
-          { id: "catalogue", label: "Price list and stock", status: "ok" as const, detail: "Copied 05:31, 1,284 products" },
-          { id: "printer", label: "Receipt printer", status: "ok" as const, detail: "EPSON TM-T82III is installed" },
-          { id: "clock", label: "Computer clock", status: "ok" as const, detail: "Within 2 seconds of the server" },
-          { id: "disk", label: "Free disk space", status: "ok" as const, detail: "41 GB free" },
+          {
+            id: "database",
+            label: "Local database",
+            status: "ok" as const,
+            detail: "Open, schema 27",
+          },
+          {
+            id: "catalogue",
+            label: "Price list and stock",
+            status: "ok" as const,
+            detail: "Copied 05:31, 1,284 products",
+          },
+          {
+            id: "printer",
+            label: "Receipt printer",
+            status: "ok" as const,
+            detail: "EPSON TM-T82III is installed",
+          },
+          {
+            id: "clock",
+            label: "Computer clock",
+            status: "ok" as const,
+            detail: "Within 2 seconds of the server",
+          },
+          {
+            id: "disk",
+            label: "Free disk space",
+            status: "ok" as const,
+            detail: "41 GB free",
+          },
         ],
         offlineBackup: null,
       }),
@@ -386,6 +412,118 @@ export function installReconnectFixture(shot: ReconnectShot) {
     get: (_target, name) => {
       if (typeof name !== "string" || name === "then") return undefined;
       return answers[name] ?? (() => new Promise(() => undefined));
+    },
+  });
+  Object.defineProperty(window, "pos", {
+    value: pos,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/**
+ * T1 #275 (P2b #103): the real `App` signed in on an online counter, for the shell journey
+ * (`scripts/shell-journey.mjs`): `?app=online` (a cashier, with a pharmacist prepared to take
+ * over), `?app=custom` (a custom role with no counter work), `?app=unenrolled` (a computer not
+ * yet enrolled). Lock, unlock and PIN sign-in answer like the counter does: PIN 2468 for Nimal,
+ * 1357 for Kamala; anything else is refused.
+ */
+export const APP_SHOTS = ["online", "custom", "unenrolled"] as const;
+export type AppShot = (typeof APP_SHOTS)[number];
+
+export function appShot(search: string): AppShot | null {
+  const shot = new URLSearchParams(search).get("app");
+  return (APP_SHOTS as readonly string[]).includes(shot ?? "")
+    ? (shot as AppShot)
+    : null;
+}
+
+export function installAppFixture(shot: AppShot) {
+  installReconnectFixture("clean");
+  const kamala = "00000000-0000-4000-8000-000000000012";
+  let state: DeviceState = {
+    ...device,
+    enrollment: shot === "unenrolled" ? null : device.enrollment,
+    staffSession: shot === "unenrolled" ? null : session,
+    counterStaff: [
+      {
+        staffUserId: ids.nimal,
+        staffName: "Nimal Perera",
+        role: shot === "custom" ? "custom" : "cashier",
+        state: "signed_in",
+        lockedUntil: null,
+      },
+      {
+        staffUserId: kamala,
+        staffName: "Kamala Silva",
+        role: "pharmacist",
+        state: "ready",
+        lockedUntil: null,
+      },
+    ],
+  };
+  const calls: string[] = [];
+  (window as unknown as { __shell: string[] }).__shell = calls;
+  const ok = (value: DeviceState) => {
+    state = value;
+    return Promise.resolve({ ok: true as const, value });
+  };
+  const refused = (message: string) =>
+    Promise.resolve({
+      ok: false as const,
+      error: { code: "PIN_INCORRECT", message },
+    });
+  const base = window.pos as unknown as Record<string, unknown>;
+  const overrides: Record<
+    string,
+    (input?: { pin?: string; staffUserId?: string }) => Promise<unknown>
+  > = {
+    getDeviceState: () => Promise.resolve(state),
+    getOfflineMode: () =>
+      Promise.resolve({
+        mode: "online",
+        reason: null,
+        clock: null,
+        connected: true,
+        outageStartedAt: null,
+        grantExpiresAt: null,
+        snapshotGeneratedAt: null,
+      } satisfies OfflineModeState),
+    getOfflineJournalQueue: () => Promise.resolve({ entries: [], more: false }),
+    lock: () => {
+      calls.push("lock");
+      return ok({ ...state, locked: true });
+    },
+    unlock: (input) => {
+      calls.push("unlock");
+      return input?.pin === "2468"
+        ? ok({ ...state, locked: false })
+        : refused("That PIN is not right.");
+    },
+    pinSignIn: (input) => {
+      calls.push(`pinSignIn:${input?.staffUserId}`);
+      if (input?.staffUserId !== kamala || input.pin !== "1357")
+        return refused("That PIN is not right.");
+      return ok({
+        ...state,
+        locked: false,
+        staffSession: {
+          workSessionId: "00000000-0000-4000-8000-0000000000e2",
+          staffUserId: kamala,
+          staffName: "Kamala Silva",
+          openedAt: new Date().toISOString(),
+        },
+        counterStaff: state.counterStaff.map((p) => ({
+          ...p,
+          state: p.staffUserId === kamala ? "signed_in" : "ready",
+        })),
+      });
+    },
+  };
+  const pos = new Proxy({} as Record<string, unknown>, {
+    get: (_target, name) => {
+      if (typeof name !== "string" || name === "then") return undefined;
+      return overrides[name] ?? base[name];
     },
   });
   Object.defineProperty(window, "pos", {
