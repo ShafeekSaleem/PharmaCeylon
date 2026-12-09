@@ -129,10 +129,11 @@ jobs:
         env:
           T1_BROWSER_TEST_ACK: ephemeral-database
 
-      - name: T1 keyboard-only desktop sale
+      - name: T1 desktop shell and keyboard-only sale
         run: |
           npm run build:screenshot -w pos-desktop
           KEYBOARD_SALE_SHOTS=test-results/t1/keyboard-sale node apps/pos-desktop/scripts/keyboard-sale.mjs
+          SHELL_JOURNEY_SHOTS=test-results/t1/shell node apps/pos-desktop/scripts/shell-journey.mjs
 
       - name: Retain T1 journey screenshots and logs
         if: always()
