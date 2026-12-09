@@ -34,6 +34,7 @@ import {
   type StoreBackup,
   type StoreBackupSchedule,
 } from "./backup/store-backup";
+import { setting } from "./build-config";
 import { createLogger } from "./logging/logger";
 import { printTestReceipt } from "./printing/test-receipt";
 import { printHtml } from "./printing/print-html";
@@ -152,7 +153,7 @@ const devServerOrigin = devServerUrl ? new URL(devServerUrl).origin : null;
 // environment, then the local Nest port in development. An enrolled counter uses the address it
 // enrolled against.
 // The environment address gets the same checks as one typed at setup: HTTPS when packaged.
-const defaultApiBaseUrl = configuredServerUrl(process.env.POS_API_BASE_URL);
+const defaultApiBaseUrl = configuredServerUrl(setting("POS_API_BASE_URL"));
 
 function configuredServerUrl(raw: string | undefined): string | null {
   if (!raw) return app.isPackaged ? null : "http://127.0.0.1:3001/api/v1";
@@ -1502,8 +1503,8 @@ async function start(): Promise<void> {
     () => void terminal?.checkIn(),
     TERMINAL_CHECK_IN_INTERVAL_MS,
   ).unref();
-  const authorityKeyId = process.env.POS_OFFLINE_AUTHORITY_KEY_ID;
-  const authorityPublicKey = process.env.POS_OFFLINE_AUTHORITY_PUBLIC_KEY;
+  const authorityKeyId = setting("POS_OFFLINE_AUTHORITY_KEY_ID");
+  const authorityPublicKey = setting("POS_OFFLINE_AUTHORITY_PUBLIC_KEY");
   if (authorityKeyId && authorityPublicKey) {
     try {
       const publicKey = createPublicKey(authorityPublicKey);

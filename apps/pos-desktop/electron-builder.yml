@@ -22,6 +22,8 @@ win:
     - target: nsis
       arch: [x64]
 nsis:
+  # No spaces: GitHub renames spaced asset names, which would break latest.yml.
+  artifactName: Curalio-POS-Setup-${version}.${ext}
   oneClick: false
   perMachine: true
   allowToChangeInstallationDirectory: false
@@ -32,3 +34,12 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
+# P7 #53: releases go to this repository's GitHub Releases as drafts, tagged
+# pos-v<version> (.github/workflows/desktop-release.yml). The owner publishes a
+# draft to release it. See docs/DESKTOP_RELEASE.md.
+publish:
+  provider: github
+  owner: ShafeekSaleem
+  repo: PharmaCeylon
+  releaseType: draft
+  tagNamePrefix: pos-v

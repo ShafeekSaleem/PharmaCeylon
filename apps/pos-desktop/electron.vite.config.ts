@@ -13,6 +13,14 @@ const screenshotBuild = process.env.POS_SCREENSHOT_BUILD === "1";
 export default defineConfig({
   main: {
     resolve: { alias: shared },
+    // P7 #53: public settings a release carries (src/main/build-config.ts); unset in other builds.
+    define: {
+      __POS_BUILD_CONFIG__: JSON.stringify({
+        POS_API_BASE_URL: process.env.POS_BUILD_API_BASE_URL || null,
+        POS_OFFLINE_AUTHORITY_KEY_ID: process.env.POS_BUILD_OFFLINE_AUTHORITY_KEY_ID || null,
+        POS_OFFLINE_AUTHORITY_PUBLIC_KEY: process.env.POS_BUILD_OFFLINE_AUTHORITY_PUBLIC_KEY || null,
+      }),
+    },
     build: {
       outDir: "dist/main",
       lib: {
