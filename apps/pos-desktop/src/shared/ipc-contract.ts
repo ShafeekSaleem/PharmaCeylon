@@ -419,6 +419,18 @@ export const appInfoSchema = z.object({
 });
 export type AppInfo = z.infer<typeof appInfoSchema>;
 
+/** P7 #53: app updates, for the This counter page. Matches `UpdateStatus` in main/update. */
+export const appUpdateSchema = z.object({
+  phase: z.enum(["off", "idle", "checking", "downloading", "ready", "installing", "failed"]),
+  currentVersion: z.string(),
+  availableVersion: z.string().nullable(),
+  percent: z.number().min(0).max(100).nullable(),
+  lastCheckedAt: z.number().nullable(),
+  holds: z.array(z.string()),
+  problem: z.string().nullable(),
+});
+export type AppUpdate = z.infer<typeof appUpdateSchema>;
+
 /**
  * Deliberately not "online": the spec reserves that word for a reachable API
  * *and* a successful push/pull cycle, and there is no sync engine yet.
@@ -1526,6 +1538,18 @@ export const ipcContract = {
     channel: "pos:app:info",
     input: noInput,
     output: appInfoSchema,
+  },
+  /** P7 #53: whether a newer version is downloading or ready, and what holds it. */
+  getAppUpdate: {
+    channel: "pos:app:update",
+    input: noInput,
+    output: appUpdateSchema,
+  },
+  /** Backs up the store, then installs the downloaded update and restarts the app. */
+  installAppUpdate: {
+    channel: "pos:app:update:install",
+    input: noInput,
+    output: result(z.object({})),
   },
   getReadiness: {
     channel: "pos:readiness:get",

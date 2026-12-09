@@ -12,6 +12,7 @@ import type {
   ReadinessReport,
   TestReceiptFact,
 } from "../../shared/ipc-contract";
+import { AppUpdatePanel } from "./AppUpdatePanel";
 import { dayMonthYear, relativeTime, time } from "./format";
 import {
   formatOfflineActivated,
@@ -799,6 +800,7 @@ export function ThisCounterPage({
         <Readiness readiness={readiness} onCheck={onCheck} />
         <div className={styles.side}>
           <PrinterTest last={enrollment.lastTestReceipt} />
+          <AppUpdatePanel active={active} />
           <OfflineRecords
             active={active}
             focusAttemptId={focusCardAttemptId}
