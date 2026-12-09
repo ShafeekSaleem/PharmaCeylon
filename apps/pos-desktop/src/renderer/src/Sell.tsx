@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -453,7 +454,10 @@ export function Sell({
   const [quickKeys, setQuickKeys] = useState<QuickKey[]>([]);
 
   const searchRef = useRef<HTMLInputElement>(null);
+  const ticketLinesRef = useRef<HTMLDivElement>(null);
   const cashRef = useRef<HTMLInputElement>(null);
+  const printReceiptRef = useRef<HTMLButtonElement>(null);
+  const nextSaleRef = useRef<HTMLButtonElement>(null);
   const customerRef = useRef<HTMLInputElement>(null);
   const pinRef = useRef<HTMLInputElement>(null);
   const discountPinRef = useRef<HTMLInputElement>(null);
@@ -652,9 +656,7 @@ export function Sell({
     if (sheetOpen && approverId) pinRef.current?.focus();
   }, [sheetOpen, approverId]);
 
-  // Leaving the sheet for payment puts the cursor in cash received, once the sheet has gone; closing
-  // it any other way puts it back in search.
-  const focusCashNext = useRef(false);
+  // Restore the scan field once the prescription sheet has closed.
   const sheetWasOpen = useRef(false);
   useEffect(() => {
     if (sheetOpen) {
@@ -663,10 +665,17 @@ export function Sell({
     }
     if (!sheetWasOpen.current) return;
     sheetWasOpen.current = false;
-    if (focusCashNext.current) cashRef.current?.focus();
-    else searchRef.current?.focus();
-    focusCashNext.current = false;
+    searchRef.current?.focus();
   }, [sheetOpen]);
+
+  useEffect(() => {
+    if (!sale) return;
+    const printReceipt = printReceiptRef.current;
+    const action = printReceipt && !printReceipt.disabled
+      ? printReceipt
+      : nextSaleRef.current;
+    action?.focus();
+  }, [sale]);
 
   // Closing the customer search puts the cursor back in search.
   const customerWasSearching = useRef(false);
@@ -679,7 +688,6 @@ export function Sell({
   }, [customerSearching]);
 
   function continueToPayment() {
-    focusCashNext.current = true;
     setSheetOpen(false);
     setRefusal(null);
   }
@@ -1079,6 +1087,11 @@ export function Sell({
   const quick = quickTenders(totals.totalMinor);
   const recent = recentProducts(catalog ?? [], recentIds);
   const empty = lines.length === 0;
+  // The same scroll pane also holds the empty-ticket actions. Start them at the top
+  // after checkout or clearing the cart, even if the previous line list was scrolled.
+  useLayoutEffect(() => {
+    if (empty && ticketLinesRef.current) ticketLinesRef.current.scrollTop = 0;
+  }, [empty]);
   const openTooLongHours =
     shift && shift.status === "open"
       ? longOpenShiftHours(shift.openedAt, new Date())
@@ -1444,7 +1457,7 @@ export function Sell({
             <span className={s.r}>Price</span>
             <span className={s.r}>Amount</span>
           </div>
-          <div className={s.lines}>
+          <div className={s.lines} ref={ticketLinesRef}>
             {empty && (
               <div className={s.ticketEmpty}>
                 {openTooLongHours !== null && shift && (
@@ -1747,6 +1760,7 @@ export function Sell({
                     <button
                       type="button"
                       className={cx(ui.btn, ui.outline, ui.lg)}
+                      ref={printReceiptRef}
                       onClick={() => void print()}
                       disabled={!printer}
                     >
@@ -1762,6 +1776,7 @@ export function Sell({
                 <button
                   type="button"
                   className={cx(ui.btn, ui.primary, s.xl)}
+                  ref={nextSaleRef}
                   onClick={() => {
                     dismissReceipt();
                     focusSearch();

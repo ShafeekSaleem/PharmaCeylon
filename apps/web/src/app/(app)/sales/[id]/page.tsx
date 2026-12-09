@@ -44,7 +44,7 @@ const ITEM_COLUMNS: Column<SaleItem>[] = [
     width: "8rem",
     render: (item) => (
       <span className={css.cellStack}>
-        <span>{item.batch.batchNo}</span>
+        <span className={css.batchNumber}>{item.batch.batchNo}</span>
         <span className={css.cellSub}>Exp {formatExpiry(item.batch.expiryDate)}</span>
       </span>
     ),
@@ -291,7 +291,6 @@ export default function SaleDetailPage() {
               data={sale.items}
               rowKey={(item) => item.id}
               pageSize={Math.max(sale.items.length, 1)}
-              fixedLayout
               compact
               emptyIcon={<IconPackage size={28} />}
               emptyTitle="No items"

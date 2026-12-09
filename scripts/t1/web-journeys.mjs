@@ -411,6 +411,25 @@ try {
         .locator("dt", { hasText: /^Channel$/ })
         .locator("xpath=following-sibling::dd[1]");
       assert.equal((await channel.textContent()).trim(), "Fallback");
+      const batchNumber = page
+        .getByRole("region", { name: "Items", exact: true })
+        .getByRole("row")
+        .nth(1)
+        .getByRole("cell")
+        .nth(1)
+        .locator("span > span")
+        .first();
+      assert.ok(await batchNumber.textContent(), "the sale shows its batch number");
+      assert.ok(
+        await batchNumber.evaluate((number) => {
+          const text = document.createRange();
+          text.selectNodeContents(number);
+          const rects = text.getClientRects();
+          const cell = number.closest("td").getBoundingClientRect();
+          return rects.length === 1 && rects[0].right <= cell.right;
+        }),
+        "the batch number fits on one line in its cell",
+      );
       await shot(page, "w2-fallback-sale-detail");
       await open(page, "/sales");
       await page
