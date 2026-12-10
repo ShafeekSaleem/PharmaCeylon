@@ -33,13 +33,21 @@ import {
   type CustomerStatusFilter,
 } from "./types";
 import { exportCustomersCsv } from "./utils";
-import { lastVisitLabel, prescriptionLine, visitsLine } from "./customer-row-display";
+import { formatMoney } from "@/lib/money";
+import { lastVisitLabel, owesLabel, prescriptionLine, visitsLine } from "./customer-row-display";
 
 const STATUS_CHIPS: { id: CustomerStatusFilter; label: string }[] = [
   { id: "all", label: "All" },
+  { id: "owes", label: "Owes money" },
   { id: "active", label: "Active" },
   { id: "inactive", label: "Inactive" },
 ];
+
+const STATUS_PILL: Record<Exclude<CustomerStatusFilter, "all">, string> = {
+  owes: "Owes money",
+  active: "Active only",
+  inactive: "Inactive only",
+};
 
 /** `useSearchParams` needs a Suspense boundary for this route to stay static. */
 export default function CustomersPage() {
@@ -65,7 +73,7 @@ function CustomersPageContent() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
 
-  const { rows, total, loading, error, reload } = useCustomersList({
+  const { rows, total, owing, loading, error, reload } = useCustomersList({
     q,
     status,
     page,
@@ -85,10 +93,7 @@ function CustomersPageContent() {
     const list: FilterPill[] = [];
     if (q.trim()) list.push({ key: "q", label: `Search: ${q.trim()}` });
     if (status !== "all") {
-      list.push({
-        key: "status",
-        label: status === "active" ? "Active only" : "Inactive only",
-      });
+      list.push({ key: "status", label: STATUS_PILL[status] });
     }
     return list;
   }, [q, status]);
@@ -170,6 +175,16 @@ function CustomersPageContent() {
       },
     },
     {
+      key: "owes",
+      header: "Owes",
+      width: "9rem",
+      align: "right",
+      render: (r) => {
+        const owed = owesLabel(r);
+        return owed ? <span className={css.owes}>{owed}</span> : <span className={css.nameSub}>—</span>;
+      },
+    },
+    {
       key: "actions",
       header: "",
       width: "3rem",
@@ -208,7 +223,11 @@ function CustomersPageContent() {
         description={
           loading && total === 0
             ? "The people you dispense to: what they bought, their prescriptions and how to reach them."
-            : `${total.toLocaleString(DISPLAY_LOCALE)} ${status === "inactive" ? "inactive " : status === "active" ? "active " : ""}customer${total === 1 ? "" : "s"} · what they bought, their prescriptions and how to reach them`
+            : `${total.toLocaleString(DISPLAY_LOCALE)} ${status === "inactive" ? "inactive " : status === "active" ? "active " : ""}customer${total === 1 ? "" : "s"}${status === "owes" ? " owing money" : ""} · ${
+                owing && owing.count > 0
+                  ? `${formatMoney(owing.total)} owed on credit by ${owing.count.toLocaleString(DISPLAY_LOCALE)} customer${owing.count === 1 ? "" : "s"}`
+                  : "what they bought, their prescriptions and how to reach them"
+              }`
         }
         actions={
           <>
@@ -247,7 +266,9 @@ function CustomersPageContent() {
         </div>
         <FilterChips<CustomerStatusFilter>
           label="Customer status"
-          chips={STATUS_CHIPS}
+          chips={STATUS_CHIPS.map((c) =>
+            c.id === "owes" && owing ? { ...c, count: owing.count } : c,
+          )}
           active={status}
           onChange={(id) => {
             setStatus(id);

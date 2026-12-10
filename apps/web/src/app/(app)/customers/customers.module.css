@@ -214,3 +214,8 @@
   font-weight: 600;
   color: var(--pc-alert-warning-text);
 }
+
+.owes {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

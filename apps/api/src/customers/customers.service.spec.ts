@@ -26,6 +26,7 @@ describe("CustomersService", () => {
         create: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      $queryRaw: jest.fn().mockResolvedValue([]),
       tenant: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo" }) },
       sale: {
         groupBy: jest.fn().mockResolvedValue([]),
@@ -109,6 +110,36 @@ describe("CustomersService", () => {
         nextPrescriptionEnd: new Date("2026-12-15"),
       });
       expect(items[1]).toMatchObject({ spend: "0.00", activePrescriptions: 0, lastVisitAt: null });
+    });
+
+    it("adds what each customer owes on account and counts who owes (#365)", async () => {
+      prisma.customer.findMany.mockResolvedValue([
+        { ...customer, _count: { sales: 3, prescriptions: 0 } },
+        { ...customer, id: "cust-2", _count: { sales: 1, prescriptions: 0 } },
+      ]);
+      prisma.$queryRaw.mockResolvedValue([{ customerId: "cust-1", owes: "1850.00" }]);
+
+      const res = await service.list("t1", {});
+
+      // Tenant-scoped raw query: the tenant id is a bound parameter, never spliced in.
+      expect(prisma.$queryRaw.mock.calls[0].slice(1)).toContain("t1");
+      expect(res.items[0].owes).toBe("1850.00");
+      expect(res.items[1].owes).toBe("0.00");
+      expect(res.owesCount).toBe(1);
+      expect(res.owesTotal).toBe("1850.00");
+    });
+
+    it("filters to customers who owe money", async () => {
+      prisma.$queryRaw.mockResolvedValue([
+        { customerId: "cust-1", owes: "1850.00" },
+        { customerId: "cust-9", owes: "20.00" },
+      ]);
+
+      await service.list("t1", { status: "owes" });
+
+      const where = prisma.customer.findMany.mock.calls[0][0].where;
+      expect(where.id).toEqual({ in: ["cust-1", "cust-9"] });
+      expect(where.isActive).toBeUndefined();
     });
 
     it("skips the activity queries for an empty page", async () => {
