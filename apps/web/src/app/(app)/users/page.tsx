@@ -39,7 +39,7 @@ import { ROLE_COLORS, ROLE_FILTER_OPTIONS, ROLE_LABELS, STATUS_FILTER_OPTIONS } 
 import { useAdminUsers } from "./hooks/use-admin-users";
 import type { AdminUser, BranchFilter, RoleFilter, StaffInvitation, StatusFilter } from "./types";
 import { formatDate, staffInitials } from "./utils";
-import { staffBranches, staffRoles, type StaffChip } from "./staff-row-display";
+import { counterPinLine, lastActiveLine, staffBranches, staffRoles, type StaffChip } from "./staff-row-display";
 import css from "./users.module.css";
 
 const PAGE_SIZE = 10;
@@ -336,10 +336,28 @@ function UsersContent() {
         },
       },
       {
-        key: "createdAt",
-        header: "Added",
-        width: "120px",
-        render: (row) => formatDate(row.createdAt),
+        key: "lastActive",
+        header: "Last active",
+        width: "140px",
+        render: (row) => {
+          const line = lastActiveLine(row);
+          if (!line) return formatDate(row.createdAt);
+          return <span className={line.stale ? css.staleText : undefined}>{line.label}</span>;
+        },
+      },
+      {
+        key: "counterPin",
+        header: "At the counter",
+        width: "170px",
+        render: (row) => {
+          const pin = counterPinLine(row);
+          if (!pin) return <span className={layoutCss.muted}>—</span>;
+          return (
+            <span className={pin.tone === "warn" ? css.staleText : pin.tone === "muted" ? layoutCss.muted : undefined}>
+              {pin.label}
+            </span>
+          );
+        },
       },
       {
         key: "actions",

@@ -429,3 +429,9 @@
   align-items: center;
   gap: 0.45rem;
 }
+
+/* #365: someone not seen for a month, or a PIN that needs a person. */
+.staleText {
+  color: var(--pc-alert-warning-text);
+  font-weight: 600;
+}

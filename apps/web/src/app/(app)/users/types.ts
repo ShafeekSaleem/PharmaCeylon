@@ -16,6 +16,10 @@ export type AdminUser = {
   isActive: boolean;
   createdAt: string;
   userBranchRoles: BranchRoleMapping[];
+  /** Latest web/counter login activity or counter sign-in (#365); null when never; absent from an older API. */
+  lastActiveAt?: string | null;
+  /** Counter PIN (#365): set, none yet, timed lock running, or switched off after repeated locks. */
+  counterPin?: "set" | "none" | "locked" | "off";
 };
 
 export type CreateStaffPayload = {
