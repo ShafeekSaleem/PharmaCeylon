@@ -84,8 +84,12 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
    Proven: `desk/main/terminal/terminal-service.spec` ("locks the local PIN after five wrong
    attempts, across restarts"), `desk/main/terminal/offline-journal-writer.spec` (refuses staff not
    on the grant or with a changed PIN version), `desk/main/backup/store-backup.spec` (no PIN
-   verifier in backups), `desk/main/logging/redact.spec`. Still needs: a check of the packaged
-   renderer and log files on Windows (**Windows**).
+   verifier in backups), `desk/main/logging/redact.spec`,
+   `desk/main/terminal/offline-sale.spec` ("keeps prepared staff and their PIN versions across a
+   restart, and lets no PIN or verifier out": the store is reopened, both people keep PIN version 1
+   and the right PIN, and no salt, verifier or PIN appears in staff state, the journal, the
+   installed grant or the receipt). Still needs: a check of the packaged renderer and log files on
+   Windows (**Windows**).
 6. **Windows enrollment/logout/lock/switch/restart/printing smoke and P1 proof integration.** **Windows.**
    The CI Windows job (`npm run smoke -w pos-desktop -- --packaged`) starts the packaged app only.
 
@@ -158,9 +162,12 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
    `desk/main/terminal/offline-journal-writer.spec`, `desk/main/terminal/trusted-clock.spec`,
    `desk/main/terminal/offline-mode.spec`, `int/offline-journal` ("refuses the whole upload when
    anything is not signed by the enrollment").
-9. **No extra cap for large sales; safe integer maths; P5 reconnect pause.** **Partly.**
-   Proven: the reconnect pause (`acc/a11-real-counter-recovery`). Still needs: a test with very
-   large counts and values (**Next**).
+9. **No extra cap for large sales; safe integer maths; P5 reconnect pause.** **Proven.**
+   The reconnect pause: `acc/a11-real-counter-recovery`. Large sales:
+   `desk/main/terminal/offline-sale.spec` "a very large sale" (10,000 units totalling over 2^32
+   minor units sell exactly with no cap, then the rest of the batch; a sale whose total would pass
+   `Number.MAX_SAFE_INTEGER` is refused as `AMOUNT_TOO_LARGE` at quote and commit, before anything
+   is paid, and writes nothing).
 10. **Remote management online only; offline approvals/refunds/stock blocked; D8 exceptions explicit.** **Proven.**
     `int/terminal-execution` ("remote callers, stale commands and stale authority"),
     `acc/a9-remote-vs-local`, `desk/renderer/src/OfflineCounter.spec` ("says what waits for the
@@ -223,11 +230,17 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
    `int/daily-work-source-audit`, `docs/COUNTER_WORK_COVERAGE.md`, `docs/W11_SOURCE_AUDIT.md`.
 2. **Approve on web → branch-specific counter handoff for each workflow; no per-domain approval inbox.** **Proven.**
    `int/counter-work`, `int/daily-work-supplier-payout`, `int/refund-requests` (W4 through shared Daily work).
-3. **At a live branch every operations page only plans, approves and shows status.** **Partly.**
-   Proven in the API: `int/browser-counter-cutover`, `int/stock-adjustments` (W5),
-   `int/import-stock`. Browser: `scripts/t1/web-journeys.mjs` "W5" approves a transfer and a write-off at live Main and finds
-   no Ship or Post, only the counter handoff, while Negombo (not live) shows Ship and Post write-off.
-   Still needs: the same browser check for returns, deliveries, stocktakes and opening stock (**Next**).
+3. **At a live branch every operations page only plans, approves and shows status.** **Proven.**
+   API: `int/browser-counter-cutover`, `int/stock-adjustments` (W5), `int/import-stock`. Browser:
+   `scripts/t1/web-journeys.mjs`, two "W5" journeys, each at live Main and at Negombo (not live):
+   a transfer and a write-off approved on the web show no Ship or Post at Main, only the counter
+   handoff; an issued order shows Prepare delivery and "Receive goods at the counter" but no Receive
+   goods; a supplier return approved on the web shows "Send the goods back and complete the return"
+   at the counter and no Dispatch & complete; a new stocktake shows "Open the count" at the counter
+   and no Start counting; a product list with opening stock is staged ("25 units staged — post
+   opening stock at the counter"), with nothing on hand until the counter posts it. At Negombo the
+   same records show Ship, Post write-off, Receive goods, Dispatch & complete and Start counting,
+   and the import posts the 25 units, which shows the checks look for the right thing.
 4. **Each handoff ships with its split and desktop screen.** **Proven** by `docs/COUNTER_WORK_COVERAGE.md` (each kind lists its desktop pane and tests).
 5. **Held write-offs at a live branch: no Post on the web; posts once at the counter; a corrected one cannot post on its old approval.** **Proven.**
    Browser: `scripts/t1/web-journeys.mjs` "W5" (a write-off approved on the web at live Main shows "Post the write-off in

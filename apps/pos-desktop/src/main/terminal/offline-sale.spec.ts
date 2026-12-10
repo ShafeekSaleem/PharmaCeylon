@@ -107,6 +107,8 @@ const lines = [
   line(REVIEW, { stockReviewRequired: true }),
   line(EXPIRED, { sellBefore: NOW }),
 ];
+/** Lines a describe adds to the snapshot for its own tests (T1: the large-sale checks). */
+let extraLines: StockSnapshotLine[] = [];
 
 function signed<T>(purpose: "grant" | "snapshot", payload: T): Signed<T> {
   return {
@@ -131,7 +133,7 @@ function pair(): OfflineAuthority {
     generatedAt: NOW - 1_000,
     includedThroughSequence: 0,
     includedThroughHash: null,
-    lines,
+    lines: [...lines, ...extraLines],
   };
   const staff = (id: string) => ({
     staffUserId: id,
@@ -1111,5 +1113,191 @@ describe("offline sales (P4 #50)", () => {
     });
     expect(html).toContain("Panadol 500 mg (batch PN-01)");
     expect(html).toContain("RRN-5");
+  });
+
+  // T1 #275 (P2 #48): "Prepared staff/credential versions survive safe restart without exposing
+  // PINs/verifiers/keys in renderer, logs, grants or sync payloads."
+  it("keeps prepared staff and their PIN versions across a restart, and lets no PIN or verifier out", () => {
+    const creds = local.db
+      .prepare("SELECT staff_user_id, salt, verifier FROM staff_credential")
+      .all() as { staff_user_id: string; salt: Buffer; verifier: Buffer }[];
+    expect(creds).toHaveLength(2);
+    sale.commit({
+      checkoutDraftId: randomUUID(),
+      items: cart,
+      cashTenderedMinor: 30_000,
+    });
+
+    // What leaves the store: the renderer's view of the counter's staff, every journal entry (the
+    // sync payload), the installed grant and snapshot, and the receipt.
+    const outbound = [
+      JSON.stringify(staff.state()),
+      ...(
+        local.db
+          .prepare("SELECT envelope_json FROM offline_journal_command")
+          .all() as { envelope_json: string }[]
+      ).map((r) => r.envelope_json),
+      JSON.stringify(installed),
+      JSON.stringify(sale.receipt(sales()[0]!.commandId)),
+    ].join("\n");
+    for (const c of creds)
+      for (const secret of [c.salt, c.verifier])
+        for (const encoding of ["hex", "base64", "base64url"] as const)
+          expect(outbound).not.toContain(secret.toString(encoding));
+    expect(outbound).not.toMatch(/"(pin|pinHash|verifier|salt)"\s*:/i);
+    for (const person of [cashier, manager])
+      expect(outbound).not.toContain(`"${person.pin}"`);
+
+    // A restart: the same store opened again. Both people are still prepared at version 1, the
+    // cashier's PIN still works offline and a wrong one still doesn't.
+    local.db.close();
+    local = openLocalStore(dir, protector, migrations);
+    const pins = new PinStore(local.db);
+    for (const person of [cashier, manager])
+      expect(
+        pins.preparedVersion(person.staffUserId, identity.enrollmentId),
+      ).toBe(1);
+    expect(
+      pins.check(cashier.staffUserId, identity.enrollmentId, cashier.pin),
+    ).toBe("ok");
+    expect(pins.check(cashier.staffUserId, identity.enrollmentId, "0000")).toBe(
+      "wrong",
+    );
+    // The lock screen's list carries names and roles, never the verifier.
+    expect(
+      pins.prepared(identity.enrollmentId).map((p) => Object.keys(p).sort()),
+    ).toEqual([
+      ["lockRemainingMs", "role", "staffName", "staffUserId"],
+      ["lockRemainingMs", "role", "staffName", "staffUserId"],
+    ]);
+    // Prepared for this counter's enrollment only: another enrollment finds nothing.
+    expect(pins.preparedVersion(cashier.staffUserId, randomUUID())).toBeNull();
+  });
+
+  // T1 #275 (P4 #50): "Large sale counts/values do not trigger an extra offline cap; safe integer
+  // arithmetic, local stock and other agreed checks still hold."
+  describe("a very large sale", () => {
+    const BULK = "batch-bulk";
+    const DEAR = "batch-dear";
+    const DEAR2 = "batch-dear-2";
+    beforeAll(() => {
+      extraLines = [
+        // A million units at Rs 999,999.99 each, 18% tax.
+        line(BULK, {
+          availableQuantity: 1_000_000,
+          unitPriceMinor: 99_999_999,
+        }),
+        // A price so high that two thousand of them pass Number.MAX_SAFE_INTEGER.
+        line(DEAR, {
+          availableQuantity: 5_000,
+          unitPriceMinor: 9_000_000_000_000,
+        }),
+        line(DEAR2, {
+          availableQuantity: 5_000,
+          unitPriceMinor: 9_000_000_000_000,
+        }),
+      ];
+    });
+    afterAll(() => {
+      extraLines = [];
+    });
+
+    it("sells it whole, with no cap beyond the saved stock, and exact integer totals", () => {
+      const quantity = 10_000;
+      const net = quantity * 99_999_999; // 999,999,990,000: well past 32-bit, still exact
+      const tax = Number((BigInt(net) * 1_800n + 5_000n) / 10_000n);
+      const total = net + tax;
+      expect(Number.isSafeInteger(total)).toBe(true);
+      expect(total).toBeGreaterThan(2 ** 32);
+
+      const receipt = sale.commit({
+        checkoutDraftId: randomUUID(),
+        items: [{ snapshotLineId: BULK, quantity }],
+        cashTenderedMinor: total,
+      });
+      expect(receipt).toMatchObject({ totalMinor: total, changeMinor: 0 });
+      const [entry] = sales();
+      expect(entry).toMatchObject({
+        totalMinor: total,
+        lines: [
+          {
+            snapshotLineId: BULK,
+            quantity,
+            unitPriceMinor: 99_999_999,
+            taxMinor: tax,
+          },
+        ],
+      });
+      expect(expectedCash()).toBe(10_000 + total);
+      expect(
+        sale.stock().find((l) => l.snapshotLineId === BULK)?.remaining,
+      ).toBe(1_000_000 - quantity);
+
+      // The rest of the batch sells too: nothing but the saved stock limits it.
+      const rest = 1_000_000 - quantity;
+      const restNet = rest * 99_999_999;
+      const restTotal =
+        restNet + Number((BigInt(restNet) * 1_800n + 5_000n) / 10_000n);
+      sale.commit({
+        checkoutDraftId: randomUUID(),
+        items: [{ snapshotLineId: BULK, quantity: rest }],
+        cashTenderedMinor: restTotal,
+      });
+      expect(sales()).toHaveLength(2);
+      expect(
+        sale.stock().find((l) => l.snapshotLineId === BULK)?.remaining,
+      ).toBe(0);
+      // Local stock still holds: one more unit is refused.
+      expect(
+        sale.quote([{ snapshotLineId: BULK, quantity: 1 }]).blocked[0]?.reason,
+      ).toBe("NOT_ENOUGH_STOCK");
+    });
+
+    it("refuses a sale whose total would leave safe integers, and a quantity that isn't one, writing nothing", () => {
+      const dearNet = 2_000 * 9_000_000_000_000;
+      expect(Number.isSafeInteger(dearNet)).toBe(false);
+      // Refused when priced, before any payment, rather than totalled inexactly.
+      fails(
+        () => sale.quote([{ snapshotLineId: DEAR, quantity: 2_000 }]),
+        "AMOUNT_TOO_LARGE",
+      );
+      fails(
+        () =>
+          sale.commit({
+            checkoutDraftId: randomUUID(),
+            items: [{ snapshotLineId: DEAR, quantity: 2_000 }],
+            cashTenderedMinor: Number.MAX_SAFE_INTEGER,
+          }),
+        "AMOUNT_TOO_LARGE",
+      );
+      // Each line safe on its own (Rs 53.1 trillion with tax), together past the limit: refused too.
+      expect(
+        sale.quote([{ snapshotLineId: DEAR, quantity: 500 }]).totalMinor,
+      ).toBe(5_310_000_000_000_000);
+      fails(
+        () =>
+          sale.quote([
+            { snapshotLineId: DEAR, quantity: 500 },
+            { snapshotLineId: DEAR2, quantity: 500 },
+          ]),
+        "AMOUNT_TOO_LARGE",
+      );
+      fails(
+        () =>
+          sale.commit({
+            checkoutDraftId: randomUUID(),
+            items: [
+              { snapshotLineId: BULK, quantity: Number.MAX_SAFE_INTEGER + 1 },
+            ],
+            cashTenderedMinor: 1,
+          }),
+        "INVALID_QUANTITY",
+      );
+      expect(sales()).toHaveLength(0);
+      expect(expectedCash()).toBe(10_000);
+      expect(
+        sale.stock().find((l) => l.snapshotLineId === DEAR)?.remaining,
+      ).toBe(5_000);
+    });
   });
 });
