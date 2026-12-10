@@ -843,7 +843,7 @@ export class InventoryService {
     const page = matched.slice(skip, skip + take);
     const pageIds = page.map((row) => row.product.id);
 
-    const [lastMoves, pageRelations, nextExpiries, pendingOffline, otherBranches] = await Promise.all([
+    const [lastMoves, pageRelations, nextExpiries, pendingOffline, otherBranches, lastSales] = await Promise.all([
       pageIds.length === 0
         ? Promise.resolve([])
         : this.prisma.stockLedger.findMany({
@@ -889,7 +889,18 @@ export class InventoryService {
       // Offline sales still pending posting, shown apart from posted stock (W5 #67).
       pendingOfflineUnits(this.prisma, tenantId, branchId, "productId", pageIds),
       this.otherBranchStock(tenantId, branchId, pageIds, opts.otherBranchIds ?? [], today),
+      // #365: when this branch last sold each product, for the counter's Stock list.
+      pageIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.stockLedger.groupBy({
+            by: ["productId"],
+            where: { tenantId, branchId, productId: { in: pageIds }, movementType: "sale_out" },
+            _max: { occurredAt: true },
+          }),
     ]);
+    const lastSoldByProduct = new Map(
+      lastSales.map((row) => [row.productId, row._max.occurredAt?.toISOString() ?? null]),
+    );
     const nextExpiryByProduct = new Map(
       nextExpiries.map((row) => [
         row.productId,
@@ -931,6 +942,8 @@ export class InventoryService {
         lastMovementAt: last?.at ?? null,
         lastMovementType: last?.type ?? null,
         nextExpiry: nextExpiryByProduct.get(row.product.id) ?? null,
+        /** #365: the latest sale of it at this branch; null when it never sold here. */
+        lastSoldAt: lastSoldByProduct.get(row.product.id) ?? null,
         /** Other branches with sellable units, most first; only branches the caller may see. */
         otherBranches: otherBranches.get(row.product.id) ?? [],
         product: { ...row.product, ...relations },

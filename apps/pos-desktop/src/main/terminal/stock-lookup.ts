@@ -23,6 +23,8 @@ type RawStockItem = {
   nearExpiryBatchCount: number;
   expiredBatchCount: number;
   nextExpiry?: string | null;
+  /** #365: absent from an older server. */
+  lastSoldAt?: string | null;
   product: {
     id: string;
     name: string;
@@ -129,6 +131,7 @@ const toRow = (item: RawStockItem): StockRow => ({
   nearExpiryBatchCount: item.nearExpiryBatchCount,
   expiredBatchCount: item.expiredBatchCount,
   nextExpiry: item.nextExpiry ?? null,
+  lastSoldAt: item.lastSoldAt ?? null,
 });
 
 /**

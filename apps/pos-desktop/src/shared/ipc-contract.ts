@@ -1204,6 +1204,8 @@ export const stockRowSchema = z.object({
   expiredBatchCount: z.number().int(),
   /** The earliest expiry among in-date batches with stock: YYYY-MM-DD. */
   nextExpiry: z.string().nullable(),
+  /** #365: this branch's latest sale of it (ISO time); null when it never sold here. */
+  lastSoldAt: z.string().nullable(),
 });
 export type StockRow = z.infer<typeof stockRowSchema>;
 
