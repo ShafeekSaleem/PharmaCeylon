@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CounterStatusWidget } from "./counter-status";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 
@@ -106,6 +106,25 @@ it("shows each counter's state and stock cases without the shift cash footer (W9
   expect(screen.queryByLabelText("Cash variance by shift")).not.toBeInTheDocument();
   expect(shiftCash).not.toHaveBeenCalled();
   expect(screen.queryByTestId("fallback-active")).not.toBeInTheDocument();
+});
+
+it("pages counters independently of the stock case total", async () => {
+  const [counter] = await counters();
+  counters.mockResolvedValue(Array.from({ length: 4 }, (_, i) => ({
+    ...counter,
+    registerId: `r${i + 1}`,
+    label: `Counter ${i + 1}`,
+    terminal: i === 0 ? counter.terminal : null,
+  })));
+
+  render(<CounterStatusWidget data={data} />);
+  expect(await screen.findByText("1–3 of 4 counters")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  expect(screen.getByText("4–4 of 4 counters")).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Counter status" })).toHaveTextContent("Counter 4");
+  expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+  expect(screen.getByText("1 offline sale waits on a stock case")).toBeInTheDocument();
 });
 
 it("shows unsent offline sales as information, as the counter last reported them (W9 #71)", async () => {

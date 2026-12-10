@@ -22,6 +22,56 @@ export class DashboardMetricsService {
     private readonly stock: StockReadService,
   ) {}
 
+  async performanceToday(user: RequestUser, branchId: string) {
+    const branch = await this.prisma.branch.findFirst({
+      where: { id: branchId, tenantId: user.tenantId, isActive: true },
+      select: { timezone: true },
+    });
+    if (!branch) throw new NotFoundException("Branch not found");
+    const asOf = new Date();
+    const zone = safeTimeZone(branch.timezone);
+    const day = businessToday(zone, asOf);
+    const dayKey = day.toISOString().slice(0, 10);
+    const start = startOfBusinessDay(zone, dayKey);
+    const previousStart = startOfBusinessDay(zone, addDays(day, -1).toISOString().slice(0, 10));
+    const previousEnd = new Date(Math.min(start.getTime(), previousStart.getTime() + asOf.getTime() - start.getTime()));
+    const where = { tenantId: user.tenantId, branchId };
+    const window = { gte: previousStart, lte: asOf };
+    const [rows, target] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ sales: number; previousSales: number; completed: number; previousCompleted: number }>>`
+        WITH sales AS (
+          SELECT sold_at AS at, grand_total AS amount, 1 AS completed
+          FROM sale
+          WHERE tenant_id = ${where.tenantId}::uuid AND branch_id = ${branchId}::uuid
+            AND status IN ('posted', 'partially_refunded', 'refunded')
+            AND sold_at BETWEEN ${window.gte} AND ${window.lte}
+          UNION ALL
+          SELECT created_at, -amount, 0
+          FROM goods_return
+          WHERE tenant_id = ${where.tenantId}::uuid AND branch_id = ${branchId}::uuid
+            AND type = 'customer' AND status = 'completed'
+            AND created_at BETWEEN ${window.gte} AND ${window.lte}
+        )
+        SELECT
+          coalesce(sum(amount) FILTER (WHERE at >= ${start}), 0)::float8 AS sales,
+          coalesce(sum(amount) FILTER (WHERE at < ${previousEnd}), 0)::float8 AS "previousSales",
+          coalesce(sum(completed) FILTER (WHERE at >= ${start}), 0)::int AS completed,
+          coalesce(sum(completed) FILTER (WHERE at < ${previousEnd}), 0)::int AS "previousCompleted"
+        FROM sales
+      `,
+      this.prisma.branchMonthlyTarget.findFirst({
+        where: { ...where, yearMonth: dayKey.slice(0, 7) },
+        select: { targetAmount: true },
+      }),
+    ]);
+    const monthEnd = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0));
+    return {
+      ...rows[0]!,
+      dailyTarget: target ? Number(target.targetAmount) / monthEnd.getUTCDate() : null,
+      asOf: asOf.toISOString(),
+    };
+  }
+
   async stockMetrics(
     user: RequestUser,
     branchId: string,

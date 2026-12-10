@@ -104,6 +104,14 @@ async function seed() {
       }),
     );
   const [main, other] = branches;
+  const unassigned = await prisma.branch.create({
+    data: {
+      tenantId,
+      code: "PRIVATE",
+      name: "Unassigned branch",
+      timezone: "Asia/Colombo",
+    },
+  });
   const hash = await bcrypt.hash(password, 10);
   for (const role of roles) {
     users[role] = await prisma.appUser.create({
@@ -466,7 +474,7 @@ async function seed() {
       });
     }
   }
-  return { tenantId, main, other, orders };
+  return { tenantId, main, other, orders, unassigned };
 }
 async function queueData(page, filter = "all", category = "", pageSize) {
   const params = new URLSearchParams({ filter, page: "1" });
@@ -542,7 +550,7 @@ try {
       await overview.getByText("92 completed sales").waitFor();
       await overview.getByText("Customers today").waitFor();
       await overview.getByText(/^1 new · 1 returning · [1-9]\d* walk-in$/).waitFor();
-      await overview.getByText(/% vs yesterday$/).nth(1).waitFor();
+      await overview.getByText("vs yesterday", { exact: true }).nth(1).waitFor();
       await overview.getByText("Stock", { exact: true }).waitFor();
       await overview.getByText("Suppliers", { exact: true }).waitFor();
       if (role === "owner") {
@@ -983,6 +991,97 @@ try {
         role + " has no shortcuts menu",
       );
     }
+    if (v6Queue) {
+      const scope = page.getByRole("group", { name: "Dashboard branch scope" });
+      await scope.getByRole("link", { name: "All branches" }).click();
+      await page
+        .getByRole("heading", { name: "All branches overview" })
+        .waitFor();
+      const comparison = page.getByRole("region", {
+        name: "Branch performance",
+      });
+      const priorities = page.getByRole("region", {
+        name: "Today’s priorities",
+      });
+      await comparison
+        .getByRole("button", { name: /Colombo Central/ })
+        .waitFor();
+      assert.equal(await comparison.locator("tbody tr").count(), 2);
+      assert.equal(
+        await comparison.getByRole("button", { name: "Next page" }).count(),
+        0,
+      );
+      await page
+        .getByRole("region", { name: "Branches & counters" })
+        .getByText("Check-in delayed", { exact: true })
+        .waitFor();
+      const mainPerformance = await page.request.get(
+        "http://localhost:3000/api/v1/dashboard/performance-today",
+        { headers: { "x-branch-id": fixture.main.id } },
+      );
+      assert.equal(mainPerformance.status(), 200, await mainPerformance.text());
+      const mainSales = await mainPerformance.json();
+      assert.ok(mainSales.sales > 0 && mainSales.completed >= 1);
+      const forbidden = await page.request.get(
+        "http://localhost:3000/api/v1/dashboard/performance-today",
+        { headers: { "x-branch-id": fixture.unassigned.id } },
+      );
+      assert.equal(
+        forbidden.status(),
+        403,
+        "unassigned branch metrics are forbidden",
+      );
+      const duePage = await page.request.get(
+        "http://localhost:3000/api/v1/dashboard/work?scope=branches&deadline=due&page=1&pageSize=4",
+        { headers: { "x-branch-id": fixture.main.id } },
+      );
+      assert.equal(duePage.status(), 200);
+      const due = await duePage.json();
+      assert.ok(due.items.length >= 1 && due.items.length <= 4);
+      assert.equal(due.total, due.counts.overdue + due.dueToday);
+      assert.ok(
+        due.items.every(
+          (item) =>
+            item.overdue ||
+            new Date(item.dueAt).toLocaleDateString("en-CA", {
+              timeZone: due.timezone,
+            }) ===
+              new Date(due.asOf).toLocaleDateString("en-CA", {
+                timeZone: due.timezone,
+              }),
+        ),
+      );
+      const first = priorities.getByRole("listitem").first();
+      await first.waitFor();
+      if (due.total > 4) {
+        const secondPage = page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return (
+            url.pathname.endsWith("/dashboard/work") &&
+            url.searchParams.get("scope") === "branches" &&
+            url.searchParams.get("page") === "2" &&
+            response.ok()
+          );
+        });
+        await priorities.getByRole("button", { name: "Next page" }).click();
+        await secondPage;
+        await priorities.getByText(/5–\d+ of \d+ priorities/).waitFor();
+      }
+      assert.equal(
+        await scope.getByRole("button", { name: /Switch branch/ }).count(),
+        0,
+      );
+      await page.setViewportSize({ width: 390, height: 844 });
+      // The shell transitions its desktop sidebar out of the viewport on resize.
+      const waitForMobileLayout = () => page.waitForFunction(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      );
+      await waitForMobileLayout();
+      await scope.getByRole("link", { name: "Current branch" }).click();
+      await page.getByRole("region", { name: "Branch key figures" }).waitFor();
+      await waitForMobileLayout();
+      await page.setViewportSize({ width: 1440, height: 1100 });
+    }
     if (role === "owner") {
       await page.goto("http://localhost:3000/dashboard?work=branches");
       const scopeLoad = page.waitForResponse(
@@ -1003,8 +1102,11 @@ try {
       await page
         .getByRole("heading", { name: "Keep your business moving" })
         .waitFor({ timeout: 15000 });
-      // The top-bar switch (#227) is named "Branch: <name>. Switch branch";
-      // its menu items are the bare branch names.
+      // Branch selection is exposed in Current branch scope.
+      await page
+        .getByRole("group", { name: "Dashboard branch scope" })
+        .getByRole("link", { name: "Current branch" })
+        .click();
       await page
         .getByRole("button", {
           name: "Branch: Colombo Central. Switch branch",

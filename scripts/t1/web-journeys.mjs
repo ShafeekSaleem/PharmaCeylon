@@ -435,23 +435,22 @@ try {
       );
       await open(page, "/dashboard");
       const feed = await (await work).json();
-      // Counter problems: the default widget lists all counters with their reported state.
+      // Counter problems: all counters are available across the widget pages.
       const status = page.getByRole("list", { name: "Counter status" });
+      const counterPanel = page.locator("section").filter({ has: status });
       await status.waitFor();
-      for (const name of ["Counter 1", "Counter 2", "Counter 3", "Dispensary"])
-        assert.equal(
-          await status.getByRole("listitem").filter({ hasText: name }).count(),
-          1,
-          `${name} on the Counters card`,
-        );
-      await status
-        .getByRole("listitem")
-        .filter({ hasText: "Counter 3" })
-        .getByText("Check-in delayed", { exact: true })
-        .waitFor()
-        .catch(async (e) => {
-          throw new Error(`${e.message}\n${await counter3Quiet()}`);
-        });
+      const labels = [];
+      for (let i = 0; i < 2; i++) {
+        labels.push(...await status.getByRole("listitem").allTextContents());
+        if (i === 0) await counterPanel.getByRole("button", { name: "Next page" }).click();
+      }
+      for (const name of ["Counter 1", "Counter 2", "Counter 3", "Dispensary"]) {
+        assert.equal(labels.filter((label) => label.includes(name)).length, 1, `${name} on the Counters card`);
+      }
+      assert.ok(
+        labels.some((label) => label.includes("Counter 3") && label.includes("Check-in delayed")),
+        `Counter 3 displays Check-in delayed. ${await counter3Quiet()}`,
+      );
       await page
         .getByText(/offline sales? waits? on a stock case/)
         .first()

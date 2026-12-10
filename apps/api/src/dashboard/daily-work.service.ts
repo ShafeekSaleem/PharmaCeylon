@@ -479,7 +479,7 @@ export class DailyWorkService {
     } AND (${term} = '' OR strpos(lower(reference), lower(${term})) > 0
       OR strpos(lower(detail), lower(${term})) > 0)`;
     const dueToday = Prisma.sql`NOT overdue AND due_at <= ${deadline(Prisma.sql`${today}`)}`;
-    const deadlineFilter = query.deadline === "due" && !snapshot
+    const deadlineFilter = query.deadline === "due"
       ? Prisma.sql` AND (overdue OR (${dueToday}))`
       : Prisma.empty;
     // One statement: page, total and filter counts describe the same database snapshot.
@@ -618,6 +618,7 @@ export class DailyWorkService {
     // Rows the active view chip matched before the Module/Stage/Urgency filters, so a narrowed
     // list is not mistaken for a capped one.
     let loadedForFilter = 0;
+    let dueTotal = 0;
 
     for (const branchId of scopedIds) {
       if (!branchIncludedInOverview(user, branchId)) {
@@ -627,9 +628,13 @@ export class DailyWorkService {
         const snapshot = await this.get(
           user,
           branchId,
-          { ...query, filter: "all", page: 1 },
+          { ...query, filter: query.deadline === "due" ? listFilter : "all", page: 1 },
           { snapshot: true, snapshotCap },
         );
+        const expected = query.deadline === "due"
+          ? snapshot.total
+          : snapshot.counts[listFilter];
+        dueTotal += snapshot.dueToday ?? 0;
         const filtered = snapshot.items.filter((item) => matchesWorkFilter(item, listFilter));
         loadedForFilter += filtered.length;
         const branchZone = safeTimeZone(snapshot.timezone);
@@ -645,9 +650,9 @@ export class DailyWorkService {
         }));
         const branchTruncated = isWorkScopeTruncated(
           filtered.length,
-          snapshot.counts[listFilter],
+          expected,
           snapshot.items.length,
-          snapshot.counts.all,
+          query.deadline === "due" ? snapshot.total : snapshot.counts.all,
         );
         summaries.push({
           branchId,
@@ -692,7 +697,7 @@ export class DailyWorkService {
     const offset = (query.page - 1) * pageSize;
     const pageItems = sorted.slice(offset, offset + pageSize);
     const scopeTruncated =
-      loadedForFilter < mergedCounts[listFilter] ||
+      (query.deadline !== "due" && loadedForFilter < mergedCounts[listFilter]) ||
       summaries.some((row) => row.status === "ok" && row.truncated);
 
     const active = await this.prisma.branch.findFirst({
@@ -709,6 +714,7 @@ export class DailyWorkService {
       page: query.page,
       pageSize,
       counts: mergedCounts,
+      dueToday: dueTotal,
       categories: mergedCategories,
       asOf: latestAsOf === new Date(0).toISOString() ? new Date().toISOString() : latestAsOf,
       timezone: activeTimezone,

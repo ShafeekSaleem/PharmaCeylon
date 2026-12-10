@@ -13,6 +13,7 @@ import { currentRollout, useBranchRollout } from "@/lib/branch-rollout";
 import { usePermissions } from "@/lib/permissions";
 import { countersApi } from "../../settings/counters/counters-api";
 import { lastHeardText } from "../../settings/counters/counter-status";
+import { PaginationControls } from "../components/pagination-controls";
 import { DashboardPanel } from "../components/dashboard-panel";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import {
@@ -68,6 +69,11 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
   const rows = loaded?.counters
     ? counterStatusRows(loaded.counters, loaded.journals)
     : [];
+  const [requestedPage, setPage] = useState(0);
+  const pageSize = 3;
+  const pageCount = Math.ceil(rows.length / pageSize);
+  const page = Math.min(requestedPage, Math.max(0, pageCount - 1));
+  const start = page * pageSize;
   const stockCases = rows.reduce((sum, r) => sum + r.openStockCases, 0);
   const unsynced = unsyncedSalesTotal(rows);
   const live = currentRollout(rollout);
@@ -103,12 +109,15 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
       ) : rows.length === 0 ? (
         <p className={css.emptyState}>
           No counters at this branch yet. Set them up in{" "}
-          <Link href="/settings/counters" className={css.panelFooterLink}>Settings → Counters</Link>.
+          <Link href="/settings/counters" className={css.panelFooterLink}>
+            Settings → Counters
+          </Link>
+          .
         </p>
       ) : (
         <>
           <ul className={css.pipelineList} aria-label="Counter status">
-            {rows.map((row) => (
+            {rows.slice(start, start + pageSize).map((row) => (
               <li key={row.registerId}>
                 <div>
                   <strong>{row.label}</strong>
@@ -130,6 +139,13 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
               </li>
             ))}
           </ul>
+          <PaginationControls
+            page={page}
+            pageCount={pageCount}
+            onPrev={() => setPage(page - 1)}
+            onNext={() => setPage(page + 1)}
+            rangeLabel={`${start + 1}–${Math.min(start + pageSize, rows.length)} of ${rows.length} counters`}
+          />
           {unsynced ? (
             <p
               className={css.muted}
@@ -148,7 +164,10 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
           ) : null}
           {stockCases > 0 ? (
             <p className={css.muted} style={{ marginTop: "0.5rem" }}>
-              <Link href="/inventory/stock-cases" className={css.panelFooterLink}>
+              <Link
+                href="/inventory/stock-cases"
+                className={css.panelFooterLink}
+              >
                 {stockCases} offline{" "}
                 {stockCases === 1 ? "sale waits" : "sales wait"} on a stock case
               </Link>

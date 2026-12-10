@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { AllBranchesOverview } from "./components/all-branches-overview";
+import { isDailyWorkBranchesOverviewEligible } from "./lib/daily-work-eligibility";
 import { useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/alert";
 import { IconUserPlus } from "@/components/icons";
@@ -30,6 +33,15 @@ import css from "./dashboard.module.css";
 
 export default function DashboardPage() {
   const { branchId, user } = useAuth();
+  const params = useSearchParams();
+  if (
+    params.get("scope") === "branches" &&
+    !params.get("work") &&
+    branchId &&
+    isDailyWorkBranchesOverviewEligible(user?.branchRoles)
+  ) {
+    return <div className={css.page}><AllBranchesOverview key={`${user?.tenantId}:${user?.id}`} /></div>;
+  }
   return (
     <DashboardWorkspace
       key={`${user?.tenantId ?? "none"}:${user?.id ?? "anonymous"}:${branchId ?? "none"}`}

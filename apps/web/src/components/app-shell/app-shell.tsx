@@ -380,6 +380,18 @@ export function buildBreadcrumbs(
   return crumbs;
 }
 
+function DashboardScopePicker({ children }: { children: React.ReactNode }) {
+  const params = useSearchParams();
+  const all = params.get("scope") === "branches" || params.get("work") === "branches";
+  return (
+    <div className={styles.dashboardScope} role="group" aria-label="Dashboard branch scope">
+      <Link href="/dashboard" aria-current={all ? undefined : "page"}>Current branch</Link>
+      <Link href="/dashboard?scope=branches" aria-current={all ? "page" : undefined}>All branches</Link>
+      {!all && children}
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -582,17 +594,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     user?.branchRoles,
   );
 
-  const goToDailyWork = useCallback(
-    (mode: "active" | "branches") => {
-      setBranchOpen(false);
-      const params = new URLSearchParams();
-      if (mode === "branches") params.set("work", "branches");
-      const q = params.toString();
-      router.push(`/dashboard${q ? `?${q}` : ""}`);
-    },
-    [router],
-  );
-
   const switchActiveBranch = useCallback(
     (id: string) => {
       setBranchId(id);
@@ -602,6 +603,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           const next = new URL(window.location.href);
           next.pathname = "/dashboard";
           next.searchParams.delete("work");
+          next.searchParams.delete("scope");
           const target = `${next.pathname}${next.search}`;
           router.replace(target, { scroll: false });
         } else {
@@ -611,6 +613,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     },
     [pathname, router, setBranchId],
   );
+
+  const branchPicker = (
+    <div className={styles.branchDropWrap} ref={branchRef}>
+      <button
+        type="button"
+        className={styles.branchDropBtn}
+        onClick={() => setBranchOpen((v) => !v)}
+        aria-haspopup="true"
+        aria-expanded={branchOpen}
+        aria-label={`Branch: ${branchName}. Switch branch`}
+      >
+        <IconMapPin size={15} />
+        <span className={styles.branchDropName}>{branchName}</span>
+        <IconChevronDown size={14} />
+      </button>
+      {branchOpen && (
+        <div className={styles.branchDropMenu}>
+          {branches.length === 0 && (
+            <div className={`${styles.branchDropItem} ${styles.branchDropLoading}`}>
+              Loading...
+            </div>
+          )}
+          {branches.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              className={`${styles.branchDropItem}${b.id === branchId ? ` ${styles.branchDropItemActive}` : ""}`}
+              aria-current={b.id === branchId ? "true" : undefined}
+              onClick={() => switchActiveBranch(b.id)}
+            >
+              {b.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
 
   if (!ready || !isAuthenticated) {
     return (
@@ -768,59 +808,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {/* Settings pages state their own scope, so the switch stays off them, as before. */}
             {!isSettings && (
-              <div className={styles.branchDropWrap} ref={branchRef}>
-                <button
-                  type="button"
-                  className={styles.branchDropBtn}
-                  onClick={() => setBranchOpen((v) => !v)}
-                  aria-haspopup="true"
-                  aria-expanded={branchOpen}
-                  aria-label={`Branch: ${branchName}. Switch branch`}
-                >
-                  <IconMapPin size={15} />
-                  <span className={styles.branchDropName}>{branchName}</span>
-                  <IconChevronDown size={14} />
-                </button>
-                {branchOpen && (
-                  <div className={styles.branchDropMenu}>
-                    {branches.length === 0 && (
-                      <div className={`${styles.branchDropItem} ${styles.branchDropLoading}`}>
-                        Loading...
-                      </div>
-                    )}
-                    {branches.map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        className={`${styles.branchDropItem}${b.id === branchId ? ` ${styles.branchDropItemActive}` : ""}`}
-                        aria-current={b.id === branchId ? "true" : undefined}
-                        onClick={() => switchActiveBranch(b.id)}
-                      >
-                        {b.name}
-                      </button>
-                    ))}
-                    {branchesOverviewEligible ? (
-                      <>
-                        <div className={styles.branchDropDivider} />
-                        <div className={styles.branchDropSection}>
-                          Overview · read only
-                        </div>
-                        <button
-                          type="button"
-                          className={`${styles.branchDropItem} ${styles.branchDropOverview}`}
-                          onClick={() => goToDailyWork("branches")}
-                        >
-                          My branches
-                        </button>
-                        <p className={styles.branchDropHint}>
-                          Read-only overview. You still act at {branchName}. Click a branch to
-                          switch to it and return to that branch&apos;s work.
-                        </p>
-                      </>
-                    ) : null}
-                  </div>
-                )}
-              </div>
+              pathname === "/dashboard" && branchesOverviewEligible ? (
+                <Suspense fallback={branchPicker}>
+                  <DashboardScopePicker>{branchPicker}</DashboardScopePicker>
+                </Suspense>
+              ) : branchPicker
             )}
 
             {/* GlobalSearch centres itself in its positioned parent; the slot keeps it between
