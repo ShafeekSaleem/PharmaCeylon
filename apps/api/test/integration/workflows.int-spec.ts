@@ -753,6 +753,17 @@ describe("Operations workflows against PostgreSQL", () => {
       expect(row.reservedQty).toBe(direct._sum.reservedQty);
       expect(row.quarantinedQty).toBe(direct._sum.quarantinedQty);
       expect(row.availableQty).toBeLessThanOrEqual(row.qtyOnHand);
+      // #365: last sold is this branch's latest sale of it, straight from the ledger.
+      const lastSale = await prisma.stockLedger.aggregate({
+        where: {
+          tenantId: fx.tenantId,
+          branchId: fx.mainBranchId,
+          productId: fx.productId,
+          movementType: StockMovementType.sale_out,
+        },
+        _max: { occurredAt: true },
+      });
+      expect(row.lastSoldAt).toBe(lastSale._max.occurredAt?.toISOString() ?? null);
 
       // Seen from the other branch, this branch's sellable units show as "Other branches",
       // and only within the caller's branch scope.

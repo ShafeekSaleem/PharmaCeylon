@@ -36,6 +36,7 @@ const row = (n: number, overrides: Partial<StockRow>): StockRow => ({
   nearExpiryBatchCount: 0,
   expiredBatchCount: 0,
   nextExpiry: day(200),
+  lastSoldAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
   ...overrides,
 });
 

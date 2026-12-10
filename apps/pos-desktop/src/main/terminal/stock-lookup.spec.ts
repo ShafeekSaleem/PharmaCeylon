@@ -19,6 +19,7 @@ const item = (overrides: Record<string, unknown> = {}) => ({
   nearExpiryBatchCount: 1,
   expiredBatchCount: 0,
   nextExpiry: "2027-01-31",
+  lastSoldAt: "2026-12-08T05:00:00.000Z",
   product: {
     id: productId,
     name: "Augmentin 625mg Tablets",
@@ -77,6 +78,7 @@ describe("StockLookupService", () => {
       quarantined: 2,
       requiresPrescription: true,
       nextExpiry: "2027-01-31",
+      lastSoldAt: "2026-12-08T05:00:00.000Z",
     });
   });
 

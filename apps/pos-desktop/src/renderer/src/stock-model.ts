@@ -3,6 +3,7 @@ import type {
   StockBatch,
   StockRow,
 } from "../../shared/ipc-contract";
+import { formatDayMonth } from "@pharmaceylon/shared";
 import { minor, money } from "./sell-model";
 
 /**
@@ -140,6 +141,20 @@ export function packText(p: {
 }
 
 /** The result list's second line on the right: the most urgent thing about the product. */
+/**
+ * #365: the line under a result's name: pack, batches, and when this branch last sold it, as the
+ * Stock mockup reads ("GSK · pack of 14 · 3 batches · Last sold 8 Dec").
+ */
+export function rowMeta(row: StockRow): string {
+  return [
+    packText(row),
+    `${row.batchCount === 0 ? "No" : row.batchCount} batch${row.batchCount === 1 ? "" : "es"}`,
+    row.lastSoldAt ? `Last sold ${formatDayMonth(row.lastSoldAt)}` : row.batchCount > 0 ? "Not sold here yet" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function rowNote(row: StockRow): { text: string; tone: Tone } {
   if (row.expiredBatchCount > 0)
     return { text: "Expired batch on the shelf", tone: "bad" };

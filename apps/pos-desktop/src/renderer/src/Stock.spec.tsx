@@ -34,6 +34,7 @@ const row = (overrides: Partial<StockRow> = {}): StockRow => ({
   nearExpiryBatchCount: 1,
   expiredBatchCount: 0,
   nextExpiry: "2026-11-24",
+  lastSoldAt: "2026-12-08T05:00:00.000Z",
   ...overrides,
 });
 

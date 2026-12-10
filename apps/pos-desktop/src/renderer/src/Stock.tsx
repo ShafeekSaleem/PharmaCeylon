@@ -29,6 +29,7 @@ import {
   movementWhen,
   packText,
   productName,
+  rowMeta,
   rowNote,
   rs,
   sellFirstBatch,
@@ -629,12 +630,7 @@ export function Stock({
                         )}
                       </div>
                       <div className={s.resMeta}>
-                        {[
-                          packText(row),
-                          `${row.batchCount} batch${row.batchCount === 1 ? "" : "es"}`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
+                        {rowMeta(row)}
                       </div>
                     </div>
                     <div className={s.resSide}>

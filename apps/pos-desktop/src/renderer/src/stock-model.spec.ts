@@ -6,6 +6,7 @@ import {
   expiryWhen,
   movementLine,
   packText,
+  rowMeta,
   rowNote,
   sellFirstBatch,
   unitWord,
@@ -142,6 +143,13 @@ describe("wording", () => {
     expect(
       movementLine({ ...base, movementType: "purchase_in", qtyDelta: 98, quarantineDelta: 0 }),
     ).toMatchObject({ what: "Received", qty: "+98", tone: "in" });
+  });
+
+  it("says how many batches and when it last sold here (#365)", () => {
+    const row = { manufacturer: "GSK", unitsPerPack: 14, packLabel: null, batchCount: 3, lastSoldAt: "2026-12-08T05:00:00.000Z" } as StockRow;
+    expect(rowMeta(row)).toBe("GSK · pack of 14 · 3 batches · Last sold 8 Dec");
+    expect(rowMeta({ ...row, batchCount: 1, lastSoldAt: null })).toBe("GSK · pack of 14 · 1 batch · Not sold here yet");
+    expect(rowMeta({ ...row, batchCount: 0, lastSoldAt: null })).toBe("GSK · pack of 14 · No batches");
   });
 
   it("puts the most urgent thing on a result", () => {
