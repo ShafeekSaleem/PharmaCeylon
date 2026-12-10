@@ -846,6 +846,11 @@ current }` for active, unretired counters. `current` is true only while `pinVers
 person's PIN version and a PIN is set. `POST /admin/users/:userId/reset-pin` clears the PIN and
 bumps the version, which makes every preparation stale.
 
+**Staff list (#365).** Each `GET /admin/users` row also carries `lastActiveAt` (the latest of a
+web or counter login's last refresh or start, and a counter PIN sign-in opening or closing, in
+this tenant; null when never) and `counterPin`: `set`, `none`, `locked` (a timed lock running) or
+`off` (switched off after repeated locks until a password sign-in). The PIN hash is never returned.
+
 **Limits (accepted for v1, D-P2a).** This is evidence that the trusted process ran in the
 physical console session, not proof that a person inspected goods. Remote Desktop is refused.
 Third-party remote-control tools (AnyDesk, TeamViewer, Chrome Remote Desktop and similar) drive the
