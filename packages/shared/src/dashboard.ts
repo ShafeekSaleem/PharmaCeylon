@@ -318,6 +318,8 @@ export type DailyWorkResponse = {
   counterLive: boolean;
   /** W11 #145: how many tasks the viewer has snoozed here, left out of everything above. */
   snoozed?: number;
+  /** Non-overdue tasks whose deadline falls on the current branch business day. */
+  dueToday?: number;
   /** Set when `GET /dashboard/work?scope=branches` returns the multi-branch overview. */
   scope?: "branches";
   /** Per-branch table counts and load status in overview mode. */

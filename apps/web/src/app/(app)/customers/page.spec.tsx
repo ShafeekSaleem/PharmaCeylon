@@ -62,6 +62,23 @@ it("filters by status with chips", async () => {
   await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("status=inactive"));
 });
 
+it("shows what a customer owes, and the Owes money chip filters to them (#365)", async () => {
+  apiJson.mockResolvedValue({
+    items: [customer({ owes: "14200.00" }), customer({ id: "c2", fullName: "Amaya Dias", owes: "0.00" })],
+    total: 2,
+    page: 1,
+    pageSize: 25,
+    owesCount: 6,
+    owesTotal: "38400.00",
+  });
+  render(<CustomersPage />);
+  expect(await screen.findByText("LKR 14,200.00")).toBeInTheDocument();
+  expect(screen.getByText("—")).toBeInTheDocument();
+  expect(screen.getByText(/LKR 38,400.00 owed on credit by 6 customers/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^Owes money/ }));
+  await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("status=owes"));
+});
+
 it("flags a prescription that runs out within two weeks only", () => {
   const today = new Date(2026, 11, 8);
   expect(prescriptionLine(customer(), today)).toEqual({ main: "2 active", runsOut: "Runs out 15 Dec" });

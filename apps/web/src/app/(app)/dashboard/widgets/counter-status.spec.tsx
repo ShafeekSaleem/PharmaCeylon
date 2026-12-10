@@ -96,15 +96,15 @@ beforeEach(() => {
   });
 });
 
-it("shows each counter's state, stock cases and shifts that did not balance (W9 #71)", async () => {
+it("shows each counter's state and stock cases without the shift cash footer (W9 #71)", async () => {
   render(<CounterStatusWidget data={data} />);
   const list = await screen.findByRole("list", { name: "Counter status" });
   expect(list).toHaveTextContent("Counter 1");
   expect(list).toHaveTextContent("Online");
   expect(list).toHaveTextContent("last sync Just now");
   expect(screen.getByText("1 offline sale waits on a stock case")).toBeInTheDocument();
-  expect(screen.getByLabelText("Cash variance by shift")).toHaveTextContent("S-0001");
-  expect(screen.getByLabelText("Cash variance by shift")).toHaveTextContent("Short");
+  expect(screen.queryByLabelText("Cash variance by shift")).not.toBeInTheDocument();
+  expect(shiftCash).not.toHaveBeenCalled();
   expect(screen.queryByTestId("fallback-active")).not.toBeInTheDocument();
 });
 

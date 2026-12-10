@@ -1216,28 +1216,68 @@ export class AnalyticsService {
    */
   async customerBreakdownToday(tenantId: string, branchId: string | undefined | null) {
     const scopedBranchId = await this.resolveOptionalBranch(tenantId, branchId);
-    const todayStart = startOfToday();
+    const clock = scopedBranchId
+      ? await this.prisma.branch.findFirst({
+          where: { tenantId, id: scopedBranchId },
+          select: { timezone: true },
+        })
+      : await this.prisma.tenant.findUnique({
+          where: { id: tenantId },
+          select: { timezone: true },
+        });
+    const timezone = safeTimeZone(clock?.timezone);
+    const today = businessToday(timezone);
+    const todayStart = startOfBusinessDay(
+      timezone,
+      today.toISOString().slice(0, 10),
+    );
+    const tomorrowStart = startOfBusinessDay(
+      timezone,
+      addDays(today, 1).toISOString().slice(0, 10),
+    );
 
+    const yesterdayStart = startOfBusinessDay(
+      timezone,
+      addDays(today, -1).toISOString().slice(0, 10),
+    );
     const sales = await this.prisma.sale.findMany({
       where: {
         tenantId,
         ...(scopedBranchId ? { branchId: scopedBranchId } : {}),
         status: { in: [SaleStatus.posted, SaleStatus.partially_refunded] },
-        soldAt: { gte: todayStart },
+        soldAt: { gte: yesterdayStart, lt: tomorrowStart },
       },
-      select: { customerId: true, customer: { select: { createdAt: true } } },
+      select: {
+        soldAt: true,
+        customerId: true,
+        customer: { select: { createdAt: true } },
+      },
     });
 
+    const newCustomers = new Set<string>();
+    const returningCustomers = new Set<string>();
+    const yesterdayCustomers = new Set<string>();
+    let yesterdayWalkIns = 0;
     let walkIn = 0;
     let newC = 0;
     let repeat = 0;
     for (const s of sales) {
+      if (s.soldAt < todayStart) {
+        if (s.customerId && s.customer) yesterdayCustomers.add(s.customerId);
+        else yesterdayWalkIns += 1;
+        continue;
+      }
       if (!s.customerId || !s.customer) {
         walkIn += 1;
         continue;
       }
-      if (s.customer.createdAt >= todayStart) newC += 1;
-      else repeat += 1;
+      if (s.customer.createdAt >= todayStart) {
+        newC += 1;
+        newCustomers.add(s.customerId);
+      } else {
+        repeat += 1;
+        returningCustomers.add(s.customerId);
+      }
     }
 
     const registered = newC + repeat;
@@ -1247,6 +1287,13 @@ export class AnalyticsService {
       walkIn,
       newCustomers: newC,
       repeatCustomers: repeat,
+      activity: {
+        total: newCustomers.size + returningCustomers.size + walkIn,
+        newCustomers: newCustomers.size,
+        returningCustomers: returningCustomers.size,
+        walkIn,
+        yesterdayTotal: yesterdayCustomers.size + yesterdayWalkIns,
+      },
       scope: scopedBranchId ? "branch" : "tenant",
       branchId: scopedBranchId ?? null,
       generatedAt: new Date().toISOString(),

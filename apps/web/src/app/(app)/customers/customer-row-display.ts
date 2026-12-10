@@ -35,3 +35,9 @@ export function prescriptionLine(
     runsOut: days <= RUNS_OUT_SOON_DAYS ? `Runs out ${formatDayMonth(end, { timeZone: "UTC" })}` : null,
   };
 }
+
+/** The Owes cell: the amount when they owe money, null for "—". */
+export function owesLabel(row: CustomerListItem): string | null {
+  if (!row.owes || Number(row.owes) <= 0) return null;
+  return formatMoney(row.owes);
+}

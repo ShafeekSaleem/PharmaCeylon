@@ -1,6 +1,6 @@
 // Real web -> Nest -> PostgreSQL smoke test. Creates a fresh synthetic tenant only.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, createWriteStream, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -132,6 +132,7 @@ async function seed() {
     data: { tenantId, code: "QA-SUP", name: "Demo Medical Supplies" },
   });
   const products = [];
+  const batches = [];
   for (const [sku, name, qty, days] of [
     ["PARA", "Paracetamol 500 mg", 90, 365],
     ["AMOX", "Amoxicillin 250 mg", 6, 20],
@@ -152,6 +153,7 @@ async function seed() {
         sellingPrice: 25,
       },
     });
+    batches.push(batch);
     await prisma.$transaction((tx) =>
       new StockService().receive(
         tx,
@@ -229,6 +231,7 @@ async function seed() {
       branchId: other.id,
       supplierId: supplier.id,
       poNumber: "PO-KANDY-ONLY",
+      expectedOn: today,
       status: "pending_approval",
       createdBy: users.inventory_clerk.id,
     },
@@ -280,21 +283,189 @@ async function seed() {
         items: { create: { tenantId, productId: products[0].id, qty: 4 } },
       },
     });
-  for (let n = 0; n < 65; n++)
-    await prisma.sale.create({
+  const account = await prisma.customer.create({
+    data: {
+      tenantId,
+      fullName: "Demo account customer",
+      createdAt: new Date(today.getTime() - 30 * 86400000),
+    },
+  });
+  const newCustomer = await prisma.customer.create({
+    data: { tenantId, fullName: "Demo new customer" },
+  });
+  await prisma.supplierInvoice.create({
+    data: {
+      tenantId,
+      branchId: main.id,
+      supplierId: supplier.id,
+      invoiceNumber: "INV-QA-001",
+      invoiceDate: today,
+      dueDate: new Date(today.getTime() + 7 * 86400000),
+      totalAmount: 42000,
+      paidAmount: 12000,
+      status: "partial",
+    },
+  });
+  const counters = [];
+  for (const [index, staff] of [
+    users.cashier,
+    users.pharmacist,
+    users.manager,
+  ].entries()) {
+    const openedAt = new Date(Date.now() - 2 * 3600000);
+    const register = await prisma.terminalCounter.create({
+      data: { tenantId, branchId: main.id, label: `Counter ${index + 1}` },
+    });
+    const terminal = await prisma.operationalTerminal.create({
       data: {
         tenantId,
         branchId: main.id,
-        invoiceNo: "QA-SALE-" + n,
-        subtotal: 250,
-        grandTotal: 250,
-        soldBy: users.cashier.id,
-        soldAt: new Date(),
-        payments: {
-          create: { tenantId, method: n % 2 ? "cash" : "card", amount: 250 },
-        },
+        label: register.label,
+        registerId: register.id,
+        tillId: register.tillId,
       },
     });
+    const binding = { tenantId, branchId: main.id, terminalId: terminal.id };
+    const keyId = `dashboard-qa-${randomUUID()}`;
+    const enrollment = await prisma.terminalEnrollment.create({
+      data: {
+        ...binding,
+        keyId,
+        publicKeyHex: randomBytes(32).toString("hex"),
+        enrolledByUserId: users.owner.id,
+      },
+    });
+    const identity = { ...binding, enrollmentId: enrollment.id, keyId };
+    await prisma.terminalCheckIn.create({
+      data: {
+        ...identity,
+        staffUserId: staff.id,
+        appVersion: "1.0.0",
+        lastSeenAt: new Date(Date.now() - (index === 1 ? 20 : 0) * 60000),
+      },
+    });
+    const till = {
+      registerId: register.id,
+      tillId: register.tillId,
+      staffUserId: staff.id,
+    };
+    const session = await prisma.terminalStaffSession.create({
+      data: {
+        ...identity,
+        ...till,
+        tokenVersion: staff.tokenVersion,
+        openedAt,
+      },
+    });
+    const shift = await prisma.tillShift.create({
+      data: {
+        ...binding,
+        enrollmentId: enrollment.id,
+        ...till,
+        openedAt,
+        id: randomUUID(),
+        openedStaffSessionId: session.id,
+        shiftNumber: `S-QA-${index + 1}`,
+        openingCashMinor: 500000,
+        openingCount: [],
+      },
+    });
+    counters.push({
+      terminalId: terminal.id,
+      tillId: register.tillId,
+      shiftId: shift.id,
+      workSessionId: session.id,
+    });
+  }
+  const salesByDay = [65, 54, 71, 48, 62, 79, 57];
+  for (const [daysAgo, count] of salesByDay.entries()) {
+    const soldAt =
+      daysAgo === 0
+        ? new Date()
+        : new Date(today.getTime() - daysAgo * 86400000 + 8.5 * 3600000);
+    for (let n = 0; n < count; n++) {
+      const unitPrice = daysAgo === 0 ? 25 : 18 + ((n * 7 + daysAgo) % 16);
+      const amount = unitPrice * 10;
+      const method =
+        daysAgo > 0 && n % 23 === 0 ? "credit" : n % 3 ? "cash" : "card";
+      const customerId = daysAgo === 0
+        ? n % 10 === 0 ? newCustomer.id : n % 4 === 0 ? account.id : undefined
+        : method === "credit" ? account.id : undefined;
+      await prisma.sale.create({
+        data: {
+          tenantId,
+          branchId: main.id,
+          invoiceNo: `QA-SALE-${daysAgo}-${n}`,
+          subtotal: amount,
+          grandTotal: amount,
+          soldAt,
+          soldBy:
+            daysAgo === 0 || n % 3 === 0
+              ? users.cashier.id
+              : n % 3 === 1
+                ? users.pharmacist.id
+                : users.manager.id,
+          ...(daysAgo === 0 ? counters[0] : {}),
+          customerId,
+          items: {
+            create: {
+              tenantId,
+              productId: products[0].id,
+              batchId: batches[0].id,
+              qty: 10,
+              unitPrice,
+              lineTotal: amount,
+            },
+          },
+          payments: {
+            create: {
+              tenantId,
+              method,
+              amount,
+              ...(daysAgo === 0 ? { shiftId: counters[0].shiftId } : {}),
+            },
+          },
+        },
+      });
+    }
+  }
+  for (const [counter, seller, transactions] of [
+    [1, users.pharmacist, 15],
+    [2, users.manager, 12],
+  ]) {
+    for (let n = 0; n < transactions; n++) {
+      const amount = (24 + (n % 5)) * 10;
+      await prisma.sale.create({
+        data: {
+          tenantId,
+          branchId: main.id,
+          ...counters[counter],
+          soldBy: seller.id,
+          invoiceNo: `QA-COUNTER-${counter}-${n}`,
+          subtotal: amount,
+          grandTotal: amount,
+          items: {
+            create: {
+              tenantId,
+              productId: products[0].id,
+              batchId: batches[0].id,
+              qty: 10,
+              unitPrice: amount / 10,
+              lineTotal: amount,
+            },
+          },
+          payments: {
+            create: {
+              tenantId,
+              method: "card",
+              amount,
+              shiftId: counters[counter].shiftId,
+            },
+          },
+        },
+      });
+    }
+  }
   return { tenantId, main, other, orders };
 }
 async function queueData(page, filter = "all", category = "", pageSize) {
@@ -365,10 +536,250 @@ try {
     await page.getByLabel("Email", { exact: true }).fill(users[role].email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const v6Queue = role === "owner" || role === "manager";
+    if (v6Queue) {
+      const overview = page.getByRole("region", { name: "Branch key figures" });
+      await overview.getByText("92 completed sales").waitFor();
+      await overview.getByText("Customers today").waitFor();
+      await overview.getByText(/^1 new · 1 returning · [1-9]\d* walk-in$/).waitFor();
+      await overview.getByText(/% vs yesterday$/).nth(1).waitFor();
+      await overview.getByText("Stock", { exact: true }).waitFor();
+      await overview.getByText("Suppliers", { exact: true }).waitFor();
+      if (role === "owner") {
+        await overview.getByText(/30,000/).waitFor();
+        await overview.getByText("1 supplier owed company-wide").waitFor();
+      }
+      const inventoryHeading = page.getByRole("heading", { name: "Inventory Health", exact: true });
+      const inventoryWidget = page.locator("section").filter({ has: inventoryHeading }).last();
+      await inventoryWidget.getByText("Out of stock", { exact: true }).waitFor();
+      const stockAction = await inventoryWidget.getByRole("link", { name: "Review low stock" }).boundingBox();
+      const expiryAction = await inventoryWidget.getByRole("link", { name: "View expiring batches" }).boundingBox();
+      assert.ok(stockAction && expiryAction && expiryAction.x > stockAction.x);
+      const priorities = page.getByRole("region", {
+        name: "Today’s priorities",
+      });
+      const branchWork = await page.request.get(
+        "http://localhost:3000/api/v1/dashboard/work?deadline=due&pageSize=4",
+        {
+          headers: { "x-branch-id": fixture.main.id },
+        },
+      );
+      assert.ok(branchWork.ok(), "due work query");
+      const due = await branchWork.json();
+      assert.ok(due.counts.overdue >= 1 && due.dueToday >= 1);
+      assert.equal(due.total, due.counts.overdue + due.dueToday);
+      assert.ok(
+        due.items.every(
+          (item) =>
+            item.overdue ||
+            new Date(item.dueAt).toLocaleDateString("en-CA", {
+              timeZone: due.timezone,
+            }) ===
+              new Date(due.asOf).toLocaleDateString("en-CA", {
+                timeZone: due.timezone,
+              }),
+        ),
+      );
+      await priorities
+        .getByRole("button", { name: `Due now · ${due.total}` })
+        .waitFor();
+      assert.equal(await page.locator("[data-fab]").count(), 0);
+      const counters = page.getByRole("list", { name: "Counter status" });
+      await counters.getByText("Check-in delayed", { exact: true }).waitFor();
+      assert.equal(await counters.getByRole("listitem").count(), 3);
+      assert.equal(
+        await counters.getByText("Online", { exact: true }).count(),
+        2,
+      );
+      const salesTrend = page.locator(
+        'section[aria-labelledby="sales-trend-title"]',
+      );
+      await salesTrend.locator("li[aria-label]").nth(6).waitFor();
+      assert.equal(
+        await salesTrend
+          .locator("li[aria-label]")
+          .evaluateAll(
+            (rows) =>
+              rows.filter((row) => row.querySelector('span[style^="height:"]'))
+                .length,
+          ),
+        7,
+      );
+      await salesTrend.getByText("LKR", { exact: true }).waitFor();
+      const range = salesTrend.getByRole("combobox", {
+        name: "Sales trend range",
+      });
+      await range.selectOption("14");
+      await salesTrend.locator("li[aria-label]").nth(13).waitFor();
+      await range.selectOption("7");
+      assert.equal(
+        await priorities.getByRole("link", { name: /Daily work/ }).count(),
+        1,
+      );
+      assert.equal(
+        await salesTrend.getByRole("link", { name: "Sales report" }).count(),
+        1,
+      );
+      await page
+        .getByRole("region", { name: "Financial snapshot" })
+        .getByText(/LKR/, { exact: false })
+        .first()
+        .waitFor();
+      assert.equal(
+        await page.getByText("How customers paid", { exact: true }).count(),
+        0,
+      );
+      await page.screenshot({
+        path: resolve(out, role + "-overview-light.png"),
+        fullPage: true,
+        animations: "disabled",
+      });
+      await page.getByRole("button", { name: "Switch to dark theme" }).click();
+      await page.mouse.move(8, 8);
+      await page.screenshot({
+        path: resolve(out, role + "-overview-dark.png"),
+        fullPage: true,
+        animations: "disabled",
+      });
+      await page.getByRole("button", { name: "Switch to light theme" }).click();
+      if (role === "owner") {
+        await page
+          .getByRole("button", { name: "Customise", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Add widget", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Payment mix", exact: true })
+          .click();
+        await page.getByText("How customers paid", { exact: true }).waitFor();
+        {
+          const widget = "Cashier performance";
+          await page
+            .getByRole("button", { name: "Add widget", exact: true })
+            .click();
+          await page.getByRole("button", { name: widget, exact: true }).click();
+        }
+        const disableGridTransitions = () =>
+          page.addStyleTag({
+            content: ".react-grid-item { transition: none !important; }",
+          });
+        await disableGridTransitions();
+        const financialWidget = page.locator(
+          '[data-widget-key="branch.financial"]',
+        );
+        const moveOneColumn = async (widget, direction) => {
+          const handle = widget.locator(".rgl-drag-handle");
+          await handle.scrollIntoViewIfNeeded();
+          const original = await widget.boundingBox();
+          const grip = await handle.boundingBox();
+          assert.ok(original && grip);
+          await page.mouse.move(grip.x + 10, grip.y + grip.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(
+            grip.x + 10 + direction * (original.width + 14),
+            grip.y + grip.height / 2,
+            { steps: 12 },
+          );
+          await page.mouse.up();
+          const moved = await widget.boundingBox();
+          assert.ok(
+            moved && (moved.x - original.x) * direction > 60,
+            "widget moved by dragging",
+          );
+          return moved.x;
+        };
+        const movedX = await moveOneColumn(financialWidget, 1);
+        const cashierWidget = page.locator(
+          '[data-widget-key="manager.staff-productivity"]',
+        );
+        if ((await cashierWidget.boundingBox()).x > movedX - 40)
+          await moveOneColumn(cashierWidget, -1);
+        assert.equal(await priorities.locator(".rgl-drag-handle").count(), 0);
+        assert.equal(await overview.locator(".rgl-drag-handle").count(), 0);
+        assert.equal(
+          await page.getByRole("list", { name: "Counter status" }).count(),
+          1,
+        );
+
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await page
+          .getByRole("button", { name: "Customise", exact: true })
+          .waitFor();
+        await page.reload();
+        await disableGridTransitions();
+        await page.getByText("How customers paid", { exact: true }).waitFor();
+        await page.waitForFunction(
+          (x) =>
+            Math.abs(
+              document
+                .querySelector('[data-widget-key="branch.financial"]')
+                .getBoundingClientRect().left - x,
+            ) < 5,
+          movedX,
+        );
+        await page
+          .getByText("Loading dashboard metrics…", { exact: true })
+          .waitFor({ state: "hidden" });
+        await page.getByRole("list", { name: "Counter status" }).waitFor();
+        assert.equal(
+          await page
+            .getByText("Every closed shift balanced.", { exact: true })
+            .count(),
+          0,
+        );
+        await page.screenshot({
+          path: resolve(out, "owner-customised-light.png"),
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page
+          .getByRole("button", { name: "Switch to dark theme" })
+          .click();
+        await page.mouse.move(8, 8);
+        await page
+          .getByRole("button", { name: "Switch to light theme" })
+          .blur();
+        await page.getByRole("tooltip").waitFor({ state: "hidden" });
+        await page.screenshot({
+          path: resolve(out, "owner-customised-dark.png"),
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page
+          .getByRole("button", { name: "Switch to light theme" })
+          .click();
+
+        await page
+          .getByRole("button", { name: "Customise", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Remove Sales trend widget" })
+          .waitFor();
+        await page.screenshot({
+          path: resolve(out, "owner-customised-edit.png"),
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page
+          .getByRole("button", { name: "Remove Payment mix widget" })
+          .click();
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await page
+          .getByRole("button", { name: "Customise", exact: true })
+          .waitFor();
+        await page.reload();
+        await overview.waitFor();
+        assert.equal(
+          await page.getByText("How customers paid", { exact: true }).count(),
+          0,
+        );
+      }
+      await page.getByRole("link", { name: /^Open Daily work/ }).click();
+    }
     await page
       .getByRole("heading", { name: QUEUE_HEADING })
       .waitFor({ timeout: 30000 });
-    const v6Queue = role === "owner" || role === "manager";
     if (v6Queue) {
       await page
         .getByRole("status", { name: "Loading priorities" })
@@ -393,16 +804,16 @@ try {
     const workPageSize = 8;
     const data = await queueData(page, "all", "", workPageSize);
     assert.ok(data.total > 0, role + " needs seeded work");
-  async function clickQueueFilter(label) {
-    const tab = queue.getByRole("tab", { name: new RegExp("^" + label) });
-    if (await tab.count()) {
-      await tab.click();
-      return;
+    async function clickQueueFilter(label) {
+      const tab = queue.getByRole("tab", { name: new RegExp("^" + label) });
+      if (await tab.count()) {
+        await tab.click();
+        return;
+      }
+      await queue
+        .getByRole("button", { name: new RegExp("^" + label) })
+        .click();
     }
-    await queue
-      .getByRole("button", { name: new RegExp("^" + label) })
-      .click();
-  }
     const filterCases = v6Queue
       ? [
           ...((data.counts?.approvals ?? 0) > 0
@@ -479,12 +890,7 @@ try {
       }
     }
     let categoryTested = false;
-    const paginated = await queueData(
-      page,
-      "all",
-      "",
-      workPageSize,
-    );
+    const paginated = await queueData(page, "all", "", workPageSize);
     const listPageSize = paginated.pageSize ?? workPageSize;
     const hasSecondPage = Math.ceil(paginated.total / listPageSize) > 1;
     const nextBtn = queue.getByRole("button", { name: /Next/ });
@@ -525,7 +931,9 @@ try {
             r.url().includes("/dashboard/work?") &&
             new URL(r.url()).searchParams.get("pageSize") === "100",
         );
-        await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
+        await workQueue
+          .getByRole("button", { name: "Filters", exact: true })
+          .click();
         let panel = page.getByRole("dialog", { name: "Filters" });
         const moduleSelect = panel
           .getByRole("group", { name: "Module" })
@@ -537,12 +945,18 @@ try {
         const rowTexts = await workQueue
           .locator('[data-testid="daily-work-item-row"]')
           .allTextContents();
-        assert.equal(rowTexts.length, moduleRowCount, role + " module row count");
+        assert.equal(
+          rowTexts.length,
+          moduleRowCount,
+          role + " module row count",
+        );
         assert.ok(
           rowTexts.every((text) => text.includes(moduleLabel)),
           role + " module rows show " + moduleKey + " tasks",
         );
-        await workQueue.getByRole("button", { name: "Filters", exact: true }).click();
+        await workQueue
+          .getByRole("button", { name: "Filters", exact: true })
+          .click();
         panel = page.getByRole("dialog", { name: "Filters" });
         await panel.getByRole("button", { name: "Clear", exact: true }).click();
         await panel.getByRole("button", { name: "Apply", exact: true }).click();
@@ -571,9 +985,10 @@ try {
     }
     if (role === "owner") {
       await page.goto("http://localhost:3000/dashboard?work=branches");
-      const scopeLoad = page.waitForResponse((r) =>
-        r.url().includes("/dashboard/work?") &&
-        new URL(r.url()).searchParams.get("scope") === "branches",
+      const scopeLoad = page.waitForResponse(
+        (r) =>
+          r.url().includes("/dashboard/work?") &&
+          new URL(r.url()).searchParams.get("scope") === "branches",
       );
       await page
         .getByRole("heading", { name: "Keep your business moving" })
@@ -582,7 +997,7 @@ try {
       await page.getByRole("link", { name: "Dashboard", exact: true }).click();
       await page.waitForURL((url) => !url.search.includes("work=branches"));
       await page
-        .getByRole("heading", { name: /To do at this branch/ })
+        .getByRole("heading", { name: "Today’s priorities" })
         .waitFor({ timeout: 15000 });
       await page.goto("http://localhost:3000/dashboard?work=branches");
       await page
@@ -599,7 +1014,8 @@ try {
       const changed = page.waitForResponse(
         (r) =>
           r.url().includes("/dashboard/work?") &&
-          r.request().headers()["x-branch-id"] === fixture.other.id,
+          r.request().headers()["x-branch-id"] === fixture.other.id &&
+          new URL(r.url()).searchParams.get("deadline") === "due",
       );
       await page
         .getByRole("button", { name: "Kandy Central", exact: true })
@@ -625,12 +1041,14 @@ try {
       const restored = page.waitForResponse(
         (r) =>
           r.url().includes("/dashboard/work?") &&
-          r.request().headers()["x-branch-id"] === fixture.main.id,
+          r.request().headers()["x-branch-id"] === fixture.main.id &&
+          new URL(r.url()).searchParams.get("deadline") === "due",
       );
       await page
         .getByRole("button", { name: "Colombo Central", exact: true })
         .click();
       await restored;
+      await page.getByRole("link", { name: /^Open Daily work/ }).click();
     }
     if (role === "cashier") {
       const metrics = await page.request.get(
@@ -746,10 +1164,8 @@ try {
         .getByRole("button", { name: "Approve", exact: true })
         .click();
       await approved;
-      await page.goto("http://localhost:3000/dashboard");
-      await page
-        .getByRole("heading", { name: QUEUE_HEADING })
-        .waitFor();
+      await page.goto("http://localhost:3000/dashboard?work=branch");
+      await page.getByRole("heading", { name: QUEUE_HEADING }).waitFor();
       const advanced = await queueData(page, "all", "purchasing");
       assert.equal(
         advanced.items.find((i) => i.id === "po:" + fixture.orders[0].id)

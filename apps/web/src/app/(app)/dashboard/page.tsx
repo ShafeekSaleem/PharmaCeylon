@@ -80,10 +80,7 @@ function DashboardWorkspace() {
     () => new Set(layout.layout.map((w) => w.key)),
     [layout.layout],
   );
-  const shortcuts = useMemo(
-    () => shortcutsForRole(viewRole),
-    [viewRole],
-  );
+  const shortcuts = useMemo(() => shortcutsForRole(viewRole), [viewRole]);
   const showV6ServerAlert = shouldShowV6ServerAlert(viewRole, data);
   const showLegacyFailedSections = shouldShowLegacyFailedSectionsAlert(
     viewRole,
@@ -97,6 +94,7 @@ function DashboardWorkspace() {
         timeZone={data.salesMetrics?.timezone}
         loading={data.loading || data.refreshing}
         lastUpdatedAt={data.lastUpdatedAt}
+        recentRefresh={data.recentRefresh}
         onRefresh={() => void data.reload()}
         shortcuts={
           isV6DashboardRole(viewRole) ? undefined : (shortcuts ?? undefined)

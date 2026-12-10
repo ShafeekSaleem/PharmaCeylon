@@ -25,6 +25,7 @@ export function exportCustomersCsv(
     isActive: boolean;
     _count: { sales: number; prescriptions: number };
     createdAt: string;
+    owes?: string;
   }[],
 ): void {
   const header = [
@@ -35,6 +36,7 @@ export function exportCustomersCsv(
     "Status",
     "Purchases",
     "Prescriptions",
+    "Owes (LKR)",
     "Registered",
   ];
   const body = rows.map((r) => [
@@ -45,6 +47,7 @@ export function exportCustomersCsv(
     r.isActive ? "Active" : "Inactive",
     String(r._count.sales),
     String(r._count.prescriptions),
+    r.owes ?? "",
     formatDate(r.createdAt),
   ]);
   const csv = [header, ...body]

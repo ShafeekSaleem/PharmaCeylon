@@ -61,8 +61,13 @@ export class CustomersService {
     const pageSize = Math.min(Math.max(filters.pageSize ?? 25, 1), 100);
     const page = Math.max(filters.page ?? 1, 1);
 
+    // #365: everyone who owes money, for the "Owes money" chip's count and its filter.
+    const owing = await this.owedByCustomer(tenantId);
     const where: Prisma.CustomerWhereInput = {
       tenantId,
+      ...(filters.status === "owes"
+        ? { id: { in: [...owing.keys()] } }
+        : {}),
       ...(filters.status === "active"
         ? { isActive: true }
         : filters.status === "inactive"
@@ -93,7 +98,35 @@ export class CustomersService {
       this.prisma.customer.count({ where }),
     ]);
 
-    return { items: await this.withListActivity(tenantId, items), total, page, pageSize };
+    const withActivity = await this.withListActivity(tenantId, items);
+    return {
+      items: withActivity.map((c) => ({ ...c, owes: owing.get(c.id) ?? "0.00" })),
+      total,
+      page,
+      pageSize,
+      owesCount: owing.size,
+      owesTotal: [...owing.values()].reduce((sum, v) => sum.add(v), new Prisma.Decimal(0)).toFixed(2),
+    };
+  }
+
+  /**
+   * What each customer owes on account (#365), by customer id, for customers who owe more than
+   * nothing. There is no settlement ledger yet, so this is the credit tendered on their posted
+   * and part-refunded sales, net of any refund placed back on credit: the same rule as the
+   * dashboard's receivables figure (analytics financialSnapshot), so the two always agree.
+   */
+  async owedByCustomer(tenantId: string): Promise<Map<string, string>> {
+    const rows = await this.prisma.$queryRaw<{ customerId: string; owes: string }[]>`
+      SELECT s.customer_id AS "customerId", SUM(p.amount)::numeric(14, 2)::text AS owes
+      FROM sale_payment p
+      JOIN sale s ON s.id = p.sale_id AND s.tenant_id = p.tenant_id
+      WHERE p.tenant_id = ${tenantId}::uuid
+        AND p.method = 'credit'
+        AND s.status IN ('posted', 'partially_refunded')
+        AND s.customer_id IS NOT NULL
+      GROUP BY s.customer_id
+      HAVING SUM(p.amount) > 0`;
+    return new Map(rows.map((r) => [r.customerId, r.owes]));
   }
 
   /**

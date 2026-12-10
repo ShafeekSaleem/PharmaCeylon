@@ -1565,7 +1565,7 @@ Two read paths per entity, deliberately different, because a counter picker and 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /customers?q=` | POS picker. Capped at 50, **active only** — the till must never attach a retired profile to a new sale. |
-| `GET /customers/directory` | Customers page. `q`, `status` (`all`/`active`/`inactive`), `page`, `pageSize` (max 100); returns `{ items, total, page, pageSize }` and includes deactivated records. Each item also carries `lastVisitAt` and `spend` (posted sales only), `activePrescriptions` (no end date, or ending today or later in the tenant's time zone) and `nextPrescriptionEnd` (the soonest of those end dates). |
+| `GET /customers/directory` | Customers page. `q`, `status` (`all`/`active`/`inactive`/`owes`), `page`, `pageSize` (max 100); returns `{ items, total, page, pageSize, owesCount }` and includes deactivated records. `owes` keeps customers who owe money on account; `owesCount` is how many do and `owesTotal` what they owe together, tenant-wide. Each item also carries `lastVisitAt` and `spend` (posted sales only), `activePrescriptions` (no end date, or ending today or later in the tenant's time zone) and `nextPrescriptionEnd` (the soonest of those end dates), and `owes`: credit tendered on their posted and part-refunded sales net of refunds put back on credit, `"0.00"` when nothing (no settlement ledger yet, so the same rule as the dashboard's receivables). |
 | `GET /customers/:id/profile` | Profile plus purchase and prescription history, and lifetime-value stats. |
 | `PATCH /customers/:id` | Partial update; `customers.manage`. |
 | `GET /prescriptions?q=` | POS picker, branch-scoped, capped at 50. |

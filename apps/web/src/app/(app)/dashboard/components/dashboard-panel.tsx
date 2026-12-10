@@ -5,6 +5,21 @@ import Link from "next/link";
 import { dashboardHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 
+/** Use one affordance for the primary destination of dashboard widgets. */
+export function DashboardWidgetLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: string;
+}) {
+  return (
+    <Link href={href} className={css.panelFooterLink}>
+      {children.trim().replace(/\s*→$/, "")} <span aria-hidden="true">→</span>
+    </Link>
+  );
+}
+
 type Props = {
   title: string;
   subtitle?: string;
@@ -33,7 +48,6 @@ export function DashboardPanel({
   compact,
 }: Props) {
   const footerHref = dashboardHref(requestedFooterHref);
-  const showFooter = Boolean((footerHref && footerLabel) || footerMeta);
 
   return (
     <section
@@ -50,19 +64,17 @@ export function DashboardPanel({
         <div className={css.panelHeaderRight}>
           {badge}
           {headerRight}
+          {footerHref && footerLabel ? (
+            <DashboardWidgetLink href={footerHref}>
+              {footerLabel}
+            </DashboardWidgetLink>
+          ) : null}
         </div>
       </header>
       <div className={css.panelBody}>{children}</div>
-      {showFooter ? (
+      {footerMeta ? (
         <footer className={css.panelFooter}>
-          {footerHref && footerLabel ? (
-            <Link href={footerHref} className={css.panelFooterLink}>
-              {footerLabel}
-            </Link>
-          ) : (
-            <span />
-          )}
-          {footerMeta ? <span className={css.panelFooterMeta}>{footerMeta}</span> : null}
+          <span className={css.panelFooterMeta}>{footerMeta}</span>
         </footer>
       ) : null}
     </section>

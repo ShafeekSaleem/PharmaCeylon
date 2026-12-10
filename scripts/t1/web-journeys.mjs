@@ -435,7 +435,7 @@ try {
       );
       await open(page, "/dashboard");
       const feed = await (await work).json();
-      // Counter problems: every counter is listed with its state; the quiet one says so.
+      // Counter problems: the default widget lists all counters with their reported state.
       const status = page.getByRole("list", { name: "Counter status" });
       await status.waitFor();
       for (const name of ["Counter 1", "Counter 2", "Counter 3", "Dispensary"])
@@ -447,7 +447,7 @@ try {
       await status
         .getByRole("listitem")
         .filter({ hasText: "Counter 3" })
-        .getByText("Not heard from", { exact: true })
+        .getByText("Check-in delayed", { exact: true })
         .waitFor()
         .catch(async (e) => {
           throw new Error(`${e.message}\n${await counter3Quiet()}`);
@@ -459,6 +459,7 @@ try {
       // Counter work: the "At the counter" group counts what the API says waits there and lists it.
       const waiting = feed.counts?.counter ?? 0;
       assert.ok(waiting > 0, "the demo branch has work waiting at a counter");
+      await page.getByRole("link", { name: /^Open Daily work/ }).click();
       const chip = page.getByRole("tab", { name: /^At the counter/ });
       await chip.waitFor();
       assert.match(
@@ -475,7 +476,6 @@ try {
       const listed = (await (await counterWork).json()).items ?? [];
       assert.ok(listed.length > 0, "counter jobs are listed");
       await page.getByText(listed[0].title, { exact: false }).first().waitFor();
-      await status.scrollIntoViewIfNeeded();
       await shot(page, "w9-dashboard");
       assert.deepEqual(errors, []);
       await context.close();
@@ -1082,7 +1082,9 @@ try {
           /pageSize=(?!1&|1$)/.test(r.url()) &&
           r.ok(),
       );
-      await page.goto(`${WEB}/dashboard`, { waitUntil: "networkidle" });
+      await page.goto(`${WEB}/dashboard?work=branch`, {
+        waitUntil: "networkidle",
+      });
       const work = await (await workResponse).json();
       const setup = work.items.filter((i) => i.category === "setup");
       assert.deepEqual(

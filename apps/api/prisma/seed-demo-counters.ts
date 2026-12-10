@@ -564,7 +564,11 @@ async function main() {
       const times = sales.map((s) => s.soldAt.getTime());
       if (isOutageCounter)
         times.push(outageStart.getTime(), outageStart.getTime() + 45 * 60_000);
-      const openedAt = new Date(Math.min(...times) - 15 * 60_000);
+      // Today's demo receipts can be scheduled later than the seed run. An
+      // open session must already have started so its key can be revoked now.
+      const openedAt = new Date(
+        Math.min(now.getTime(), Math.min(...times) - 15 * 60_000),
+      );
       const closes = day !== today;
       const closedAt = closes
         ? new Date(Math.max(...times) + 20 * 60_000)

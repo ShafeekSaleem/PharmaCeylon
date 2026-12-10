@@ -11,7 +11,6 @@ import {
   IconX,
 } from "@/components/icons";
 import { PageHeader } from "@/components/ui";
-import { formatRelativeTime } from "@/app/(app)/inventory/utils";
 import type { DashboardRole } from "../lib/dashboard-role";
 import { formatRoleLabel } from "../lib/dashboard-role";
 import type { QuickAction } from "./quick-actions-bar";
@@ -37,6 +36,7 @@ type Props = {
   timeZone?: string;
   loading?: boolean;
   lastUpdatedAt?: string | null;
+  recentRefresh?: boolean;
   onRefresh?: () => void;
   shortcuts?: QuickAction[];
   customize?: CustomizeProps;
@@ -52,6 +52,35 @@ export function dashboardDateTitle(now: Date, timeZone?: string): string {
   });
 }
 
+export function dashboardRefreshLabel(
+  timestamp: string,
+  timeZone?: string,
+  now = Date.now(),
+  showRelative = true,
+): string | null {
+  const refreshed = new Date(timestamp);
+  if (!Number.isFinite(refreshed.getTime())) return null;
+  const minutes = Math.max(0, Math.floor((now - refreshed.getTime()) / 60_000));
+  if (showRelative && minutes < 1) return "Updated just now";
+  if (showRelative && minutes < 15) return `Last refreshed ${minutes} min ago`;
+  const zone = { timeZone };
+  const today = new Date(now).toLocaleDateString(DISPLAY_LOCALE, zone);
+  const sameDay = refreshed.toLocaleDateString(DISPLAY_LOCALE, zone) === today;
+  const time = refreshed.toLocaleTimeString(DISPLAY_LOCALE, {
+    ...zone,
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const date = sameDay
+    ? ""
+    : refreshed.toLocaleDateString(DISPLAY_LOCALE, {
+        ...zone,
+        day: "numeric",
+        month: "short",
+      }) + ", ";
+  return `Last refreshed ${date}${time}`;
+}
+
 /**
  * The dashboard's header: the date as the title, the branch and role under it, and two controls,
  * Refresh and Customise. The branch is chosen once, in the top bar, so nothing here can disagree
@@ -63,13 +92,11 @@ export function DashboardHeader({
   timeZone,
   loading,
   lastUpdatedAt,
+  recentRefresh = true,
   onRefresh,
   shortcuts,
   customize,
 }: Props) {
-  // `formatRelativeTime` reads Date.now() at render time, so without something to force a
-  // re-render the "Updated Xm ago" text just freezes at whatever it said on the last actual
-  // data refresh — a dashboard left open for ten minutes would still read "Just now".
   const { rollout } = useBranchRollout();
   const [, forceTick] = useState(0);
   useEffect(() => {
@@ -81,20 +108,40 @@ export function DashboardHeader({
   const updated = loading
     ? "Updating…"
     : lastUpdatedAt
-      ? `Updated ${formatRelativeTime(lastUpdatedAt).toLowerCase()}`
+      ? dashboardRefreshLabel(
+          lastUpdatedAt,
+          timeZone,
+          Date.now(),
+          recentRefresh,
+        )
       : null;
   // W9 #71: at a branch selling from PharmaCeylon POS the server only has what each counter has
   // synced; an offline counter's sales arrive later and count on the time they were made.
   const counterFreshness =
-    rollout && rollout.state !== "not_live" ? "Counter sales as of last sync" : null;
-  const description = [branchLabel, `${formatRoleLabel(role)} view`, updated, counterFreshness]
+    rollout && rollout.state !== "not_live"
+      ? "Counter sales as of last sync"
+      : null;
+  const description = [
+    branchLabel,
+    `${formatRoleLabel(role)} view`,
+    updated,
+    counterFreshness,
+  ]
     .filter(Boolean)
     .join(" · ");
 
   return (
     <PageHeader
-      title={dashboardDateTitle(new Date(), timeZone)}
-      description={description}
+      title={
+        role === "owner" || role === "manager"
+          ? "Branch overview"
+          : dashboardDateTitle(new Date(), timeZone)
+      }
+      description={
+        role === "owner" || role === "manager"
+          ? `${dashboardDateTitle(new Date(), timeZone)} · ${description}`
+          : description
+      }
       className={css.pageHeader}
       actions={
         <div className={css.headerControls}>
