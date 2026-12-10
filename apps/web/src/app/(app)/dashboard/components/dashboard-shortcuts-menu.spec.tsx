@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { OWNER_DASHBOARD_SHORTCUTS } from "../lib/dashboard-shortcuts";
 import { DashboardShortcutsMenu } from "./dashboard-shortcuts-menu";
-import { PosHiddenContext } from "../lib/pos-links";
 
 jest.mock("@/components/role-access", () => ({
   RoleLink: ({
@@ -24,9 +23,7 @@ jest.mock("@/components/role-access", () => ({
 describe("DashboardShortcutsMenu", () => {
   it("exposes all eight shortcuts in the menu", () => {
     render(
-      <PosHiddenContext.Provider value={false}>
-        <DashboardShortcutsMenu actions={OWNER_DASHBOARD_SHORTCUTS} />
-      </PosHiddenContext.Provider>,
+      <DashboardShortcutsMenu actions={OWNER_DASHBOARD_SHORTCUTS} />,
     );
     fireEvent.click(screen.getByRole("button", { name: /Shortcuts/i }));
     expect(

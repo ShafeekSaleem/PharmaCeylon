@@ -9,21 +9,15 @@ jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 
 const KEYS = ["sales.pos_use", "purchasing.manage", "transfers.manage", "inventory.view"];
 
-function open(posHidden?: boolean) {
-  render(<GlobalSearch permissionKeys={KEYS} posHidden={posHidden} />);
+function open() {
+  render(<GlobalSearch permissionKeys={KEYS} />);
   fireEvent.focus(screen.getByLabelText("Search products, sales, suppliers and more"));
 }
 
 beforeEach(() => localStorage.clear());
 
-describe("GlobalSearch POS action", () => {
-  it("offers Start a new sale at a branch that isn't live", () => {
-    open();
-    expect(screen.getByText("Start a new sale")).toBeInTheDocument();
-    expect(screen.getByText("Create purchase order")).toBeInTheDocument();
-  });
-
-  it("drops it, and any recent POS entry, once desktop POS is live", () => {
+describe("GlobalSearch after the web till was removed (P7 #53)", () => {
+  it("offers no way into the web till, even from an old recent entry", () => {
     localStorage.setItem(
       "pc_global_search_recent",
       JSON.stringify([
@@ -37,7 +31,7 @@ describe("GlobalSearch POS action", () => {
         },
       ]),
     );
-    open(true);
+    open();
     expect(screen.queryByText("Start a new sale")).not.toBeInTheDocument();
     expect(screen.getByText("Create purchase order")).toBeInTheDocument();
   });

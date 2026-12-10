@@ -16,7 +16,7 @@ export function CashierFastMovingItemsWidget({ data }: { data: DashboardData }) 
   const pageCount = Math.max(1, Math.ceil(topProductsToday.length / FAST_ITEMS_PAGE_SIZE));
 
   return (
-    <DashboardPanel title="Fast Moving Counter Items" compact footerHref="/pos" footerLabel="Open POS →">
+    <DashboardPanel title="Fast Moving Counter Items" compact>
       {topProductsToday.length === 0 ? (
         <p className={css.emptyState}>No product velocity yet today.</p>
       ) : (

@@ -15,7 +15,7 @@ the numbers in front of them.
 | --- | --- |
 | Production API host, its HTTPS address and the offline-grant key pair | Gate A |
 | Which branch pilots, and its start date | Gate B |
-| How long the pilot runs, and the settling-in period before the web POS code is removed | Exit review |
+| How long the pilot runs | Exit review |
 | Buying a code-signing certificate (decided 9 Dec 2026: pilot unsigned, sign before rollout) | Rollout to a second branch |
 
 ## 1. Gates before the pilot starts
@@ -66,8 +66,10 @@ the numbers in front of them.
 | Normal running | Until the exit review | Real trade, real outages if any. Weekly review of the measurements in section 3 |
 | Exit review | — | Section 5 |
 
-Keep the web POS fallback ready throughout: if the counters cannot sell, the owner starts it
-(runbook section 3), and the time it was needed is recorded.
+There is no web till to fall back to (removed under P7 #53, owner's decision of 10 Dec 2026). If
+the counters cannot sell, the branch uses offline selling and the paper log; if they cannot do
+their stock work, the owner starts the web fallback (runbook section 3), and the time it was
+needed is recorded.
 
 ## 3. What is measured
 
@@ -101,7 +103,7 @@ anything unexpected written in the evidence log. Each maps to T1 boxes.
 | 4 | **Closing time during an outage** | Run drill 1 across the branch's routine closing time | Selling stops at closing time until a prepared manager acknowledges with a reason; mandatory closing (if configured) cannot be overridden |
 | 5 | **Card approved, then the app crashes** | During an offline card sale, approve on the card machine, then end the app in Task Manager | On restart the payment is shown for recovery; completing it creates one sale, never a second charge |
 | 6 | **Absent cashier** | A manager closes another cashier's shift with their own PIN, a reason and a count | Original cashier and variance kept; incoming cashier opens a separate shift |
-| 7 | **Owner web POS fallback** | Owner starts the fallback for 15 minutes; one sale on the web till; let it end on its own | Banner on every page, sale labelled a fallback sale, start and end audited, web till closes again by itself |
+| 7 | **Owner web fallback** | Owner starts the fallback for 15 minutes; post one stock adjustment from the web; let it end on its own | Banner on every page, `/pos` still says checkout has moved, start and end audited, the web refuses counter work again by itself |
 | 8 | **Off-site approval, on-site execution** | Owner approves a transfer or refund from outside the branch; the branch executes at a counter. Then edit a quantity (needs approval again) and edit only a note (does not) | Separate requester, approver and executor records |
 | 9 | **App restart vs Windows restart** (spare PC) | During an outage: restart the app; then restart Windows; then cut the power | App restart: outage continues. Windows restart / power cut: offline selling stops until online, saved sales upload later; paper log used meanwhile |
 | 10 | **Clock and disk faults** (spare PC) | Set the Windows clock back an hour during an outage; fill the disk to near full | Changing the Windows clock changes nothing: offline time is the last server-signed time plus uptime, so expiry stays where it was. Readiness warns about disk space before it runs out |
@@ -117,14 +119,13 @@ At the end of the agreed period the owner reviews the evidence log and decides:
   is signed (owner decision of 9 Dec 2026).
 - **Change first:** issues found become bug issues linked from T1 (not new boxes in a dev epic),
   fixed, and re-checked at the pilot branch.
-- **Stop:** the branch goes back to *not live* in Settings → Desktop POS; selling returns to the
-  web POS.
+- **Stop:** the branch goes back to *not live* in Settings → Desktop POS; its stock work can be
+  posted from the web again. Selling stays on the counters: the web till is gone.
 
-**Removing the web POS code** (P7, from W2 #64, owner's decision of 7 Dec 2026) happens only
-after the pilot, once **every** branch is live on the desktop counters and the settling-in period
-set at this review has passed. It deletes `apps/web/src/app/(app)/pos` with its hooks, constants
-and web uses of `POS_ROLES`, removes the web POS from docs and seeds, and keeps the
-`/sales/pos/*` API the desktop uses. Until then, the web POS is the owner's fallback.
+**The web POS code was removed** under P7 #53 (from W2 #64). It was planned for after the pilot;
+on 10 Dec 2026 the owner asked for it to be done straight away. `apps/web/src/app/(app)/pos` now
+holds only the "Checkout has moved" page; its hooks, constants and the web uses of `POS_ROLES`
+are gone, and the `/sales/pos/*` API the desktop uses is kept.
 
 ## 6. Evidence log
 

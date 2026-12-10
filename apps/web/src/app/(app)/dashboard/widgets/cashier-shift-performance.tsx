@@ -47,8 +47,8 @@ export function CashierShiftPerformanceWidget({
     <DashboardPanel
       title="Sales Performance (Today)"
       compact
-      footerHref="/pos"
-      footerLabel="Open POS →"
+      footerHref="/sales"
+      footerLabel="Sales →"
       footerMeta={
         peakHour.value > 0 ? `Peak: ${peakHour.label}` : "No sales hours yet"
       }

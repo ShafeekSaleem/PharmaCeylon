@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { IconChevronDown, IconChevronRight, IconChevronUp } from "@/components/icons";
 import type { ChartPoint } from "./simple-charts";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 
 export type HeroTrend = {
@@ -113,7 +113,6 @@ export function HeroBand({
   loading,
   unavailable,
 }: Props) {
-  const posHidden = usePosHidden();
   const columns = `1.5fr ${secondary.map(() => "1fr").join(" ")}`.trim();
   const primaryUnavailable = Boolean(unavailable);
   const showPrimaryValue = loading ? "…" : primaryUnavailable ? "—" : value;
@@ -145,7 +144,7 @@ export function HeroBand({
         {showSparkline ? <HeroSpark points={sparkline!} /> : null}
       </div>
       {secondary.map((m) => {
-        const href = dashboardHref(m.href, posHidden);
+        const href = dashboardHref(m.href);
         const metricUnavailable = Boolean(m.unavailable);
         const hasLink = !loading && !metricUnavailable && href;
         const cellCls = [css.heroCell, hasLink ? css.heroCellWithLink : ""]

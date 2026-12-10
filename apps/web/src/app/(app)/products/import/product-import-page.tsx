@@ -429,7 +429,7 @@ function ProductImportContent({ branchId }: { branchId: string | null }) {
             </Alert>
           )}
 
-          <footer className={css.cardFoot} data-fab-avoid>
+          <footer className={css.cardFoot}>
             <button
               type="button"
               className={css.secondaryBtn}
@@ -632,7 +632,7 @@ function ProductImportContent({ branchId }: { branchId: string | null }) {
             </details>
           )}
 
-          <footer className={css.cardFoot} data-fab-avoid>
+          <footer className={css.cardFoot}>
             <button
               type="button"
               className={css.secondaryBtn}
@@ -845,7 +845,7 @@ function ProductImportContent({ branchId }: { branchId: string | null }) {
             </Alert>
           )}
 
-          <footer className={css.cardFoot} data-fab-avoid>
+          <footer className={css.cardFoot}>
             <div className={css.footLeft}>
               {(io.result.rowsWithIssues ?? io.result.rowsFailed) > 0 && (
                 <button

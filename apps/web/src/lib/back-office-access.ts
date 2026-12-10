@@ -17,6 +17,7 @@ export function mayOpenWebPath(
   if (!rollout) return false;
   // Branches keep existing web workflows until desktop go-live.
   if (rollout.state === "not_live") return true;
-  if (backOfficeAccess) return true;
-  return rollout.state === "fallback" && (pathname === "/pos" || pathname.startsWith("/pos/"));
+  // Live or in a fallback, a counter-only role works in PharmaCeylon POS. The web till that a
+  // fallback used to reopen for them is gone (P7 #53).
+  return backOfficeAccess;
 }

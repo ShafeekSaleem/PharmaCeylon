@@ -11,7 +11,6 @@ jest.mock("@/lib/use-auth", () => ({
   useAuth: () => ({ setBranchId: jest.fn() }),
 }));
 jest.mock("../lib/pos-links", () => ({
-  usePosHidden: () => false,
   dashboardHref: (href: string) => href,
 }));
 jest.mock("../hooks/use-daily-work", () => ({ useDailyWork: jest.fn() }));

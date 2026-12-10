@@ -220,7 +220,7 @@ export class SearchService {
         type: "customer",
         title: row.fullName,
         subtitle: row.phone ?? row.email ?? "Customer profile",
-        href: `/pos?customerId=${row.id}`,
+        href: `/customers?open=${row.id}`,
       })),
     };
   }

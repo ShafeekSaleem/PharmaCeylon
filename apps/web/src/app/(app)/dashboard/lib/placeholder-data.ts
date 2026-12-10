@@ -169,8 +169,8 @@ export const CASHIER_AI_INSIGHTS: AiInsight[] = [
     detail: "Held carts waiting on pharmacist verification before checkout.",
     tone: "info",
     category: "operations",
-    href: "/pos",
-    actionLabel: "Open POS",
+    href: "/prescriptions",
+    actionLabel: "Open prescriptions",
   },
   {
     id: "c3",

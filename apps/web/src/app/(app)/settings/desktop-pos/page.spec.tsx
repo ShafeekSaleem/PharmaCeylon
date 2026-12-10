@@ -56,7 +56,7 @@ it("goes live after confirming and tells open shells", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
   const dialogButtons = await screen.findAllByRole("button", { name: "Go live" });
   fireEvent.click(dialogButtons[dialogButtons.length - 1]);
-  await screen.findByRole("button", { name: "Start web POS fallback" });
+  await screen.findByRole("button", { name: "Start web fallback" });
   expect(apiJson).toHaveBeenCalledWith("/tenant/branches/b1/pos-rollout/live", { method: "POST" });
   expect(notifyPosRolloutChanged).toHaveBeenCalled();
 });
@@ -72,9 +72,9 @@ it("starts a fallback with the end time and reason the owner set", async () => {
       : view({ state: "live", liveSince: "2026-12-01T00:00:00.000Z" })) as never,
   );
   render(<DesktopPosSettingsPage />);
-  fireEvent.click(await screen.findByRole("button", { name: "Start web POS fallback" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Start web fallback" }));
   expect(screen.getByText(/current SLMC registration/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Why the counters can't sell (optional)"), {
+  fireEvent.change(screen.getByLabelText("Why the counters can't do it (optional)"), {
     target: { value: "Power cut" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Start fallback" }));
@@ -91,7 +91,7 @@ it("shows managers the state without the controls", async () => {
   jest.mocked(apiJson).mockResolvedValue(view({ state: "live" }) as never);
   render(<DesktopPosSettingsPage />);
   expect(await screen.findByText("Only an owner can change this.")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Start web POS fallback" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Start web fallback" })).not.toBeInTheDocument();
 });
 
 it("ends a running fallback", async () => {

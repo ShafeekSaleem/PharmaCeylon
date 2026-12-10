@@ -1,18 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
-import {
-  IconBarcodeScan,
-  IconPause,
-  IconReceipt,
-  IconRotateCcw,
-  IconSearch,
-  IconShoppingCart,
-  IconUsers,
-} from "@/components/icons";
+import { IconSearch } from "@/components/icons";
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { CounterHandoff } from "@/components/ui";
-import { CATALOG_ROLES, POS_ROLES } from "@/lib/role-access";
+import { CATALOG_ROLES } from "@/lib/role-access";
 import {
   AttentionTicker,
   type TickerItem,
@@ -23,7 +15,6 @@ import { QuickActionsBar } from "../components/quick-actions-bar";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import type { UseDashboardLayoutResult } from "../hooks/use-dashboard-layout";
 import { useCustomerBreakdown } from "../hooks/use-customer-breakdown";
-import { usePosHidden } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 import type { WidgetDef } from "../widgets/types";
 
@@ -42,8 +33,6 @@ export function CashierDashboard({ data, catalog, layout }: Props) {
     salesTrendPositive,
     billsTrendLabel,
     billsTrendPositive,
-    holdCount,
-    holdValue,
     pharmacistHolds,
     returnsTodayCount,
     returnsTodayTotal,
@@ -52,9 +41,8 @@ export function CashierDashboard({ data, catalog, layout }: Props) {
     branchId,
   } = data;
 
-  // D-W4: at a live branch selling, held bills and returns are at the counter, so the cashier
-  // dashboard shrinks to their own figures; every POS shortcut drops out (see lib/pos-links).
-  const posHidden = usePosHidden();
+  // D-W4, P7 #53: selling, held bills and returns are at the counter in PharmaCeylon POS, so the
+  // cashier dashboard shows their figures and no till shortcuts (see lib/pos-links).
   const rxWaiting = data.salesMetrics?.holds.pharmacist ?? 0;
   const { data: breakdown } = useCustomerBreakdown(branchId);
 
@@ -66,16 +54,7 @@ export function CashierDashboard({ data, catalog, layout }: Props) {
         count: rxWaiting,
         label: "prescription items waiting verification",
         tone: "danger",
-        href: "/pos?panel=holds",
-      });
-    }
-    if (holdCount > 5) {
-      items.push({
-        key: "holds",
-        count: holdCount,
-        label: "held sales backlog at counter",
-        tone: "warning",
-        href: "/pos?panel=holds",
+        href: "/prescriptions",
       });
     }
     if ((data.lowStockCount ?? 0) > 0) {
@@ -93,13 +72,12 @@ export function CashierDashboard({ data, catalog, layout }: Props) {
         count: returnsTodayCount,
         label: `returns today · ${formatMoney(returnsTodayTotal)}`,
         tone: "info",
-        href: "/pos?mode=returns",
+        href: "/returns",
       });
     }
     return items;
   }, [
     rxWaiting,
-    holdCount,
     data.lowStockCount,
     returnsTodayCount,
     returnsTodayTotal,
@@ -107,64 +85,20 @@ export function CashierDashboard({ data, catalog, layout }: Props) {
 
   return (
     <>
-      {posHidden ? (
-        <CounterHandoff
-          variant="counter_only"
-          branchName={data.branchName || "your branch"}
-          action="Sell, recall held bills and process returns"
-        />
-      ) : null}
+      <CounterHandoff
+        variant="counter_only"
+        branchName={data.branchName || "your branch"}
+        action="Sell, recall held bills and process returns"
+      />
       <QuickActionsBar
         title="Cashier Quick Actions"
         actions={[
-          {
-            href: "/pos",
-            label: "New Sale",
-            icon: <IconShoppingCart size={18} />,
-            roles: POS_ROLES,
-            tone: "primary",
-          },
-          {
-            href: "/pos?panel=holds",
-            label: "Recall Bill",
-            icon: <IconPause size={18} />,
-            roles: POS_ROLES,
-            tone: "warning",
-          },
-          {
-            href: "/pos?panel=customer",
-            label: "Customer Lookup",
-            icon: <IconUsers size={18} />,
-            roles: POS_ROLES,
-            tone: "info",
-          },
-          {
-            href: "/pos?panel=receipt",
-            label: "Last Receipt",
-            icon: <IconReceipt size={18} />,
-            roles: POS_ROLES,
-            tone: "success",
-          },
-          {
-            href: "/pos?focus=search",
-            label: "Scan Barcode",
-            icon: <IconBarcodeScan size={18} />,
-            roles: POS_ROLES,
-            tone: "primary",
-          },
           {
             href: "/products?scope=reference",
             label: "Price Check",
             icon: <IconSearch size={18} />,
             roles: CATALOG_ROLES,
             tone: "info",
-          },
-          {
-            href: "/pos?mode=returns",
-            label: "Process Return",
-            icon: <IconRotateCcw size={18} />,
-            roles: POS_ROLES,
-            tone: "danger",
           },
         ]}
       />
@@ -199,21 +133,9 @@ export function CashierDashboard({ data, catalog, layout }: Props) {
                   direction: billsTrendPositive ? "up" : "down",
                 }
               : undefined,
-            href: "/pos",
-            linkLabel: "Open POS",
+            href: "/sales",
+            linkLabel: "View sales",
           },
-          ...(posHidden
-            ? []
-            : [
-                {
-                  key: "held",
-                  label: "Branch Held Bills",
-                  value: holdCount,
-                  meta: `Value: ${formatMoney(holdValue)}`,
-                  href: "/pos?panel=holds",
-                  linkLabel: "View holds",
-                },
-              ]),
           {
             key: "customers",
             label: "Branch Customers Today",
@@ -236,7 +158,7 @@ export function CashierDashboard({ data, catalog, layout }: Props) {
                 </span>
               </span>
             ) : undefined,
-            href: "/pos?panel=customer",
+            href: "/customers",
             linkLabel: "Find customer",
           },
         ]}

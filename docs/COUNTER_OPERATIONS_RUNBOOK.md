@@ -42,11 +42,13 @@ The counter must be enrolled at the computer itself, never over a remote connect
 ## 3. Going live at a branch
 
 **Web, Settings → Desktop POS** holds each branch's state: *not live*, *live*, or *owner
-fallback*; only the owner changes it. When a branch is live, its web POS shows "Checkout has
-moved" and selling happens on the counters. If the counters can't sell, the owner starts the **web
-POS fallback** with an end time and an optional reason: the web till works again for that branch,
-a banner shows on every page, every sale is labelled a fallback sale, and it ends by itself at the
-time set. Starting and ending it are audited. This is the only rollout control.
+fallback*; only the owner changes it. The web has no till (removed under P7 #53): selling
+happens only on the counters, and `/pos` on the web says "Checkout has moved". When a branch is
+live, its counter work (stock adjustments, counts, prescriptions) is done at the counters too. If
+the counters can't do that work, the owner starts the **web fallback** with an end time and an
+optional reason: the web can post that branch's counter work again, a banner shows on every page,
+and it ends by itself at the time set. Starting and ending it are audited. If the counters can't
+sell, use offline selling and the paper log. This is the only rollout control.
 
 ## 4. Preparing staff (PINs)
 

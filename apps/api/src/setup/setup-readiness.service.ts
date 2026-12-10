@@ -381,10 +381,11 @@ export class SetupReadinessService {
             {
               key: "checkout" as const,
               title: "Prepare your checkout",
-              description: "The last things the till needs before a real sale.",
+              description: "The last things PharmaCeylon POS needs before a real sale.",
               complete: checkoutComplete,
               available: salesSettingsComplete,
-              href: "/pos?setup=checkout",
+              // The web till is gone (P7 #53): checkout is rung up on an enrolled counter.
+              href: SETUP_READINESS_DESKTOP_TASKS.enroll_counter.href,
               facts: [
                 {
                   label: "Products ready to sell",

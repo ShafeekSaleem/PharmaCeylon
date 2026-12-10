@@ -6,7 +6,7 @@ import { IconActivity, IconAlertTriangle, IconInfo } from "@/components/icons";
 import { ActionsPanel, type ActionPanelItem } from "@/app/(app)/reports/components/actions-panel";
 import reportsCss from "@/app/(app)/reports/reports.module.css";
 import type { AiInsight } from "../lib/placeholder-data";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 
 type Props = {
   title?: string;
@@ -70,11 +70,10 @@ export function AiInsightsCard({
   pageSize,
 }: Props) {
   const router = useRouter();
-  const posHidden = usePosHidden();
 
   const items: ActionPanelItem[] = insights.map((insight) =>
     insightToActionPanelItem(
-      { ...insight, href: dashboardHref(insight.href, posHidden) },
+      { ...insight, href: dashboardHref(insight.href) },
       router.push,
     ),
   );
@@ -86,7 +85,7 @@ export function AiInsightsCard({
       variant="cards"
       pageSize={pageSize}
       onViewAll={
-        dashboardHref(footerHref, posHidden)
+        dashboardHref(footerHref)
           ? () => router.push(footerHref!)
           : undefined
       }

@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import type { UseDashboardLayoutResult } from "../hooks/use-dashboard-layout";
 import { OwnerDashboard } from "./owner-dashboard";
-import { PosHiddenContext } from "../lib/pos-links";
 
 jest.mock("../components/dashboard-canvas", () => ({
   DashboardCanvas: () => null,
@@ -95,15 +94,13 @@ function ownerData(
 describe("OwnerDashboard v6 offline states", () => {
   it("does not render the quick actions bar", () => {
     render(
-      <PosHiddenContext.Provider value={false}>
-        <OwnerDashboard
-          data={ownerData({})}
-          catalog={[]}
-          layout={layout}
-          refreshKey={null}
-          counterLive={false}
-        />
-      </PosHiddenContext.Provider>,
+      <OwnerDashboard
+        data={ownerData({})}
+        catalog={[]}
+        layout={layout}
+        refreshKey={null}
+        counterLive={false}
+      />,
     );
     expect(screen.queryByText(/Owner Quick Actions/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Quick actions/i)).not.toBeInTheDocument();
@@ -111,22 +108,20 @@ describe("OwnerDashboard v6 offline states", () => {
 
   it("hides stale hero figures when the server is unreachable", () => {
     render(
-      <PosHiddenContext.Provider value={false}>
-        <OwnerDashboard
-          data={ownerData({
-            error: "Failed to fetch",
-            failedSections: new Set([
-              "Sales metrics",
-              "Stock metrics",
-              "Inventory summary",
-            ]),
-          })}
-          catalog={[]}
-          layout={layout}
-          refreshKey={null}
-          counterLive={false}
-        />
-      </PosHiddenContext.Provider>,
+      <OwnerDashboard
+        data={ownerData({
+          error: "Failed to fetch",
+          failedSections: new Set([
+            "Sales metrics",
+            "Stock metrics",
+            "Inventory summary",
+          ]),
+        })}
+        catalog={[]}
+        layout={layout}
+        refreshKey={null}
+        counterLive={false}
+      />,
     );
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(1);
@@ -139,17 +134,15 @@ describe("OwnerDashboard v6 offline states", () => {
 
   it("shows a widget-only failure without marking sales unavailable", () => {
     render(
-      <PosHiddenContext.Provider value={false}>
-        <OwnerDashboard
-          data={ownerData({
-            failedSections: new Set(["Inventory summary", "Stock metrics"]),
-          })}
-          catalog={[]}
-          layout={layout}
-          refreshKey={null}
-          counterLive={false}
-        />
-      </PosHiddenContext.Provider>,
+      <OwnerDashboard
+        data={ownerData({
+          failedSections: new Set(["Inventory summary", "Stock metrics"]),
+        })}
+        catalog={[]}
+        layout={layout}
+        refreshKey={null}
+        counterLive={false}
+      />,
     );
     expect(screen.getByText("Couldn't load inventory health.")).toBeInTheDocument();
     expect(screen.queryAllByText("Unavailable")).toHaveLength(0);

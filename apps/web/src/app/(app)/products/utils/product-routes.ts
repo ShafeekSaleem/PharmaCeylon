@@ -5,7 +5,6 @@ import {
   ADMIN_ROLES,
   INVENTORY_WRITE_ROLES,
   OPERATIONS_ROLES,
-  POS_ROLES,
   PURCHASING_ROLES,
 } from "@/lib/role-access";
 
@@ -44,8 +43,6 @@ export function sanitizeReturnPath(raw: string | null | undefined): string {
 type ProductLinkContext = {
   sku?: string;
   name?: string;
-  /** W2 #64: the branch sells from PharmaCeylon POS, so there is no web till to open. */
-  posHidden?: boolean;
 };
 
 export function productOperationalLinks(
@@ -103,14 +100,6 @@ export function productOperationalLinks(
       roles: OPERATIONS_ROLES,
     },
     {
-      id: "pos",
-      label: "POS / checkout",
-      description: "Open the register with this product in the cart",
-      href: `/pos?${q}`,
-      ready: true,
-      roles: POS_ROLES,
-    },
-    {
       id: "audit",
       label: "Audit log",
       description: "Full change history for this product",
@@ -121,5 +110,5 @@ export function productOperationalLinks(
       roles: ADMIN_ROLES,
     },
   ];
-  return ctx?.posHidden ? links.filter((link) => link.id !== "pos") : links;
+  return links;
 }

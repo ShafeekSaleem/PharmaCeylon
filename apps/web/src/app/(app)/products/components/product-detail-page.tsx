@@ -35,7 +35,6 @@ import { ProductDetailSkeleton } from "./product-detail-skeleton";
 import { ProductDetailStockTab } from "./product-detail-stock-tab";
 import { ProductReferenceNotice } from "./product-reference-notice";
 import { ProductFormModal } from "./product-form-modal";
-import { useBranchRollout, webPosHidden } from "@/lib/branch-rollout";
 
 const TAB_DEFS: {
   id: ProductDetailTab;
@@ -116,12 +115,9 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   });
 
   const product = detail?.product;
-  const { rollout } = useBranchRollout();
   const navLinks = productOperationalLinks(productId, {
     sku: product?.sku,
     name: product?.name,
-    // Unknown counts as hidden, like the dashboard: never offer a till that may be off.
-    posHidden: rollout === null || webPosHidden(rollout),
   });
 
   useEffect(() => {

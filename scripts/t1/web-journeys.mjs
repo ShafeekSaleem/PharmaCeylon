@@ -352,18 +352,18 @@ try {
     },
   );
 
-  // W2 #64: "A fallback restores web checkout for that branch only, ends at the set time, and is
-  // audited and visible in sales reports."
+  // W2 #64: "A fallback ... for that branch only, ends at the set time, and is audited." The web
+  // till itself was removed under P7 #53, so a fallback no longer brings checkout back to the web:
+  // it shows its banner at that branch only, /pos still says checkout has moved, and it ends on
+  // its own at the set time.
   await journey(
-    "W2: a fallback restores web checkout at that branch only, then ends, audited and reported",
+    "W2: a fallback shows at that branch only, never brings back a web till, then ends, audited",
     async () => {
       const { page, context, errors } = await signedIn(OWNER, MAIN);
       await open(page, "/settings/desktop-pos");
+      await page.getByRole("button", { name: "Start web fallback" }).click();
       await page
-        .getByRole("button", { name: "Start web POS fallback" })
-        .click();
-      await page
-        .getByRole("textbox", { name: /Why the counters can't sell/ })
+        .getByRole("textbox", { name: /Why the counters can't do it/ })
         .fill("T1: counters down for a drill");
       await page
         .getByRole("dialog")
@@ -372,95 +372,28 @@ try {
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       await shot(page, "w2-fallback-started");
 
-      // Web checkout is back at Main: sell one item through the web till.
-      const owner = await prisma.appUser.findFirstOrThrow({
-        where: { email: OWNER.email },
-        select: { id: true },
-      });
-      const before = new Date();
+      const banner = page.getByText(/Web fallback is on for this branch until/);
       await open(page, "/pos");
-      const search = page.getByRole("combobox", {
-        name: "Scan or search products",
-      });
-      await search.fill("Potato Chips");
+      await banner.waitFor();
       await page
-        .getByRole("option", { name: /Potato Chips 52g/ })
-        .first()
+        .getByRole("heading", { name: "Checkout has moved to PharmaCeylon POS" })
         .waitFor();
-      await search.press("Enter");
-      await page.getByRole("button", { name: /Complete sale/ }).click();
-      const sale = await (async () => {
-        for (let i = 0; i < 40; i++) {
-          const row = await prisma.sale.findFirst({
-            where: {
-              tenantId: tenant.id,
-              branchId: MAIN,
-              soldBy: owner.id,
-              createdAt: { gte: before },
-            },
-            select: { id: true, invoiceNo: true },
-          });
-          if (row) return row;
-          await delay(250);
-        }
-        throw new Error("the web sale was not recorded");
-      })();
-      await shot(page, "w2-fallback-sale");
+      assert.equal(await page.getByRole("button", { name: /Complete sale/ }).count(), 0);
+      await shot(page, "w2-fallback-no-web-till");
 
-      // Only Main: Kandy, live too, still has no web till.
+      // Only Main: Kandy, live too, shows no fallback banner.
       await page.evaluate(
         (b) => localStorage.setItem("pharmaceylon_branch_id", b),
         KANDY,
       );
-      await open(page, "/pos");
-      await page
-        .getByRole("heading", {
-          name: "Checkout has moved to PharmaCeylon POS",
-        })
-        .waitFor();
-
-      // The sale is labelled a fallback sale in Sales, and the Sales list finds it under Fallback.
+      await open(page, "/dashboard");
+      assert.equal(await banner.count(), 0, "no fallback banner at Kandy");
       await page.evaluate(
         (b) => localStorage.setItem("pharmaceylon_branch_id", b),
         MAIN,
       );
-      await open(page, `/sales/${sale.id}`);
-      const channel = page
-        .locator("dt", { hasText: /^Channel$/ })
-        .locator("xpath=following-sibling::dd[1]");
-      assert.equal((await channel.textContent()).trim(), "Fallback");
-      const batchNumber = page
-        .getByRole("region", { name: "Items", exact: true })
-        .getByRole("row")
-        .nth(1)
-        .getByRole("cell")
-        .nth(1)
-        .locator("span > span")
-        .first();
-      assert.ok(
-        await batchNumber.textContent(),
-        "the sale shows its batch number",
-      );
-      assert.ok(
-        await batchNumber.evaluate((number) => {
-          const text = document.createRange();
-          text.selectNodeContents(number);
-          const rects = text.getClientRects();
-          const cell = number.closest("td").getBoundingClientRect();
-          return rects.length === 1 && rects[0].right <= cell.right;
-        }),
-        "the batch number fits on one line in its cell",
-      );
-      await shot(page, "w2-fallback-sale-detail");
-      await open(page, "/sales");
-      await page
-        .getByRole("button", { name: /^Fallback/ })
-        .first()
-        .click();
-      await page.getByText(sale.invoiceNo).first().waitFor();
-      await shot(page, "w2-fallback-sales-list");
 
-      // It ends on its own at the set time: move the end into the past and the web till is gone.
+      // It ends on its own at the set time: move the end into the past and the banner is gone.
       await prisma.branch.updateMany({
         where: { tenantId: tenant.id, id: MAIN },
         data: {
@@ -468,12 +401,8 @@ try {
           posFallbackEndsAt: new Date(Date.now() - 1000),
         },
       });
-      await open(page, "/pos");
-      await page
-        .getByRole("heading", {
-          name: "Checkout has moved to PharmaCeylon POS",
-        })
-        .waitFor();
+      await open(page, "/dashboard");
+      assert.equal(await banner.count(), 0, "the fallback ended on its own");
 
       const audits = await prisma.auditEvent.findMany({
         where: {

@@ -100,11 +100,8 @@ function contextResponse() {
   };
 }
 
-function posNavLink() {
-  return screen.queryByRole("link", { name: "POS / Checkout" });
-}
-function quickSale() {
-  return screen.queryByRole("link", { name: /Start a new sale/ });
+function posLinks() {
+  return screen.queryAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/pos"));
 }
 
 async function renderShell() {
@@ -137,64 +134,31 @@ beforeEach(() => {
   );
 });
 
-describe("AppShell and the branch's desktop POS state", () => {
-  it("keeps POS exactly as today at a branch that isn't live", async () => {
+describe("AppShell after the web till was removed (P7 #53)", () => {
+  it.each([
+    ["not live", NOT_LIVE],
+    ["live", LIVE],
+  ])("offers no POS link, New Sale button or shortcut at a %s branch", async (_label, state) => {
+    rollout = state;
     await renderShell();
     await waitFor(() => expect(screen.getByText("Page body")).toBeInTheDocument());
-    expect(posNavLink()).toHaveAttribute("href", "/pos");
-    expect(quickSale()).toHaveAttribute("href", "/pos");
-    expect(screen.queryByText(/Web POS fallback is on/)).not.toBeInTheDocument();
-
-    fireEvent.keyDown(document, {
-      code: "KeyP",
-      ctrlKey: true,
-      shiftKey: true,
-    });
-    expect(push).toHaveBeenCalledWith("/pos");
-  });
-
-  it("hides POS navigation, Quick Sale and its shortcut once the branch is live", async () => {
-    rollout = LIVE;
-    await renderShell();
-    expect(posNavLink()).not.toBeInTheDocument();
-    expect(quickSale()).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Customers" })).toBeInTheDocument();
-
-    fireEvent.keyDown(document, {
-      code: "KeyP",
-      ctrlKey: true,
-      shiftKey: true,
-    });
+    expect(posLinks()).toEqual([]);
+    expect(screen.queryByText("POS / Checkout")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Start a new sale/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { code: "KeyP", ctrlKey: true, shiftKey: true });
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("brings POS back with a banner while a fallback runs", async () => {
+  it("shows a banner while a fallback runs, and still no web till", async () => {
     rollout = {
       state: "fallback",
       liveSince: "2026-10-01T00:00:00Z",
       fallback: { startedAt: inHours(-1), endsAt: inHours(3) },
     };
     await renderShell();
-    expect(posNavLink()).toBeInTheDocument();
-    expect(quickSale()).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      /Web POS fallback is on for this branch until .+\. Sales are recorded as fallback sales\./,
-    );
+    expect(screen.getByRole("status")).toHaveTextContent(/Web fallback is on for this branch until/);
+    expect(posLinks()).toEqual([]);
     expect(screen.getByText("Page body")).toBeInTheDocument();
-  });
-
-  it("follows the switch when it flips without a reload", async () => {
-    await renderShell();
-    expect(posNavLink()).toBeInTheDocument();
-
-    rollout = LIVE;
-    await act(async () => notifyPosRolloutChanged());
-    await waitFor(() => expect(posNavLink()).not.toBeInTheDocument());
-    expect(quickSale()).not.toBeInTheDocument();
-
-    rollout = NOT_LIVE;
-    await act(async () => notifyPosRolloutChanged());
-    await waitFor(() => expect(posNavLink()).toBeInTheDocument());
   });
 
   it("does not expose branch pages when rollout state cannot be checked", async () => {
@@ -203,33 +167,19 @@ describe("AppShell and the branch's desktop POS state", () => {
       return { groups: [] } as never;
     });
     await renderShell();
-    expect(posNavLink()).not.toBeInTheDocument();
-    expect(quickSale()).not.toBeInTheDocument();
     expect(screen.queryByText("Page body")).not.toBeInTheDocument();
   });
 });
 
 describe("AppShell nav gates on permission keys, not built-in role names", () => {
-  it("opens POS, Customers and Prescriptions to a custom role holding the keys", async () => {
+  it("opens Customers and Prescriptions to a custom role holding the keys", async () => {
     mockRoles = [{ branchId: "b-1", role: "custom" }];
     await renderShell();
-    expect(posNavLink()).toHaveAttribute("href", "/pos");
     expect(screen.getByRole("link", { name: "Customers" })).toHaveAttribute("href", "/customers");
     expect(screen.getByRole("link", { name: "Prescriptions" })).toHaveAttribute(
       "href",
       "/prescriptions",
     );
-  });
-
-  it("restricts POS for a till role whose grant was removed", async () => {
-    mockKeys = ["customers.view", "prescriptions.view"];
-    await renderShell();
-    expect(posNavLink()).not.toBeInTheDocument();
-    expect(screen.getByText("POS / Checkout").closest("[aria-disabled]")).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    expect(quickSale()).not.toBeInTheDocument();
   });
 });
 
@@ -244,13 +194,6 @@ describe("W3 back-office web scope", () => {
     expect(screen.queryByText("Page body")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Use PharmaCeylon POS" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Sales", exact: true })).not.toBeInTheDocument();
-    expect(quickSale()).not.toBeInTheDocument();
-    fireEvent.keyDown(document, {
-      code: "KeyP",
-      ctrlKey: true,
-      shiftKey: true,
-    });
-    expect(push).not.toHaveBeenCalled();
   });
 
   it("blocks content on a permission fetch failure, including before branch go-live", async () => {
@@ -277,8 +220,6 @@ describe("W3 back-office web scope", () => {
 
     await waitFor(() => expect(screen.queryByText("Page body")).not.toBeInTheDocument());
     expect(screen.getByRole("alert")).toHaveTextContent("Web access could not be checked");
-    expect(posNavLink()).not.toBeInTheDocument();
-    expect(quickSale()).not.toBeInTheDocument();
 
     // The next read that lands establishes the scope again.
     request.mockImplementation(
@@ -315,20 +256,6 @@ describe("W3 back-office web scope", () => {
     mockPathname = "/settings/my-profile";
     await renderShell();
     expect(screen.getByText("Page body")).toBeInTheDocument();
-  });
-
-  it("keeps web POS available in an owner fallback without granting the rest of the back office", async () => {
-    rollout = {
-      state: "fallback",
-      liveSince: LIVE.liveSince,
-      fallback: { startedAt: new Date().toISOString(), endsAt: inHours(2) },
-    };
-    mockBackOfficeAccess = false;
-    mockPathname = "/pos";
-    await renderShell();
-    expect(screen.getByText("Page body")).toBeInTheDocument();
-    expect(posNavLink()).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Customers" })).not.toBeInTheDocument();
   });
 });
 
@@ -530,11 +457,10 @@ describe("#205 web shell: one title, one scope control, quiet sidebar", () => {
     expect(within(nav).getByRole("link", { name: "Inventory" })).toBeInTheDocument();
   });
 
-  it("drops a group's heading once its other items are hidden", async () => {
-    rollout = LIVE;
+  it("drops a group's heading when only one item is left", async () => {
     await renderShell();
     const nav = screen.getByRole("navigation", { name: "Main" });
-    // Main is Dashboard + POS; with POS hidden at a live branch, Dashboard stands alone.
+    // Main is Dashboard (and Get started for an owner); for a cashier, Dashboard stands alone.
     expect(within(nav).queryByText("Main")).not.toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
   });

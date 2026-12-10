@@ -15,20 +15,13 @@ beforeEach(() => {
   roles = ["manager"];
 });
 
-it("offers owners the web POS fallback; nobody else", async () => {
+it("no longer offers a web fallback till, owners included", async () => {
   jest.mocked(apiJson).mockResolvedValue({ release: null } as never);
   roles = ["owner"];
-  const { unmount } = render(<PosMovedNotice />);
-  expect(
-    await screen.findByRole("link", { name: "Turn on the web POS fallback" }),
-  ).toHaveAttribute("href", "/settings/desktop-pos");
-  unmount();
-  roles = ["manager"];
   render(<PosMovedNotice />);
   await screen.findByRole("link", { name: "Set up a counter" });
   expect(screen.queryByRole("link", { name: /fallback/ })).not.toBeInTheDocument();
 });
-
 it("says checkout has moved and offers the installer once it is published", async () => {
   jest.mocked(apiJson).mockResolvedValue({
     release: {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { IconCheck } from "@/components/icons";
-import { isPosHref, usePosHidden } from "../lib/pos-links";
+import { isPosHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 
 export type TickerTone = "danger" | "warning" | "info";
@@ -29,9 +29,8 @@ export function AttentionTicker({
   unavailable,
   allClearText = "Nothing needs attention right now",
 }: Props) {
-  const posHidden = usePosHidden();
   const items = requested.filter(
-    (item) => !(posHidden && isPosHref(item.href)),
+    (item) => !isPosHref(item.href),
   );
   if (unavailable) {
     return (

@@ -5,7 +5,7 @@ import { IconHome } from "@/components/icons";
 import { DashboardPanel } from "../components/dashboard-panel";
 import { useDailyWork } from "../hooks/use-daily-work";
 import type { DashboardData } from "../hooks/use-dashboard-data";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
@@ -22,7 +22,6 @@ export function asOfLabel(asOf: string, timezone: string): string {
  */
 export function CounterWaitingWidget({ data }: { data: DashboardData }) {
   const work = useDailyWork(data.branchId, data.lastUpdatedAt, "counter");
-  const posHidden = usePosHidden();
   const result = work.data;
   const waiting = result?.counts.counter ?? 0;
 
@@ -56,7 +55,7 @@ export function CounterWaitingWidget({ data }: { data: DashboardData }) {
           </p>
           <ul className={css.pipelineList}>
             {result.items.map((item) => {
-              const href = dashboardHref(item.href, posHidden);
+              const href = dashboardHref(item.href);
               const body = (
                 <span className={css.pipelineRowBody}>
                   <strong>{item.title}</strong>

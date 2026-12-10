@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 
 type Props = {
@@ -32,7 +32,7 @@ export function DashboardPanel({
   children,
   compact,
 }: Props) {
-  const footerHref = dashboardHref(requestedFooterHref, usePosHidden());
+  const footerHref = dashboardHref(requestedFooterHref);
   const showFooter = Boolean((footerHref && footerLabel) || footerMeta);
 
   return (

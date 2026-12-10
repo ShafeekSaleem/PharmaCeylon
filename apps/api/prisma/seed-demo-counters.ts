@@ -11,12 +11,12 @@
  * - one shift per counter per trading day since go-live, opened and closed with a counted drawer
  *   (two shifts end short/over with a note; today's shifts are still open);
  * - the sales the base seed already put on those days are attributed to the seller's counter and
- *   shift, as they would have been rung up there (the web POS is closed at a live branch);
+ *   shift, as they would have been rung up there (the web has no till);
  * - yesterday, Counter 1 loses its connection for 45 minutes: its sales are replayed through the
  *   same commit code the offline journal uses, and the last one sells more of a batch than
  *   central stock holds, so it waits in an open discrepancy case that blocks the batch.
  *
- * BRANCH2 stays on the web POS, so the demo shows a mixed rollout.
+ * BRANCH2 stays not live, so the demo shows a mixed rollout.
  *
  * Idempotent: counters are keyed by label, shifts by counter and trading day, and the outage by
  * its receipt numbers. Run it after `prisma:seed` and `seed:recent` (it only attributes sales that

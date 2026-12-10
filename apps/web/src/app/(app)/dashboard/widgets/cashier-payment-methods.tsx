@@ -27,8 +27,8 @@ export function CashierPaymentMethodsWidget({ data }: { data: DashboardData }) {
           <span className={css.placeholderBadge}>Sample</span>
         ) : undefined
       }
-      footerHref="/pos"
-      footerLabel="Open POS →"
+      footerHref="/sales"
+      footerLabel="Sales →"
       footerMeta={
         topPaymentMethod ? (
           <span className={css.footfallFooterMeta}>

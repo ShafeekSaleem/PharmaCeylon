@@ -1,32 +1,14 @@
-"use client";
-
-import { createContext, useContext } from "react";
-import { webPosHidden, type PosRollout } from "@/lib/branch-rollout";
-
 /**
- * W9 #71: no dashboard widget opens `/pos` at a live branch. The page provides the answer once
- * and the shared dashboard pieces (panel footers, quick actions, hero links, ticker, insights,
- * work queue) drop `/pos` links through it, so a widget can't reintroduce one by accident.
+ * W9 #71, P7 #53: the web till is gone, so no dashboard widget may open `/pos`. The shared
+ * dashboard pieces (panel footers, quick actions, hero links, ticker, insights, work queue)
+ * drop `/pos` links through these helpers, so a widget or a server-sent link can't bring one
+ * back by accident.
  */
-export const PosHiddenContext = createContext(false);
-
-export function usePosHidden(): boolean {
-  return useContext(PosHiddenContext);
-}
-
-/** Unknown counts as hidden: the dashboard never offers the web POS before the branch is known. */
-export function dashboardPosHidden(rollout: PosRollout | null): boolean {
-  return rollout === null || webPosHidden(rollout);
-}
-
 export function isPosHref(href: string | null | undefined): boolean {
   return !!href && (href === "/pos" || href.startsWith("/pos?") || href.startsWith("/pos/"));
 }
 
-/** The link, or `undefined` when it would open the hidden web POS. */
-export function dashboardHref(
-  href: string | undefined,
-  posHidden: boolean,
-): string | undefined {
-  return posHidden && isPosHref(href) ? undefined : href;
+/** The link, or `undefined` when it would open the removed web till. */
+export function dashboardHref(href: string | undefined): string | undefined {
+  return isPosHref(href) ? undefined : href;
 }

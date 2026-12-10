@@ -28,7 +28,6 @@ import { PharmacistStockWatchWidget } from "./pharmacist-stock-watch";
 import { PharmacistAiInsightsWidget } from "./pharmacist-ai-insights";
 import { CashierShiftPerformanceWidget } from "./cashier-shift-performance";
 import { CashierPaymentMethodsWidget } from "./cashier-payment-methods";
-import { CashierHeldBillsWidget } from "./cashier-held-bills";
 import { CashierFastMovingItemsWidget } from "./cashier-fast-moving-items";
 import { CashierRecentTransactionsWidget } from "./cashier-recent-transactions";
 import { CashierAiInsightsWidget } from "./cashier-ai-insights";
@@ -383,17 +382,6 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     ),
   },
   {
-    key: "cashier.held-bills",
-    title: "Held Bills",
-    roles: ["cashier"],
-    category: "Sales",
-    width: "narrow",
-    rows: 21,
-    // Held bills belong to the web POS; at a live branch they're at the counter.
-    webPosOnly: true,
-    component: CashierHeldBillsWidget,
-  },
-  {
     key: "cashier.fast-moving-items",
     title: "Fast Moving Counter Items",
     roles: ["cashier"],
@@ -498,10 +486,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
 ];
 
-export function catalogForRole(
-  role: DashboardRole,
-  posHidden = false,
-): WidgetDef[] {
+export function catalogForRole(role: DashboardRole): WidgetDef[] {
   const unsupported = new Set([
     "pharmacist.prescription-queue",
     "pharmacist.drug-interaction",
@@ -512,7 +497,6 @@ export function catalogForRole(
     (w) =>
       w.roles.includes(role) &&
       !unsupported.has(w.key) &&
-      !isFixedWidget(role, w.key) &&
-      !(posHidden && w.webPosOnly),
+      !isFixedWidget(role, w.key),
   );
 }

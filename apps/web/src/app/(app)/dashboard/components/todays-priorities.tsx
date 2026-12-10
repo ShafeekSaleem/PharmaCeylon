@@ -35,7 +35,7 @@ import {
 } from "../lib/priority-filters";
 import { usePermissions } from "@/lib/permissions";
 import { visibleDailyWorkResponse } from "../lib/daily-work-visibility";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 import { paginate } from "../lib/paginate";
 import {
   groupWorkItems,
@@ -67,7 +67,6 @@ export function TodaysPriorities({
   const [clientPage, setClientPage] = useState(1);
   const chipsRef = useRef<HTMLDivElement>(null);
   const [chipsOverflow, setChipsOverflow] = useState(false);
-  const posHidden = usePosHidden();
   const { permissionKeys, hasLoadedOnce } = usePermissions();
   const mayManage = permissionKeys.includes("tenant.management");
 
@@ -366,7 +365,7 @@ export function TodaysPriorities({
         : workData
           ? workLateness(item, workData.timezone, workData.asOf)
           : undefined,
-      href: dashboardHref(item.href, posHidden),
+      href: dashboardHref(item.href),
       action: item.action,
     });
   }

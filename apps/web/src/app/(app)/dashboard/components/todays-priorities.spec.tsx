@@ -27,7 +27,6 @@ jest.mock("../hooks/use-priority-stock", () => ({
 }));
 
 jest.mock("../lib/pos-links", () => ({
-  usePosHidden: () => false,
   dashboardHref: (href: string) => href,
 }));
 
