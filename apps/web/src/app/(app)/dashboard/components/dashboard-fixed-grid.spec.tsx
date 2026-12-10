@@ -91,7 +91,8 @@ describe("DashboardFixedGrid overview slot", () => {
     expect(
       screen.getByText("3 new · 5 returning · 12 walk-in"),
     ).toBeInTheDocument();
-    expect(screen.getByText("+25% vs yesterday")).toBeInTheDocument();
+    expect(screen.getByText("+25%")).toBeInTheDocument();
+    expect(screen.getByText("vs yesterday")).toBeInTheDocument();
     expect(screen.getByText("Stock", { exact: true })).toBeInTheDocument();
     expect(screen.getByText("Suppliers")).toBeInTheDocument();
     expect(screen.queryByText("Needs attention today")).not.toBeInTheDocument();

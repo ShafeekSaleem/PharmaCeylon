@@ -34,6 +34,7 @@ export function DailyWorkQueue({
   branchId,
   refreshKey,
   overview = false,
+  initialFilter,
   onOverviewChange,
   embedded = false,
 }: {
@@ -41,6 +42,7 @@ export function DailyWorkQueue({
   branchId: string | null;
   refreshKey: string | null;
   overview?: boolean;
+  initialFilter?: "overdue";
   onOverviewChange?: (next: boolean) => void;
   /** Renders inside the v6 grid queue slot (My branches overview). */
   embedded?: boolean;
@@ -51,6 +53,7 @@ export function DailyWorkQueue({
       branchId={branchId}
       refreshKey={refreshKey}
       overview={overview}
+      initialFilter={initialFilter}
       onOverviewChange={onOverviewChange}
       embedded={embedded}
     />

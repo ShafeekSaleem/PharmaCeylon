@@ -1,8 +1,9 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Put, Query } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Body, Controller, Delete, Get, Param, Put, Query } from "@nestjs/common";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { DailyWorkAssignmentService } from "./daily-work-assignment.service";
+import { assertDailyWorkBranchesScopeEligible, branchIncludedInOverview } from "./daily-work-branches-scope";
 import { DailyWorkService } from "./daily-work.service";
 import { overviewFiltersActive } from "./daily-work-filter";
 import {
@@ -138,6 +139,19 @@ export class DashboardController {
       { filter: "counter", category: "inventory", kind: "batch.expiry_review", page: 1, pageSize: 50 },
       { kinds: ["batch.expiry_review"], pageSize: 50 },
     );
+  }
+
+  @Get("performance-today")
+  @RequirePermission("sales.view")
+  getPerformanceToday(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+  ) {
+    assertDailyWorkBranchesScopeEligible(user);
+    if (!branchIncludedInOverview(user, branchId)) {
+      throw new ForbiddenException("Branch performance is limited to assigned owners and managers");
+    }
+    return this.metrics.performanceToday(user, branchId);
   }
 
   @Get("sales-metrics")

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   IconPackage,
   IconReceipt,
@@ -12,6 +12,8 @@ import {
 import { usePermissions } from "@/lib/permissions";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 import { formatMoney } from "@/app/(app)/inventory/utils";
+import { DayChange, Figure } from "./dashboard-figure";
+import { PaginationControls } from "./pagination-controls";
 import { DashboardWidgetLink } from "./dashboard-panel";
 import type { DashboardRole } from "../lib/dashboard-role";
 import type { DashboardData } from "../hooks/use-dashboard-data";
@@ -40,59 +42,6 @@ type Props = {
   catalog?: WidgetDef[];
   layout?: UseDashboardLayoutResult;
 };
-
-function Figure({
-  title,
-  value,
-  detail,
-  icon,
-  href,
-}: {
-  title: string;
-  value: ReactNode;
-  detail: ReactNode;
-  icon: ReactNode;
-  href?: string;
-}) {
-  const content = (
-    <>
-      <div className={css.figureHeader}>
-        {title}
-        <span aria-hidden className={css.icon}>
-          {icon}
-        </span>
-      </div>
-      <strong className={css.figureValue}>{value}</strong>
-      <div className={css.detail}>{detail}</div>
-    </>
-  );
-  return href ? (
-    <Link href={href} className={css.figure}>
-      {content}
-    </Link>
-  ) : (
-    <div className={css.figure}>{content}</div>
-  );
-}
-
-function DayChange({ today, yesterday }: { today: number; yesterday: number }) {
-  if (!Number.isFinite(today) || !Number.isFinite(yesterday)) return null;
-  if (yesterday === 0 && today !== 0) {
-    return <span className={css.dayChange}>No activity yesterday</span>;
-  }
-  const change =
-    yesterday === 0 ? 0 : (today - yesterday) / Math.abs(yesterday);
-  const tone = change > 0 ? css.positive : change < 0 ? css.negative : "";
-  const percent = new Intl.NumberFormat(DISPLAY_LOCALE, {
-    style: "percent",
-    signDisplay: "exceptZero",
-    maximumFractionDigits: 1,
-  }).format(change);
-
-  return (
-    <span className={`${css.dayChange} ${tone}`}>{percent} vs yesterday</span>
-  );
-}
 
 const TABS = [
   ["due", "Due now"],
@@ -243,10 +192,19 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
                   : "Supplier figures unavailable"}
               </div>
             ) : (
-              <div>
-                {payables
-                  ? `${overdueOrders} overdue POs at this branch`
-                  : "Overdue POs at this branch"}
+              <div className={payables ? css.dayChangeRow : undefined}>
+                {payables ? (
+                  <>
+                    <span
+                      className={`${css.dayChange} ${overdueOrders > 0 ? css.negative : ""}`}
+                    >
+                      {overdueOrders} overdue POs
+                    </span>{" "}
+                    at this branch
+                  </>
+                ) : (
+                  "Overdue POs at this branch"
+                )}
               </div>
             )}
           </>
@@ -342,13 +300,22 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
             : "No work matches this view."}
         </p>
       )}
-      <footer className={css.footer}>
-        <span>
-          {workReady
-            ? `Showing ${response.items.length} of ${response.total} ${tab === "due" ? "due " : ""}items`
-            : ""}
-        </span>
-      </footer>
+      {workReady && response.total <= response.pageSize ? (
+        <footer className={css.footer}>
+          Showing {response.items.length} of {response.total}{" "}
+          {tab === "due" ? "due items" : "tasks"}
+        </footer>
+      ) : workReady ? (
+        <div className={css.inlinePager}>
+          <PaginationControls
+            page={response.page - 1}
+            pageCount={Math.ceil(response.total / response.pageSize)}
+            onPrev={() => work.setPage(response.page - 1)}
+            onNext={() => work.setPage(response.page + 1)}
+            rangeLabel={`${(response.page - 1) * response.pageSize + 1}–${Math.min(response.page * response.pageSize, response.total)} of ${response.total} ${tab === "due" ? "due items" : "tasks"}`}
+          />
+        </div>
+      ) : null}
     </section>
   );
   const salesTrend = (
@@ -442,20 +409,24 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
 
 export function DashboardFixedGrid(props: Props) {
   const { overview, setOverviewMode } = useDailyWorkOverview();
-  const branchWork = useSearchParams().get("work") === "branch";
+  const params = useSearchParams();
+  const branchWork = params.get("work") === "branch";
+  const overdue = params.get("filter") === "overdue";
   if (overview || branchWork) {
     return (
       <>
         <div className={css.footer}>
-          <Link href="/dashboard" className={css.back}>
-            ← Branch overview
+          <Link
+            href={overview ? "/dashboard?scope=branches" : "/dashboard"}
+            className={css.back}
+          >
+            {overview ? "← All branches overview" : "← Branch overview"}
           </Link>
-          {branchWork ? (
-            <Link href="/dashboard?work=branches">All branches →</Link>
-          ) : null}
         </div>
         {overview ? (
           <DailyWorkQueue
+            key={overdue ? "overdue" : "standard"}
+            initialFilter={overdue ? "overdue" : undefined}
             role={props.role}
             branchId={props.data.branchId}
             refreshKey={props.refreshKey}

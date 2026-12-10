@@ -130,6 +130,7 @@ export function DailyWorkWorkspace({
   branchId,
   refreshKey,
   overview = false,
+  initialFilter,
   onOverviewChange,
   embedded = false,
 }: {
@@ -137,12 +138,13 @@ export function DailyWorkWorkspace({
   branchId: string | null;
   refreshKey: string | null;
   overview?: boolean;
+  initialFilter?: "overdue";
   onOverviewChange?: (next: boolean) => void;
   embedded?: boolean;
 }) {
   const session = useMemo(() => readDailyWorkSession(), []);
   const [clientFilters, setClientFilters] = useState<DailyWorkClientFilters>(
-    session.clientFilters,
+    initialFilter ? EMPTY_CLIENT_FILTERS : session.clientFilters,
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [clientPage, setClientPage] = useState(1);
@@ -160,7 +162,7 @@ export function DailyWorkWorkspace({
   const work = useDailyWork(
     branchId,
     refreshKey,
-    session.filter,
+    initialFilter ?? session.filter,
     WORK_PAGE_SIZE,
     overview
       ? {

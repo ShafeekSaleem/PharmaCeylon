@@ -465,7 +465,7 @@ describe("#205 web shell: one title, one scope control, quiet sidebar", () => {
     expect(within(nav).getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
   });
 
-  it("adds My branches for eligible multi-branch owners only", async () => {
+  it("shows one dashboard scope selector for eligible multi-branch owners", async () => {
     const { fetchTenantBranches } = await import("@/lib/auth-client");
     jest.mocked(fetchTenantBranches).mockResolvedValue([
       {
@@ -491,8 +491,9 @@ describe("#205 web shell: one title, one scope control, quiet sidebar", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Branch: Colombo. Switch branch" }),
     );
-    expect(screen.getByRole("button", { name: "My branches" })).toBeInTheDocument();
-    expect(screen.getByText("Overview · read only")).toBeInTheDocument();
+    const scope = screen.getByRole("group", { name: "Dashboard branch scope" });
+    expect(within(scope).getByRole("link", { name: "All branches" })).toHaveAttribute("href", "/dashboard?scope=branches");
+    expect(within(scope).getByRole("link", { name: "Current branch" })).toHaveAttribute("aria-current", "page");
   });
 
   it("leaves the branch menu unchanged for non-eligible roles", async () => {
@@ -500,8 +501,7 @@ describe("#205 web shell: one title, one scope control, quiet sidebar", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Branch: Colombo. Switch branch" }),
     );
-    expect(screen.queryByRole("button", { name: "My branches" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Overview · read only")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Dashboard branch scope" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Colombo" })).toBeInTheDocument();
   });
 
