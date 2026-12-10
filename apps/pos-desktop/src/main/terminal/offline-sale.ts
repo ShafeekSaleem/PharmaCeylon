@@ -195,6 +195,12 @@ function lineTax(netMinor: number, basisPoints: number): number {
   return Number((BigInt(netMinor) * BigInt(basisPoints) + 5000n) / 10000n);
 }
 
+const tooLarge = () =>
+  new ActionFailure(
+    "AMOUNT_TOO_LARGE",
+    "This sale is too large to total exactly. Split it into smaller sales.",
+  );
+
 export class OfflineSaleService {
   constructor(private readonly deps: OfflineSaleDeps) {}
 
@@ -301,7 +307,11 @@ export class OfflineSaleService {
         continue;
       }
       const net = quantity * known.unitPriceMinor;
+      // Money is whole minor units in a JavaScript number: past MAX_SAFE_INTEGER it stops being
+      // exact. The shared policy refuses such a sale at commit; say so here, before anything is paid.
+      if (!Number.isSafeInteger(net)) throw tooLarge();
       const tax = lineTax(net, known.taxBasisPoints);
+      if (!Number.isSafeInteger(net + tax)) throw tooLarge();
       quote.lines.push({
         snapshotLineId,
         productId: known.productId,
@@ -316,6 +326,7 @@ export class OfflineSaleService {
       quote.taxMinor += tax;
     }
     quote.totalMinor = quote.subtotalMinor + quote.taxMinor;
+    if (!Number.isSafeInteger(quote.totalMinor)) throw tooLarge();
     quote.digest = createHash("sha256")
       .update(
         JSON.stringify([

@@ -215,6 +215,24 @@ try {
     select: { id: true, code: true },
   });
   const branchId = (code) => branches.find((b) => b.code === code).id;
+  /**
+   * Why Counter 3 should read as quiet, from the database: an open shift, a staff session still open
+   * on its computer, and a check-in older than ten minutes (seed:counters sets 52 hours). Named in
+   * the failure, so a run where the seed left one of them out says which.
+   */
+  const counter3Quiet = async () => {
+    const [row] = await prisma.$queryRaw`
+      SELECT
+        (SELECT count(*)::int FROM till_shift ts WHERE ts.register_id = c.id AND ts.closed_at IS NULL) AS "openShifts",
+        (SELECT count(*)::int FROM terminal_staff_session s WHERE s.register_id = c.id AND s.closed_at IS NULL) AS "openSessions",
+        (SELECT max(ci.last_seen_at) FROM terminal_check_in ci
+           JOIN terminal_enrollment e ON e.id = ci.enrollment_id
+           JOIN operational_terminal t ON t.id = e.terminal_id
+          WHERE t.register_id = c.id AND e.revoked_at IS NULL) AS "lastSeenAt"
+      FROM terminal_counter c
+      WHERE c.tenant_id = ${tenant.id}::uuid AND c.label = 'Counter 3'`;
+    return `Counter 3 in the database: ${JSON.stringify(row)} at ${new Date().toISOString()}`;
+  };
   const MAIN = branchId("MAIN"); // live on PharmaCeylon POS (seed:counters)
   const KANDY = branchId("BRANCH2");
   // A second live branch, so a fallback at Main can be shown to stay at Main.
@@ -501,7 +519,10 @@ try {
         .getByRole("listitem")
         .filter({ hasText: "Counter 3" })
         .getByText("Check-in delayed", { exact: true })
-        .waitFor();
+        .waitFor()
+        .catch(async (e) => {
+          throw new Error(`${e.message}\n${await counter3Quiet()}`);
+        });
       await page
         .getByText(/offline sales? waits? on a stock case/)
         .first()
@@ -574,13 +595,15 @@ try {
             .nth(1)
             .textContent(),
         );
+      // Money out may be printed with a minus sign ("−254.00"); the label says which way it goes.
+      const size = async (label) => Math.abs(await amount(label));
       const sum =
-        (await amount("Opening float")) +
-        (await amount("Cash taken")) -
-        (await amount("Change given")) -
-        (await amount("Cash refunds")) -
-        (await amount("Paid out")) +
-        (await amount("Paid in"));
+        (await size("Opening float")) +
+        (await size("Cash taken")) -
+        (await size("Change given")) -
+        (await size("Cash refunds")) -
+        (await size("Paid out")) +
+        (await size("Paid in"));
       assert.equal(sum, await amount("Expected"), "the drawer adds up");
       assert.equal(await amount("Expected"), closed.expectedCashMinor);
       assert.equal(
@@ -829,6 +852,206 @@ try {
     },
   );
 
+  // W5 #67, the rest of "every operations page only plans, approves and shows status": a
+  // delivery, a supplier return, a stocktake and opening stock from a product list, each at Main
+  // (live) and Negombo (not live). At Main the web prepares and approves, and the physical step
+  // waits at the counter; at Negombo the web still receives, dispatches, counts and posts stock.
+  await journey(
+    "W5: deliveries, supplier returns, stocktakes and opening stock hand the physical step to the counter",
+    async () => {
+      const { page, context, errors } = await signedIn(OWNER, MAIN, {
+        width: 1366,
+        height: 900,
+      });
+      const NEGOMBO = branchId("NEGOMBO");
+      const csrf = async () =>
+        (await context.cookies()).find((c) => c.name === "pc_csrf")?.value;
+      const post = async (path, branch, body) =>
+        page.evaluate(
+          async ({ path, branch, body, token }) => {
+            const r = await fetch(`/api/v1${path}`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-branch-id": branch,
+                "X-CSRF-Token": token,
+              },
+              body: JSON.stringify(body ?? {}),
+            });
+            return { status: r.status, body: await r.json().catch(() => null) };
+          },
+          { path, branch, body, token: await csrf() },
+        );
+      const ok = (res, what) => {
+        assert.ok(
+          res.status < 300,
+          `${what}: ${res.status} ${JSON.stringify(res.body)}`,
+        );
+        return res.body;
+      };
+      const useBranch = (id) =>
+        page.evaluate(
+          (b) => localStorage.setItem("pharmaceylon_branch_id", b),
+          id,
+        );
+      const handoff = (scope, text) =>
+        scope.getByRole("status").filter({ hasText: text }).first().waitFor();
+
+      for (const [code, branch, live] of [
+        ["MAIN", MAIN, true],
+        ["NEGOMBO", NEGOMBO, false],
+      ]) {
+        await useBranch(branch);
+        const [stocked] = await prisma.$queryRaw`
+        SELECT b.id, b.product_id AS "productId" FROM batch b JOIN batch_stock bs ON bs.batch_id = b.id
+        WHERE b.tenant_id = ${tenant.id}::uuid AND bs.branch_id = ${branch}::uuid
+          AND bs.on_hand_qty - bs.quarantined_qty - bs.reserved_qty > 2 AND b.expiry_date > now() + interval '60 days'
+        ORDER BY bs.on_hand_qty DESC LIMIT 1`;
+        assert.ok(stocked, `a stocked batch at ${code}`);
+        const supplier = await prisma.supplier.findFirst({
+          where: { tenantId: tenant.id },
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        });
+
+        // A delivery: an order issued on the web; receiving it is the counter's at a live branch.
+        const order = ok(
+          await post("/purchasing/purchase-orders", branch, {
+            supplierId: supplier.id,
+            items: [
+              {
+                productId: stocked.productId,
+                orderedQty: 10,
+                unitCost: "10.00",
+              },
+            ],
+          }),
+          `order at ${code}`,
+        );
+        ok(
+          await post(`/purchasing/purchase-orders/${order.id}/issue`, branch),
+          `issue at ${code}`,
+        );
+        await open(page, `/purchasing?po=${order.id}`);
+        let dialog = page.getByRole("dialog").first();
+        await dialog
+          .getByRole("button", { name: "Prepare delivery" })
+          .waitFor();
+        const receive = dialog.getByRole("button", { name: "Receive goods" });
+        if (live) {
+          await handoff(dialog, "Receive goods");
+          assert.equal(
+            await receive.count(),
+            0,
+            "no Receive goods at a live branch",
+          );
+        } else await receive.waitFor();
+        await shot(page, `w5-delivery-${code.toLowerCase()}`);
+        await page.keyboard.press("Escape");
+
+        // A supplier return: raised and approved on the web; dispatch is the counter's.
+        const back = ok(
+          await post("/returns", branch, {
+            type: "supplier",
+            supplierId: supplier.id,
+            reason: "T1: damaged in delivery (drill)",
+            submit: true,
+            items: [
+              { productId: stocked.productId, batchId: stocked.id, qty: 1 },
+            ],
+          }),
+          `supplier return at ${code}`,
+        );
+        await open(page, `/purchasing/supplier-returns?return=${back.id}`);
+        dialog = page.getByRole("dialog").first();
+        await dialog.getByText("T1: damaged in delivery (drill)").waitFor();
+        // An owner's own return may be approved as it is submitted; otherwise approve it here.
+        const approve = dialog.getByRole("button", {
+          name: "Approve",
+          exact: true,
+        });
+        if (await approve.count()) await approve.click();
+        const dispatch = dialog.getByRole("button", {
+          name: "Dispatch & complete",
+        });
+        if (live) {
+          await handoff(dialog, "Send the goods back and complete the return");
+          assert.equal(
+            await dispatch.count(),
+            0,
+            "no Dispatch at a live branch",
+          );
+        } else await dispatch.waitFor();
+        await shot(page, `w5-supplier-return-${code.toLowerCase()}`);
+        await page.keyboard.press("Escape");
+
+        // A stocktake: planned on the web; opening the count is the counter's.
+        const count = ok(
+          await post("/stocktakes", branch, {
+            title: `T1 shelf count ${code}`,
+            seedLines: true,
+          }),
+          `stocktake at ${code}`,
+        );
+        await open(page, `/stocktakes/${count.id}`);
+        await page.getByText(`T1 shelf count ${code}`).first().waitFor();
+        const start = page.getByRole("button", { name: "Start counting" });
+        if (live) {
+          await handoff(page, "Open the count");
+          assert.equal(
+            await start.count(),
+            0,
+            "no Start counting at a live branch",
+          );
+        } else await start.waitFor();
+        await shot(page, `w5-stocktake-${code.toLowerCase()}`);
+
+        // Opening stock from a product list: posted by the web before go-live, staged for the
+        // counter to post at a live branch, with available stock unchanged until then.
+        const name = `T1 Opening Stock ${code} ${randomUUID().slice(0, 6)}`;
+        await open(page, "/products/import");
+        await page.locator("input[type=file]").setInputFiles({
+          name: `t1-opening-${code.toLowerCase()}.csv`,
+          mimeType: "text/csv",
+          buffer: Buffer.from(
+            "Name,Unit,Qty,Cost price,Selling price,Batch no.,Expiry date\n" +
+              `${name},Tablet,25,3.10,4.50,T1-OPEN-${code},2028-06-30\n`,
+          ),
+        });
+        await page
+          .getByRole("heading", { name: "Match your columns" })
+          .waitFor();
+        await page.getByRole("button", { name: "Preview import" }).click();
+        await page
+          .getByRole("heading", { name: "Review before importing" })
+          .waitFor();
+        await page.getByRole("button", { name: /^Import 1 product/ }).click();
+        await page
+          .getByRole("heading", { name: "Import complete" })
+          .waitFor({ timeout: 60_000 });
+        const [onHand] = await prisma.$queryRaw`
+        SELECT COALESCE(SUM(bs.on_hand_qty), 0)::int AS qty FROM product p
+        LEFT JOIN batch b ON b.product_id = p.id
+        LEFT JOIN batch_stock bs ON bs.batch_id = b.id AND bs.branch_id = ${branch}::uuid
+        WHERE p.tenant_id = ${tenant.id}::uuid AND p.name = ${name}`;
+        if (live) {
+          await page
+            .getByText(/25 units staged — post\s+opening stock at the counter/)
+            .waitFor();
+          assert.equal(
+            onHand.qty,
+            0,
+            "staged opening stock is not on hand yet",
+          );
+        } else
+          assert.equal(onHand.qty, 25, "opening stock posted before go-live");
+        await shot(page, `w5-opening-stock-${code.toLowerCase()}`);
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
+
   // W8 #70: "Onboarding and Daily work agree for a fresh tenant." A new owner registers, verifies
   // the emailed code (console delivery: read from the API's log), creates the workspace, and the
   // dashboard's Daily work lists exactly the setup steps Get started says are open.
@@ -986,7 +1209,7 @@ try {
           .getByRole("note")
           .filter({ hasText: /Not heard from for/ })
           .count()) > 0,
-        "the quiet warning",
+        `the quiet warning. ${await counter3Quiet()}`,
       );
       // Who can work offline, on the offline counter's card.
       const offline = page.getByRole("region", { name: "Offline counter" });
