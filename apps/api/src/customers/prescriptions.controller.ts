@@ -45,10 +45,14 @@ export class PrescriptionsController {
     @Query("validity") validity?: string,
     @Query("page") page?: string,
     @Query("pageSize") pageSize?: string,
+    @Query("checked") checked?: string,
+    @Query("prescriber") prescriber?: string,
   ) {
     return this.prescriptions.list(user.tenantId, branchId, {
       q,
       validity,
+      checked,
+      prescriber,
       page: page ? Number(page) : undefined,
       pageSize: pageSize ? Number(pageSize) : undefined,
     });

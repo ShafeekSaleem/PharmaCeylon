@@ -11,12 +11,30 @@ describe("PrescriptionsService.list", () => {
       prescription: {
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
+        groupBy: jest.fn().mockResolvedValue([]),
       },
     };
     service = new PrescriptionsService(prisma as never, { log: jest.fn() } as never);
   });
 
   const whereOf = () => prisma.prescription.findMany.mock.calls[0][0].where;
+
+  it("filters to prescriptions not checked by a pharmacist, and to one prescriber (#365)", async () => {
+    await service.list("t1", "b1", { checked: "no", prescriber: " Wijesinghe " });
+    expect(whereOf().checkedBy).toBeNull();
+    expect(whereOf().doctorName).toEqual({ equals: "Wijesinghe", mode: "insensitive" });
+  });
+
+  it("returns the branch's not-checked count and prescribers, tenant- and branch-scoped (#365)", async () => {
+    prisma.prescription.count.mockResolvedValueOnce(12).mockResolvedValueOnce(5);
+    prisma.prescription.groupBy.mockResolvedValue([{ doctorName: "Perera", _count: { _all: 4 } }]);
+    const res = await service.list("t1", "b1", { checked: "yes" });
+    expect(whereOf().checkedBy).toEqual({ not: null });
+    expect(prisma.prescription.count.mock.calls[1][0].where).toEqual({ tenantId: "t1", branchId: "b1", checkedBy: null });
+    expect(prisma.prescription.groupBy.mock.calls[0][0].where).toEqual({ tenantId: "t1", branchId: "b1" });
+    expect(res.notCheckedCount).toBe(5);
+    expect(res.prescribers).toEqual([{ name: "Perera", count: 4 }]);
+  });
 
   it("scopes to the tenant and the active branch", async () => {
     await service.list("t1", "b1", {});
@@ -212,6 +230,7 @@ describe("the dispensing register (W5 #67)", () => {
             dispenser: null, dispenserRegistration: null },
         ])]),
         count: jest.fn().mockResolvedValue(1),
+        groupBy: jest.fn().mockResolvedValue([]),
       },
     };
     const service = new PrescriptionsService(prisma as never, { log: jest.fn() } as never);
