@@ -100,6 +100,20 @@ describe("counterTelemetryAlerts", () => {
     ]);
   });
 
+  it("uses the owner's thresholds from Settings › Counter alerts (#365)", () => {
+    const counters = [{ enrollmentId: "a", label: "Front", signedIn: true, lastSeenAt: NOW - 20 * MIN }];
+    const thresholds = { quietAfterMs: 30 * MIN, permissionNoticeMs: 6 * 60 * MIN };
+    // 20 minutes quiet: past the 10-minute default, short of a 30-minute setting.
+    expect(counterTelemetryAlerts(facts({ counters }))).toHaveLength(1);
+    expect(counterTelemetryAlerts(facts({ counters, thresholds }))).toHaveLength(0);
+    // Ends in 4 hours: outside the 2-hour default, inside a 6-hour setting.
+    const later = offline({ grantExpiresAt: NOW + 4 * 60 * MIN });
+    expect(counterTelemetryAlerts(facts({ offlineCounter: later }))).toHaveLength(0);
+    expect(counterTelemetryAlerts(facts({ offlineCounter: later, thresholds }))[0]).toMatchObject({
+      type: "permission_expiring",
+    });
+  });
+
   it("warns before the offline permission ends, and after only while someone is signed in", () => {
     const soon = offline({ grantExpiresAt: NOW + PERMISSION_EXPIRING_NOTICE_MS - MIN });
     expect(counterTelemetryAlerts(facts({ offlineCounter: soon }))[0]).toMatchObject({

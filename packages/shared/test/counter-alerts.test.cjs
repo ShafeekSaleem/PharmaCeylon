@@ -84,3 +84,25 @@ test("a stored policy survives alert types being added or removed by a later rel
   );
   assert.equal(parseStoredCounterAlertPolicy({ schemaVersion: 2, rules: [] }).ok, false);
 });
+
+test("#365: thresholds default per type, stay in range, and only where a type has one", () => {
+  const { COUNTER_ALERT_THRESHOLDS, parseStoredCounterAlertPolicy } = require("../dist");
+  const base = defaultCounterAlertPolicy();
+  const offline = base.rules.find((r) => r.type === "counter_offline");
+  assert.equal(offline.thresholdMinutes, COUNTER_ALERT_THRESHOLDS.counter_offline.defaultMinutes);
+  assert.equal(base.rules.find((r) => r.type === "device_lost").thresholdMinutes, undefined);
+  const withRule = (type, over) => ({
+    ...base,
+    rules: base.rules.map((r) => (r.type === type ? { ...r, ...over } : r)),
+  });
+  const saved = validateCounterAlertPolicy(withRule("counter_offline", { thresholdMinutes: 30 }));
+  assert.equal(saved.value.rules.find((r) => r.type === "counter_offline").thresholdMinutes, 30);
+  for (const bad of [1, 241, 12.5, "15"]) {
+    assert.equal(validateCounterAlertPolicy(withRule("counter_offline", { thresholdMinutes: bad })).ok, false, String(bad));
+  }
+  assert.equal(validateCounterAlertPolicy(withRule("device_lost", { thresholdMinutes: 10 })).ok, false);
+  // A policy saved before thresholds existed reads with the defaults.
+  const old = { ...base, rules: base.rules.map(({ thresholdMinutes, ...r }) => r) };
+  const read = parseStoredCounterAlertPolicy(old);
+  assert.equal(read.value.rules.find((r) => r.type === "permission_expiring").thresholdMinutes, 120);
+});
