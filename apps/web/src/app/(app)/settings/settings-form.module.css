@@ -193,3 +193,15 @@
   text-transform: uppercase;
   color: var(--ui-text-muted);
 }
+
+/* #365: "Not heard from for [10] minutes" beside an alert's switch. */
+.thresholdField {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-right: 0.75rem;
+}
+
+.thresholdField .amount {
+  width: 80px;
+}

@@ -1844,6 +1844,10 @@ The tenant-wide version-1 document has one rule per counter alert type (`counter
 `permission_expiring`, `snapshot_stale`, `sync_failed`, `discrepancy_opened`, `incident_note`,
 `device_lost`, `fallback_changed`): `{ type, enabled, recipientRoleKeys }`. Recipients are role
 keys (built-in names or this tenant's custom role slugs); a switched-on alert needs at least one.
+`counter_offline` and `permission_expiring` also carry `thresholdMinutes` (#365): how long a
+signed-in counter may go without checking in (default 10, 2-240), and how long before an offline
+permission ends to warn (default 120, 15-720). The counter alert scan reads them; a rule saved
+before they existed reads with the default, and no other type may carry one.
 Null stored means every type on for owners and managers. Reads fill types added since a policy
 was saved with their defaults and drop removed ones; saves are strict. A deleted custom role is
 dropped from recipients on read rather than blocking its deletion, and GET lists in

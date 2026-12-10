@@ -42,12 +42,50 @@ export const COUNTER_ALERT_LABELS: Readonly<Record<CounterAlertType, { label: st
 
 export const MAX_ALERT_RECIPIENT_ROLES = 20;
 
+/**
+ * #365: the alert types whose trigger point the owner sets, in minutes, and what the counter
+ * alert scan uses when nothing is stored. Other types fire on the event itself, or at a line fixed
+ * for safety (a stale stock snapshot can't start offline selling, whatever the setting).
+ */
+export const COUNTER_ALERT_THRESHOLDS = {
+  counter_offline: {
+    label: "Not heard from for",
+    unit: "minutes",
+    hint: "Only while someone is signed in there",
+    defaultMinutes: 10,
+    min: 2,
+    max: 240,
+  },
+  permission_expiring: {
+    label: "Warn this long before it ends",
+    unit: "minutes",
+    hint: "It renews while the counter is online",
+    defaultMinutes: 120,
+    min: 15,
+    max: 720,
+  },
+} as const satisfies Partial<
+  Record<CounterAlertType, { label: string; unit: string; hint: string; defaultMinutes: number; min: number; max: number }>
+>;
+export type ThresholdAlertType = keyof typeof COUNTER_ALERT_THRESHOLDS;
+
+export function hasAlertThreshold(type: CounterAlertType): type is ThresholdAlertType {
+  return type in COUNTER_ALERT_THRESHOLDS;
+}
+
 export type CounterAlertRule = {
   type: CounterAlertType;
   enabled: boolean;
   /** `Role.key`: a built-in role name or a custom role's slug, so custom roles work. */
   recipientRoleKeys: string[];
+  /** #365: only on types in `COUNTER_ALERT_THRESHOLDS`; always filled in once validated. */
+  thresholdMinutes?: number;
 };
+
+/** A rule's trigger point in minutes: the stored one, or the default for its type. */
+export function alertThresholdMinutes(rule: CounterAlertRule | undefined, type: ThresholdAlertType): number {
+  return rule?.thresholdMinutes ?? COUNTER_ALERT_THRESHOLDS[type].defaultMinutes;
+}
 export type CounterAlertPolicy = { schemaVersion: 1; rules: CounterAlertRule[] };
 export type CounterAlertPolicyView = {
   version: number;
@@ -64,6 +102,7 @@ export function defaultCounterAlertPolicy(): CounterAlertPolicy {
       type,
       enabled: true,
       recipientRoleKeys: ["manager", "owner"],
+      ...(hasAlertThreshold(type) ? { thresholdMinutes: COUNTER_ALERT_THRESHOLDS[type].defaultMinutes } : {}),
     })),
   };
 }
@@ -89,12 +128,27 @@ export function validateCounterAlertPolicy(
       !raw ||
       typeof raw !== "object" ||
       Array.isArray(raw) ||
-      Object.keys(raw).some((key) => !["type", "enabled", "recipientRoleKeys"].includes(key))
+      Object.keys(raw).some((key) => !["type", "enabled", "recipientRoleKeys", "thresholdMinutes"].includes(key))
     )
-      return fail("Each alert rule needs only its type, switch and recipient roles.");
-    const { type, enabled, recipientRoleKeys } = raw as Record<string, unknown>;
+      return fail("Each alert rule needs only its type, switch, recipient roles and threshold.");
+    const { type, enabled, recipientRoleKeys, thresholdMinutes } = raw as Record<string, unknown>;
     if (!(COUNTER_ALERT_TYPES as readonly unknown[]).includes(type))
       return fail("Unknown counter alert type.");
+    const threshold = hasAlertThreshold(type as CounterAlertType)
+      ? COUNTER_ALERT_THRESHOLDS[type as ThresholdAlertType]
+      : null;
+    if (thresholdMinutes !== undefined) {
+      if (!threshold) return fail(`"${COUNTER_ALERT_LABELS[type as CounterAlertType].label}" has no threshold to set.`);
+      if (
+        typeof thresholdMinutes !== "number" ||
+        !Number.isInteger(thresholdMinutes) ||
+        thresholdMinutes < threshold.min ||
+        thresholdMinutes > threshold.max
+      )
+        return fail(
+          `"${COUNTER_ALERT_LABELS[type as CounterAlertType].label}" needs a whole number of minutes from ${threshold.min} to ${threshold.max}.`,
+        );
+    }
     if (byType.has(type as CounterAlertType)) return fail("An alert type is listed twice.");
     if (typeof enabled !== "boolean") return fail("Each alert needs an explicit on/off switch.");
     if (
@@ -110,6 +164,7 @@ export function validateCounterAlertPolicy(
       type: type as CounterAlertType,
       enabled,
       recipientRoleKeys: [...(recipientRoleKeys as string[])].sort(),
+      ...(threshold ? { thresholdMinutes: (thresholdMinutes as number | undefined) ?? threshold.defaultMinutes } : {}),
     });
   }
   if (byType.size !== COUNTER_ALERT_TYPES.length) return fail("Every counter alert type needs a rule.");

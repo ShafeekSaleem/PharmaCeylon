@@ -9,6 +9,7 @@ import {
 } from "@prisma/client";
 import {
   SALES_RECOVERY_DAILY_WORK_KINDS,
+  alertThresholdMinutes,
   type CounterAlertType,
   type DailyWorkItem,
   type DailyWorkKind,
@@ -860,7 +861,7 @@ export class NotificationsService {
     );
     if (receives.size === 0) return [];
 
-    const [enrollments, journalRows, nomination, openIncidentNotes] =
+    const [enrollments, journalRows, nomination, openIncidentNotes, alertSettings] =
       await Promise.all([
         this.prisma.terminalEnrollment.findMany({
           where: {
@@ -894,6 +895,11 @@ export class NotificationsService {
               where: incidentNotesWhere(tenantId, branchId, "accepted"),
             })
           : Promise.resolve(0),
+        // #365: the trigger points the owner set in Settings › Counter alerts.
+        this.prisma.tenantSettings.findUnique({
+          where: { tenantId },
+          select: { counterAlertPolicy: true },
+        }),
       ]);
 
     const counters = enrollments.map((e) => ({
@@ -936,6 +942,16 @@ export class NotificationsService {
       journals: journalSyncViews(journalRows).filter((j) => j.current),
       offlineCounter,
       openIncidentNotes,
+      thresholds: {
+        quietAfterMs:
+          alertThresholdMinutes(counterAlertRule(alertSettings?.counterAlertPolicy, "counter_offline"), "counter_offline") *
+          60_000,
+        permissionNoticeMs:
+          alertThresholdMinutes(
+            counterAlertRule(alertSettings?.counterAlertPolicy, "permission_expiring"),
+            "permission_expiring",
+          ) * 60_000,
+      },
     })
       .filter((alert) => receives.has(alert.type))
       .map((alert) => telemetryNotification(alert, branchId));

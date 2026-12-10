@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import {
   COUNTER_ALERT_LABELS,
+  COUNTER_ALERT_THRESHOLDS,
+  hasAlertThreshold,
   validateCounterAlertPolicy,
   type CounterAlertPolicyView,
   type CounterAlertRule,
@@ -151,7 +153,9 @@ export default function CounterAlertsSettingsPage() {
                       label={label}
                       hint={
                         <>
-                          {hint} · {tellsLine(rule, roles).replace(/^Tells/, "tells")}
+                          {hint}
+                          {hasAlertThreshold(type) ? ` · ${COUNTER_ALERT_THRESHOLDS[type].hint}` : ""} ·{" "}
+                          {tellsLine(rule, roles).replace(/^Tells/, "tells")}
                           {rule.enabled ? (
                             <span className={css.chipRow} style={{ marginTop: "0.4rem" }} role="group" aria-label={`${label} recipients`}>
                               {shown(rule).map((role) => {
@@ -181,6 +185,18 @@ export default function CounterAlertsSettingsPage() {
                         </>
                       }
                     >
+                      {hasAlertThreshold(type) && rule.enabled ? (
+                        <ThresholdInput
+                          label={`${label}: ${COUNTER_ALERT_THRESHOLDS[type].label.toLowerCase()}`}
+                          prefix={COUNTER_ALERT_THRESHOLDS[type].label}
+                          unit={COUNTER_ALERT_THRESHOLDS[type].unit}
+                          min={COUNTER_ALERT_THRESHOLDS[type].min}
+                          max={COUNTER_ALERT_THRESHOLDS[type].max}
+                          value={rule.thresholdMinutes ?? COUNTER_ALERT_THRESHOLDS[type].defaultMinutes}
+                          disabled={disabled}
+                          onChange={(thresholdMinutes) => editRule({ ...rule, thresholdMinutes })}
+                        />
+                      ) : null}
                       <SettingsToggle
                         checked={rule.enabled}
                         onChange={(enabled) => editRule({ ...rule, enabled })}
@@ -214,5 +230,54 @@ export default function CounterAlertsSettingsPage() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * #365: the minutes an alert waits for. Typed freely and kept as text while it is being edited, so
+ * clearing the box to type a new number doesn't snap back; the save validates the range.
+ */
+function ThresholdInput({
+  label,
+  prefix,
+  unit,
+  min,
+  max,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  prefix: string;
+  unit: string;
+  min: number;
+  max: number;
+  value: number;
+  disabled: boolean;
+  onChange: (minutes: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  return (
+    <span className={sf.thresholdField}>
+      <span className={sf.unit}>{prefix}</span>
+      <input
+        className={`${sf.input} ${sf.amount}`}
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        step={1}
+        aria-label={label}
+        value={text}
+        disabled={disabled}
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && Number.isFinite(n)) onChange(n);
+        }}
+      />
+      <span className={sf.unit}>{unit}</span>
+    </span>
   );
 }

@@ -39,6 +39,8 @@ export type CounterTelemetryFacts = Readonly<{
   }> | null;
   /** Accepted incident notes no manager has reviewed yet. */
   openIncidentNotes: number;
+  /** #365: the owner's trigger points from Settings › Counter alerts; the defaults when absent. */
+  thresholds?: Readonly<{ quietAfterMs: number; permissionNoticeMs: number }>;
 }>;
 
 export type CounterTelemetryAlert = Readonly<{
@@ -70,12 +72,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 export function counterTelemetryAlerts(facts: CounterTelemetryFacts): CounterTelemetryAlert[] {
   const { now, branchName } = facts;
+  const quietAfterMs = facts.thresholds?.quietAfterMs ?? COUNTER_QUIET_AFTER_MS;
+  const permissionNoticeMs = facts.thresholds?.permissionNoticeMs ?? PERMISSION_EXPIRING_NOTICE_MS;
   const alerts: CounterTelemetryAlert[] = [];
 
   for (const counter of facts.counters) {
     if (!counter.signedIn || counter.lastSeenAt === null) continue;
     const silent = now - counter.lastSeenAt;
-    if (silent < COUNTER_QUIET_AFTER_MS) continue;
+    if (silent < quietAfterMs) continue;
     alerts.push({
       type: "counter_offline",
       key: `offline:${counter.enrollmentId}`,
@@ -139,7 +143,7 @@ export function counterTelemetryAlerts(facts: CounterTelemetryFacts): CounterTel
     // Renewal happens online, so a permission close to its end means the counter isn't renewing.
     // Once it has ended there is nothing to sell offline with: that only matters while someone is
     // signed in there.
-    if (ends !== null && (ends > now ? ends - now <= PERMISSION_EXPIRING_NOTICE_MS : offline.signedIn))
+    if (ends !== null && (ends > now ? ends - now <= permissionNoticeMs : offline.signedIn))
       alerts.push({
         type: "permission_expiring",
         key: `permission:${offline.enrollmentId}:${ends}`,

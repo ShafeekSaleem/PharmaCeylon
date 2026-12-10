@@ -56,6 +56,7 @@ it("saves the loaded version with a custom role added and an alert switched off"
     type: "counter_offline",
     enabled: true,
     recipientRoleKeys: ["manager", "owner", "shift-lead"],
+    thresholdMinutes: 10,
   });
   expect(body.policy.rules.find((r: { type: string }) => r.type === "incident_note").enabled).toBe(
     false,
@@ -103,4 +104,25 @@ it("groups the alerts and says who each one tells", async () => {
   expect(screen.getByRole("region", { name: "How alerts arrive" })).toHaveTextContent("Email digest");
   fireEvent.click(screen.getByRole("switch", { name: "Send incident note alerts" }));
   expect(screen.getByText("1 unsaved change: incident note")).toBeInTheDocument();
+});
+
+it("sets how long a counter may be quiet before the alert, and saves it (#365)", async () => {
+  render(<CounterAlertsSettingsPage />);
+  const box = await screen.findByRole("spinbutton", { name: /Counter offline: not heard from for/ });
+  expect(box).toHaveValue(10);
+  fireEvent.change(box, { target: { value: "15" } });
+  expect(screen.getByText("1 unsaved change: counter offline")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect((apiJson as jest.Mock).mock.calls.some((c) => c[1]?.method === "PUT")).toBe(true));
+  const put = (apiJson as jest.Mock).mock.calls.find((c) => c[1]?.method === "PUT");
+  expect(JSON.parse(put[1].body).policy.rules[0].thresholdMinutes).toBe(15);
+});
+
+it("refuses a threshold out of range before saving (#365)", async () => {
+  render(<CounterAlertsSettingsPage />);
+  const box = await screen.findByRole("spinbutton", { name: /Offline permission expiring: warn/ });
+  fireEvent.change(box, { target: { value: "5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText(/needs a whole number of minutes from 15 to 720/)).toBeInTheDocument();
+  expect((apiJson as jest.Mock).mock.calls.some((c) => c[1]?.method === "PUT")).toBe(false);
 });

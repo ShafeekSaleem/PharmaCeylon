@@ -23,6 +23,7 @@ export function tellsLine(rule: CounterAlertRule, roles: ApprovalRoleOption[]): 
 function sameRule(a: CounterAlertRule, b: CounterAlertRule): boolean {
   return (
     a.enabled === b.enabled &&
+    a.thresholdMinutes === b.thresholdMinutes &&
     a.recipientRoleKeys.length === b.recipientRoleKeys.length &&
     a.recipientRoleKeys.every((k) => b.recipientRoleKeys.includes(k))
   );
