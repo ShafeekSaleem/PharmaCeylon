@@ -6,12 +6,16 @@ import { ProgressBar } from "../components/progress-bar";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import css from "../dashboard.module.css";
 
-export function ManagerStaffProductivityWidget({ data }: { data: DashboardData }) {
+export function ManagerStaffProductivityWidget({
+  data,
+}: {
+  data: DashboardData;
+}) {
   const { staffProductivity, todaySalesTotal } = data;
 
   return (
     <DashboardPanel
-      title="Staff Productivity"
+      title="Cashier performance"
       footerHref="/reports?category=sales&report=cashier-performance"
       footerLabel="View cashier performance →"
     >
@@ -29,8 +33,12 @@ export function ManagerStaffProductivityWidget({ data }: { data: DashboardData }
           </thead>
           <tbody>
             {staffProductivity.map((row) => {
-              const share = todaySalesTotal > 0 ? Math.round((row.sales / todaySalesTotal) * 100) : 0;
-              const avg = row.transactions > 0 ? row.sales / row.transactions : 0;
+              const share =
+                todaySalesTotal > 0
+                  ? Math.round((row.sales / todaySalesTotal) * 100)
+                  : 0;
+              const avg =
+                row.transactions > 0 ? row.sales / row.transactions : 0;
               return (
                 <tr key={row.id}>
                   <td>

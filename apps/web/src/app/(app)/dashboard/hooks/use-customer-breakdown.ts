@@ -11,6 +11,13 @@ export type CustomerBreakdown = {
   walkIn: number;
   newCustomers: number;
   repeatCustomers: number;
+  activity?: {
+    total: number;
+    newCustomers: number;
+    returningCustomers: number;
+    walkIn: number;
+    yesterdayTotal: number;
+  };
 };
 
 /** Today's counter footfall split by identity (walk-in/registered) and, within
@@ -18,12 +25,15 @@ export type CustomerBreakdown = {
 export function useCustomerBreakdown(branchId: string | null | undefined) {
   const refreshVersion = useDashboardRefresh();
   const [failed, setFailed] = useState(false);
-  const [data, setData] = useState<CustomerBreakdown | null>(null);
+  const [result, setResult] = useState<{
+    branchId: string;
+    data: CustomerBreakdown;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!branchId) {
-      setData(null);
+      setResult(null);
       setLoading(false);
       return;
     }
@@ -34,11 +44,11 @@ export function useCustomerBreakdown(branchId: string | null | undefined) {
       withBranch("/analytics/customer-breakdown", branchId),
     )
       .then((res) => {
-        if (!cancelled) setData(res);
+        if (!cancelled) setResult({ branchId, data: res });
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
-        if (!cancelled) setData(null);
+        if (!cancelled) setResult(null);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -48,5 +58,9 @@ export function useCustomerBreakdown(branchId: string | null | undefined) {
     };
   }, [branchId, refreshVersion]);
 
-  return { data, loading, failed };
+  return {
+    data: result?.branchId === branchId ? (result?.data ?? null) : null,
+    loading,
+    failed,
+  };
 }

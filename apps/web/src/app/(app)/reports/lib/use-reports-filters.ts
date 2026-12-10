@@ -18,8 +18,7 @@ function readStoredScope(): Scope {
  * Owns the two kinds of Reports filter state on purpose kept apart:
  * - category/report selection lives in the URL (`?category=&report=`) so it's linkable/back-button-able,
  *   mirroring the inventory subnav pattern but without spinning up a real route per report.
- * - branch scope is local UI state (persisted, not shareable) — same treatment the dashboard gives its
- *   owner branch-scope toggle.
+ * - branch scope uses the persisted preference unless a deep link specifies a scope.
  */
 export function useReportsFilters() {
   const router = useRouter();
@@ -31,12 +30,19 @@ export function useReportsFilters() {
 
   const [scope, setScopeState] = useState<Scope>("branch");
   useEffect(() => setScopeState(readStoredScope()), []);
+  const scopeParam = searchParams.get("scope");
+  const linkedScope = scopeParam === "branch" || scopeParam === "tenant" ? scopeParam : null;
   const setScope = useCallback((next: Scope) => {
     setScopeState(next);
     if (typeof window !== "undefined") window.localStorage.setItem(SCOPE_KEY, next);
-  }, []);
+    if (linkedScope !== null) {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("scope", next);
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    }
+  }, [linkedScope, pathname, router, searchParams]);
   // Non-owners can never get tenant-wide reports (the API silently ignores scope=tenant for them) — keep the UI honest.
-  const effectiveScope: Scope = isOwner ? scope : "branch";
+  const effectiveScope: Scope = isOwner ? (linkedScope ?? scope) : "branch";
 
   const [branches, setBranches] = useState<TenantBranch[]>([]);
   useEffect(() => {
@@ -59,16 +65,18 @@ export function useReportsFilters() {
     (nextCategory: CategoryKey, nextReport?: ReportKey) => {
       const params = new URLSearchParams();
       params.set("category", nextCategory);
+      if (linkedScope) params.set("scope", linkedScope);
       const resolvedReport = nextReport ?? defaultReportFor(nextCategory);
       if (resolvedReport) params.set("report", resolvedReport);
       router.push(`${pathname}?${params.toString()}`, { scroll: false });
     },
-    [router, pathname],
+    [router, pathname, linkedScope],
   );
 
   return {
     category,
     report,
+    linkedDays: Number(searchParams.get("days")),
     navigate,
     scope: effectiveScope,
     setScope,

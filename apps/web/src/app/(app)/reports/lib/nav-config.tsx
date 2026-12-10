@@ -63,6 +63,12 @@ const DAYS_PERIOD_OPTIONS: PeriodOption[] = [
   { value: 90, label: "Last 90 days" },
 ];
 
+const SALES_SUMMARY_PERIOD_OPTIONS = [
+  DAYS_PERIOD_OPTIONS[0],
+  { value: 14, label: "Last 14 days" },
+  ...DAYS_PERIOD_OPTIONS.slice(1),
+];
+
 export type ReportDef = {
   key: ReportKey;
   label: string;
@@ -90,7 +96,7 @@ export const CATEGORIES: CategoryDef[] = [
     label: "Sales",
     icon: <IconActivity size={16} />,
     reports: [
-      { key: "sales-summary", label: "Sales summary", periodLabel: "Range", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
+      { key: "sales-summary", label: "Sales summary", periodLabel: "Range", periodOptions: SALES_SUMMARY_PERIOD_OPTIONS, defaultPeriod: 30 },
       { key: "product-sales", label: "By product", periodLabel: "Range", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
       { key: "category-sales", label: "By category", periodLabel: "Range", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
       { key: "branch-sales", label: "By branch", periodLabel: "Period", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30, minBranches: 2 },

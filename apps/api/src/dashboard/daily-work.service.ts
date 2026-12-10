@@ -393,7 +393,9 @@ export class DailyWorkService {
       SELECT 'expiry:' || b.id, 'batch.expiry_review', 'inventory', CASE WHEN b.expiry_date < ${today}::date THEN 'Isolate expired stock' ELSE 'Review near-expiry batch' END,
         concat(p.name, ' · ', (bs.on_hand_qty - bs.quarantined_qty), ' units'), b.batch_no,
         CASE WHEN b.expiry_date < ${today}::date THEN 'expired' ELSE 'near_expiry' END,
-        '/inventory?stock=' || b.product_id, 'Review batch', b.created_at,
+        '/inventory/batches?productId=' || b.product_id ||
+          CASE WHEN b.expiry_date < ${today}::date THEN '&expired=1' ELSE '&nearExpiryDays=30' END,
+        'Review batch', b.created_at,
         ${deadline(Prisma.sql`b.expiry_date`)}, 'Stock team', false, false, false,
         CASE WHEN b.expiry_date < ${today}::date THEN 0 ELSE 3 END
       FROM batch b JOIN batch_stock bs ON bs.batch_id = b.id AND bs.tenant_id = b.tenant_id AND bs.branch_id = b.branch_id
@@ -430,6 +432,7 @@ export class DailyWorkService {
         counts: emptyWorkCounts(),
         categories: {},
         snoozed: 0,
+        dueToday: 0,
         asOf: now.toISOString(),
         timezone,
         branchName: branch.name,
@@ -475,6 +478,10 @@ export class DailyWorkService {
         : Prisma.sql`true`
     } AND (${term} = '' OR strpos(lower(reference), lower(${term})) > 0
       OR strpos(lower(detail), lower(${term})) > 0)`;
+    const dueToday = Prisma.sql`NOT overdue AND due_at <= ${deadline(Prisma.sql`${today}`)}`;
+    const deadlineFilter = query.deadline === "due" && !snapshot
+      ? Prisma.sql` AND (overdue OR (${dueToday}))`
+      : Prisma.empty;
     // One statement: page, total and filter counts describe the same database snapshot.
     const [result] = await this.prisma.$queryRaw<
       Array<{
@@ -483,6 +490,7 @@ export class DailyWorkService {
         counts: DailyWorkResponse["counts"];
         categories: Partial<Record<WorkCategory, number>>;
         snoozed: number;
+        dueToday: number;
       }>
     >(Prisma.sql`
       WITH work (id, kind, category, title, detail, reference, status, href, action, created_at, due_at, owner, source_mine, approval, blocked, priority_auto)
@@ -515,7 +523,7 @@ export class DailyWorkService {
       ),
       source_scope AS (SELECT * FROM marked WHERE ${sourceScope} AND ${snoozeScope}),
       scoped AS (SELECT * FROM source_scope WHERE ${category}),
-      filtered AS (SELECT * FROM scoped WHERE ${filter}),
+      filtered AS (SELECT * FROM scoped WHERE ${filter}${deadlineFilter}),
       page AS (SELECT * FROM filtered ORDER BY blocked ASC, overdue DESC, priority, (approval AND NOT blocked) DESC,
         mine DESC NULLS LAST, due_at ASC NULLS LAST, created_at, id
         LIMIT ${snapshot ? snapshotCap : pageSize} OFFSET ${snapshot ? 0 : (query.page - 1) * pageSize})
@@ -541,7 +549,8 @@ export class DailyWorkService {
         'counter', count(*) FILTER (WHERE place = 'counter'),
         'blocked', count(*) FILTER (WHERE blocked)) FROM scoped) AS counts,
       COALESCE((SELECT jsonb_object_agg(category, n) FROM (SELECT category, count(*)::int n FROM source_scope GROUP BY category) c), '{}'::jsonb) AS categories,
-      (SELECT count(*)::int FROM marked WHERE snoozed AND ${sourceScope}) AS snoozed`);
+      (SELECT count(*)::int FROM marked WHERE snoozed AND ${sourceScope}) AS snoozed,
+      (SELECT count(*)::int FROM scoped WHERE ${dueToday}) AS "dueToday"`);
     const items = await this.hydrateItems(
       result.items as RawDailyWorkRow[],
       user,

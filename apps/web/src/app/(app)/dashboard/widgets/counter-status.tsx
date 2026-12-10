@@ -13,86 +13,85 @@ import { currentRollout, useBranchRollout } from "@/lib/branch-rollout";
 import { usePermissions } from "@/lib/permissions";
 import { countersApi } from "../../settings/counters/counters-api";
 import { lastHeardText } from "../../settings/counters/counter-status";
-import { varianceText } from "../../settings/counters/shift-cash-panel";
-import type { ShiftCashReportResponse } from "../../reports/lib/types";
 import { DashboardPanel } from "../components/dashboard-panel";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import {
   COUNTER_HEALTH_LABEL,
-  COUNTER_HEALTH_WARN,
   counterStatusRows,
-  shiftVariances,
   unsyncedSalesTotal,
 } from "../lib/counter-status";
 import css from "../dashboard.module.css";
+import overview from "../components/branch-overview.module.css";
 
 type Loaded = {
   counters: TerminalCounterView[] | null;
   journals: CounterJournalSyncStatus | null;
-  shiftCash: ShiftCashReportResponse | null;
   failed: boolean;
 };
 
-/**
- * W9 #71: the branch's counters at a glance: online, not heard from, syncing or stopped, and
- * when each last synced; whether the web checkout fallback is on; offline sales waiting on a stock
- * case; and the latest shifts whose cash count differed. Information only: everything here is as
- * of each counter's last sync, and nothing on this card changes what a counter may do.
- */
-export function CounterStatusWidget({ data }: { data: DashboardData }) {
+/** Reads the selected branch’s counter and sync status. */
+function useCounterStatus(data: DashboardData) {
   const { permissionKeys, accessResolved } = usePermissions();
-  const { rollout } = useBranchRollout();
   const canManage = permissionKeys.includes("tenant.management");
-  const canReport = permissionKeys.includes("reports.view");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
   useEffect(() => {
     if (!accessResolved || !canManage) return;
     let cancelled = false;
-    const quiet = <T,>(p: Promise<T>) => p.catch(() => null);
-    Promise.all([
+    const quiet = <T,>(request: Promise<T>) => request.catch(() => null);
+    void Promise.all([
       quiet(countersApi.counters()),
       quiet(countersApi.journalStatus()),
-      canReport ? quiet(countersApi.shiftCash()) : Promise.resolve(null),
-    ]).then(([counters, journals, shiftCash]) => {
-      if (cancelled) return;
-      setLoaded({ counters, journals, shiftCash, failed: counters === null });
+    ]).then(([counters, journals]) => {
+      if (!cancelled)
+        setLoaded({
+          counters: counters?.filter(({ isActive }) => isActive) ?? null,
+          journals,
+          failed: counters === null,
+        });
     });
     return () => {
       cancelled = true;
     };
-  }, [accessResolved, canManage, canReport, data.branchId, data.lastUpdatedAt]);
+  }, [accessResolved, canManage, data.branchId, data.lastUpdatedAt]);
 
-  const zone = loaded?.journals?.timezone ?? loaded?.shiftCash?.timeZone ?? "UTC";
-  const rows = loaded?.counters ? counterStatusRows(loaded.counters, loaded.journals) : [];
-  const lastSync = rows.reduce<number | null>(
-    (latest, r) => (r.lastSyncAt !== null && (latest === null || r.lastSyncAt > latest) ? r.lastSyncAt : latest),
-    null,
-  );
+  return loaded;
+}
+
+export function CounterStatusWidget({ data }: { data: DashboardData }) {
+  const { permissionKeys, accessResolved } = usePermissions();
+  const { rollout } = useBranchRollout();
+  const canManage = permissionKeys.includes("tenant.management");
+  const loaded = useCounterStatus(data);
+  const zone =
+    loaded?.journals?.timezone ?? data.salesMetrics?.timezone ?? "UTC";
+  const rows = loaded?.counters
+    ? counterStatusRows(loaded.counters, loaded.journals)
+    : [];
   const stockCases = rows.reduce((sum, r) => sum + r.openStockCases, 0);
   const unsynced = unsyncedSalesTotal(rows);
-  const variances = loaded?.shiftCash ? shiftVariances(loaded.shiftCash.shifts) : [];
   const live = currentRollout(rollout);
 
   return (
     <DashboardPanel
-      title="Counters"
-      subtitle="As of each counter's last sync"
+      title="Counter status"
+      subtitle="Last reported by each counter"
       icon={<IconMonitor size={15} />}
       compact
       footerHref="/settings/counters"
       footerLabel="Manage counters"
-      footerMeta={lastSync !== null ? `Last sync ${lastHeardText(lastSync, zone)}` : undefined}
     >
       {live?.state === "fallback" && live.fallback ? (
         <p className={css.muted} role="status" data-testid="fallback-active">
           <strong>Web checkout fallback is on</strong> until{" "}
-          {branchTime(new Date(live.fallback.endsAt).getTime(), zone)}. Sales may be taken in the
-          browser as well as at the counters.
+          {branchTime(new Date(live.fallback.endsAt).getTime(), zone)}. Sales
+          may be taken in the browser as well as at the counters.
         </p>
       ) : null}
       {accessResolved && !canManage ? (
-        <p className={css.emptyState}>Counter status needs branch management access.</p>
+        <p className={css.emptyState}>
+          Counter status needs branch management access.
+        </p>
       ) : loaded === null ? (
         <p className={css.emptyState} role="status">
           Loading…
@@ -104,7 +103,7 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
       ) : rows.length === 0 ? (
         <p className={css.emptyState}>
           No counters at this branch yet. Set them up in{" "}
-          <Link href="/settings/counters">Settings → Counters</Link>.
+          <Link href="/settings/counters" className={css.panelFooterLink}>Settings → Counters</Link>.
         </p>
       ) : (
         <>
@@ -121,59 +120,42 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
                 </div>
                 <span
                   title={row.detail ?? undefined}
-                  style={COUNTER_HEALTH_WARN.has(row.health) ? { color: "var(--pc-danger, #b42318)", fontWeight: 600 } : undefined}
+                  className={`${overview.counterPill} ${overview[row.health]}`}
                 >
-                  {COUNTER_HEALTH_LABEL[row.health]}
+                  <span aria-hidden className={overview.dot} />
+                  {row.health === "quiet"
+                    ? "Check-in delayed"
+                    : COUNTER_HEALTH_LABEL[row.health]}
                 </span>
               </li>
             ))}
           </ul>
           {unsynced ? (
-            <p className={css.muted} style={{ marginTop: "0.5rem" }} data-testid="unsynced-sales">
+            <p
+              className={css.muted}
+              style={{ marginTop: "0.5rem" }}
+              data-testid="unsynced-sales"
+            >
               <strong>
-                {unsynced.count} offline {unsynced.count === 1 ? "sale" : "sales"} ·{" "}
+                {unsynced.count} offline{" "}
+                {unsynced.count === 1 ? "sale" : "sales"} ·{" "}
                 {formatMoney(unsynced.totalMinor / 100)}
               </strong>{" "}
-              waiting to upload (counter report: {lastHeardText(unsynced.reportedAt, zone).toLowerCase()}).
-              They aren&apos;t in the sales figures until they upload.
+              waiting to upload (counter report:{" "}
+              {lastHeardText(unsynced.reportedAt, zone).toLowerCase()}). They
+              aren&apos;t in the sales figures until they upload.
             </p>
           ) : null}
           {stockCases > 0 ? (
             <p className={css.muted} style={{ marginTop: "0.5rem" }}>
-              <Link href="/inventory/stock-cases">
-                {stockCases} offline {stockCases === 1 ? "sale waits" : "sales wait"} on a stock case
+              <Link href="/inventory/stock-cases" className={css.panelFooterLink}>
+                {stockCases} offline{" "}
+                {stockCases === 1 ? "sale waits" : "sales wait"} on a stock case
               </Link>
             </p>
-          ) : null}
-          {loaded.shiftCash ? (
-            <div style={{ marginTop: "0.5rem" }} aria-label="Cash variance by shift">
-              <p className={css.muted} style={{ margin: 0 }}>
-                Cash by shift, last {loaded.shiftCash.days} days: net{" "}
-                <strong>{varianceText(loaded.shiftCash.kpis.netVarianceMinor)}</strong>
-                {loaded.shiftCash.kpis.openShifts > 0 ? ` · ${loaded.shiftCash.kpis.openShifts} open` : ""}
-              </p>
-              {variances.length > 0 ? (
-                <ul className={css.pipelineList}>
-                  {variances.map((shift) => (
-                    <li key={shift.shiftId}>
-                      <div>
-                        {shift.shiftNumber} · {shift.counterLabel}
-                        <span className={css.muted}> · {shift.staff.name}</span>
-                      </div>
-                      <span>{varianceText(shift.varianceMinor)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className={css.muted} style={{ margin: 0 }}>
-                  Every closed shift balanced.
-                </p>
-              )}
-            </div>
           ) : null}
         </>
       )}
     </DashboardPanel>
   );
 }
-

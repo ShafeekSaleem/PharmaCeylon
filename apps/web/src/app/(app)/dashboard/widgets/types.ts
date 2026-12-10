@@ -32,5 +32,5 @@ export type WidgetDef = {
   rows: number;
   /** Only meaningful while the branch sells from the web POS: hidden at a live branch (W9). */
   webPosOnly?: boolean;
-  component: ComponentType<{ data: DashboardData }>;
+  component?: ComponentType<{ data: DashboardData }>;
 };
