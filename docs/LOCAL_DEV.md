@@ -45,7 +45,7 @@ To demo PharmaCeylon POS, run this last:
 npm run seed:counters -w api          # MAIN goes live; --days=6 for a longer run since go-live
 ```
 
-It takes the Colombo — Main branch live a few days ago (Kandy stays on the web POS) and adds four
+It takes the Colombo — Main branch live a few days ago (Kandy stays not live) and adds four
 enrolled counters and one waiting for its enrollment code, with staff prepared on each and a test
 receipt. Counter 1 is the offline counter. Every trading day since go-live has a shift per counter
 opened and closed with a counted drawer (two end short or over, with a note; today's are open), and

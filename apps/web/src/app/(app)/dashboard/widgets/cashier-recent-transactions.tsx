@@ -36,8 +36,8 @@ export function CashierRecentTransactionsWidget({ data }: { data: DashboardData 
           </>
         ) : undefined
       }
-      footerHref="/pos"
-      footerLabel="Open POS →"
+      footerHref="/sales"
+      footerLabel="All sales →"
       footerMeta={`${todaySales.length} today`}
     >
       {todaySales.length === 0 ? (

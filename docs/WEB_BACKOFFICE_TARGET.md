@@ -14,8 +14,8 @@ deliver it; W1's foundation is built (see "Built in W1"), the rest is not yet.
   branch cash and clinical dispensing happen in PharmaCeylon POS on an enrolled desktop (D10).
 - **Branch by branch.** Each branch has a "desktop POS live" switch (D-W1, D-W7). Until it is on,
   that branch's web pages behave as they do today. A branch goes live only after its go-live
-  checklist passes, and an owner can fall back to the web POS for a while if its counters can't
-  sell.
+  checklist passes, and an owner can fall back to the web for a while if its counters can't do
+  their work. (Since P7 #53 the web has no till, so a fallback no longer brings back web selling.)
 - **Never remove a web action before the counter can do it.** A workflow's execute button goes
   only when its backend split (P1 or P6) and its desktop screen (P6) exist for that branch.
 - **The API decides.** Hiding a button is UX. `RolesGuard` and P1/P6 enforcement are the
@@ -42,8 +42,10 @@ deliver it; W1's foundation is built (see "Built in W1"), the rest is not yet.
   sales with the existing online pharmacist co-sign. Other operations pages keep their counter
   handoffs. A banner shows on every page for that branch, every sale is labelled a fallback sale,
   and the fallback ends automatically at the set time or when the owner ends it.
-- **Deleting the web POS code** waits for a settling-in period after every branch is live; the P7
-  pilot review sets its length.
+- **Deleting the web POS code** was planned for after the pilot; the owner had it done on
+  10 Dec 2026 (P7 #53). `/pos` is now only the "Checkout has moved" page, and a fallback lets the
+  web post the branch's counter stock work, never sales. The fallback text above describes the
+  design before that.
 - P7's tenant/branch rollout controls reuse this state. It decides where the counter-only rules
   apply and when a fallback is active. It gives no one extra permissions.
 
@@ -199,7 +201,7 @@ phased impact and acceptance plan.
 | A material edit after approval | "Changed since approval — needs fresh approval." |
 | A note-only edit after approval | No warning; the approval stands |
 | A setting that feeds grants or snapshots | "Applies to counters after their next sync." |
-| A web-POS fallback is active | "Web POS fallback is on for this branch until {time}. Sales are recorded as fallback sales." |
+| A web fallback is active | "Web fallback is on for this branch until {time}. Stock work the counters normally do can be done here; sales stay at the counters." |
 | Someone isn't prepared on a counter | "{Name} can't sign in offline on {counter} until they sign in there once online." |
 
 API refusals map to one message each:

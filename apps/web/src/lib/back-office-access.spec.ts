@@ -25,13 +25,12 @@ describe("web-only access scope", () => {
   });
 
   it("retains legacy web workflows before branch go-live", () => {
-    expect(mayOpenWebPath("/pos", false, { ...live, state: "not_live" })).toBe(true);
     expect(mayOpenWebPath("/products", false, { ...live, state: "not_live" })).toBe(true);
   });
 
-  it("permits only checkout and personal settings during fallback for a counter-only role", () => {
+  it("permits only personal settings during fallback for a counter-only role", () => {
     const fallback: PosRollout = { ...live, state: "fallback" };
-    expect(mayOpenWebPath("/pos", false, fallback)).toBe(true);
+    expect(mayOpenWebPath("/pos", false, fallback)).toBe(false);
     expect(mayOpenWebPath("/sales", false, fallback)).toBe(false);
     for (const path of [
       "/settings/my-profile",

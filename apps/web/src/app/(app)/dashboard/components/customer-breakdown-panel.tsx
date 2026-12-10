@@ -93,8 +93,8 @@ export function CustomerBreakdownPanel({
       title={title}
       compact
       icon={<IconUsers size={15} />}
-      footerHref="/pos"
-      footerLabel="Open POS →"
+      footerHref="/customers"
+      footerLabel="Customers →"
     >
       {loading && !data ? (
         <p className={css.emptyState}>Loading customer breakdown…</p>

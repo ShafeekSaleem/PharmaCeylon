@@ -2743,7 +2743,7 @@ async function main() {
 
   for (const def of heldSaleDefs) {
     const createdAt = new Date(Date.now() - def.minutesAgo * 60_000);
-    // Mirror the real park-cart payload shape (apps/web pos/types.ts CartLine) —
+    // Mirror the real park-cart payload shape (the former web till's CartLine) —
     // the POS recall screen resolves totals from these fields directly, so a
     // held sale missing key/discountPercent/addedAt silently prices at 0.
     const lines = def.lines.map((l, i) => {

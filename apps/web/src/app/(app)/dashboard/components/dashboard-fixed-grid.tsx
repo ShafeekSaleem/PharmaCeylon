@@ -22,7 +22,7 @@ import {
   isDashboardServerUnreachable,
   isMetricUnavailable,
 } from "../lib/dashboard-connectivity";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 import { workLateness } from "../lib/work-groups";
 import { DashboardCanvas } from "./dashboard-canvas";
 import type { WidgetDef } from "../widgets/types";
@@ -108,7 +108,6 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
   const customer = useCustomerBreakdown(
     canViewCustomers ? data.branchId : null,
   );
-  const posHidden = usePosHidden();
   const [tab, setTab] = useState<Tab>("due");
   const work = useDailyWork(data.branchId, refreshKey, "all", 4, {
     deadline: tab === "due" ? "due" : undefined,
@@ -304,7 +303,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
             const timing = item.blocked
               ? { text: "Another approver needed", tone: "soon" }
               : workLateness(item, response.timezone, response.asOf);
-            const href = dashboardHref(item.href, posHidden);
+            const href = dashboardHref(item.href);
             return (
               <li key={item.id}>
                 <span className={css.taskIcon} aria-hidden>

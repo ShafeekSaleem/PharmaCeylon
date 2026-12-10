@@ -42,8 +42,8 @@ Tenants may also create **custom roles** (see `docs/API_CONTRACT.md` and the Use
 
 Decided in [POS_V1_REVIEW.md](POS_V1_REVIEW.md) (D10, D-W1, D-W3, D-W4); page-by-page detail in
 [WEB_BACKOFFICE_TARGET.md](WEB_BACKOFFICE_TARGET.md). Nothing below is implemented yet. Each
-change applies to a branch once its "desktop POS live" switch is on. While an owner-started
-web-POS fallback is active, that branch's `/pos` access returns to today's matrix until it ends.
+change applies to a branch once its "desktop POS live" switch is on. The web till itself was
+removed under P7 #53: `/pos` is the "Checkout has moved" page for everyone, at every branch.
 
 | Page | Route | Change from today | Who, by default |
 | --- | --- | --- | --- |
@@ -176,12 +176,11 @@ These are the named groups used in `app-shell.tsx` for nav-level visibility:
 
 Pages without a `roles` restriction (Dashboard) are visible to all authenticated users.
 
-Target: nav gates on permissions (`usePermissions()`) rather than these role groups, and
-`POS_ROLES` leaves the nav when the web POS is removed (W1, W2). Since W1, POS / Checkout,
-Customers and Prescriptions gate on `sales.pos_use`, `customers.view` and `prescriptions.view`
-alone, and POS / Checkout, the Quick Sale button and the search's POS action are hidden at a
-branch where desktop POS is live without a fallback. `/pos` itself and its deep links still use
-`POS_ROLES` until W2.
+Target: nav gates on permissions (`usePermissions()`) rather than these role groups. Since W1,
+Customers and Prescriptions gate on `customers.view` and `prescriptions.view` alone. With the web
+till removed (P7 #53), POS / Checkout, the Quick Sale button and the search's POS action are gone
+from the web, `POS_ROLES` is gone, and `/customers` and `/prescriptions` use
+`COUNTER_STAFF_ROLES` (the same four roles).
 
 ## Enforcement Layers
 

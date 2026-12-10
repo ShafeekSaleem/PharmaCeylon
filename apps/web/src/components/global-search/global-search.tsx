@@ -69,14 +69,6 @@ function permissionFor(item: SearchResult): string | undefined {
 
 const QUICK_ACTIONS: Array<SearchResult & { permission: string }> = [
   {
-    id: "new-sale",
-    type: "action",
-    title: "Start a new sale",
-    subtitle: "Open POS / Checkout",
-    href: "/pos",
-    permission: "sales.pos_use",
-  },
-  {
     id: "new-po",
     type: "action",
     title: "Create purchase order",
@@ -150,18 +142,12 @@ const ICON_TONE: Record<SearchResultType, string> = {
   action: "icon_action",
 };
 
+/** The web till is gone (P7 #53): an old recent item that opened it is not offered again. */
 function isPosHref(href: string): boolean {
   return href === "/pos" || href.startsWith("/pos?") || href.startsWith("/pos/");
 }
 
-export function GlobalSearch({
-  permissionKeys,
-  posHidden = false,
-}: {
-  permissionKeys: string[];
-  /** Desktop POS is live at the selected branch (D-W1): offer no way into the web POS. */
-  posHidden?: boolean;
-}) {
+export function GlobalSearch({ permissionKeys }: { permissionKeys: string[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -246,7 +232,7 @@ export function GlobalSearch({
       !needle ||
       `${item.title} ${item.subtitle}`.toLowerCase().includes(needle);
     const groups: SearchGroup[] = [];
-    const reachable = (item: { href: string }) => !posHidden || !isPosHref(item.href);
+    const reachable = (item: { href: string }) => !isPosHref(item.href);
     const actions = QUICK_ACTIONS.filter(
       (item) => allowed(item.permission) && reachable(item) && matches(item),
     );
@@ -257,7 +243,7 @@ export function GlobalSearch({
     if (actions.length)
       groups.push({ key: "actions", label: "Quick actions", items: actions });
     return groups;
-  }, [allowed, posHidden, query, recent]);
+  }, [allowed, query, recent]);
 
   const groups = useMemo(
     () => [...remoteGroups, ...localGroups],

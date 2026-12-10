@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { IconPlus } from "@/components/icons";
 import { RoleLink } from "@/components/role-access";
 import type { QuickAction } from "./quick-actions-bar";
-import { isPosHref, usePosHidden } from "../lib/pos-links";
+import { isPosHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 
 const TONE_CLASS = {
@@ -20,9 +20,8 @@ type Props = {
 };
 
 export function DashboardShortcutsMenu({ actions: requested }: Props) {
-  const posHidden = usePosHidden();
   const actions = requested.filter(
-    (action) => !(posHidden && isPosHref(action.href)),
+    (action) => !isPosHref(action.href),
   );
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);

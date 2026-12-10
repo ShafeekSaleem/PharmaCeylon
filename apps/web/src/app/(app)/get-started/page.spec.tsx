@@ -214,10 +214,10 @@ describe("GetStartedPage — not-live checkout", () => {
         {
           key: "checkout",
           title: "Try a test sale",
-          description: "Complete a sale on web POS",
+          description: "The last things PharmaCeylon POS needs before a real sale.",
           complete: false,
           available: true,
-          href: "/pos?setup=checkout",
+          href: "/settings/counters",
         },
       ],
     });
@@ -225,9 +225,9 @@ describe("GetStartedPage — not-live checkout", () => {
     expect(
       await screen.findByRole("button", { name: "Ready to sell" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open the till" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Set up a counter" })).toHaveAttribute(
       "href",
-      "/pos?setup=checkout",
+      "/settings/counters",
     );
   });
 });

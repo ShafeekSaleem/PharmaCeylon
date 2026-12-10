@@ -10,7 +10,8 @@ export type RoleName =
   | "custom";
 
 export const ADMIN_ROLES: RoleName[] = ["owner", "manager"];
-export const POS_ROLES: RoleName[] = ["owner", "manager", "pharmacist", "cashier"];
+/** Counter staff: who may open customers and prescriptions on the web. */
+export const COUNTER_STAFF_ROLES: RoleName[] = ["owner", "manager", "pharmacist", "cashier"];
 export const CATALOG_ROLES: RoleName[] = [
   "owner",
   "manager",
@@ -96,11 +97,10 @@ export function rolesForPath(pathname: string): RoleName[] | undefined {
     { prefix: "/transfers", roles: OPERATIONS_ROLES },
     { prefix: "/returns", roles: RETURNS_ROLES },
     { prefix: "/stocktakes", roles: STOCKTAKE_ROLES },
-    { prefix: "/pos", roles: POS_ROLES },
     { prefix: "/sales", roles: SALES_ROLES },
-    // Counter-facing, same audience as the till.
-    { prefix: "/customers", roles: POS_ROLES },
-    { prefix: "/prescriptions", roles: POS_ROLES },
+    // Counter-facing: the staff who sell in PharmaCeylon POS.
+    { prefix: "/customers", roles: COUNTER_STAFF_ROLES },
+    { prefix: "/prescriptions", roles: COUNTER_STAFF_ROLES },
     { prefix: "/catalog", roles: CATALOG_ROLES },
     { prefix: "/products", roles: CATALOG_ROLES },
     { prefix: "/reports", roles: INSIGHTS_ROLES },

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 import css from "./key-figures.module.css";
 
 export type KeyFigure = {
@@ -29,11 +29,10 @@ export function KeyFigures({
   figures: KeyFigure[];
   loading?: boolean;
 }) {
-  const posHidden = usePosHidden();
   return (
     <section className={css.strip} aria-label="Key figures" aria-busy={loading}>
       {figures.map((f) => {
-        const href = dashboardHref(f.href, posHidden);
+        const href = dashboardHref(f.href);
         return (
           <div key={f.key} className={css.figure}>
             <div className={css.label}>{f.label}</div>

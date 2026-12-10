@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 
 /** Use one affordance for the primary destination of dashboard widgets. */
@@ -47,7 +47,7 @@ export function DashboardPanel({
   children,
   compact,
 }: Props) {
-  const footerHref = dashboardHref(requestedFooterHref, usePosHidden());
+  const footerHref = dashboardHref(requestedFooterHref);
 
   return (
     <section

@@ -14,8 +14,8 @@ export function formatFallbackEnd(endsAt: string, now: Date = new Date()): strin
 }
 
 /**
- * Shown on every page of a branch while its owner's web-POS fallback runs (D-W1), so nobody
- * mistakes fallback sales on the web for the counter being back.
+ * Shown on every page of a branch while its owner's web fallback runs (D-W1). The web till is
+ * gone (P7 #53), so a fallback only lets the browser do the branch's counter stock work again.
  */
 export function PosFallbackBanner({ endsAt }: { endsAt: string }) {
   return (
@@ -24,9 +24,9 @@ export function PosFallbackBanner({ endsAt }: { endsAt: string }) {
         <IconAlertTriangle size={16} />
       </span>
       <p className={css.message}>
-        Web POS fallback is on for this branch until{" "}
-        <time dateTime={endsAt}>{formatFallbackEnd(endsAt)}</time>. Sales are recorded as fallback
-        sales.
+        Web fallback is on for this branch until{" "}
+        <time dateTime={endsAt}>{formatFallbackEnd(endsAt)}</time>. Stock work the counters
+        normally do can be done here; sales stay at the counters.
       </p>
     </div>
   );

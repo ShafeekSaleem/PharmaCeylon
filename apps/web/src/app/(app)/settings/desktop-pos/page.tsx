@@ -41,9 +41,10 @@ const errorText = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback;
 
 /**
- * W2 #64 Phase B: the owner's switch for the selected branch. Go live (checkout moves to
- * PharmaCeylon POS and the web till hides), and the web-POS fallback (D-W1) for a live branch
- * whose counters can't sell: the owner sets when it ends, and it ends on its own then.
+ * W2 #64 Phase B: the owner's switch for the selected branch. Go live (counter work moves to
+ * PharmaCeylon POS only), and the web fallback (D-W1) for a live branch whose counters can't
+ * do it: the owner sets when it ends, and it ends on its own then. The web till itself was
+ * removed under P7 #53, so sales are rung up only in PharmaCeylon POS whatever the state.
  * The server enforces owner-only and audits every change; managers see the state read-only.
  */
 export default function DesktopPosSettingsPage() {
@@ -138,7 +139,7 @@ export default function DesktopPosSettingsPage() {
     <div>
       <PageHeader
         title="Desktop POS"
-        description="Move this branch's checkout to PharmaCeylon POS, and turn the web till back on for a while if the counters can't sell."
+        description="Move this branch's counter work to PharmaCeylon POS, and let the web do it for a while if the counters can't."
       />
       {error ? <Alert variant="error">{error}</Alert> : null}
       {!view ? (
@@ -151,25 +152,25 @@ export default function DesktopPosSettingsPage() {
             </h2>
             {view.state === "not_live" ? (
               <p className={css.cardDesc}>
-                <StatusBadge status="web_pos" label="Web POS" variant="muted" /> This branch still sells from the
-                web till. Once it goes live, checkout moves to PharmaCeylon POS on its counters and
-                the web till is hidden here.
+                <StatusBadge status="not_live" label="Not live" variant="muted" /> Sales are rung up
+                in PharmaCeylon POS. Until this branch goes live, the web can still post its stock
+                adjustments, counts and prescriptions; after that, only its counters can.
               </p>
             ) : view.state === "live" ? (
               <p className={css.cardDesc}>
                 <StatusBadge status="live" label="Live" variant="success" /> This branch sells from PharmaCeylon
                 POS
                 {view.liveSince ? ` since ${formatDisplayDate(view.liveSince)}` : ""}.
-                The web till is hidden here.
+                Its counter work is done at the counters.
               </p>
             ) : (
               <p className={css.cardDesc} role="status">
-                <StatusBadge status="fallback" label="Fallback" variant="warning" /> The web till is back on{" "}
-                {where} until{" "}
+                <StatusBadge status="fallback" label="Fallback" variant="warning" /> The web can do
+                counter work {where} until{" "}
                 <time dateTime={view.fallback?.endsAt}>
                   {view.fallback ? formatFallbackEnd(view.fallback.endsAt) : ""}
                 </time>
-                . Sales there are recorded as fallback sales, and it ends on its own then.
+                . Sales stay at the counters, and the fallback ends on its own then.
               </p>
             )}
 
@@ -184,10 +185,10 @@ export default function DesktopPosSettingsPage() {
             ) : view.state === "live" ? (
               <div className={css.saveRow}>
                 <ActionButton variant="secondary" disabled={busy} onClick={() => setConfirm("not_live")}>
-                  Move back to the web POS
+                  Move back to not live
                 </ActionButton>
                 <ActionButton disabled={busy} onClick={openFallback}>
-                  Start web POS fallback
+                  Start web fallback
                 </ActionButton>
               </div>
             ) : (
@@ -237,8 +238,8 @@ export default function DesktopPosSettingsPage() {
           confirm === "live"
             ? "Go live with PharmaCeylon POS?"
             : confirm === "not_live"
-              ? "Move back to the web POS?"
-              : "End the web POS fallback now?"
+              ? "Move this branch back to not live?"
+              : "End the web fallback now?"
         }
         size="sm"
         footer={
@@ -251,7 +252,7 @@ export default function DesktopPosSettingsPage() {
                 if (!branchId) return;
                 if (confirm === "live") void run(() => rolloutApi.goLive(branchId), "Couldn't go live.");
                 else if (confirm === "not_live")
-                  void run(() => rolloutApi.goNotLive(branchId), "Couldn't move back to the web POS.");
+                  void run(() => rolloutApi.goNotLive(branchId), "Couldn't move the branch back.");
                 else void run(() => rolloutApi.endFallback(branchId), "Couldn't end the fallback.");
               }}
             >
@@ -266,18 +267,18 @@ export default function DesktopPosSettingsPage() {
       >
         <p className={css.rowHint}>
           {confirm === "live"
-            ? `Checkout ${where} moves to PharmaCeylon POS. The web till, the New Sale button and POS links are hidden there, and the browser can no longer ring up sales.`
+            ? `Counter work ${where} moves to PharmaCeylon POS: the browser can no longer post its stock adjustments, counts or prescriptions.`
             : confirm === "not_live"
-              ? `The web till comes back ${where} for good, and its counters stop being the only place to sell. To bridge a few hours or days, start a fallback instead.`
-              : `The web till is hidden ${where} again straight away, and checkout goes back to the counters.`}
+              ? `The web can post counter work ${where} again for good. Sales still happen only in PharmaCeylon POS. To bridge a few hours or days, start a fallback instead.`
+              : `Counter work ${where} goes back to the counters straight away.`}
         </p>
       </Modal>
 
       <Modal
         open={fallbackOpen}
         onClose={() => setFallbackOpen(false)}
-        title={view?.state === "fallback" ? "Change when the fallback ends" : "Start web POS fallback"}
-        description={`Turns the web till back on ${where}, online only, until the time you set.`}
+        title={view?.state === "fallback" ? "Change when the fallback ends" : "Start web fallback"}
+        description={`Lets the web do counter work ${where}, online only, until the time you set. Sales stay in PharmaCeylon POS.`}
         footer={
           <ModalFooter>
             <ModalButton onClick={() => setFallbackOpen(false)}>Cancel</ModalButton>
@@ -306,7 +307,7 @@ export default function DesktopPosSettingsPage() {
         {view?.state !== "fallback" ? (
           <FormField
             as="textarea"
-            label="Why the counters can't sell (optional)"
+            label="Why the counters can't do it (optional)"
             value={reason}
             maxLength={500}
             rows={2}
@@ -314,10 +315,10 @@ export default function DesktopPosSettingsPage() {
           />
         ) : null}
         <ul className={css.rowHint}>
-          <li>A banner shows on every page for this branch, and every sale is labelled a fallback sale.</li>
+          <li>A banner shows on every page for this branch.</li>
           <li>
             A prescription recorded on the web needs the recorder&apos;s current SLMC registration at
-            this branch, or a registered pharmacist&apos;s till-PIN co-sign.
+            this branch.
           </li>
           <li>It ends on its own at the time you set, and starting and ending it are both audited.</li>
         </ul>

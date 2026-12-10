@@ -7,7 +7,7 @@ import { ActionsPanel, type ActionPanelItem } from "@/app/(app)/reports/componen
 import reportsCss from "@/app/(app)/reports/reports.module.css";
 import type { AiInsight } from "../lib/placeholder-data";
 import { DashboardWidgetLink } from "./dashboard-panel";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 
 type Props = {
   title?: string;
@@ -71,16 +71,15 @@ export function AiInsightsCard({
   pageSize,
 }: Props) {
   const router = useRouter();
-  const posHidden = usePosHidden();
 
   const items: ActionPanelItem[] = insights.map((insight) =>
     insightToActionPanelItem(
-      { ...insight, href: dashboardHref(insight.href, posHidden) },
+      { ...insight, href: dashboardHref(insight.href) },
       router.push,
     ),
   );
 
-  const href = dashboardHref(footerHref, posHidden);
+  const href = dashboardHref(footerHref);
   return (
     <ActionsPanel
       title={title}

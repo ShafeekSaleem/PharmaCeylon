@@ -256,12 +256,11 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
 2. **Owner sees on the web who can work at which counter with what offline capability, and revokes it.** **Proven.**
    `scripts/t1/web-journeys.mjs` "W6" (the offline counter's staff list, authorizing and reporting a computer lost from
    Settings → Counters), with `int/offline-counter-card`, `int/terminal-enrollment`.
-3. **No screen sets a PIN on the web.** **Pilot** (owner decision, 9 Dec: keep the dialog
-   until the web POS is deleted, then tick this box). Finding: the legacy web POS (`/pos`) still has a
-   "Set till PIN" dialog (`pos-set-pin-modal.tsx`, `POST /sales/pos/me/pos-pin`). The API refuses
-   it at a live branch outside a fallback (`PIN_SET_AT_COUNTER`, `pharmacist-approval.service.spec`),
-   but it works at branches not yet live. It goes away when the web POS is deleted (P7 Phase E,
-   after the pilot), unless it is removed sooner.
+3. **No screen sets a PIN on the web.** **Proven** (owner decision, 9 Dec: keep the dialog
+   until the web POS is deleted, then tick this box). The legacy web POS's "Set till PIN" dialog
+   (`pos-set-pin-modal.tsx`) was deleted with the web till under P7 #53 (10 Dec 2026); no web
+   screen calls `POST /sales/pos/me/pos-pin` any more. The API still refuses it at a live branch
+   outside a fallback (`PIN_SET_AT_COUNTER`, `pharmacist-approval.service.spec`).
 4. **New permission keys added and built-in defaults reviewed.** **Owner** (review at final acceptance).
 5. **Role defaults/matrix kept up to date.** **Owner** (review at final acceptance).
 
@@ -327,11 +326,12 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
 
 1. **No web page links to checkout at a live branch outside a fallback.** **Proven.** `scripts/t1/web-journeys.mjs` "W2: no page links
    to web checkout" (every page, owner and cashier; `/pos` shows the moved notice).
-2. **A fallback restores web checkout for that branch only, ends on time, is audited and visible in reports.** **Proven.**
-   `scripts/t1/web-journeys.mjs` "W2: a fallback restores web checkout": started from Settings → Desktop POS, a sale on the
-   web till, Kandy still moved, the sale marked Fallback on its page and under the Fallback filter
-   in Sales, the till gone once the end time passes, and `branch.pos_fallback_started` audited.
-   API: `int/pos-rollout`, `int/till-shifts`, `int/sales-history-attribution`.
+2. **A fallback restores web checkout for that branch only, ends on time, is audited and visible in reports.** **Proven**
+   before the web till was removed (the journey's earlier version sold on the web till and found the sale marked Fallback in Sales). Since P7 #53
+   (10 Dec 2026) there is no web checkout to restore: `scripts/t1/web-journeys.mjs` "W2: a fallback shows at that branch
+   only" starts it from Settings → Desktop POS and checks the banner at Main only, `/pos` still showing the moved
+   notice, the fallback ending on its own and `branch.pos_fallback_started` audited. Older fallback sales keep their
+   Fallback label in Sales. API: `int/pos-rollout`, `int/till-shifts`, `int/sales-history-attribution`.
 3. **Nothing a manager needs from the old POS page is lost before it is hidden.** **Owner.**
 
 ## UI redesign — UI1 #205

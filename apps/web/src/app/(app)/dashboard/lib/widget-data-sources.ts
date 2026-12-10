@@ -1,7 +1,6 @@
 /** Sources needed by widgets using the shared payload (self-fetching charts handle their own errors). */
 export function widgetDataSources(key: string): string[] {
   if (key.endsWith(".prescription-queue")) return ["Held bills"];
-  if (key.endsWith(".held-bills")) return ["Held bills", "Sales metrics"];
   if (key.endsWith(".recent-transactions"))
     return ["Recent sales", "Sales metrics"];
   if (

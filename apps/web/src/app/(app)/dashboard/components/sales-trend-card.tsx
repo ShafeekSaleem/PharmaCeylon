@@ -6,7 +6,7 @@ import { apiJson } from "@/lib/auth-client";
 import { withBranch } from "@/lib/api-branch";
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { useDashboardRefresh } from "../hooks/use-dashboard-refresh";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 import { formatCompactAxis } from "./simple-charts";
 import { DashboardWidgetLink } from "./dashboard-panel";
 import css from "./sales-trend-card.module.css";
@@ -74,7 +74,6 @@ export function SalesTrendCard({
   fallback: DailySales[];
 }) {
   const refreshVersion = useDashboardRefresh();
-  const posHidden = usePosHidden();
   const [days, setDays] = useState<TrendDays>(7);
   const [points, setPoints] = useState<DailySales[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -112,7 +111,6 @@ export function SalesTrendCard({
   const labelEvery = days === 30 ? 5 : days === 14 ? 2 : 1;
   const reportHref = dashboardHref(
     `/reports?category=sales&report=sales-summary&scope=branch&days=${days}`,
-    posHidden,
   );
 
   return (

@@ -5,13 +5,11 @@ import {
   IconAlertTriangle,
   IconCalendar,
   IconPackage,
-  IconPill,
-  IconRotateCcw,
   IconSearch,
   IconStethoscope,
 } from "@/components/icons";
 import { formatRelativeTime } from "@/app/(app)/inventory/utils";
-import { OPERATIONS_ROLES, POS_ROLES } from "@/lib/role-access";
+import { COUNTER_STAFF_ROLES, OPERATIONS_ROLES } from "@/lib/role-access";
 import {
   AttentionTicker,
   type TickerItem,
@@ -80,7 +78,7 @@ export function PharmacistDashboard({ data, catalog, layout }: Props) {
         count: returnsTodayCount,
         label: "returns today",
         tone: "info",
-        href: "/pos?mode=returns",
+        href: "/returns",
       });
     }
     return items;
@@ -120,15 +118,8 @@ export function PharmacistDashboard({ data, catalog, layout }: Props) {
             href: "/prescriptions",
             label: "Prescriptions register",
             icon: <IconStethoscope size={18} />,
-            roles: POS_ROLES,
+            roles: COUNTER_STAFF_ROLES,
             tone: "primary",
-          },
-          {
-            href: "/pos?mode=prescription",
-            label: "Rx sale mode",
-            icon: <IconPill size={18} />,
-            roles: POS_ROLES,
-            tone: "info",
           },
           {
             href: "/products?scope=reference",
@@ -157,13 +148,6 @@ export function PharmacistDashboard({ data, catalog, layout }: Props) {
             icon: <IconPackage size={18} />,
             roles: OPERATIONS_ROLES,
             tone: "success",
-          },
-          {
-            href: "/pos?mode=returns",
-            label: "Counter return",
-            icon: <IconRotateCcw size={18} />,
-            roles: POS_ROLES,
-            tone: "danger",
           },
         ]}
       />

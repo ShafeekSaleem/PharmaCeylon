@@ -189,7 +189,7 @@ function GetStartedContent() {
             {data.tasks.map((task, index) => {
               // Steps completed by an explicit decision rather than by something happening.
               // Opening stock joined them: an import posts the units, a person confirms the
-              // figures match the shelves. Web-POS checkout confirm applies on not-live branches only.
+              // figures match the shelves. The checkout confirm applies on not-live branches only.
               const explicit =
                 task.key === "sales_settings" ||
                 (!data.branch.desktopPosLive && task.key === "checkout") ||
@@ -247,7 +247,7 @@ function GetStartedContent() {
                       <>
                         <Link href={task.href} className={css.textLink}>
                           {task.key === "checkout"
-                            ? "Open the till"
+                            ? "Set up a counter"
                             : task.key === "opening_inventory"
                               ? "View batches"
                               : "Change settings"}

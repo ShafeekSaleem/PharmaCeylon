@@ -30,7 +30,5 @@ export type WidgetDef = {
   /** First-paint grid-row height (1 row = 12px + margin, see dashboard-canvas.tsx), used until
    * the card has been measured; after that the canvas sizes it from its content (UI1 #205). */
   rows: number;
-  /** Only meaningful while the branch sells from the web POS: hidden at a live branch (W9). */
-  webPosOnly?: boolean;
   component?: ComponentType<{ data: DashboardData }>;
 };

@@ -14,7 +14,7 @@ import {
 import { usePageChrome } from "@/lib/page-chrome-context";
 import { useAuth } from "@/lib/use-auth";
 import { hasPermission, usePermissions } from "@/lib/permissions";
-import { useBranchRollout, webPosHidden } from "@/lib/branch-rollout";
+import { useBranchRollout } from "@/lib/branch-rollout";
 import { navBadgeText, useNavBadges } from "@/lib/nav-badges";
 import { fetchSetupReadiness, SETUP_JOURNEY_CHANGED_EVENT } from "@/lib/setup-readiness-client";
 import { useFullscreen } from "@/lib/use-fullscreen";
@@ -34,7 +34,6 @@ import { SettingsMenu } from "./settings-menu";
 import { SETTINGS_ITEMS } from "@/lib/settings-menu";
 import {
   IconGrid,
-  IconShoppingCart,
   IconPackage,
   IconBox,
   IconClipboardList,
@@ -70,7 +69,6 @@ import {
   type RoleName,
 } from "@/lib/role-access";
 import { isPersonalAccountPath, mayOpenWebPath } from "@/lib/back-office-access";
-import { useFabClearance } from "./use-fab-clearance";
 
 type NavEntry = {
   href: string;
@@ -102,14 +100,6 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Get started",
         icon: <IconTarget size={18} />,
         roles: ["owner"],
-      },
-      // Gated on the permission alone: a custom role can hold `sales.pos_use` without being one
-      // of the built-in till roles. Hidden at a branch where desktop POS is live (D-W1).
-      {
-        href: "/pos",
-        label: "POS / Checkout",
-        icon: <IconShoppingCart size={18} />,
-        permission: "sales.pos_use",
       },
     ],
   },
@@ -252,6 +242,7 @@ for (const g of NAV_GROUPS) {
 // Pages outside the sidebar, and pages below a sidebar item. The page header shows this name
 // (#205: the title appears once), and a parent's name is its breadcrumb link.
 Object.assign(PAGE_TITLES, {
+  "/pos": "Checkout has moved",
   "/purchasing/deliveries": "Deliveries",
   "/purchasing/invoices": "Invoices",
   "/purchasing/supplier-returns": "Supplier returns",
@@ -404,7 +395,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // the shell fails closed: no back-office page mounts, so none of its requests run either.
   const { rollout, resolved: rolloutResolved, failed: rolloutFailed } = useBranchRollout();
   const scopeRollout = rolloutResolved ? rollout : null;
-  const posHidden = webPosHidden(rollout);
   const webScopeRestricted =
     !accessResolved || !scopeRollout || (scopeRollout.state !== "not_live" && !backOfficeAccess);
   const pageAllowed =
@@ -537,21 +527,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const ctrl = e.ctrlKey || e.metaKey;
-      if (
-        ctrl &&
-        e.shiftKey &&
-        e.code === "KeyP" &&
-        permissionKeys.includes("sales.pos_use") &&
-        accessResolved &&
-        !!rollout &&
-        (backOfficeAccess || rollout.state !== "live") &&
-        !posHidden
-      ) {
-        e.preventDefault();
-        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-        router.push("/pos");
-        return;
-      }
       if (ctrl && e.code === "KeyB") {
         e.preventDefault();
         toggleCollapsed();
@@ -565,16 +540,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [
-    toggleCollapsed,
-    router,
-    permissionKeys,
-    posHidden,
-    toggleFullscreen,
-    accessResolved,
-    rollout,
-    backOfficeAccess,
-  ]);
+  }, [toggleCollapsed, toggleFullscreen]);
 
   const handleLogout = useCallback(async () => {
     setAvatarOpen(false);
@@ -583,26 +549,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [logout, router]);
 
   const userRoles = useMemo(() => collectUserRoles(user, branchId), [user, branchId]);
-  const canUsePos =
-    permissionKeys.includes("sales.pos_use") &&
-    accessResolved &&
-    !!rollout &&
-    (backOfficeAccess || rollout.state !== "live");
-  const quickSaleHidden =
-    pathname === "/pos" ||
-    pathname.startsWith("/pos/") ||
-    pathname.startsWith("/settings") ||
-    pathname.startsWith("/users") ||
-    pathname.startsWith("/audit") ||
-    pathname.startsWith("/get-started") ||
-    pathname.startsWith("/notifications");
-
-  const managementDashboard = pathname === "/dashboard" &&
-    userRoles.some((role) => role === "owner" || role === "manager");
-  const showQuickSale = canUsePos && !posHidden && !quickSaleHidden && !chromeHidden && !managementDashboard;
-  // Whole pages opt out above by route; this gets the button out of the way of a single
-  // action row, which is what a route list can never keep up with.
-  const fabObstructed = useFabClearance(showQuickSale);
 
   const navGroups = useMemo(
     () =>
@@ -611,13 +557,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         items: group.items.filter(
           (item) =>
             (item.href !== "/get-started" || showSetupJourney) &&
-            (item.href !== "/pos" || !posHidden) &&
-            (!webScopeRestricted ||
-              item.href === "/settings" ||
-              (item.href === "/pos" && rollout?.state === "fallback")),
+            (!webScopeRestricted || item.href === "/settings"),
         ),
       })).filter((group) => group.items.length > 0),
-    [showSetupJourney, posHidden, webScopeRestricted, rollout?.state],
+    [showSetupJourney, webScopeRestricted],
   );
 
   // Watch the page for its own <h1>. Pages that draw one (a PageHeader, a product hero) keep it;
@@ -884,7 +827,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 the branch switch and the icons rather than under them on narrow screens. */}
             <div className={styles.searchSlot}>
               {!webScopeRestricted && (
-                <GlobalSearch permissionKeys={permissionKeys} posHidden={posHidden} />
+                <GlobalSearch permissionKeys={permissionKeys} />
               )}
             </div>
 
@@ -958,7 +901,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             bottom — otherwise a fully scrolled page ends underneath it. */}
         <main
           ref={mainRef}
-          className={`${styles.content}${showQuickSale ? ` ${styles.contentWithFab}` : ""}`}
+          className={styles.content}
         >
           {!chromeHidden && parentCrumbs.length > 0 && (
             <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
@@ -1002,36 +945,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link href="/settings/password-login">Password &amp; Security</Link>
                 {" · "}
                 <Link href="/settings/appearance">Display settings</Link>
-                {rollout?.state === "fallback" && permissionKeys.includes("sales.pos_use") && (
-                  <p>
-                    <Link href="/pos">Open web POS fallback</Link>
-                  </p>
-                )}
               </section>
             )}
           </PageTitleProvider>
         </main>
       </div>
 
-      {/* Permission-aware, context-sensitive Quick Sale launcher. Unchanged by #205: hiding web
-          selling is W2's job (#64), branch by branch.
-
-          Stays mounted while obstructed rather than unmounting: the overlap is detected from
-          this element's own rect, so removing it would clear the overlap and bring it
-          straight back. Hidden means invisible, inert and out of the tab order. */}
-      {showQuickSale && (
-        <Link
-          href="/pos"
-          data-fab
-          className={`${styles.fab}${fabObstructed ? ` ${styles.fabTucked}` : ""}`}
-          aria-label="Start a new sale (Ctrl+Shift+P)"
-          aria-hidden={fabObstructed || undefined}
-          tabIndex={fabObstructed ? -1 : undefined}
-        >
-          <IconShoppingCart size={24} />
-          <span>New Sale</span>
-        </Link>
-      )}
     </div>
   );
 }

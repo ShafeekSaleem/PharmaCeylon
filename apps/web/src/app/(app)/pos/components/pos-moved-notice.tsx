@@ -9,8 +9,9 @@ import { useRoleAccess } from "@/lib/use-role-access";
 import css from "./pos-moved-notice.module.css";
 
 /**
- * W2 #64 Phase A: where each thing the web till used to do lives once a branch sells from
- * PharmaCeylon POS. Only the pages this person may open are listed.
+ * W2 #64 Phase A: where each thing the web till used to do lives now. The web till was removed
+ * under P7 #53, so every branch sells from PharmaCeylon POS. Only the pages this person may open
+ * are listed.
  */
 export const MOVED_DESTINATIONS: ReadonlyArray<{ href: string; label: string; detail: string }> = [
   {
@@ -52,10 +53,9 @@ function useDesktopRelease(): DesktopReleaseView["release"] | null {
   return release;
 }
 
-/** Shown at `/pos` (and its deep links) for a live branch with no fallback running. */
+/** Shown at `/pos` (and any old deep link to the web till) at every branch. */
 export function PosMovedNotice() {
-  const { canAccess, userRoles } = useRoleAccess();
-  const isOwner = userRoles.includes("owner");
+  const { canAccess } = useRoleAccess();
   const release = useDesktopRelease();
   const destinations = MOVED_DESTINATIONS.filter((d) =>
     canAccess(rolesForHref(d.href.split("?")[0])),
@@ -69,8 +69,8 @@ export function PosMovedNotice() {
         Checkout has moved to PharmaCeylon POS
       </h1>
       <p className={css.lead}>
-        This branch sells from PharmaCeylon POS on its counters, so the web till is off here.
-        Sales, refunds and till PINs are handled at the counter.
+        Sales are rung up in PharmaCeylon POS on the branch&apos;s counters; the web no longer has
+        a till. Sales, refunds and till PINs are handled at the counter.
       </p>
 
       <div className={css.actions}>
@@ -85,14 +85,6 @@ export function PosMovedNotice() {
           </Link>
         ) : null}
       </div>
-
-      {isOwner ? (
-        <p className={css.lead}>
-          Counters can&apos;t sell?{" "}
-          <Link href="/settings/desktop-pos">Turn on the web POS fallback</Link> for this branch
-          until a time you set.
-        </p>
-      ) : null}
 
       {destinations.length ? (
         <>

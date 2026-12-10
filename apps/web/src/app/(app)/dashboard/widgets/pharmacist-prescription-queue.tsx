@@ -112,7 +112,7 @@ export function PharmacistPrescriptionQueueWidget({
                 return (
                   <tr
                     key={h.id}
-                    {...rowLinkProps(router, `/pos?panel=holds&holdId=${h.id}`)}
+                    {...rowLinkProps(router, "/prescriptions")}
                   >
                     <td>
                       <span className={css.avatarRow}>

@@ -1083,9 +1083,9 @@ is locked, so a revocation that commits first refuses the sale and a later one w
 - **A seller dispensing alone** (no co-sign) needs `sales.approve_controlled` at the branch, the
   permission a co-signer needs, resolved from the tenant's grants (owner, manager and pharmacist by
   default); without it the refusal is 403 `PHARMACIST_APPROVAL_REQUIRED`. They also need their own
-  current registration on **every** checkout, at a counter or on the web POS, whatever the
-  branch's desktop POS state. Without one the sale is refused with 403 `SELLER_NOT_QUALIFIED`,
-  telling them to get a co-sign; the web POS opens its pharmacist PIN dialog on it.
+  current registration on **every** checkout, whatever the branch's desktop POS state. Without
+  one the sale is refused with 403 `SELLER_NOT_QUALIFIED`, telling them to get a co-sign. (The web
+  till that also called this route was removed under P7 #53; checkout comes from counters.)
 - **Provenance.** The registration relied on is stored with the sale as
   `sale.dispenser_registration_id` (`dispenserRegistrationId` in sale responses), in the same
   transaction; a composite foreign key pins it to `dispensed_by` in the tenant. `sale.posted` and

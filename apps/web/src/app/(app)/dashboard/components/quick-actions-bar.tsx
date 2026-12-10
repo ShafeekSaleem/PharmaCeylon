@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { RoleLink } from "@/components/role-access";
 import type { RoleName } from "@/lib/role-access";
-import { isPosHref, usePosHidden } from "../lib/pos-links";
+import { isPosHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 
 export type QuickActionTone =
@@ -41,9 +41,8 @@ export function QuickActionsBar({
   title = "Quick actions",
   actions: requested,
 }: Props) {
-  const posHidden = usePosHidden();
   const actions = requested.filter(
-    (action) => !(posHidden && isPosHref(action.href)),
+    (action) => !isPosHref(action.href),
   );
   if (!actions.length) return null;
   return (

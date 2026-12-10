@@ -1,6 +1,5 @@
 import { render, screen } from "@testing-library/react";
 import { DailyWorkQueue, workTiming } from "./daily-work-queue";
-import { PosHiddenContext } from "../lib/pos-links";
 import { useDailyWork } from "../hooks/use-daily-work";
 import type { DailyWorkItem } from "@pharmaceylon/shared";
 import recoveryFixtures from "@pharmaceylon/shared/fixtures/daily-work-items-w11-sales-recovery.json";
@@ -65,10 +64,7 @@ it("never shows all-clear or stale actions when a queue request fails", () => {
   expect(screen.getByRole("alert")).toHaveTextContent("Work queue unavailable");
   expect(screen.queryByText("You’re up to date")).not.toBeInTheDocument();
   expect(screen.queryByText("Review hold")).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Open POS/ })).toHaveAttribute(
-    "href",
-    "/pos",
-  );
+  expect(document.querySelector('a[href^="/pos"]')).toBeNull();
 });
 
 it("shows a hold's waiting time without deriving a Ready status", () => {
@@ -115,9 +111,7 @@ const liveData = {
 it("marks counter work and offers the counter filter at a live branch, without /pos links", () => {
   mockedWork.mockReturnValue({ ...base, data: liveData });
   const { container } = render(
-    <PosHiddenContext.Provider value>
-      <DailyWorkQueue role="cashier" branchId="branch" refreshKey={null} />
-    </PosHiddenContext.Provider>,
+    <DailyWorkQueue role="cashier" branchId="branch" refreshKey={null} />,
   );
   expect(screen.getByRole("button", { name: /At the counter/ })).toHaveTextContent("1");
   expect(
@@ -176,8 +170,7 @@ it("keeps the counter filter away at a not-live branch", () => {
   });
   render(<DailyWorkQueue role="cashier" branchId="branch" refreshKey={null} />);
   expect(screen.queryByRole("button", { name: /At the counter/ })).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Review hold/i })).toHaveAttribute(
-    "href",
-    "/pos?panel=holds&holdId=1",
-  );
+  // The web till is gone (P7 #53): an old /pos link is shown as text, never as a link.
+  expect(screen.getAllByText("Review hold").length).toBeGreaterThan(0);
+  expect(screen.queryByRole("link", { name: /Review hold/i })).not.toBeInTheDocument();
 });

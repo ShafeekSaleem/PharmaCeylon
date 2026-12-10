@@ -45,7 +45,7 @@ import {
 import { visibleDailyWorkResponse } from "../lib/daily-work-visibility";
 import type { DashboardRole } from "../lib/dashboard-role";
 import { WORK_PAGE_SIZE } from "../lib/fixed-layout";
-import { dashboardHref, usePosHidden } from "../lib/pos-links";
+import { dashboardHref } from "../lib/pos-links";
 import { DailyWorkDrawer } from "./daily-work-drawer";
 import css from "./daily-work.module.css";
 import type { TaskStage } from "../lib/daily-work-derivations";
@@ -77,10 +77,10 @@ const ROLE_COPY: Record<
   },
   cashier: {
     title: "Ready for your next customer",
-    detail: "Pick up a held bill or head straight to the till.",
-    action: "Open POS",
-    href: "/pos",
-    permission: "sales.pos_use",
+    detail: "Sell and recall held bills in PharmaCeylon POS; your sales are here.",
+    action: "Open sales",
+    href: "/sales",
+    permission: "sales.view",
   },
   inventory_clerk: {
     title: "Your stock work, in order",
@@ -149,7 +149,6 @@ export function DailyWorkWorkspace({
   const [summaryTableOpen, setSummaryTableOpen] = useState(overview);
   const [drawerItem, setDrawerItem] = useState<DailyWorkItem | null>(null);
   const { setBranchId } = useAuth();
-  const posHidden = usePosHidden();
   const { permissionKeys, hasLoadedOnce } = usePermissions();
   const mayManage = permissionKeys.includes("tenant.management");
   const clientFilterMode = clientFiltersActive(clientFilters);
@@ -204,7 +203,7 @@ export function DailyWorkWorkspace({
   }, [clientFilters, work.filter]);
 
   const copy = ROLE_COPY[role];
-  const headerHref = dashboardHref(copy.href, posHidden);
+  const headerHref = dashboardHref(copy.href);
 
   const filters = useMemo(() => {
     if (!data) return VIEW_CHIPS;
@@ -287,7 +286,7 @@ export function DailyWorkWorkspace({
         </button>
       );
     }
-    const href = dashboardHref(item.href, posHidden);
+    const href = dashboardHref(item.href);
     if (!href) return <span className={css.taskAction}>{item.action}</span>;
     if (overview && item.blocked) {
       return (
