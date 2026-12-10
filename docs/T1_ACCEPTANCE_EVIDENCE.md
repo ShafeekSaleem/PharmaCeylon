@@ -223,11 +223,17 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
    `int/daily-work-source-audit`, `docs/COUNTER_WORK_COVERAGE.md`, `docs/W11_SOURCE_AUDIT.md`.
 2. **Approve on web → branch-specific counter handoff for each workflow; no per-domain approval inbox.** **Proven.**
    `int/counter-work`, `int/daily-work-supplier-payout`, `int/refund-requests` (W4 through shared Daily work).
-3. **At a live branch every operations page only plans, approves and shows status.** **Partly.**
-   Proven in the API: `int/browser-counter-cutover`, `int/stock-adjustments` (W5),
-   `int/import-stock`. Browser: `scripts/t1/web-journeys.mjs` "W5" approves a transfer and a write-off at live Main and finds
-   no Ship or Post, only the counter handoff, while Negombo (not live) shows Ship and Post write-off.
-   Still needs: the same browser check for returns, deliveries, stocktakes and opening stock (**Next**).
+3. **At a live branch every operations page only plans, approves and shows status.** **Proven.**
+   API: `int/browser-counter-cutover`, `int/stock-adjustments` (W5), `int/import-stock`. Browser:
+   `scripts/t1/web-journeys.mjs`, two "W5" journeys, each at live Main and at Negombo (not live):
+   a transfer and a write-off approved on the web show no Ship or Post at Main, only the counter
+   handoff; an issued order shows Prepare delivery and "Receive goods at the counter" but no Receive
+   goods; a supplier return approved on the web shows "Send the goods back and complete the return"
+   at the counter and no Dispatch & complete; a new stocktake shows "Open the count" at the counter
+   and no Start counting; a product list with opening stock is staged ("25 units staged — post
+   opening stock at the counter"), with nothing on hand until the counter posts it. At Negombo the
+   same records show Ship, Post write-off, Receive goods, Dispatch & complete and Start counting,
+   and the import posts the 25 units, which shows the checks look for the right thing.
 4. **Each handoff ships with its split and desktop screen.** **Proven** by `docs/COUNTER_WORK_COVERAGE.md` (each kind lists its desktop pane and tests).
 5. **Held write-offs at a live branch: no Post on the web; posts once at the counter; a corrected one cannot post on its old approval.** **Proven.**
    Browser: `scripts/t1/web-journeys.mjs` "W5" (a write-off approved on the web at live Main shows "Post the write-off in
