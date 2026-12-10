@@ -513,21 +513,35 @@ a.figure:hover {
   font-size: 0.75rem;
   color: var(--pc-muted-fg);
 }
+.branchCounterPanel > .header {
+  background: color-mix(in srgb, var(--pc-primary) 4%, var(--pc-card-bg));
+  border-radius: var(--pc-radius-lg) var(--pc-radius-lg) 0 0;
+  border-bottom: 1px solid var(--pc-border);
+}
 .branchCounterGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 0.65rem;
-  padding: 0 0.9rem 0.9rem;
+  padding: 0.9rem;
 }
 .branchCounterCard {
-  padding: 0.65rem;
+  padding: 0.65rem 0.75rem;
   border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-sm);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--pc-primary) 5%, var(--pc-card-bg)),
+    var(--pc-card-bg) 4rem
+  );
   min-width: 0;
 }
-.branchCounterCard h3 {
-  margin: 0 0 0.4rem;
+.branchCounterHeading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.55rem;
   font-size: 0.85rem;
+  overflow-wrap: anywhere;
 }
 .branchCounters {
   margin: 0;
@@ -537,6 +551,13 @@ a.figure:hover {
 }
 .branchCounters li {
   min-height: 2.5rem;
+  flex-wrap: wrap;
+  padding-block: 0.3rem;
+  overflow-wrap: anywhere;
+}
+.branchCounters .counterPill {
+  margin-inline-start: auto;
+  gap: 0.28rem;
 }
 @media (max-width: 1050px) {
   .allOverviewGrid {

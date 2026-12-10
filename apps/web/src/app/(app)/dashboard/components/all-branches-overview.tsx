@@ -21,6 +21,7 @@ import { formatMoney } from "@/app/(app)/inventory/utils";
 import {
   IconBarChart,
   IconAlertTriangle,
+  IconMapPin,
   IconReceipt,
   IconTarget,
 } from "@/components/icons";
@@ -104,7 +105,12 @@ function BranchCounters({ row }: { row: BranchSnapshot }) {
   const offset = page * perPage;
   return (
     <article className={css.branchCounterCard}>
-      <h3>{row.name}</h3>
+      <h3 className={css.branchCounterHeading}>
+        <span className={css.icon} aria-hidden="true">
+          <IconMapPin size={15} />
+        </span>
+        {row.name}
+      </h3>
       {row.counters === null ? (
         <p className={css.detail}>Counter status unavailable</p>
       ) : counters.length ? (
@@ -533,7 +539,10 @@ export function AllBranchesOverview() {
           </div>
         </section>
       </div>
-      <section className={css.panel} aria-labelledby="branches-counters">
+      <section
+        className={`${css.panel} ${css.branchCounterPanel}`}
+        aria-labelledby="branches-counters"
+      >
         <header className={css.header}>
           <div>
             <h2 id="branches-counters">Branches &amp; counters</h2>
