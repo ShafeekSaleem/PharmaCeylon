@@ -100,5 +100,19 @@ export function startOfBusinessDay(timeZone: string, key: string): Date {
   const utcMidnight = dateKeyToUtc(key);
   const zone = safeTimeZone(timeZone);
   const noon = new Date(utcMidnight.getTime() + 12 * 60 * 60_000);
-  return new Date(utcMidnight.getTime() - offsetMinutes(zone, noon) * 60_000);
+  const estimate = utcMidnight.getTime() - offsetMinutes(zone, noon) * 60_000;
+  const keyAt = (ms: number) => businessDateKey(zone, new Date(ms));
+  if (keyAt(estimate) === key && keyAt(estimate - 1) < key) {
+    return new Date(estimate);
+  }
+  // An offset transition can make the noon offset wrong at midnight, or
+  // skip/repeat midnight itself. Find the first instant of the local date.
+  let before = estimate - MS_PER_DAY;
+  let after = estimate + MS_PER_DAY;
+  while (after - before > 1) {
+    const mid = Math.floor((before + after) / 2);
+    if (keyAt(mid) < key) before = mid;
+    else after = mid;
+  }
+  return new Date(after);
 }

@@ -498,3 +498,101 @@ describe("Daily dashboard read models against PostgreSQL", () => {
     }
   });
 });
+
+describe("All branches dashboard against PostgreSQL", () => {
+  const prisma = createPrisma();
+  let fixture: TenantFixture;
+  let user: RequestUser;
+
+  beforeAll(async () => {
+    fixture = await createTenant(prisma, "dashboard-branches");
+    user = {
+      userId: fixture.managerId, tenantId: fixture.tenantId, email: "manager@example.test",
+      fullName: "Branch manager", authMethod: "cookie",
+      branchRoles: [
+        { branchId: fixture.mainBranchId, role: "manager" },
+        { branchId: fixture.otherBranchId, role: "manager" },
+      ],
+    };
+  });
+  afterAll(() => prisma.$disconnect());
+
+  it("returns 404 for an inactive branch and a branch in a different tenant", async () => {
+    const inactive = await prisma.branch.create({
+      data: {
+        tenantId: user.tenantId, code: "INACTIVE", name: "Inactive branch",
+        timezone: "Asia/Colombo", isActive: false,
+      },
+    });
+    const service = new DashboardMetricsService(prisma as never, {} as never);
+    await expect(service.performanceToday(user, inactive.id)).rejects.toMatchObject({ status: 404 });
+    await expect(service.performanceToday({ ...user, tenantId: randomUUID() }, fixture.mainBranchId))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+  it("subtracts completed customer returns from net sales without counting another transaction", async () => {
+    const branchId = fixture.mainBranchId;
+    const at = startOfBusinessDay("Asia/Colombo", businessToday("Asia/Colombo").toISOString().slice(0, 10));
+    const sale = await prisma.sale.create({
+      data: {
+        tenantId: user.tenantId, branchId, invoiceNo: "PERFORMANCE-SALE", soldBy: user.userId,
+        soldAt: at, subtotal: 500, grandTotal: 500, status: "partially_refunded",
+      },
+    });
+    await prisma.goodsReturn.createMany({
+      data: [
+        {
+          tenantId: user.tenantId, branchId, returnNumber: "PERFORMANCE-COMPLETED", saleId: sale.id,
+          type: "customer", status: "completed", amount: 125, reason: "Completed refund",
+          requestedBy: user.userId, createdAt: at,
+        },
+        {
+          tenantId: user.tenantId, branchId, returnNumber: "PERFORMANCE-DRAFT", saleId: sale.id,
+          type: "customer", status: "draft", amount: 50, reason: "Pending refund",
+          requestedBy: user.userId, createdAt: at,
+        },
+      ],
+    });
+
+    const service = new DashboardMetricsService(prisma as never, {} as never);
+    await expect(service.performanceToday(user, branchId)).resolves.toMatchObject({
+      sales: 375, completed: 1, previousSales: 0, previousCompleted: 0,
+    });
+  });
+
+  it("filters due snapshots before the cap, keeps exact counts, and flags missing due rows", async () => {
+    const today = businessToday("Asia/Colombo");
+    const { mainBranchId, otherBranchId, supplierId, clerkId } = fixture;
+    await prisma.purchaseOrder.createMany({
+      data: ([
+        [mainBranchId, "Due A", today],
+        [mainBranchId, "Future A", addDays(today, 1)],
+        [otherBranchId, "Due B", today],
+        [otherBranchId, "Late B", addDays(today, -1)],
+        [otherBranchId, "Future B", addDays(today, 1)],
+      ] as const).map(([branchId, poNumber, expectedOn]) => ({
+        tenantId: user.tenantId, branchId, poNumber,
+        supplierId, expectedOn, status: "pending_approval", createdBy: clerkId,
+      })),
+    });
+    const service = new DailyWorkService(prisma as never, {
+      resolve: async () => ({
+        canSelfApprove: false,
+        has: (key: string) => ["purchasing.view", "purchasing.approve"].includes(key),
+      }),
+    } as never);
+    const query = { filter: "all", category: "purchasing", deadline: "due", page: 1, pageSize: 4 } as const;
+
+    const complete = await service.getBranchesScope(user, mainBranchId, query, { snapshotCap: 2 });
+    expect(complete).toMatchObject({ dueToday: 2, total: 3, truncated: false });
+    expect(complete.counts).toMatchObject({ all: 5, overdue: 1 });
+    expect(complete.items[0]?.reference).toBe("Late B");
+    expect(complete.items.map((item) => item.reference).sort()).toEqual(["Due A", "Due B", "Late B"]);
+
+    const capped = await service.getBranchesScope(user, mainBranchId, query, { snapshotCap: 1 });
+    expect(capped).toMatchObject({ dueToday: 2, total: 2, truncated: true });
+    expect(capped.counts).toMatchObject({ all: 5, overdue: 1 });
+    expect(capped.branches?.find((branch) => branch.branchId === otherBranchId)?.truncated).toBe(true);
+    expect(capped.branches?.find((branch) => branch.branchId === mainBranchId)?.truncated).toBe(false);
+  });
+});
