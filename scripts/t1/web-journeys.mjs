@@ -215,6 +215,24 @@ try {
     select: { id: true, code: true },
   });
   const branchId = (code) => branches.find((b) => b.code === code).id;
+  /**
+   * Why Counter 3 should read as quiet, from the database: an open shift, a staff session still open
+   * on its computer, and a check-in older than ten minutes (seed:counters sets 52 hours). Named in
+   * the failure, so a run where the seed left one of them out says which.
+   */
+  const counter3Quiet = async () => {
+    const [row] = await prisma.$queryRaw`
+      SELECT
+        (SELECT count(*)::int FROM till_shift ts WHERE ts.register_id = c.id AND ts.closed_at IS NULL) AS "openShifts",
+        (SELECT count(*)::int FROM terminal_staff_session s WHERE s.register_id = c.id AND s.closed_at IS NULL) AS "openSessions",
+        (SELECT max(ci.last_seen_at) FROM terminal_check_in ci
+           JOIN terminal_enrollment e ON e.id = ci.enrollment_id
+           JOIN operational_terminal t ON t.id = e.terminal_id
+          WHERE t.register_id = c.id AND e.revoked_at IS NULL) AS "lastSeenAt"
+      FROM terminal_counter c
+      WHERE c.tenant_id = ${tenant.id}::uuid AND c.label = 'Counter 3'`;
+    return `Counter 3 in the database: ${JSON.stringify(row)} at ${new Date().toISOString()}`;
+  };
   const MAIN = branchId("MAIN"); // live on PharmaCeylon POS (seed:counters)
   const KANDY = branchId("BRANCH2");
   // A second live branch, so a fallback at Main can be shown to stay at Main.
@@ -419,7 +437,10 @@ try {
         .nth(1)
         .locator("span > span")
         .first();
-      assert.ok(await batchNumber.textContent(), "the sale shows its batch number");
+      assert.ok(
+        await batchNumber.textContent(),
+        "the sale shows its batch number",
+      );
       assert.ok(
         await batchNumber.evaluate((number) => {
           const text = document.createRange();
@@ -498,7 +519,10 @@ try {
         .getByRole("listitem")
         .filter({ hasText: "Counter 3" })
         .getByText("Not heard from", { exact: true })
-        .waitFor();
+        .waitFor()
+        .catch(async (e) => {
+          throw new Error(`${e.message}\n${await counter3Quiet()}`);
+        });
       await page
         .getByText(/offline sales? waits? on a stock case/)
         .first()
@@ -571,13 +595,15 @@ try {
             .nth(1)
             .textContent(),
         );
+      // Money out may be printed with a minus sign ("−254.00"); the label says which way it goes.
+      const size = async (label) => Math.abs(await amount(label));
       const sum =
-        (await amount("Opening float")) +
-        (await amount("Cash taken")) -
-        (await amount("Change given")) -
-        (await amount("Cash refunds")) -
-        (await amount("Paid out")) +
-        (await amount("Paid in"));
+        (await size("Opening float")) +
+        (await size("Cash taken")) -
+        (await size("Change given")) -
+        (await size("Cash refunds")) -
+        (await size("Paid out")) +
+        (await size("Paid in"));
       assert.equal(sum, await amount("Expected"), "the drawer adds up");
       assert.equal(await amount("Expected"), closed.expectedCashMinor);
       assert.equal(
@@ -1181,7 +1207,7 @@ try {
           .getByRole("note")
           .filter({ hasText: /Not heard from for/ })
           .count()) > 0,
-        "the quiet warning",
+        `the quiet warning. ${await counter3Quiet()}`,
       );
       // Who can work offline, on the offline counter's card.
       const offline = page.getByRole("region", { name: "Offline counter" });

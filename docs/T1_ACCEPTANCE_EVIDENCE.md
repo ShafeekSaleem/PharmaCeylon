@@ -84,8 +84,12 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
    Proven: `desk/main/terminal/terminal-service.spec` ("locks the local PIN after five wrong
    attempts, across restarts"), `desk/main/terminal/offline-journal-writer.spec` (refuses staff not
    on the grant or with a changed PIN version), `desk/main/backup/store-backup.spec` (no PIN
-   verifier in backups), `desk/main/logging/redact.spec`. Still needs: a check of the packaged
-   renderer and log files on Windows (**Windows**).
+   verifier in backups), `desk/main/logging/redact.spec`,
+   `desk/main/terminal/offline-sale.spec` ("keeps prepared staff and their PIN versions across a
+   restart, and lets no PIN or verifier out": the store is reopened, both people keep PIN version 1
+   and the right PIN, and no salt, verifier or PIN appears in staff state, the journal, the
+   installed grant or the receipt). Still needs: a check of the packaged renderer and log files on
+   Windows (**Windows**).
 6. **Windows enrollment/logout/lock/switch/restart/printing smoke and P1 proof integration.** **Windows.**
    The CI Windows job (`npm run smoke -w pos-desktop -- --packaged`) starts the packaged app only.
 
@@ -158,9 +162,12 @@ after building api and web (`T1_ONLY=W2,W6` picks journeys).
    `desk/main/terminal/offline-journal-writer.spec`, `desk/main/terminal/trusted-clock.spec`,
    `desk/main/terminal/offline-mode.spec`, `int/offline-journal` ("refuses the whole upload when
    anything is not signed by the enrollment").
-9. **No extra cap for large sales; safe integer maths; P5 reconnect pause.** **Partly.**
-   Proven: the reconnect pause (`acc/a11-real-counter-recovery`). Still needs: a test with very
-   large counts and values (**Next**).
+9. **No extra cap for large sales; safe integer maths; P5 reconnect pause.** **Proven.**
+   The reconnect pause: `acc/a11-real-counter-recovery`. Large sales:
+   `desk/main/terminal/offline-sale.spec` "a very large sale" (10,000 units totalling over 2^32
+   minor units sell exactly with no cap, then the rest of the batch; a sale whose total would pass
+   `Number.MAX_SAFE_INTEGER` is refused as `AMOUNT_TOO_LARGE` at quote and commit, before anything
+   is paid, and writes nothing).
 10. **Remote management online only; offline approvals/refunds/stock blocked; D8 exceptions explicit.** **Proven.**
     `int/terminal-execution` ("remote callers, stale commands and stale authority"),
     `acc/a9-remote-vs-local`, `desk/renderer/src/OfflineCounter.spec` ("says what waits for the
