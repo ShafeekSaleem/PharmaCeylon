@@ -5,7 +5,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { UserContextService } from "../auth/user-context.service";
 import { NotificationsService } from "../notifications/notifications.service";
-import { AdminUsersService } from "./admin-users.service";
+import { AdminUsersService, counterPinState } from "./admin-users.service";
 
 jest.mock("bcrypt");
 const mockedBcrypt = bcrypt as jest.Mocked<typeof bcrypt>;
@@ -663,6 +663,38 @@ describe("AdminUsersService", () => {
       await expect(
         service.forceLogout(tenantId, ownerId, true, targetId),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe("listUsers (#365)", () => {
+    it("adds last active from logins and counter sign-ins, and the counter PIN state", async () => {
+      const p = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+      p.appUser.findMany = jest.fn().mockResolvedValue([
+        { id: "u1", email: "a@x.lk", fullName: "A", createdAt: new Date(), posPinHash: "h", posPinLockedUntil: null, posPinLockouts: 0, tenantMemberships: [{ isActive: true }], userBranchRoles: [] },
+        { id: "u2", email: "b@x.lk", fullName: "B", createdAt: new Date(), posPinHash: null, posPinLockedUntil: null, posPinLockouts: 0, tenantMemberships: [{ isActive: true }], userBranchRoles: [] },
+      ]);
+      p.session.groupBy = jest.fn().mockResolvedValue([
+        { userId: "u1", _max: { lastUsedAt: new Date("2026-12-08T05:00:00Z"), createdAt: new Date("2026-12-01T05:00:00Z") } },
+      ]);
+      p.terminalStaffSession.groupBy = jest.fn().mockResolvedValue([
+        { staffUserId: "u1", _max: { openedAt: new Date("2026-12-08T04:00:00Z"), closedAt: new Date("2026-12-08T06:30:00Z") } },
+      ]);
+
+      const rows = await service.listUsers(tenantId);
+
+      expect(p.session.groupBy.mock.calls[0][0].where).toEqual({ tenantId, userId: { in: ["u1", "u2"] } });
+      expect(p.terminalStaffSession.groupBy.mock.calls[0][0].where.tenantId).toBe(tenantId);
+      expect(rows[0]).toMatchObject({ lastActiveAt: new Date("2026-12-08T06:30:00Z"), counterPin: "set" });
+      expect(rows[1]).toMatchObject({ lastActiveAt: null, counterPin: "none" });
+      // The PIN hash never leaves the API.
+      expect(rows[0]).not.toHaveProperty("posPinHash");
+    });
+
+    it("reads a locked or switched-off PIN", () => {
+      const now = Date.parse("2026-12-10T10:00:00Z");
+      expect(counterPinState({ posPinHash: "h", posPinLockedUntil: new Date(now + 60_000), posPinLockouts: 1 }, now)).toBe("locked");
+      expect(counterPinState({ posPinHash: "h", posPinLockedUntil: new Date(now - 60_000), posPinLockouts: 1 }, now)).toBe("set");
+      expect(counterPinState({ posPinHash: "h", posPinLockedUntil: null, posPinLockouts: 3 }, now)).toBe("off");
     });
   });
 });

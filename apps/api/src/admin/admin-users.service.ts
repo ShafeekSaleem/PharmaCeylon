@@ -22,6 +22,22 @@ import { UpdateUserDto } from "./dto/update-user.dto";
  *  manager holds by default and is the same permission the Users & Roles nav item checks. */
 const ACCESS_NOTIFICATION_PERMISSION = "users.view";
 
+/**
+ * #365: the "At the counter" column. `off` is a PIN switched off after repeated locks until they
+ * sign in with their password; `locked` a timed lock still running; `none` no PIN yet.
+ */
+export type CounterPinState = "set" | "none" | "locked" | "off";
+
+export function counterPinState(
+  u: { posPinHash: string | null; posPinLockedUntil: Date | null; posPinLockouts: number },
+  now: number,
+): CounterPinState {
+  if (!u.posPinHash) return "none";
+  if (u.posPinLockouts >= MAX_PIN_LOCKOUTS) return "off";
+  if (u.posPinLockedUntil && u.posPinLockedUntil.getTime() > now) return "locked";
+  return "set";
+}
+
 @Injectable()
 export class AdminUsersService {
   constructor(
@@ -56,6 +72,9 @@ export class AdminUsersService {
         email: true,
         fullName: true,
         createdAt: true,
+        posPinHash: true,
+        posPinLockedUntil: true,
+        posPinLockouts: true,
         tenantMemberships: {
           where: { tenantId },
           select: { isActive: true },
@@ -72,10 +91,52 @@ export class AdminUsersService {
         },
       },
     });
-    return users.map(({ tenantMemberships, ...user }) => ({
-      ...user,
-      isActive: tenantMemberships[0]?.isActive ?? false,
-    }));
+    const activity = await this.lastActiveByUser(
+      tenantId,
+      users.map((u) => u.id),
+    );
+    const now = Date.now();
+    return users.map(
+      ({ tenantMemberships, posPinHash, posPinLockedUntil, posPinLockouts, ...user }) => ({
+        ...user,
+        isActive: tenantMemberships[0]?.isActive ?? false,
+        lastActiveAt: activity.get(user.id) ?? null,
+        counterPin: counterPinState(
+          { posPinHash, posPinLockedUntil, posPinLockouts },
+          now,
+        ),
+      }),
+    );
+  }
+
+  /**
+   * #365: when each person last did anything in this pharmacy: the latest of a web or counter
+   * login's last refresh (or its start, if never refreshed) and a counter PIN sign-in opening or
+   * closing. Two grouped queries for the whole list, tenant-scoped.
+   */
+  private async lastActiveByUser(tenantId: string, userIds: string[]) {
+    const latest = new Map<string, Date>();
+    if (userIds.length === 0) return latest;
+    const bump = (id: string, ...dates: (Date | null | undefined)[]) => {
+      for (const d of dates) {
+        if (d && (!latest.has(id) || d > latest.get(id)!)) latest.set(id, d);
+      }
+    };
+    const [sessions, counter] = await Promise.all([
+      this.prisma.session.groupBy({
+        by: ["userId"],
+        where: { tenantId, userId: { in: userIds } },
+        _max: { lastUsedAt: true, createdAt: true },
+      }),
+      this.prisma.terminalStaffSession.groupBy({
+        by: ["staffUserId"],
+        where: { tenantId, staffUserId: { in: userIds } },
+        _max: { openedAt: true, closedAt: true },
+      }),
+    ]);
+    for (const g of sessions) bump(g.userId, g._max.lastUsedAt, g._max.createdAt);
+    for (const g of counter) bump(g.staffUserId, g._max.openedAt, g._max.closedAt);
+    return latest;
   }
 
   async createUser(actorTenantId: string, actorUserId: string, dto: CreateTenantUserDto) {
