@@ -904,7 +904,11 @@ try {
         await useBranch(branch);
         const [stocked] = await prisma.$queryRaw`
         SELECT b.id, b.product_id AS "productId" FROM batch b JOIN batch_stock bs ON bs.batch_id = b.id
+        JOIN product p ON p.id = b.product_id
         WHERE b.tenant_id = ${tenant.id}::uuid AND bs.branch_id = ${branch}::uuid
+          -- Only a line the pharmacy still sells can be ordered: the demo seed keeps stock on a
+          -- dozen discontinued products, and an on-hand tie could pick one of them.
+          AND p.is_active AND p.range_status = 'RANGED'
           AND bs.on_hand_qty - bs.quarantined_qty - bs.reserved_qty > 2 AND b.expiry_date > now() + interval '60 days'
         ORDER BY bs.on_hand_qty DESC LIMIT 1`;
         assert.ok(stocked, `a stocked batch at ${code}`);
