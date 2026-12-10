@@ -5,44 +5,54 @@ import { OwnerDashboard } from "./owner-dashboard";
 import { PosHiddenContext } from "../lib/pos-links";
 
 jest.mock("../components/dashboard-canvas", () => ({
-  DashboardCanvas: () => null,
+  DashboardCanvas: ({
+    priorities,
+    bodies,
+  }: {
+    priorities: React.ReactNode;
+    bodies: Record<string, React.ReactNode>;
+  }) => (
+    <>
+      {priorities}
+      {Object.entries(bodies).map(([key, body]) => (
+        <div key={key}>{body}</div>
+      ))}
+    </>
+  ),
 }));
 
-jest.mock("../components/dashboard-fixed-grid", () => {
-  const connectivity = jest.requireActual("../lib/dashboard-connectivity");
-  const { TodaysPriorities } = jest.requireActual("../components/todays-priorities");
-  return {
-    DashboardFixedGrid: ({
-      data,
-      refreshKey,
-      counterLive,
-    }: {
-      data: Pick<DashboardData, "failedSections" | "error" | "loading" | "branchId">;
-      refreshKey: string | null;
-      counterLive: boolean;
-    }) => {
-      const serverUnreachable =
-        connectivity.isDashboardServerUnreachable(data);
-      const unavailable = connectivity.isFixedWidgetUnavailable(
-        "owner.inventory-health",
-        data,
-        serverUnreachable,
-      );
-      return (
-        <div data-testid="fixed-grid">
-          <TodaysPriorities
-            data={data as DashboardData}
-            refreshKey={refreshKey}
-            counterLive={counterLive}
-            forceUnavailable={serverUnreachable}
-          />
-          {unavailable ? <p>Couldn&apos;t load inventory health.</p> : null}
-        </div>
-      );
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn() }),
+  usePathname: () => "/dashboard",
+  useSearchParams: () => new URLSearchParams(),
+}));
+jest.mock("@/lib/permissions", () => ({
+  usePermissions: () => ({ permissionKeys: [], accessResolved: true }),
+}));
+jest.mock("../components/sales-trend-card", () => ({
+  SalesTrendCard: () => null,
+}));
+jest.mock("../hooks/use-daily-work", () => ({
+  useDailyWork: () => ({
+    data: {
+      items: [
+        {
+          id: "stale",
+          title: "Stale task",
+          href: "/sales",
+          action: "View sale",
+          overdue: true,
+        },
+      ],
+      counts: { overdue: 1, all: 1, approvals: 0 },
+      dueToday: 0,
+      total: 1,
+      asOf: "2026-12-10T00:00:00Z",
+      timezone: "Asia/Colombo",
     },
-    isV6DashboardRole: (role: string) => role === "owner" || role === "manager",
-  };
-});
+    loading: false,
+  }),
+}));
 
 const layout = { layout: [] } as unknown as UseDashboardLayoutResult;
 
@@ -59,7 +69,10 @@ function ownerData(
     branchLabel: "Colombo",
     ownerScope: "this_branch",
     ownerScopeLabel: "This branch",
-    ownerTodaySalesTotal: 999_999,
+    todaySalesTotal: 999_999,
+    todaySalesCount: 42,
+    yesterdaySalesTotal: 1_250_000,
+    canViewReports: true,
     ownerTodayTxnCount: 42,
     ownerSalesTrendLabel: "+12%",
     ownerSalesTrendPositive: true,
@@ -130,10 +143,10 @@ describe("OwnerDashboard v6 offline states", () => {
     );
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText("999,999")).not.toBeInTheDocument();
+    expect(screen.queryByText(/999,999/)).not.toBeInTheDocument();
     expect(screen.queryByText("Stale task")).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Work queue unavailable",
+      "Couldn’t load priorities.",
     );
   });
 
@@ -151,7 +164,7 @@ describe("OwnerDashboard v6 offline states", () => {
         />
       </PosHiddenContext.Provider>,
     );
-    expect(screen.getByText("Couldn't load inventory health.")).toBeInTheDocument();
-    expect(screen.queryAllByText("Unavailable")).toHaveLength(0);
+    expect(screen.getByText("Customers today")).toBeInTheDocument();
+    expect(screen.getByText("42 completed sales")).toBeInTheDocument();
   });
 });

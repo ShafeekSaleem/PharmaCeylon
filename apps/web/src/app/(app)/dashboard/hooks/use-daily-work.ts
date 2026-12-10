@@ -13,6 +13,7 @@ import { WORK_PAGE_SIZE } from "../lib/fixed-layout";
 
 export type UseDailyWorkOptions = {
   scope?: "branches";
+  deadline?: "due";
   branchIds?: string[];
   /** Load one large server page (for client-side filter + paging). */
   loadFullPage?: boolean;
@@ -74,22 +75,29 @@ export function useDailyWork(
     setLoading(true);
     setError(null);
     const requestPage = options?.loadFullPage ? 1 : page;
-    const requestSize = options?.loadFullPage ? Math.max(pageSize, 100) : pageSize;
+    const requestSize = options?.loadFullPage
+      ? Math.max(pageSize, 100)
+      : pageSize;
     const params = new URLSearchParams({
       filter,
       page: String(requestPage),
       pageSize: String(requestSize),
     });
     if (category) params.set("category", category);
-    if (snoozedOnly && options?.scope !== "branches") params.set("snoozed", "only");
+    if (options?.deadline) params.set("deadline", options.deadline);
+    if (snoozedOnly && options?.scope !== "branches")
+      params.set("snoozed", "only");
     if (options?.scope === "branches") {
       params.set("scope", "branches");
       if (options.branchIds?.length) {
         params.set("branchIds", options.branchIds.join(","));
       }
-      if (options.modules?.length) params.set("modules", options.modules.join(","));
-      if (options.stages?.length) params.set("stages", options.stages.join(","));
-      if (options.urgencies?.length) params.set("urgencies", options.urgencies.join(","));
+      if (options.modules?.length)
+        params.set("modules", options.modules.join(","));
+      if (options.stages?.length)
+        params.set("stages", options.stages.join(","));
+      if (options.urgencies?.length)
+        params.set("urgencies", options.urgencies.join(","));
     }
     void apiJson<DailyWorkResponse>(`/dashboard/work?${params}`, {
       signal: controller.signal,
@@ -127,6 +135,7 @@ export function useDailyWork(
     retry,
     refreshKey,
     options?.scope,
+    options?.deadline,
     options?.branchIds?.join(","),
     options?.loadFullPage,
     options?.modules?.join(","),

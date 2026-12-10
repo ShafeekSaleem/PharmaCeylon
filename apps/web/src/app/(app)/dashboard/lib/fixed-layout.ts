@@ -1,14 +1,9 @@
 import type { DashboardRole } from "./dashboard-role";
 
-/**
- * The fixed cards beside the work queue, in order: stock health, then one more. Never draggable
- * and not in the customise canvas. The business overview and branch comparison cards moved to
- * Customise when the dashboard started following the top-bar branch (UI1 #205); the daily sales
- * bars below the queue replace their sales trend.
- */
+/** Registry widgets reserved for fixed placement, if a role has any. */
 export const FIXED_WIDGET_KEYS: Record<DashboardRole, readonly string[]> = {
-  owner: ["owner.inventory-health", "owner.payment-mix"],
-  manager: ["manager.inventory-health", "manager.staff-productivity"],
+  owner: [],
+  manager: [],
   pharmacist: [],
   cashier: [],
   inventory_clerk: [],

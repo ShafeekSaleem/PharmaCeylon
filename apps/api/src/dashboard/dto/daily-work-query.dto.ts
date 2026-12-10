@@ -66,6 +66,11 @@ export class DailyWorkQueryDto {
   @ArrayMaxSize(DAILY_WORK_URGENCIES.length)
   urgencies?: DailyWorkUrgency[];
 
+  /** Narrow the branch list to overdue tasks and tasks due today. */
+  @IsOptional()
+  @IsIn(["due"])
+  deadline?: "due";
+
   /** Module pending views narrow the same projection used by the dashboard. */
   @IsOptional()
   @IsIn(DAILY_WORK_KINDS)

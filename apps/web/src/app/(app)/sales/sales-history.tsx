@@ -60,10 +60,12 @@ function salesFiltersAreActive(filters: SalesFilters): boolean {
  * Sales history for the back office (W4 #66 Phase B, filter option B): channel chips with
  * counts, receipt search with counter scope, and panel filters for counter/till/shift/staff/payment.
  */
-export default function SalesHistory() {
+export default function SalesHistory({ initialDate }: { initialDate?: string }) {
   const router = useRouter();
   const { branchId } = useAuth();
-  const [filters, setFilters] = useState<SalesFilters>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<SalesFilters>(() =>
+    initialDate ? { ...DEFAULT_FILTERS, from: initialDate, to: initialDate } : DEFAULT_FILTERS,
+  );
   const [invoiceInput, setInvoiceInput] = useState("");
   const [page, setPage] = useState(1);
   const options = useSalesHistoryOptions();

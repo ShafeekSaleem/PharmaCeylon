@@ -8,10 +8,9 @@ import { StockMovementTrendPanel } from "../components/stock-movement-trend-pane
 import { OwnerPendingApprovalsWidget } from "./owner-pending-approvals";
 import { OwnerBranchRevenueContributionWidget } from "./owner-branch-revenue-contribution";
 import { OwnerPaymentMixWidget } from "./owner-payment-mix";
-import { OwnerInventoryHealthWidget } from "./owner-inventory-health";
+import { InventoryHealthWidget } from "./inventory-health";
 import { OwnerAiInsightsWidget } from "./owner-ai-insights";
 import { OwnerTeamBranchSnapshotWidget } from "./owner-team-branch-snapshot";
-import { ManagerInventoryHealthWidget } from "./manager-inventory-health";
 import { ManagerBranchSalesVsTargetWidget } from "./manager-branch-sales-vs-target";
 import { ManagerStaffProductivityWidget } from "./manager-staff-productivity";
 import { ManagerTransferPoPipelineWidget } from "./manager-transfer-po-pipeline";
@@ -51,6 +50,23 @@ import type { DashboardRole } from "../lib/dashboard-role";
  * that were already role-agnostic (self-fetching panels, AI-insights body)
  * are reused via a one-line adapter instead of being re-extracted. */
 export const WIDGET_REGISTRY: WidgetDef[] = [
+  // These cards use the current branch overview's shared work and counter state.
+  {
+    key: "branch.sales-trend",
+    title: "Sales trend",
+    roles: ["owner", "manager"],
+    category: "Overview",
+    width: "narrow",
+    rows: 14,
+  },
+  {
+    key: "branch.financial",
+    title: "Financial snapshot",
+    roles: ["owner", "manager"],
+    category: "Overview",
+    width: "narrow",
+    rows: 10,
+  },
   // ── Shared ──
   {
     key: "counter.waiting",
@@ -65,7 +81,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
 
   {
     key: "counter.status",
-    title: "Counters",
+    title: "Counter status",
     // W9 #71: counter health, last sync, fallback, stock cases and cash variance by shift.
     roles: ["owner", "manager"],
     category: "Operations",
@@ -148,12 +164,12 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     category: "Inventory",
     width: "narrow",
     rows: 16,
-    component: OwnerInventoryHealthWidget,
+    component: ({ data }) => <InventoryHealthWidget data={data} owner />,
   },
   {
     key: "owner.payment-mix",
     title: "Payment mix",
-    roles: ["owner"],
+    roles: ["owner", "manager"],
     category: "Overview",
     width: "narrow",
     rows: 12,
@@ -201,7 +217,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     category: "Inventory",
     width: "narrow",
     rows: 16,
-    component: ManagerInventoryHealthWidget,
+    component: InventoryHealthWidget,
   },
   {
     key: "manager.branch-sales-vs-target",
@@ -214,8 +230,8 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "manager.staff-productivity",
-    title: "Staff Productivity",
-    roles: ["manager"],
+    title: "Cashier performance",
+    roles: ["owner", "manager"],
     category: "Operations",
     width: "narrow",
     rows: 19,

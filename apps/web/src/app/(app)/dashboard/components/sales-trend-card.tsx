@@ -8,7 +8,7 @@ import { formatMoney } from "@/app/(app)/inventory/utils";
 import { useDashboardRefresh } from "../hooks/use-dashboard-refresh";
 import { dashboardHref, usePosHidden } from "../lib/pos-links";
 import { formatCompactAxis } from "./simple-charts";
-import Link from "next/link";
+import { DashboardWidgetLink } from "./dashboard-panel";
 import css from "./sales-trend-card.module.css";
 
 export type TrendDays = 7 | 14 | 30;
@@ -66,8 +66,10 @@ export function quietSince(
 export function SalesTrendCard({
   analyticsBranchId,
   fallback,
+  compact = false,
 }: {
   analyticsBranchId: string | null;
+  compact?: boolean;
   /** The page's own 7-day trend, shown until (or if) the range read lands. */
   fallback: DailySales[];
 }) {
@@ -101,43 +103,52 @@ export function SalesTrendCard({
   // until their read lands.
   const shown = points ?? (days === 7 ? fallback : []);
   const max = Math.max(0, ...shown.map((p) => p.value));
+  const magnitude = 10 ** Math.floor(Math.log10(max || 1));
+  const ceiling =
+    ([2, 4, 6, 8, 10].find((step) => step * magnitude >= max) ?? 10) *
+    magnitude;
   const quiet = quietSince(shown, days);
   const showValues = days === 7;
   const labelEvery = days === 30 ? 5 : days === 14 ? 2 : 1;
   const reportHref = dashboardHref(
-    "/reports?category=sales&report=sales-summary",
+    `/reports?category=sales&report=sales-summary&scope=branch&days=${days}`,
     posHidden,
   );
 
   return (
-    <section className={css.card} aria-labelledby="sales-trend-title">
+    <section
+      className={`${css.card} ${compact ? css.compact : ""}`}
+      aria-labelledby="sales-trend-title"
+    >
       <div className={css.head}>
         <div className={css.titleBlock}>
           <h2 id="sales-trend-title">Sales, last {days} days</h2>
           {quiet ? <p>{quiet}</p> : null}
         </div>
-        <div className={css.range} role="group" aria-label="Range">
+        <select
+          className={css.rangeSelect}
+          aria-label="Sales trend range"
+          value={days}
+          onChange={(event) => {
+            const next = Number(event.target.value) as TrendDays;
+            if (next === days) return;
+            setPoints(null);
+            setFailed(false);
+            setDays(next);
+          }}
+        >
           {RANGES.map((n) => (
-            <button
-              key={n}
-              type="button"
-              aria-pressed={days === n}
-              className={days === n ? css.rangeOn : undefined}
-              onClick={() => {
-                if (n === days) return;
-                // The old range's bars must not sit under the new range's title while it loads.
-                setPoints(null);
-                setDays(n);
-              }}
-            >
-              {n} days
-            </button>
+            <option key={n} value={n}>
+              Last {n} days
+            </option>
           ))}
-        </div>
+        </select>
         {reportHref ? (
-          <Link href={reportHref} className={css.link}>
-            Sales report
-          </Link>
+          <div className={css.report}>
+            <DashboardWidgetLink href={reportHref}>
+              Sales report
+            </DashboardWidgetLink>
+          </div>
         ) : null}
       </div>
       {failed && shown.length === 0 ? (
@@ -147,47 +158,62 @@ export function SalesTrendCard({
       ) : shown.length === 0 ? (
         <p className={css.empty}>Loading sales…</p>
       ) : (
-        <ol
-          className={css.bars}
-          style={{
-            gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))`,
-          }}
-        >
-          {shown.map((p, i) => {
-            const last = i === shown.length - 1;
-            const label = dayBarLabel(p, last, days);
-            const pct = max > 0 ? (p.value / max) * 100 : 0;
-            const showLabel = last || (shown.length - 1 - i) % labelEvery === 0;
-            return (
-              <li
-                key={p.date ?? `${p.label}-${i}`}
-                className={css.day}
-                aria-label={`${label}: ${formatMoney(p.value)}`}
-              >
-                <span className={css.plot}>
-                  {showValues ? (
-                    <span className={css.value} aria-hidden>
-                      {p.value === 0 ? "0" : formatCompactAxis(p.value)}
-                    </span>
-                  ) : null}
-                  <span
-                    className={p.value > 0 ? css.bar : css.barZero}
-                    style={
-                      p.value > 0
-                        ? { height: `${Math.max(pct * 0.82, 2)}%` }
-                        : undefined
-                    }
-                    aria-hidden
-                  />
-                </span>
-                <span className={css.dayLabel} aria-hidden>
-                  {showLabel ? label : ""}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+        <div className={css.chart}>
+          <span className={css.currency}>LKR</span>
+          <div className={css.axis} aria-hidden="true">
+            <span>{formatCompactAxis(ceiling)}</span>
+            <span>{formatCompactAxis(ceiling / 2)}</span>
+            <span>0</span>
+          </div>
+          <div className={css.gridlines} aria-hidden="true" />
+          <ol
+            className={css.bars}
+            style={{
+              gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))`,
+            }}
+          >
+            {shown.map((p, i) => {
+              const last = i === shown.length - 1;
+              const label = dayBarLabel(p, last, days);
+              const pct = (p.value / ceiling) * 100;
+              const showLabel =
+                last || (shown.length - 1 - i) % labelEvery === 0;
+              return (
+                <li
+                  key={p.date ?? `${p.label}-${i}`}
+                  className={css.day}
+                  aria-label={`${label}: ${formatMoney(p.value)}`}
+                >
+                  <span className={css.plot}>
+                    {showValues ? (
+                      <span
+                        className={css.value}
+                        style={{ bottom: `calc(${pct}% + .22rem)` }}
+                        aria-hidden
+                      >
+                        {p.value === 0 ? "0" : formatCompactAxis(p.value)}
+                      </span>
+                    ) : null}
+                    <span
+                      className={p.value > 0 ? css.bar : css.barZero}
+                      style={p.value > 0 ? { height: `${pct}%` } : undefined}
+                      aria-hidden
+                    />
+                  </span>
+                  <span className={css.dayLabel} aria-hidden>
+                    {showLabel ? label : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       )}
+      {compact ? (
+        <p className={css.partial}>
+          Today’s bar includes recorded sales so far.
+        </p>
+      ) : null}
     </section>
   );
 }

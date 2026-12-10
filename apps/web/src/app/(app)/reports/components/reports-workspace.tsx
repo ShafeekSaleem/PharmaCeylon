@@ -91,7 +91,7 @@ const EVERY_BRANCH_REPORTS = new Set(["branch-sales", "branch-profitability"]);
 
 export function ReportsWorkspace() {
   const filters = useReportsFilters();
-  const { category, report, navigate, scope, setScope, isOwner, branchId, setBranchId, branches, currentBranch } = filters;
+  const { category, report, linkedDays, navigate, scope, setScope, isOwner, branchId, setBranchId, branches, currentBranch } = filters;
 
   const activeCategory = categoryDef(category);
   const activeReport = reportDef(category, report);
@@ -150,8 +150,10 @@ export function ReportsWorkspace() {
   const setDimShiftId = (id: string) => setShiftPick({ key: dimScopeKey, id });
   const [dimChannel, setDimChannel] = useState<"all" | SaleChannel>("all");
   const [dimSyncState, setDimSyncState] = useState<"all" | OfflineSaleSyncState>("all");
-  const period = periods[report] ?? activeReport?.defaultPeriod ?? 30;
-  const setPeriod = (n: number) => setPeriods((prev) => ({ ...prev, [report]: n }));
+  const linkedPeriod = activeReport?.periodOptions?.find(({ value }) => value === linkedDays)?.value;
+  const periodKey = linkedPeriod == null ? report : `${report}:${linkedPeriod}`;
+  const period = periods[periodKey] ?? linkedPeriod ?? activeReport?.defaultPeriod ?? 30;
+  const setPeriod = (n: number) => setPeriods((prev) => ({ ...prev, [periodKey]: n }));
 
   const cityOptions = useMemo(
     () => [...new Set(branches.map((b) => b.city).filter((c): c is string => !!c))].sort(),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Responsive, WidthProvider, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import type { DashboardData } from "../hooks/use-dashboard-data";
@@ -12,13 +12,19 @@ import {
 import { WidgetFrame } from "./widget-frame";
 import { widgetDataSources } from "../lib/widget-data-sources";
 import { packDashboardLayout } from "../lib/responsive-layout";
-import { CANVAS_MARGIN_Y, CANVAS_ROW_HEIGHT, rowsForHeight } from "../lib/content-rows";
+import {
+  CANVAS_MARGIN_Y,
+  CANVAS_ROW_HEIGHT,
+  rowsForHeight,
+} from "../lib/content-rows";
 import css from "../dashboard.module.css";
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
 const BREAKPOINTS = { lg: 1200, md: 768, sm: 0 };
 const COLS = { lg: 12, md: 8, sm: 1 };
+const OVERVIEW_BREAKPOINTS = { ...BREAKPOINTS, lg: 1000 };
+const PRIORITIES_KEY = "branch.priorities";
 const MOBILE_BREAKPOINT = "sm";
 
 type Props = {
@@ -34,6 +40,8 @@ type Props = {
   loading?: boolean;
   onLayoutChange: (next: WidgetInstance[]) => void;
   onRemoveWidget: (key: string) => void;
+  priorities?: ReactNode;
+  bodies?: Readonly<Record<string, ReactNode>>;
 };
 
 /** The customizable middle section of the dashboard. Renders the same way in
@@ -53,6 +61,8 @@ export function DashboardCanvas({
   loading,
   onLayoutChange,
   onRemoveWidget,
+  priorities,
+  bodies,
 }: Props) {
   const [breakpoint, setBreakpoint] = useState<string>(() =>
     typeof window !== "undefined" && window.innerWidth < BREAKPOINTS.md
@@ -78,8 +88,23 @@ export function DashboardCanvas({
   );
 
   const rglLayout: Layout[] = useMemo(
-    () =>
-      visibleLayout.map((item) => {
+    () => [
+      ...(priorities
+        ? [
+            {
+              i: PRIORITIES_KEY,
+              x: 0,
+              y: 0,
+              w: 8,
+              h:
+                heights[PRIORITIES_KEY] === undefined
+                  ? 20
+                  : rowsForHeight(heights[PRIORITIES_KEY]),
+              static: true,
+            },
+          ]
+        : []),
+      ...visibleLayout.map((item) => {
         const def = catalogByKey.get(item.key)!;
         const measured = heights[item.key];
         return {
@@ -96,7 +121,8 @@ export function DashboardCanvas({
                 : def.rows,
         };
       }),
-    [visibleLayout, catalogByKey, data.todaySales.length, heights],
+    ],
+    [priorities, visibleLayout, catalogByKey, data.todaySales.length, heights],
   );
   const responsiveLayouts = useMemo(
     () => ({
@@ -108,12 +134,12 @@ export function DashboardCanvas({
           heights[item.i] !== undefined
             ? item
             : item.i.endsWith(".business-overview")
-            ? { ...item, h: 28 }
-            : item.i.endsWith(".cash-flow")
-              ? { ...item, h: 20 }
-              : item.i.endsWith(".payment-methods")
-                ? { ...item, h: 16 }
-                : item,
+              ? { ...item, h: 28 }
+              : item.i.endsWith(".cash-flow")
+                ? { ...item, h: 20 }
+                : item.i.endsWith(".payment-methods")
+                  ? { ...item, h: 16 }
+                  : item,
         ),
         1,
       ),
@@ -123,7 +149,11 @@ export function DashboardCanvas({
 
   function handleLayoutChange(next: Layout[]) {
     if (!isEditing) return;
-    onLayoutChange(next.map((item) => ({ key: item.i, x: item.x, y: item.y })));
+    onLayoutChange(
+      next
+        .filter(({ i }) => i !== PRIORITIES_KEY)
+        .map((item) => ({ key: item.i, x: item.x, y: item.y })),
+    );
   }
 
   if (loading) {
@@ -131,7 +161,7 @@ export function DashboardCanvas({
       <ResponsiveGridLayout
         className={css.canvas}
         layouts={responsiveLayouts}
-        breakpoints={BREAKPOINTS}
+        breakpoints={priorities ? OVERVIEW_BREAKPOINTS : BREAKPOINTS}
         cols={COLS}
         rowHeight={CANVAS_ROW_HEIGHT}
         margin={[14, CANVAS_MARGIN_Y]}
@@ -142,6 +172,19 @@ export function DashboardCanvas({
         useCSSTransforms
         onBreakpointChange={(next) => setBreakpoint(next)}
       >
+        {priorities ? (
+          <div key={PRIORITIES_KEY} data-widget-key={PRIORITIES_KEY}>
+            <WidgetFrame
+              widgetKey={PRIORITIES_KEY}
+              title="Today’s priorities"
+              isEditing={false}
+              onRemove={onRemoveWidget}
+              onHeight={onHeight}
+            >
+              {priorities}
+            </WidgetFrame>
+          </div>
+        ) : null}
         {visibleLayout.map((item) => (
           <div key={item.key} data-widget-key={item.key}>
             <div className={css.widgetSkeleton} aria-hidden />
@@ -155,7 +198,7 @@ export function DashboardCanvas({
     <ResponsiveGridLayout
       className={css.canvas}
       layouts={responsiveLayouts}
-      breakpoints={BREAKPOINTS}
+      breakpoints={priorities ? OVERVIEW_BREAKPOINTS : BREAKPOINTS}
       cols={COLS}
       rowHeight={CANVAS_ROW_HEIGHT}
       margin={[14, CANVAS_MARGIN_Y]}
@@ -166,8 +209,22 @@ export function DashboardCanvas({
       draggableHandle=".rgl-drag-handle"
       useCSSTransforms
       onBreakpointChange={(next) => setBreakpoint(next)}
-      onLayoutChange={handleLayoutChange}
+      onLayoutChange={priorities ? undefined : handleLayoutChange}
+      onDragStop={priorities ? handleLayoutChange : undefined}
     >
+      {priorities ? (
+        <div key={PRIORITIES_KEY} data-widget-key={PRIORITIES_KEY}>
+          <WidgetFrame
+            widgetKey={PRIORITIES_KEY}
+            title="Today’s priorities"
+            isEditing={false}
+            onRemove={onRemoveWidget}
+            onHeight={onHeight}
+          >
+            {priorities}
+          </WidgetFrame>
+        </div>
+      ) : null}
       {visibleLayout.map((item) => {
         const def = catalogByKey.get(item.key)!;
         const Body = def.component;
@@ -194,9 +251,11 @@ export function DashboardCanvas({
                     Retry
                   </button>
                 </div>
-              ) : (
+              ) : bodies && item.key in bodies ? (
+                bodies[item.key]
+              ) : Body ? (
                 <Body data={data} />
-              )}
+              ) : null}
             </WidgetFrame>
           </div>
         );

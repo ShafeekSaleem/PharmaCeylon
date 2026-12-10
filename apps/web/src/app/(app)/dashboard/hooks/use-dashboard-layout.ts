@@ -1,5 +1,7 @@
 "use client";
 
+import { WIDGET_WIDTH_COLS } from "../widgets/types";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiJson } from "@/lib/auth-client";
 import type { DashboardRole } from "../lib/dashboard-role";
@@ -7,7 +9,10 @@ import { isFixedWidget } from "../lib/fixed-layout";
 import { DEFAULT_LAYOUTS } from "../widgets/default-layouts";
 import type { WidgetDef, WidgetInstance } from "../widgets/types";
 
-type SavedLayoutResponse = { widgets: WidgetInstance[]; updatedAt: string } | null;
+type SavedLayoutResponse = {
+  widgets: WidgetInstance[];
+  updatedAt: string;
+} | null;
 
 function sameLayout(a: WidgetInstance[], b: WidgetInstance[]): boolean {
   if (a.length !== b.length) return false;
@@ -26,10 +31,15 @@ function sameLayout(a: WidgetInstance[], b: WidgetInstance[]): boolean {
  * added and to drop instances whose widget no longer exists. */
 export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
   const defaultLayout = useMemo(() => DEFAULT_LAYOUTS[role] ?? [], [role]);
-  const catalogKeys = useMemo(() => new Set(catalog.map((w) => w.key)), [catalog]);
+  const catalogKeys = useMemo(
+    () => new Set(catalog.map((w) => w.key)),
+    [catalog],
+  );
 
-  const [savedLayout, setSavedLayout] = useState<WidgetInstance[]>(defaultLayout);
-  const [draftLayout, setDraftLayout] = useState<WidgetInstance[]>(defaultLayout);
+  const [savedLayout, setSavedLayout] =
+    useState<WidgetInstance[]>(defaultLayout);
+  const [draftLayout, setDraftLayout] =
+    useState<WidgetInstance[]>(defaultLayout);
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -40,10 +50,24 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
     void apiJson<SavedLayoutResponse>("/dashboard/layout")
       .then((res) => {
         if (cancelled) return;
-        const widgets = res?.widgets?.filter(
-          (w) => catalogKeys.has(w.key) && !isFixedWidget(role, w.key),
-        );
-        const resolved = widgets && widgets.length > 0 ? widgets : defaultLayout;
+        const seen = new Set<string>();
+        const widgets = res?.widgets
+          ?.map((widget) =>
+            widget.key === "branch.counter-status"
+              ? { ...widget, key: "counter.status" }
+              : widget,
+          )
+          .filter((widget) => {
+            if (
+              seen.has(widget.key) ||
+              !catalogKeys.has(widget.key) ||
+              isFixedWidget(role, widget.key)
+            )
+              return false;
+            seen.add(widget.key);
+            return true;
+          });
+        const resolved = widgets ?? defaultLayout;
         setSavedLayout(resolved);
         setDraftLayout(resolved);
       })
@@ -62,7 +86,10 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role]);
 
-  const isDirty = useMemo(() => !sameLayout(draftLayout, savedLayout), [draftLayout, savedLayout]);
+  const isDirty = useMemo(
+    () => !sameLayout(draftLayout, savedLayout),
+    [draftLayout, savedLayout],
+  );
 
   const addWidget = useCallback(
     (key: string) => {
@@ -70,7 +97,7 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
       if (!def) return;
       setDraftLayout((prev) => {
         if (prev.some((w) => w.key === key)) return prev;
-      if (isFixedWidget(role, key)) return prev;
+        if (isFixedWidget(role, key)) return prev;
         // Append below the tallest existing widget — height comes from each
         // widget's fixed registry size, never from stored state.
         const y = prev.reduce((max, w) => {
@@ -78,6 +105,28 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
           const h = existingDef ? existingDef.rows : 0;
           return Math.max(max, w.y + h);
         }, 0);
+        // Reuse a short column before starting a fresh row in the branch overview.
+        if (role === "owner" || role === "manager") {
+          const heights = Array<number>(12).fill(0);
+          for (const item of prev) {
+            const widget = catalog.find((entry) => entry.key === item.key);
+            if (!widget) continue;
+            for (
+              let col = item.x;
+              col < Math.min(12, item.x + WIDGET_WIDTH_COLS[widget.width]);
+              col++
+            )
+              heights[col] = Math.max(heights[col], item.y + widget.rows);
+          }
+          const width = WIDGET_WIDTH_COLS[def.width];
+          const positions = [0, 4, 8]
+            .filter((x) => x + width <= 12)
+            .map((x) => ({ x, y: Math.max(...heights.slice(x, x + width)) }));
+          const first = positions.reduce((best, next) =>
+            next.y < best.y ? next : best,
+          );
+          return [...prev, { key, ...first }];
+        }
         return [...prev, { key, x: 0, y }];
       });
     },
@@ -95,11 +144,14 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
   const save = useCallback(async () => {
     setSaving(true);
     try {
-      const res = await apiJson<{ widgets: WidgetInstance[] }>("/dashboard/layout", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ widgets: draftLayout }),
-      });
+      const res = await apiJson<{ widgets: WidgetInstance[] }>(
+        "/dashboard/layout",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ widgets: draftLayout }),
+        },
+      );
       setSavedLayout(res.widgets);
       setDraftLayout(res.widgets);
       setIsEditing(false);

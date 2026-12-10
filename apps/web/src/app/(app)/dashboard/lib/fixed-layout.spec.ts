@@ -10,7 +10,7 @@ it("keeps customise defaults below the fixed owner/manager widgets", () => {
   }
 });
 
-it("marks owner payment mix as fixed-only", () => {
-  expect(isFixedWidget("owner", "owner.payment-mix")).toBe(true);
-  expect(isFixedWidget("owner", "owner.cash-flow")).toBe(false);
+it("keeps payment mix and cashier performance available for customisation", () => {
+  expect(isFixedWidget("owner", "owner.payment-mix")).toBe(false);
+  expect(isFixedWidget("manager", "manager.staff-productivity")).toBe(false);
 });

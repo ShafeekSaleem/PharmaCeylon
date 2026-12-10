@@ -307,6 +307,7 @@ export function useDashboardData({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+  const [recentRefresh, setRecentRefresh] = useState(false);
   /** Higher-value sections whose fetch failed this reload — these panels fall back to an empty
    *  value on error (so one bad endpoint doesn't blank the whole dashboard), but that fallback
    *  is visually identical to "genuinely nothing here" unless something surfaces the failure.
@@ -353,7 +354,7 @@ export function useDashboardData({
       ? branchId
       : null;
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (background = false) => {
     requestRef.current.controller?.abort();
     const controller = new AbortController();
     const id = ++requestRef.current.id;
@@ -398,6 +399,8 @@ export function useDashboardData({
       safe(setOpsSnapshot)(null);
       safe(setInventoryImprovement)(null);
       safe(setDeadStockCount)(null);
+      safe(setLastUpdatedAt)(null);
+      safe(setRecentRefresh)(false);
       safe(setLoading)(false);
       safe(setError)(null);
       safe(setFailedSections)(new Set());
@@ -749,6 +752,7 @@ export function useDashboardData({
       if (!current()) return;
       refreshedAt.current = Date.now();
       safe(setLastUpdatedAt)(new Date().toISOString());
+      safe(setRecentRefresh)(!background);
     } catch (err) {
       safe(setError)(
         err instanceof Error ? err.message : "Failed to load dashboard",
@@ -785,7 +789,7 @@ export function useDashboardData({
         document.visibilityState === "visible" &&
         Date.now() - refreshedAt.current > 5_000
       )
-        void reload();
+        void reload(true);
     };
     const timer = window.setInterval(refresh, 60_000);
     window.addEventListener("focus", refresh);
@@ -1225,6 +1229,7 @@ export function useDashboardData({
     error,
     failedSections,
     lastUpdatedAt,
+    recentRefresh,
     reload,
     inventory,
     greeting,

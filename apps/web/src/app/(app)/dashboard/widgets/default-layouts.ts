@@ -36,9 +36,8 @@ function buildDefaultLayout(
 
 // Keep the default page focused. Additional supported widgets remain available through Customize.
 const DEFAULT_KEYS: Record<DashboardRole, string[]> = {
-  // Counter work is a queue group and payment mix is a fixed card, so neither repeats here (#205).
-  owner: ["counter.status", "owner.ai-insights", "owner.top-suppliers"],
-  manager: ["counter.status", "manager.top-products-today", "manager.ai-insights"],
+  owner: [],
+  manager: [],
   pharmacist: [
     "pharmacist.dispensing-throughput",
     "pharmacist.controlled-drug-activity",
@@ -66,9 +65,18 @@ function defaultLayoutForRole(role: DashboardRole): WidgetInstance[] {
   return buildDefaultLayout(widgets);
 }
 
+function branchOverviewLayout(role: "owner" | "manager"): WidgetInstance[] {
+  return [
+    { key: "branch.sales-trend", x: 8, y: 0 },
+    { key: `${role}.inventory-health`, x: 8, y: 14 },
+    { key: "branch.financial", x: 0, y: 23 },
+    { key: "counter.status", x: 4, y: 23 },
+  ];
+}
+
 export const DEFAULT_LAYOUTS: Record<DashboardRole, WidgetInstance[]> = {
-  owner: defaultLayoutForRole("owner"),
-  manager: defaultLayoutForRole("manager"),
+  owner: branchOverviewLayout("owner"),
+  manager: branchOverviewLayout("manager"),
   pharmacist: defaultLayoutForRole("pharmacist"),
   cashier: defaultLayoutForRole("cashier"),
   inventory_clerk: defaultLayoutForRole("inventory_clerk"),

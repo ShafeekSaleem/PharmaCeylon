@@ -69,6 +69,14 @@ function SalesWorkspace() {
   if (loading && !hasLoadedOnce) return null;
 
   const view = resolveView(params.get("view"), mayViewSales, mayApprove, mayManage);
+  const dateParam = params.get("date");
+  const parsedDate =
+    dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? new Date(dateParam) : null;
+  const date =
+    parsedDate && Number.isFinite(parsedDate.getTime()) &&
+    parsedDate.toISOString().slice(0, 10) === dateParam
+      ? dateParam
+      : undefined;
 
   return (
     <div className={css.page}>
@@ -88,7 +96,7 @@ function SalesWorkspace() {
       ) : view === "unresolved-money" ? (
         <SalesCollectedMoney />
       ) : mayViewSales ? (
-        <SalesHistory />
+        <SalesHistory key={date} initialDate={date} />
       ) : (
         <p>You don&apos;t have access to sales or refund approvals at this branch.</p>
       )}

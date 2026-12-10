@@ -597,7 +597,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/get-started") ||
     pathname.startsWith("/notifications");
 
-  const showQuickSale = canUsePos && !posHidden && !quickSaleHidden && !chromeHidden;
+  const managementDashboard = pathname === "/dashboard" &&
+    userRoles.some((role) => role === "owner" || role === "manager");
+  const showQuickSale = canUsePos && !posHidden && !quickSaleHidden && !chromeHidden && !managementDashboard;
   // Whole pages opt out above by route; this gets the button out of the way of a single
   // action row, which is what a route list can never keep up with.
   const fabObstructed = useFabClearance(showQuickSale);

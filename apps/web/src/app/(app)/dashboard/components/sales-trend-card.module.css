@@ -7,15 +7,10 @@
 }
 
 .head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.titleBlock {
-  flex: 1 1 15rem;
-  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.45rem 0.75rem;
 }
 
 .titleBlock h2 {
@@ -29,50 +24,6 @@
   margin: 0.15rem 0 0;
   font-size: 0.8125rem;
   color: var(--pc-muted-fg);
-}
-
-.range {
-  display: inline-flex;
-  border: 1px solid var(--pc-border);
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.range button {
-  height: 2rem;
-  padding: 0 0.75rem;
-  border: 0;
-  background: var(--pc-card-bg);
-  font: inherit;
-  font-size: 0.8125rem;
-  color: var(--pc-muted-fg);
-  cursor: pointer;
-}
-
-.range button + button {
-  border-left: 1px solid var(--pc-border);
-}
-
-.range button:focus-visible {
-  outline: 2px solid var(--pc-focus-ring);
-  outline-offset: -2px;
-}
-
-.range .rangeOn {
-  background: var(--pc-foreground);
-  color: var(--pc-card-bg);
-  font-weight: 650;
-}
-
-.link {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--pc-primary);
-  text-decoration: none;
-}
-
-.link:hover {
-  text-decoration: underline;
 }
 
 .bars {
@@ -138,4 +89,103 @@
   margin: 1rem 0 0;
   font-size: 0.875rem;
   color: var(--pc-muted-fg);
+}
+
+.compact .plot {
+  height: 6rem;
+}
+.compact .bars {
+  gap: 0.32rem;
+}
+.compact .dayLabel {
+  font-size: 0.66rem;
+}
+.compact .day:not(:last-child) .bar {
+  opacity: 0.56;
+}
+.partial {
+  font-size: 0.75rem;
+  color: var(--pc-muted-fg);
+  margin: 0.55rem 0 0;
+}
+
+.rangeSelect {
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  border: 1px solid var(--pc-border);
+  border-radius: 0.45rem;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+  font-size: 0.75rem;
+}
+.rangeSelect {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+  max-width: 100%;
+}
+
+.report {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+}
+.chart {
+  --plot: 9rem;
+  display: grid;
+  grid-template: auto var(--plot) 1.55rem / auto minmax(0, 1fr);
+  column-gap: 0.5rem;
+  margin-top: 0.55rem;
+}
+.compact .chart {
+  --plot: 7rem;
+}
+.currency {
+  grid-area: 1 / 1;
+  font-size: 0.67rem;
+  color: var(--pc-muted-fg);
+  padding-bottom: 0.55rem;
+}
+.axis {
+  grid-area: 2 / 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  font-size: 0.67rem;
+  line-height: 1;
+  color: var(--pc-muted-fg);
+  font-variant-numeric: tabular-nums;
+}
+.gridlines {
+  grid-area: 2 / 2;
+  border: 1px solid var(--pc-border);
+  border-right: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent calc(50% - 0.5px),
+    var(--pc-border) calc(50% - 0.5px),
+    var(--pc-border) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+.chart .bars {
+  grid-area: 2 / 2 / 4;
+  margin: 0;
+  padding-inline: 0.22rem;
+}
+.chart .plot {
+  position: relative;
+  height: var(--plot);
+  border-bottom: 0;
+}
+.value {
+  position: absolute;
+  font-size: 0.66rem;
+  white-space: nowrap;
+}
+.chart .bar,
+.chart .barZero {
+  max-width: 2.1rem;
+  width: 76%;
 }
