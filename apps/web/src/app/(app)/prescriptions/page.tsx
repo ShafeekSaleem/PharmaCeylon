@@ -16,6 +16,7 @@ import {
   type FilterPill,
 } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
+import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
 import { useAuth } from "@/lib/use-auth";
 import { validityLabel } from "./rx-row-display";
 import css from "../customers/customers.module.css";
@@ -28,11 +29,23 @@ import {
 
 const PAGE_SIZE = 25;
 
-const VALIDITY_CHIPS = [
-  { id: "all", label: "All" },
-  { id: "valid", label: "Still valid" },
-  { id: "expired", label: "Expired" },
-];
+/** One chip at a time: "Not checked" (#365) narrows by the check, the others by validity. */
+type RegisterChip = "all" | "not_checked" | "valid" | "expired";
+
+const CHIP_LABELS: Record<RegisterChip, string> = {
+  all: "All",
+  not_checked: "Not checked",
+  valid: "Still valid",
+  expired: "Expired",
+};
+
+type RegisterResponse = {
+  items: PrescriptionRow[];
+  total: number;
+  /** #365: branch-wide, whatever the filters; absent from an older API. */
+  notCheckedCount?: number;
+  prescribers?: { name: string; count: number }[];
+};
 
 type PrescriptionRow = PrescriptionPeople & {
   id: string;
@@ -70,11 +83,15 @@ function PrescriptionsPageContent() {
   // `?q=` opens the register already searched — how a sale links to its prescription.
   const searchParams = useSearchParams();
   const [q, setQ] = useState(() => searchParams.get("q") ?? "");
-  const [validity, setValidity] = useState("all");
+  const [chip, setChip] = useState<RegisterChip>("all");
+  const [prescriber, setPrescriber] = useState("");
+  const validity = chip === "valid" || chip === "expired" ? chip : "all";
   const [page, setPage] = useState(1);
 
   const [rows, setRows] = useState<PrescriptionRow[]>([]);
   const [total, setTotal] = useState(0);
+  const [notCheckedCount, setNotCheckedCount] = useState<number | null>(null);
+  const [prescribers, setPrescribers] = useState<{ name: string; count: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,13 +103,17 @@ function PrescriptionsPageContent() {
       const params = new URLSearchParams();
       if (q.trim()) params.set("q", q.trim());
       if (validity !== "all") params.set("validity", validity);
+      if (chip === "not_checked") params.set("checked", "no");
+      if (prescriber) params.set("prescriber", prescriber);
       params.set("page", String(page));
       params.set("pageSize", String(PAGE_SIZE));
-      const res = await apiJson<{ items: PrescriptionRow[]; total: number }>(
+      const res = await apiJson<RegisterResponse>(
         `/prescriptions/register?${params.toString()}`,
       );
       setRows(res.items);
       setTotal(res.total);
+      setNotCheckedCount(res.notCheckedCount ?? null);
+      setPrescribers(res.prescribers ?? null);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load prescriptions",
@@ -102,24 +123,33 @@ function PrescriptionsPageContent() {
     } finally {
       setLoading(false);
     }
-  }, [branchId, q, validity, page]);
+  }, [branchId, q, validity, chip, prescriber, page]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  const filterActive = q.trim() !== "" || validity !== "all";
+  const filterActive = q.trim() !== "" || chip !== "all" || prescriber !== "";
   const pills = useMemo<FilterPill[]>(() => {
     const list: FilterPill[] = [];
     if (q.trim()) list.push({ key: "q", label: `Search: ${q.trim()}` });
-    if (validity !== "all") {
-      list.push({
-        key: "validity",
-        label: validity === "valid" ? "Still valid" : "Expired",
-      });
-    }
+    if (chip !== "all") list.push({ key: "chip", label: CHIP_LABELS[chip] });
+    if (prescriber) list.push({ key: "prescriber", label: `Prescriber: Dr ${prescriber}` });
     return list;
-  }, [q, validity]);
+  }, [q, chip, prescriber]);
+
+  const chips = (Object.keys(CHIP_LABELS) as RegisterChip[])
+    // An older API can't filter by the check, so the chip only appears once it can.
+    .filter((id) => id !== "not_checked" || notCheckedCount !== null)
+    .map((id) => ({
+      id,
+      label: CHIP_LABELS[id],
+      ...(id === "not_checked" && notCheckedCount !== null ? { count: notCheckedCount } : {}),
+    }));
+  const prescriberOptions = [
+    { value: "", label: "Any prescriber" },
+    ...(prescribers ?? []).map((p) => ({ value: p.name, label: `Dr ${p.name}`, count: p.count })),
+  ];
 
   const columns: Column<PrescriptionRow>[] = [
     {
@@ -243,7 +273,7 @@ function PrescriptionsPageContent() {
         description={
           <>
             Dispensing register for this branch
-            {!loading ? ` · ${total.toLocaleString(DISPLAY_LOCALE)} ${validity === "valid" ? "still valid" : validity === "expired" ? "expired" : "recorded"}` : ""}
+            {!loading ? ` · ${total.toLocaleString(DISPLAY_LOCALE)} ${chip === "valid" ? "still valid" : chip === "expired" ? "expired" : chip === "not_checked" ? "not checked yet" : "recorded"}` : ""}
             {" · "}read-only here. Prescriptions are recorded, checked by a registered pharmacist and dispensed at the
             counter in PharmaCeylon POS, where the pharmacist&apos;s SLMC registration is checked.
           </>
@@ -272,15 +302,28 @@ function PrescriptionsPageContent() {
             }}
           />
         </div>
-        <FilterChips
-          label="Validity"
-          chips={VALIDITY_CHIPS}
-          active={validity}
+        <FilterChips<RegisterChip>
+          label="Register filter"
+          chips={chips}
+          active={chip}
           onChange={(id) => {
-            setValidity(id);
+            setChip(id);
             setPage(1);
           }}
         />
+        {prescribers && prescribers.length > 0 ? (
+          <InventoryFilterSelect
+            label="Prescriber"
+            value={prescriber}
+            options={prescriberOptions}
+            searchable={prescribers.length > 8}
+            searchPlaceholder="Find a prescriber"
+            onChange={(v) => {
+              setPrescriber(v);
+              setPage(1);
+            }}
+          />
+        ) : null}
       </div>
 
       <ActiveFilterBanner
@@ -289,7 +332,8 @@ function PrescriptionsPageContent() {
         pills={pills}
         onClear={() => {
           setQ("");
-          setValidity("all");
+          setChip("all");
+          setPrescriber("");
           setPage(1);
         }}
       />

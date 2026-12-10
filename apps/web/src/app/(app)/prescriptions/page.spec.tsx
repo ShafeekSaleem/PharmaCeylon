@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import PrescriptionsPage from "./page";
 import { apiJson } from "@/lib/auth-client";
 
@@ -86,5 +86,39 @@ describe("what was dispensed, and where it happens (W5 #67)", () => {
     await screen.findByText("RX-00041");
     expect(screen.getByText(/Prescriptions are recorded, checked by a registered pharmacist and dispensed at the counter/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /record|add|new|dispense/i })).toBeNull();
+  });
+});
+
+describe("Not checked and prescriber filters (#365)", () => {
+  function withFilters() {
+    const original = jest.mocked(apiJson).getMockImplementation()!;
+    jest.mocked(apiJson).mockImplementation(async (path: string) => ({
+      ...((await original(path)) as object),
+      notCheckedCount: 5,
+      prescribers: [{ name: "Silva", count: 2 }, { name: "Wijesinghe", count: 7 }],
+    }));
+  }
+
+  it("filters to prescriptions no pharmacist has checked", async () => {
+    withFilters();
+    render(<PrescriptionsPage />);
+    await screen.findByText("RX-00041");
+    fireEvent.click(screen.getByRole("button", { name: /^Not checked/ }));
+    await waitFor(() => expect(jest.mocked(apiJson).mock.calls.at(-1)?.[0]).toContain("checked=no"));
+  });
+
+  it("filters by prescriber", async () => {
+    withFilters();
+    render(<PrescriptionsPage />);
+    await screen.findByText("RX-00041");
+    fireEvent.click(screen.getByRole("button", { name: /Prescriber/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Dr Wijesinghe/ }));
+    await waitFor(() => expect(jest.mocked(apiJson).mock.calls.at(-1)?.[0]).toContain("prescriber=Wijesinghe"));
+  });
+
+  it("leaves the Not checked chip out for an older API", async () => {
+    render(<PrescriptionsPage />);
+    await screen.findByText("RX-00041");
+    expect(screen.queryByRole("button", { name: /^Not checked/ })).toBeNull();
   });
 });

@@ -157,11 +157,16 @@ export class PrescriptionsService {
     filters: {
       q?: string;
       validity?: string;
+      /** #365: "no" keeps prescriptions no registered pharmacist has checked; "yes" the rest. */
+      checked?: string;
+      /** #365: one prescriber, by name as recorded (case-insensitive). */
+      prescriber?: string;
       page?: number;
       pageSize?: number;
     } = {},
   ) {
     const term = filters.q?.trim();
+    const prescriber = filters.prescriber?.trim();
     const pageSize = Math.min(Math.max(filters.pageSize ?? 25, 1), 100);
     const page = Math.max(filters.page ?? 1, 1);
     const today = startOfUtcToday();
@@ -176,6 +181,12 @@ export class PrescriptionsService {
         : filters.validity === "expired"
           ? { validUntil: { lt: today } }
           : {}),
+      ...(filters.checked === "no"
+        ? { checkedBy: null }
+        : filters.checked === "yes"
+          ? { checkedBy: { not: null } }
+          : {}),
+      ...(prescriber ? { doctorName: { equals: prescriber, mode: "insensitive" } } : {}),
       ...(term
         ? {
             AND: [
@@ -217,8 +228,22 @@ export class PrescriptionsService {
       }),
       this.prisma.prescription.count({ where }),
     ]);
+    // #365: the "Not checked" chip's count and the prescriber picker, for the whole branch
+    // register whatever the filters, so the chip and the options don't vanish once one is chosen.
+    const [notCheckedCount, prescribers] = await Promise.all([
+      this.prisma.prescription.count({ where: { tenantId, branchId, checkedBy: null } }),
+      this.prisma.prescription.groupBy({
+        by: ["doctorName"],
+        where: { tenantId, branchId },
+        _count: { _all: true },
+        orderBy: { doctorName: "asc" },
+        take: 200,
+      }),
+    ]);
 
     return {
+      notCheckedCount,
+      prescribers: prescribers.map((p) => ({ name: p.doctorName, count: p._count._all })),
       items: items.map(({ sales, ...row }) => ({
         ...withPrescriptionPeople(row),
         dispensings: sales.map((sale) => ({
