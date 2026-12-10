@@ -16,6 +16,7 @@ export function useCustomersList(filters: {
 }) {
   const [rows, setRows] = useState<CustomerListItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [owing, setOwing] = useState<{ count: number; total: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,6 +34,9 @@ export function useCustomersList(filters: {
       );
       setRows(res.items);
       setTotal(res.total);
+      setOwing(
+        res.owesCount === undefined ? null : { count: res.owesCount, total: res.owesTotal ?? "0.00" },
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load customers");
       setRows([]);
@@ -46,7 +50,7 @@ export function useCustomersList(filters: {
     void reload();
   }, [reload]);
 
-  return { rows, total, loading, error, reload };
+  return { rows, total, owing, loading, error, reload };
 }
 
 /** Loads the profile behind the detail drawer. `null` id means nothing is open. */

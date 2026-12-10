@@ -1,7 +1,7 @@
 import type { PrescriptionPeople } from "../prescriptions/prescription-people";
 export const PAGE_SIZE = 25;
 
-export type CustomerStatusFilter = "all" | "active" | "inactive";
+export type CustomerStatusFilter = "all" | "owes" | "active" | "inactive";
 
 export type Customer = {
   id: string;
@@ -23,6 +23,8 @@ export type CustomerListItem = Customer & {
   activePrescriptions?: number;
   /** Soonest end date among active prescriptions (`YYYY-MM-DD…`); null when none ends. */
   nextPrescriptionEnd?: string | null;
+  /** Owed on account (#365), "0.00" when nothing; absent from an older API. */
+  owes?: string;
 };
 
 export type CustomerListResponse = {
@@ -30,6 +32,9 @@ export type CustomerListResponse = {
   total: number;
   page: number;
   pageSize: number;
+  /** How many customers owe money, and how much together (#365); absent from an older API. */
+  owesCount?: number;
+  owesTotal?: string;
 };
 
 export type CustomerSale = {
