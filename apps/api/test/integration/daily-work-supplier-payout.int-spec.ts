@@ -159,6 +159,8 @@ describe("Daily work supplier cash payouts", () => {
     const notifications = () => new NotificationsService(prisma as never, permissions, work as never);
 
     async function payoutNotifications(fx: TenantFixture, who: RequestUser) {
+      // Stands for a read after the 20-second refresh limit (N1 #391: kept in the database).
+      await prisma.notificationRefresh.deleteMany({ where: { tenantId: fx.tenantId } });
       await notifications().list(who, fx.mainBranchId, { status: "all", take: 100 });
       return prisma.notification.findMany({
         where: {
