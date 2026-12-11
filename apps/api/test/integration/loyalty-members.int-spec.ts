@@ -257,17 +257,47 @@ describe("points and tiers by hand", () => {
     expect(await prisma.auditEvent.count({ where: { entityId: memberId, eventName: "loyalty.points.adjusted" } })).toBe(1);
   });
 
+  it("needs a key so a retry can't add points twice, and takes it from the Idempotency-Key header", async () => {
+    await expect(members.adjust(manager, customerId, { points: 5, reason: "No key sent" })).rejects.toMatchObject({
+      response: { code: "LOYALTY_REQUEST_ID_REQUIRED" },
+    });
+    const key = randomUUID();
+    await expect(
+      members.adjust(manager, customerId, { points: 5, reason: "Two keys", requestId: randomUUID() }, new Date(), key),
+    ).rejects.toMatchObject({ response: { code: "LOYALTY_REQUEST_ID_INVALID" } });
+    const first = await members.adjust(manager, customerId, { points: 5, reason: "Header key" }, new Date(), key);
+    const again = await members.adjust(manager, customerId, { points: 5, reason: "Header key" }, new Date(), key);
+    expect(first.replayed).toBe(false);
+    expect(again.replayed).toBe(true);
+    expect(again.member.pointsBalance).toBe(305);
+    const undo = await members.adjust(manager, customerId, { points: -5, reason: "Undo header key", requestId: randomUUID() });
+    expect(undo.member.pointsBalance).toBe(300);
+  });
+
+  it("refuses the same key for a different correction instead of returning the first one", async () => {
+    const requestId = randomUUID();
+    await members.adjust(manager, customerId, { points: 7, reason: "Mismatch check", requestId });
+    await expect(members.adjust(manager, customerId, { points: 70, reason: "Mismatch check", requestId })).rejects.toMatchObject({
+      response: { code: "LOYALTY_REQUEST_REUSED" },
+    });
+    await expect(members.adjust(manager, customerId, { points: 7, reason: "Another reason", requestId })).rejects.toMatchObject({
+      response: { code: "LOYALTY_REQUEST_REUSED" },
+    });
+    const undo = await members.adjust(manager, customerId, { points: -7, reason: "Undo mismatch check", requestId: randomUUID() });
+    expect(undo.member.pointsBalance).toBe(300);
+  });
+
   it("can't take more than the balance", async () => {
-    await expect(members.adjust(manager, customerId, { points: -301, reason: "Too many" })).rejects.toMatchObject({
+    await expect(members.adjust(manager, customerId, { points: -301, reason: "Too many", requestId: randomUUID() })).rejects.toMatchObject({
       response: { code: "LOYALTY_ADJUST_BELOW_ZERO", available: 300 },
     });
-    const taken = await members.adjust(manager, customerId, { points: -100, reason: "Entered twice" });
+    const taken = await members.adjust(manager, customerId, { points: -100, reason: "Entered twice", requestId: randomUUID() });
     expect(taken.member.pointsBalance).toBe(200);
   });
 
   it("lists the ledger newest first, with who did it", async () => {
     const page = await members.ledger(fx.tenantId, customerId, { page: 1, pageSize: 1 });
-    expect(page.total).toBe(2);
+    expect(page.total).toBe(6);
     expect(page.items[0]).toMatchObject({ kind: "adjust", points: -100, reason: "Entered twice" });
     expect(page.items[0]!.actor?.id).toBe(fx.managerId);
   });
@@ -325,7 +355,7 @@ describe("points and tiers by hand", () => {
     expect(left).toMatchObject({ status: "left", pointsBalance: 0, tier: null, perks: null });
     const reasons = await prisma.customerTierChange.findMany({ where: { memberId }, select: { reason: true } });
     expect(reasons.map((r) => r.reason)).toContain(LoyaltyTierChangeReason.left);
-    await expect(members.adjust(manager, customerId, { points: 10, reason: "After leaving" })).rejects.toMatchObject({
+    await expect(members.adjust(manager, customerId, { points: 10, reason: "After leaving", requestId: randomUUID() })).rejects.toMatchObject({
       response: { code: "LOYALTY_NOT_MEMBER" },
     });
 
