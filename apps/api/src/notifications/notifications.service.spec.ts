@@ -299,6 +299,16 @@ describe("NotificationsService", () => {
   });
 
   describe("condition alert refresh", () => {
+    it("answers the unread count from stored rows, without a scan (N1 PR 2)", async () => {
+      const { prisma, service, user, work } = setup();
+
+      await service.unreadCount(user, "branch-1");
+
+      expect(prisma.$executeRaw).not.toHaveBeenCalled();
+      expect(work.get).not.toHaveBeenCalled();
+      expect(prisma.notification.count).toHaveBeenCalledTimes(1);
+    });
+
     it("skips the scan when another request refreshed this person and branch moments ago", async () => {
       const { prisma, service, user, work } = setup();
       prisma.$executeRaw.mockResolvedValue(0);

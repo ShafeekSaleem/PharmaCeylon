@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DesktopPosRollout, RoleName } from "@prisma/client";
 import { addDays, businessToday } from "../../src/common/business-date.util";
 import { DailyWorkService } from "../../src/dashboard/daily-work.service";
+import { NotificationScanService } from "../../src/notifications/notification-scan.service";
 import { NotificationsService } from "../../src/notifications/notifications.service";
 import { AccessService } from "../../src/security/access.service";
 import type { RequestUser } from "../../src/security/interfaces/authenticated-request.interface";
@@ -212,6 +213,37 @@ describe("Notifications follow Daily work", () => {
         where: { tenantId: fx.tenantId, recipientUserId: fx.managerId, source: "domain_event" },
       });
       expect(rows.map((row) => row.title)).toEqual(["Kandy is sending Panadol"]);
+    });
+  });
+
+  describe("N1 #391 background scan", () => {
+    const scanner = () =>
+      new NotificationScanService(prisma as never, notifications(), { get: () => undefined } as never);
+
+    it("builds a decision alert for someone who never opened the list", async () => {
+      const fx = await setup("n1-scan-builds");
+      const order = await po(fx, "pending_approval", fx.clerkId);
+
+      expect(await scanner().scan({ tenantId: fx.tenantId })).toBeGreaterThan(0);
+
+      const rows = await prisma.notification.findMany({
+        where: { tenantId: fx.tenantId, recipientUserId: fx.managerId, source: "operational_scan", resolvedAt: null },
+      });
+      expect(rows.map((r) => r.dedupeKey)).toContain(
+        `operational:${fx.mainBranchId}:work:po:${order.id}:purchase_order.approve`,
+      );
+    });
+
+    it("leaves out people who are switched off and branches that are closed", async () => {
+      const fx = await setup("n1-scan-inactive");
+      await prisma.appUser.update({ where: { id: fx.managerId }, data: { isActive: false } });
+
+      const targets = await scanner().targets({ tenantId: fx.tenantId });
+
+      expect(targets.map((t) => t.user.userId)).not.toContain(fx.managerId);
+      await prisma.branch.update({ where: { id: fx.otherBranchId, tenantId: fx.tenantId }, data: { isActive: false } });
+      const after = await scanner().targets({ tenantId: fx.tenantId });
+      expect(after.flatMap((t) => t.branchIds)).not.toContain(fx.otherBranchId);
     });
   });
 });
