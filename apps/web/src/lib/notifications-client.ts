@@ -22,10 +22,41 @@ export type NotificationItem = {
   actionHref: string | null;
   requiresAction: boolean;
   readAt: string | null;
+  /** N1 #391: set while snoozed; it comes back unread at this time. */
+  snoozedUntil?: string | null;
+  /** Set once dismissed (Archived tab). */
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   branch: { id: string; name: string; code: string } | null;
+  /** What the notification offers, in button order (approve / reject for D1 decisions, then open). */
+  actions?: NotificationAction[];
 };
+
+/** The decisions that get Approve and Reject on the notification itself (owner decision D1). */
+export type DecisionKind =
+  | "sale_refund.approve"
+  | "purchase_order.approve"
+  | "transfer.approve"
+  | "held_adjustment.approve";
+
+export type NotificationAction =
+  | { type: "open"; label: string; href: string }
+  | {
+      type: "approve" | "reject";
+      kind: DecisionKind;
+      entityId: string;
+      branchId: string;
+    };
+
+export type DecisionAction = Extract<NotificationAction, { type: "approve" | "reject" }>;
+
+export type SnoozePreset = "1h" | "tomorrow" | "3d";
+export type SnoozeChoice = { preset: SnoozePreset } | { until: string };
+export type BulkNotificationAction = "read" | "unread" | "archive" | "restore" | "snooze";
+export type BulkResult = { done: string[]; failed: Array<{ id: string; reason: string }> };
+/** The API refuses a snooze longer than this (and any snooze of overdue or blocked work). */
+export const NOTIFICATION_SNOOZE_MAX_MS = 3 * 24 * 60 * 60 * 1000;
 
 export type NotificationsResponse = {
   items: NotificationItem[];
@@ -33,6 +64,8 @@ export type NotificationsResponse = {
   total: number;
   unread: number;
   actionRequired: number;
+  snoozed?: number;
+  archived?: number;
   skip: number;
   take: number;
 };
@@ -75,6 +108,39 @@ export function archiveNotification(id: string) {
     method: "PATCH",
     body: "{}",
   });
+}
+
+function patch<T>(path: string, body: unknown = {}) {
+  return apiJson<T>(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function markNotificationUnread(id: string) {
+  return patch<NotificationItem>(`/notifications/${id}/unread`);
+}
+
+export function restoreNotification(id: string) {
+  return patch<NotificationItem>(`/notifications/${id}/restore`);
+}
+
+export function snoozeNotification(id: string, choice: SnoozeChoice) {
+  return patch<NotificationItem>(`/notifications/${id}/snooze`, choice);
+}
+
+export function unsnoozeNotification(id: string) {
+  return patch<NotificationItem>(`/notifications/${id}/unsnooze`);
+}
+
+/** One action on up to 100 notifications; each is done on its own and failures come back. */
+export function bulkNotifications(
+  ids: string[],
+  action: BulkNotificationAction,
+  choice?: SnoozeChoice,
+) {
+  return patch<BulkResult>("/notifications/bulk", { ids, action, ...(choice ?? {}) });
 }
 
 export function fetchNotificationPreferences() {

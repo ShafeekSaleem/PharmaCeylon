@@ -105,7 +105,6 @@
   background: transparent;
   color: var(--pc-foreground);
   text-align: left;
-  cursor: pointer;
 }
 .menuItem:hover {
   background: var(--pc-muted-bg);
@@ -133,6 +132,79 @@
 .severity_critical {
   color: var(--pc-alert-error-icon);
   background: var(--pc-alert-error-bg);
+}
+
+.itemOpen {
+  min-width: 0;
+  display: grid;
+  gap: 0.17rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.itemOpen:hover .itemTitle {
+  color: var(--pc-primary);
+}
+
+.tabs {
+  display: flex;
+  gap: 0.2rem;
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid var(--pc-border);
+}
+.tabs button {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 28px;
+  padding: 0 0.55rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--pc-muted-fg);
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tabs button:hover {
+  background: var(--pc-muted-bg);
+  color: var(--pc-foreground);
+}
+.tabs .tabActive {
+  color: var(--pc-primary);
+  background: color-mix(in srgb, var(--pc-primary) 9%, transparent);
+}
+.tabs span {
+  min-width: 18px;
+  padding: 0.05rem 0.3rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-size: 0.6rem;
+  text-align: center;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.8rem;
+  border-bottom: 1px solid var(--pc-alert-success-border);
+  background: var(--pc-alert-success-bg);
+  color: var(--pc-alert-success-text);
+  font-size: 0.72rem;
+}
+.notice button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
 }
 
 .itemCopy {
