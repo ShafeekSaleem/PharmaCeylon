@@ -201,3 +201,14 @@ export async function ensureTestShift(prisma: PrismaClient, tenantId: string, wo
   const open = await prisma.tillShift.findFirst({ where: { tenantId, tillId: session.tillId, closedAt: null } });
   return open?.id ?? openTestShift(prisma, tenantId, workSessionId);
 }
+
+/**
+ * Text with its random ids taken out, for "this secret never appears" checks. A UUID or a hex
+ * digest can hold a short PIN by chance ("…-dab62468b874" holds "2468"), which failed such a
+ * check about once in a hundred runs although nothing leaked.
+ */
+export function withoutRandomIds(text: string): string {
+  return text
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>")
+    .replace(/\b[0-9a-f]{16,}\b/gi, "<hex>");
+}

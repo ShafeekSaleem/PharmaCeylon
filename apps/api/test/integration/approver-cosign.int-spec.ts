@@ -14,7 +14,7 @@ import type { RequestUser } from "../../src/security/interfaces/authenticated-re
 import { ManagementApprovalsService } from "../../src/security/management-approvals.service";
 import { PermissionsService } from "../../src/security/permissions.service";
 import type { PinAlerts } from "../../src/terminals/pin-alerts.service";
-import { createPrisma, createStockedBatch, createTenant, type TenantFixture } from "./fixtures";
+import { createPrisma, createStockedBatch, createTenant, type TenantFixture, withoutRandomIds } from "./fixtures";
 
 /**
  * P2b #103: the approver co-sign, shared by discounts over `posMaxDiscountPercent` and refunds
@@ -164,7 +164,7 @@ describe("line discounts at checkout", () => {
     });
     // The PIN goes nowhere: not into the audit trail.
     const trail = await prisma.auditEvent.findMany({ where: { tenantId: fx.tenantId } });
-    expect(JSON.stringify(trail)).not.toContain(PIN);
+    expect(withoutRandomIds(JSON.stringify(trail))).not.toContain(PIN);
   });
 
   it("a manager discounts their own sale over the limit under their own authority, recorded as theirs", async () => {
