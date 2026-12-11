@@ -5,6 +5,7 @@ import { TaxService } from "../pricing/tax.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
 import { counterQuickKeys } from "../tenant/quick-keys.service";
+import { classifyLoyaltyItem, type LoyaltyItemClass } from "../loyalty/loyalty-math";
 
 const TOP_PRODUCTS_WINDOW_DAYS = 30;
 const FREQUENT_ITEMS_WINDOW_DAYS = 90;
@@ -34,6 +35,8 @@ export type PosProduct = {
   imageUrl: string | null;
   isControlled: boolean;
   requiresPrescription: boolean;
+  /** C1 #397: how loyalty sees the item. Only `retail` gets the member discount. */
+  loyaltyClass: LoyaltyItemClass;
   reorderLevel: number;
   qtyOnHand: number;
   stockStatus: "ok" | "low" | "out";
@@ -134,6 +137,9 @@ export class PosService {
             imageUrl: true,
             isControlled: true,
             requiresPrescription: true,
+            registrationNo: true,
+            nmraReferenceId: true,
+            schedule: true,
             reorderLevel: true,
           },
         },
@@ -229,6 +235,7 @@ export class PosService {
           imageUrl: p.imageUrl,
           isControlled: p.isControlled,
           requiresPrescription: p.requiresPrescription || p.isControlled,
+          loyaltyClass: classifyLoyaltyItem(p),
           reorderLevel: p.reorderLevel,
           qtyOnHand: 0,
           stockStatus: "out",

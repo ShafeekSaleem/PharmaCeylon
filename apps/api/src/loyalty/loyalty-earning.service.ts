@@ -117,6 +117,30 @@ export class LoyaltyEarningService {
   constructor(private readonly loyalty: LoyaltyService) {}
 
   /**
+   * C1 #397: the member discount on retail items a customer gets today: the percent of the tier
+   * in force (an owner's override first), or null for a walk-in, a customer who isn't an active
+   * member, a tier at 0% or the programme off. Read only, in the checkout's transaction.
+   */
+  async memberDiscountFor(
+    tx: Tx,
+    tenantId: string,
+    customerId: string,
+    now = new Date(),
+  ): Promise<{ percent: Prisma.Decimal; tierName: string } | null> {
+    const program = await this.loyalty.getProgram(tenantId, tx);
+    if (!program.enabled) return null;
+    const member = await tx.customerLoyalty.findFirst({ where: { tenantId, customerId } });
+    if (!member || member.status !== LoyaltyMemberStatus.active) return null;
+    const tiers = await this.loyalty.listTiers(tenantId, tx);
+    const tier =
+      (overrideActive(member, now) ? tiers.find((t) => t.id === member.overrideTierId) : undefined) ??
+      tiers.find((t) => t.id === member.tierId);
+    if (!tier) return null;
+    const percent = new Prisma.Decimal(tier.memberDiscountPercent);
+    return percent.gt(0) ? { percent, tierName: tier.name } : null;
+  }
+
+  /**
    * C1 #397: the customer behind an offline sale's member mobile number (`loyaltyMobile`), or
    * null. Only when the programme is on and exactly one active member's mobile matches, however
    * either number was typed; never creates a customer or a member. Read only: the caller puts the

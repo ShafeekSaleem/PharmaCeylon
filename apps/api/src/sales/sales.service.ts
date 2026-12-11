@@ -26,6 +26,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
 import { LoyaltyEarningService } from "../loyalty/loyalty-earning.service";
+import { classifyLoyaltyItem, memberDiscountCents, toCents } from "../loyalty/loyalty-math";
 import { LoyaltyRedemptionService } from "../loyalty/loyalty-redemption.service";
 import { StockService } from "../inventory/stock/stock.service";
 import { blockedBatchIds } from "../inventory/stock/sale-blocks";
@@ -536,10 +537,29 @@ export class SalesService {
         name: true,
         isControlled: true,
         requiresPrescription: true,
+        registrationNo: true,
+        nmraReferenceId: true,
+        schedule: true,
       },
     });
     if (products.length !== productIds.length) {
       throw new BadRequestException("One or more products are invalid");
+    }
+
+    // C1 #397: a member discount the counter put on a line. Only on retail items, only for the
+    // customer on the sale; its amount is checked against their tier inside the transaction.
+    const claimsMemberDiscount = dto.items.some((i) => i.memberDiscountAmount && d(i.memberDiscountAmount).gt(0));
+    if (claimsMemberDiscount) {
+      const refuse = (message: string) =>
+        new BadRequestException({ code: "LOYALTY_MEMBER_DISCOUNT", message });
+      if (!dto.customerId) throw refuse("Choose the member before giving the member discount.");
+      if (!this.loyaltyEarning) throw new Error("The member discount needs the loyalty earning service");
+      for (const item of dto.items) {
+        if (!item.memberDiscountAmount || d(item.memberDiscountAmount).isZero()) continue;
+        const product = products.find((p) => p.id === item.productId)!;
+        if (classifyLoyaltyItem(product) !== "retail")
+          throw refuse(`${product.name} isn't a retail item, so it gets no member discount.`);
+      }
     }
 
     let customerName: string | null = null;
@@ -691,6 +711,19 @@ export class SalesService {
         });
         const todayUtc = businessToday(safeTimeZone(tenant?.timezone));
 
+        // C1 #397: the member's discount as their tier gives it now, read in this transaction.
+        const memberDiscount =
+          claimsMemberDiscount && dto.customerId
+            ? await this.loyaltyEarning!.memberDiscountFor(tx, tenantId, dto.customerId)
+            : null;
+        if (claimsMemberDiscount && !memberDiscount) {
+          throw new BadRequestException({
+            code: "LOYALTY_MEMBER_DISCOUNT",
+            message: "This customer gets no member discount now. Refresh the customer and try again.",
+          });
+        }
+        let memberDiscountTotal = new Prisma.Decimal(0);
+
         // Resolved once per checkout, not per line — TenantSettings.vatRatePercent overrides
         // the env-configured PRICING_VAT_RATE_PERCENT default when a tenant has set one.
         const tenantVatSettings = await tx.tenantSettings.findUnique({
@@ -796,7 +829,24 @@ export class SalesService {
           allocated.set(batch.id, (allocated.get(batch.id) ?? 0) + item.qty);
 
           const unitPrice = d(item.unitPrice);
-          const discountAmount = d(item.discountAmount ?? "0");
+          // The cashier's discount and, on a member's retail line, the member discount together.
+          let discountAmount = d(item.discountAmount ?? "0");
+          if (memberDiscount && item.memberDiscountAmount && d(item.memberDiscountAmount).gt(0)) {
+            const expected = memberDiscountCents(
+              toCents(unitPrice.mul(item.qty)),
+              memberDiscount.percent,
+              toCents(discountAmount),
+            );
+            if (toCents(item.memberDiscountAmount) !== expected) {
+              throw new BadRequestException({
+                code: "LOYALTY_MEMBER_DISCOUNT",
+                message: "The member discount changed. Refresh the customer and try again.",
+              });
+            }
+            const given = d(item.memberDiscountAmount);
+            memberDiscountTotal = memberDiscountTotal.add(given);
+            discountAmount = discountAmount.add(given);
+          }
           const taxAmount =
             item.taxAmount !== undefined &&
             item.taxAmount !== null &&
@@ -927,6 +977,26 @@ export class SalesService {
             }
             // C1 #397: a member earns on the sale in the same transaction, so both stand or fall.
             await this.loyaltyEarning?.earnForSale(tx, { tenantId, saleId: sale.id, actorUserId: userId });
+            if (memberDiscount && memberDiscountTotal.gt(0)) {
+              await this.audit.log(
+                {
+                  tenantId,
+                  branchId,
+                  actorUserId: userId,
+                  eventName: "sale.member_discount",
+                  entityName: "sale",
+                  entityId: sale.id,
+                  payload: {
+                    invoiceNo: sale.invoiceNo,
+                    customerId: sale.customerId,
+                    tierName: memberDiscount.tierName,
+                    percent: memberDiscount.percent.toFixed(2),
+                    memberDiscountTotal: memberDiscountTotal.toFixed(2),
+                  },
+                },
+                tx,
+              );
+            }
 
             if (discountAuthority) {
               // Seller and approver, recorded separately (revised D10), with the sale.

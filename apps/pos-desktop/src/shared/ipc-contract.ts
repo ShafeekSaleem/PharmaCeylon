@@ -594,6 +594,9 @@ export const catalogProductSchema = z.object({
   needsPharmacist: z.boolean(),
   requiresPrescription: z.boolean(),
   isControlled: z.boolean(),
+  /** C1 #397: which loyalty rules the item follows. Only `retail` takes the member discount.
+   *  Missing from an older server, which then gives none. */
+  loyaltyClass: z.enum(["retail", "otc", "prescription_only", "controlled"]).optional(),
 });
 export type CatalogProduct = z.infer<typeof catalogProductSchema>;
 
@@ -755,6 +758,9 @@ export const saleLineSchema = z.object({
   productId: uuid,
   qty: z.number().int().min(1).max(9999),
   discountMinor: z.number().int().min(0).max(99_999_999_999).optional(),
+  /** C1 #397: the member's tier discount on a retail line, in cents, apart from the cashier's
+   *  own. The server checks it against the member's tier; holds never carry it. */
+  memberDiscountMinor: z.number().int().min(0).max(99_999_999_999).optional(),
 });
 export type SaleLine = z.infer<typeof saleLineSchema>;
 

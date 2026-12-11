@@ -33,6 +33,8 @@ import { PrescriptionSheet, type RxLine } from "./Dispensing";
 import { EnrolSheet, MemberLine, PointsSheet } from "./Loyalty";
 import l from "./Loyalty.module.css";
 import {
+  memberDiscountLabel,
+  memberDiscountMinor,
   pointsOffer,
   pointsPaymentText,
   type PointsPayment,
@@ -572,11 +574,22 @@ export function Sell({
   );
   useEffect(() => setResultIndex(0), [query, filter]);
 
+  // C1 #397 phase 5c: a member's tier discount on retail lines, online only, apart from the
+  // cashier's own discount and outside its limit.
+  const memberMinorOf = (l: Line) =>
+    memberDiscountMinor(
+      loyalty,
+      l.product,
+      minor(l.product.unitPrice) * l.qty,
+      discountMinorOf(l),
+      online,
+    );
+  const memberTotalMinor = lines.reduce((sum, l) => sum + memberMinorOf(l), 0);
   const totals = saleTotalMinor(
     lines.map((l) => ({
       unitPriceMinor: minor(l.product.unitPrice),
       qty: l.qty,
-      discountMinor: discountMinorOf(l),
+      discountMinor: discountMinorOf(l) + memberMinorOf(l),
     })),
     vatRatePercent,
   );
@@ -814,14 +827,17 @@ export function Sell({
     if (!online) setDiscountFor(null);
   }, [online]);
 
-  /** The lines as the counter sends them: ids, quantities and each line's discount in cents. */
-  const saleLines = () =>
+  /** The lines as the counter sends them: ids, quantities and each line's discount in cents.
+   *  A sale also sends the member discount; a hold doesn't, since it's worked out again on recall. */
+  const saleLines = (withMember = false) =>
     lines.map((l) => {
       const discountMinor = discountMinorOf(l);
+      const member = withMember ? memberMinorOf(l) : 0;
       return {
         productId: l.product.productId,
         qty: l.qty,
         ...(discountMinor > 0 ? { discountMinor } : {}),
+        ...(member > 0 ? { memberDiscountMinor: member } : {}),
       };
     });
 
@@ -936,7 +952,7 @@ export function Sell({
     try {
       const result = await invoke(() =>
         window.pos.submitCheckout({
-          lines: saleLines(),
+          lines: saleLines(true),
           tender: tender(),
           dispensing,
           ...(hasControlled && approverId
@@ -1653,6 +1669,7 @@ export function Sell({
               const linked = prescription && !prescription.expired;
               const grossMinor = minor(p.unitPrice) * l.qty;
               const lineDiscount = discountMinorOf(l);
+              const lineMember = memberMinorOf(l);
               const needsManager = overDiscountLimit(
                 lineDiscount,
                 grossMinor,
@@ -1714,6 +1731,15 @@ export function Sell({
                           {needsManager ? " · manager" : ""}
                         </button>
                       )}
+                      {lineMember > 0 && (
+                        <span
+                          className={cx(ui.pill, ui.ok, s.linePill)}
+                          aria-label={`Member discount, ${money(lineMember)} off`}
+                        >
+                          Member discount −
+                          {percentText(discountPercent(lineMember, grossMinor))}
+                        </span>
+                      )}
                       <span>
                         {[
                           p.unit ? `per ${p.unit}` : null,
@@ -1765,10 +1791,10 @@ export function Sell({
                     {money(minor(p.unitPrice))}
                   </span>
                   <span className={cx(s.am, s.r)}>
-                    {lineDiscount > 0 && (
+                    {lineDiscount + lineMember > 0 && (
                       <span className={s.was}>{money(grossMinor)}</span>
                     )}
-                    {money(grossMinor - lineDiscount)}
+                    {money(grossMinor - lineDiscount - lineMember)}
                   </span>
                 </div>
               );
@@ -1940,10 +1966,18 @@ export function Sell({
                 <dl className={s.brk}>
                   <dt>Subtotal</dt>
                   <dd>{money(totals.subtotalMinor)}</dd>
-                  {totals.discountMinor > 0 && (
+                  {totals.discountMinor - memberTotalMinor > 0 && (
                     <>
                       <dt>Discount</dt>
-                      <dd className={s.neg}>−{money(totals.discountMinor)}</dd>
+                      <dd className={s.neg}>
+                        −{money(totals.discountMinor - memberTotalMinor)}
+                      </dd>
+                    </>
+                  )}
+                  {memberTotalMinor > 0 && (
+                    <>
+                      <dt>{memberDiscountLabel(loyalty)}</dt>
+                      <dd className={s.neg}>−{money(memberTotalMinor)}</dd>
                     </>
                   )}
                   <dt>VAT{vatRatePercent ? ` (${vatRatePercent}%)` : ""}</dt>

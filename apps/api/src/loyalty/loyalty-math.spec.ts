@@ -3,6 +3,7 @@ import {
   allocateFromLots,
   classifyLoyaltyItem,
   expiryFor,
+  memberDiscountCents,
   itemClassEarns,
   mobileKey,
   nextTierProgress,
@@ -238,5 +239,20 @@ describe("tierBelow", () => {
     const tiers = [{ rank: 0 }, { rank: 2 }, { rank: 1 }];
     expect(tierBelow(tiers, { rank: 2 })).toEqual({ rank: 1 });
     expect(tierBelow(tiers, { rank: 0 })).toBeNull();
+  });
+});
+
+describe("memberDiscountCents (C1 #397 phase 5c)", () => {
+  it("takes the tier's percent off the line, rounded to the cent", () => {
+    expect(memberDiscountCents(210_000, "5.00")).toBe(10_500);
+    expect(memberDiscountCents(333, "2.5")).toBe(8);
+  });
+  it("gives nothing for 0%, a free line or a negative percent", () => {
+    expect(memberDiscountCents(210_000, "0")).toBe(0);
+    expect(memberDiscountCents(0, "5")).toBe(0);
+  });
+  it("never takes more than what the cashier's own discount left of the line", () => {
+    expect(memberDiscountCents(10_000, "50", 6_000)).toBe(4_000);
+    expect(memberDiscountCents(10_000, "5", 10_000)).toBe(0);
   });
 });

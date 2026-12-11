@@ -355,3 +355,16 @@ export function mobileKey(value: string): string {
   if (digits.startsWith("94") && digits.length >= 11) digits = digits.slice(2);
   return digits.replace(/^0+/, "");
 }
+
+/**
+ * C1 #397: the member discount on one retail line, in cents: `percent` of the line before any
+ * discount, rounded half up to the cent, and never more than what the cashier's own discount
+ * left of the line. The counter works it out the same way, so the totals it shows are the ones
+ * the server books.
+ */
+export function memberDiscountCents(grossCents: number, percent: number | string | { toString(): string }, otherDiscountCents = 0): number {
+  const hundredths = toHundredths(percent);
+  if (grossCents <= 0 || hundredths <= 0) return 0;
+  const discount = Math.round((grossCents * hundredths) / 10_000);
+  return Math.max(0, Math.min(discount, grossCents - Math.max(0, otherDiscountCents)));
+}
