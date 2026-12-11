@@ -1,4 +1,4 @@
-import { DISPLAY_LOCALE, type LoyaltyLedgerKindName, type LoyaltyTierChangeReasonName } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, type LoyaltyLedgerKindName, type LoyaltyReport, type LoyaltyTierChangeReasonName } from "@pharmaceylon/shared";
 
 /**
  * C1 #397: words and numbers for loyalty on the web. Tiers are named by the pharmacy, so a badge
@@ -13,6 +13,18 @@ export function tierTone(rank: number): TierTone {
 
 export function formatPoints(points: number): string {
   return `${points.toLocaleString(DISPLAY_LOCALE)} pts`;
+}
+
+/** Members' share of sales in a loyalty report, as a whole percent; null with no sales. */
+export function memberSharePercent(share: LoyaltyReport["salesShare"]): number | null {
+  const all = Number(share.allSales);
+  if (!(all > 0)) return null;
+  return Math.round((Number(share.memberSales) / all) * 100);
+}
+
+/** A plain count of members or sales: "1,234". */
+export function formatCount(count: number): string {
+  return count.toLocaleString(DISPLAY_LOCALE);
 }
 
 /** "+87" or "−1,500" for a ledger row; the minus is a real minus sign. */

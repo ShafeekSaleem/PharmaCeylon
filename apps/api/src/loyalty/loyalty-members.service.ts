@@ -29,6 +29,7 @@ import {
   type LoyaltyTierRef,
 } from "@pharmaceylon/shared";
 import { AuditService } from "../audit/audit.service";
+import { businessDateKey, safeTimeZone, startOfBusinessDay } from "../common/business-date.util";
 import { PrismaService } from "../prisma/prisma.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { LoyaltyEarningService, QUALIFYING_MONTHS, overrideActive } from "./loyalty-earning.service";
@@ -43,6 +44,18 @@ type Tx = Prisma.TransactionClient;
 export const EXPIRING_SOON_DAYS = 30;
 /** The furthest ahead an owner's hand-set tier may run. */
 export const OVERRIDE_MAX_MONTHS = 24;
+/** A member with no sale in this many days counts as lapsing on the loyalty report. */
+export const LAPSING_DAYS = 90;
+/** How many months the report's points-by-month chart covers. */
+export const REPORT_MONTHS = 6;
+/** The most tier moves the report lists; the counts cover them all. */
+export const REPORT_TIER_MOVES = 20;
+/** Reasons a tier moved down; every other move except joining and leaving went up or sideways. */
+const DOWNWARD = new Set<LoyaltyTierChangeReason>([
+  LoyaltyTierChangeReason.downgrade,
+  LoyaltyTierChangeReason.refund_undo,
+]);
+
 /** The most points one adjustment may add or remove. */
 export const ADJUST_MAX_POINTS = 1_000_000;
 
@@ -799,6 +812,202 @@ export class LoyaltyMembersService {
           new Prisma.Decimal(sales._sum.eligibleAmount ?? 0).sub(sales._sum.refundedEligibleAmount ?? 0),
         ),
       },
+      ...(await this.reportDetail(tenantId, { from, to }, tiers, now)),
+    };
+  }
+
+  /**
+   * C1 #397 phase 6: the rest of Reports › Loyalty and the dashboard card. Points by month, tier
+   * moves, members' share of sales and basket, branches, and (as of now) lapsing members and
+   * points about to expire.
+   */
+  private async reportDetail(
+    tenantId: string,
+    period: { from: Date; to: Date },
+    tiers: LoyaltyTier[],
+    now: Date,
+  ): Promise<
+    Pick<LoyaltyReport, "byMonth" | "tierMovements" | "salesShare" | "basketByTier" | "byBranch" | "lapsing" | "expiringSoon">
+  > {
+    const inPeriod = { gte: period.from, lt: period.to };
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { timezone: true } });
+    const zone = safeTimeZone(tenant?.timezone);
+    const months = reportMonths(zone, period.to);
+    const tierById = new Map(tiers.map((tier) => [tier.id, tier]));
+    const ref = (id: string | null) => {
+      const tier = id ? tierById.get(id) : undefined;
+      return tier ? tierRef(tier) : null;
+    };
+    const lapsingCutoff = new Date(now.getTime() - LAPSING_DAYS * 86_400_000);
+    const soldInPeriod = { tenantId, soldAt: inPeriod, status: { not: "voided" as const } };
+
+    const [monthly, moves, upCount, downCount, allSales, memberSales, walkIns, memberBaskets, branchKinds, lapsing, expiring] =
+      await Promise.all([
+        Promise.all(
+          months.map((m) =>
+            this.prisma.loyaltyLedgerEntry.groupBy({
+              by: ["kind"],
+              where: { tenantId, occurredAt: { gte: m.start, lt: m.end } },
+              _sum: { points: true },
+            }),
+          ),
+        ),
+        this.prisma.customerTierChange.findMany({
+          where: { tenantId, createdAt: inPeriod, reason: { notIn: [LoyaltyTierChangeReason.enrolled, LoyaltyTierChangeReason.left] } },
+          orderBy: { createdAt: "desc" },
+          take: REPORT_TIER_MOVES,
+          select: {
+            fromTierId: true,
+            toTierId: true,
+            reason: true,
+            note: true,
+            createdAt: true,
+            member: { select: { customer: { select: { id: true, fullName: true } } } },
+          },
+        }),
+        this.prisma.customerTierChange.count({
+          where: { tenantId, createdAt: inPeriod, reason: { in: [LoyaltyTierChangeReason.upgrade] } },
+        }),
+        this.prisma.customerTierChange.count({
+          where: { tenantId, createdAt: inPeriod, reason: { in: [...DOWNWARD] } },
+        }),
+        this.prisma.sale.aggregate({ where: soldInPeriod, _sum: { grandTotal: true } }),
+        this.prisma.sale.aggregate({ where: { ...soldInPeriod, loyaltySale: { isNot: null } }, _sum: { grandTotal: true } }),
+        this.prisma.sale.aggregate({
+          where: { ...soldInPeriod, loyaltySale: { is: null } },
+          _count: true,
+          _sum: { grandTotal: true },
+        }),
+        this.prisma.$queryRaw<Array<{ tierId: string | null; sales: number; total: string }>>`
+          SELECT CASE
+                   WHEN cl.override_tier_id IS NOT NULL AND (cl.override_until IS NULL OR cl.override_until > ${now})
+                   THEN cl.override_tier_id ELSE cl.tier_id
+                 END::text AS "tierId",
+                 count(*)::int AS sales,
+                 coalesce(sum(s.grand_total), 0)::text AS total
+            FROM sale s
+            JOIN loyalty_sale ls ON ls.sale_id = s.id AND ls.tenant_id = s.tenant_id
+            JOIN customer_loyalty cl ON cl.id = ls.member_id AND cl.tenant_id = ls.tenant_id
+           WHERE s.tenant_id = ${tenantId}::uuid
+             AND s.sold_at >= ${period.from} AND s.sold_at < ${period.to}
+             AND s.status <> 'voided'
+           GROUP BY 1`,
+        this.prisma.loyaltyLedgerEntry.groupBy({
+          by: ["branchId", "kind"],
+          where: { tenantId, occurredAt: inPeriod, kind: { in: [LoyaltyLedgerKind.earn, LoyaltyLedgerKind.redeem, LoyaltyLedgerKind.redeem_reversal] } },
+          _sum: { points: true },
+        }),
+        this.prisma.$queryRaw<Array<{ branchId: string | null; members: number }>>`
+          SELECT coalesce(last.branch_id, cl.enrolled_branch_id)::text AS "branchId", count(*)::int AS members
+            FROM customer_loyalty cl
+            LEFT JOIN LATERAL (
+              SELECT ls.branch_id, ls.sold_at
+                FROM loyalty_sale ls
+               WHERE ls.tenant_id = cl.tenant_id AND ls.member_id = cl.id AND ls.voided_at IS NULL
+               ORDER BY ls.sold_at DESC
+               LIMIT 1
+            ) last ON true
+           WHERE cl.tenant_id = ${tenantId}::uuid
+             AND cl.status = 'active'
+             AND cl.enrolled_at < ${lapsingCutoff}
+             AND (last.sold_at IS NULL OR last.sold_at < ${lapsingCutoff})
+           GROUP BY 1`,
+        this.prisma.loyaltyLedgerEntry.groupBy({
+          by: ["memberId"],
+          where: {
+            tenantId,
+            remainingPoints: { gt: 0 },
+            expiresAt: { gt: now, lte: new Date(now.getTime() + EXPIRING_SOON_DAYS * 86_400_000) },
+            member: { status: LoyaltyMemberStatus.active },
+          },
+          _sum: { remainingPoints: true },
+        }),
+      ]);
+
+    const branchIds = [
+      ...new Set([...branchKinds.map((row) => row.branchId), ...lapsing.map((row) => row.branchId)].filter((id): id is string => !!id)),
+    ];
+    const branches = branchIds.length
+      ? await this.prisma.branch.findMany({ where: { tenantId, id: { in: branchIds } }, select: { id: true, name: true } })
+      : [];
+    const branchRef = (id: string | null) => {
+      const branch = id ? branches.find((b) => b.id === id) : undefined;
+      return branch ? { id: branch.id, name: branch.name } : null;
+    };
+
+    const byBranch = new Map<string | null, { earned: number; used: number }>();
+    for (const row of branchKinds) {
+      const entry = byBranch.get(row.branchId) ?? { earned: 0, used: 0 };
+      const points = row._sum.points ?? 0;
+      if (row.kind === LoyaltyLedgerKind.earn) entry.earned += points;
+      else entry.used -= points;
+      byBranch.set(row.branchId, entry);
+    }
+
+    const average = (total: Prisma.Decimal.Value, count: number) =>
+      count > 0 ? money(new Prisma.Decimal(total).div(count)) : "0.00";
+    const baskets = memberBaskets
+      .map((row) => ({ tier: ref(row.tierId), walkIn: false, sales: row.sales, average: average(row.total, row.sales) }))
+      .sort((a, b) => (a.tier?.rank ?? -1) - (b.tier?.rank ?? -1));
+
+    return {
+      byMonth: months.map((m, i) => {
+        const rows = monthly[i]!;
+        const sum = (kind: LoyaltyLedgerKind) => rows.find((row) => row.kind === kind)?._sum.points ?? 0;
+        return {
+          month: m.key,
+          earned: sum(LoyaltyLedgerKind.earn),
+          used: -sum(LoyaltyLedgerKind.redeem) - sum(LoyaltyLedgerKind.redeem_reversal),
+          expired: -sum(LoyaltyLedgerKind.expire),
+        };
+      }),
+      tierMovements: {
+        up: upCount,
+        down: downCount,
+        items: moves.map((move) => {
+          const from = ref(move.fromTierId);
+          const to = ref(move.toTierId);
+          const down = DOWNWARD.has(move.reason) || (from !== null && to !== null && to.rank < from.rank);
+          return {
+            customerId: move.member.customer.id,
+            customerName: move.member.customer.fullName,
+            from,
+            to,
+            direction: down ? ("down" as const) : ("up" as const),
+            reason: move.reason as LoyaltyTierChangeReasonName,
+            note: move.note,
+            occurredAt: move.createdAt.toISOString(),
+          };
+        }),
+      },
+      salesShare: {
+        allSales: money(allSales._sum.grandTotal ?? 0),
+        memberSales: money(memberSales._sum.grandTotal ?? 0),
+      },
+      basketByTier: [
+        {
+          tier: null,
+          walkIn: true,
+          sales: walkIns._count,
+          average: average(walkIns._sum.grandTotal ?? 0, walkIns._count),
+        },
+        ...baskets,
+      ],
+      byBranch: [...byBranch.entries()]
+        .map(([id, points]) => ({ branch: branchRef(id), ...points }))
+        .sort((a, b) => b.earned - a.earned),
+      lapsing: {
+        days: LAPSING_DAYS,
+        total: lapsing.reduce((sum, row) => sum + row.members, 0),
+        byBranch: lapsing
+          .map((row) => ({ branch: branchRef(row.branchId), members: row.members }))
+          .sort((a, b) => b.members - a.members),
+      },
+      expiringSoon: {
+        days: EXPIRING_SOON_DAYS,
+        members: expiring.length,
+        points: expiring.reduce((sum, row) => sum + (row._sum.remainingPoints ?? 0), 0),
+      },
     };
   }
 
@@ -870,4 +1079,28 @@ function parseDate(value: string, field: string) {
     throw new BadRequestException({ code: "LOYALTY_REPORT_RANGE", message: `${field} is not a date.` });
   }
   return date;
+}
+
+/** The report's calendar months in the pharmacy's time zone: the six ending with the month `to`
+ *  falls in (the last instant of the period), oldest first, each with where it starts and ends. */
+export function reportMonths(zone: string, to: Date, count = REPORT_MONTHS) {
+  const last = businessDateKey(zone, new Date(to.getTime() - 1));
+  let year = Number(last.slice(0, 4));
+  let month = Number(last.slice(5, 7));
+  const keys: string[] = [];
+  for (let i = 0; i < count; i++) {
+    keys.unshift(`${year}-${String(month).padStart(2, "0")}`);
+    month -= 1;
+    if (month === 0) {
+      month = 12;
+      year -= 1;
+    }
+  }
+  const startOf = (key: string) => startOfBusinessDay(zone, `${key}-01`);
+  const after = (key: string) => {
+    const y = Number(key.slice(0, 4));
+    const m = Number(key.slice(5, 7));
+    return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  };
+  return keys.map((key) => ({ key, start: startOf(key), end: startOf(after(key)) }));
 }

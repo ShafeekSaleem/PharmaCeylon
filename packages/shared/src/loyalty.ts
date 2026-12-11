@@ -189,6 +189,35 @@ export type LoyaltyReport = {
   points: { earned: number; redeemed: number; expired: number; reversed: number; adjusted: number };
   outstanding: { points: number; value: string };
   memberSales: { count: number; eligibleSpend: string };
+  /** C1 #397 phase 6: points by calendar month in the pharmacy's time zone, the six months
+   *  ending with the period's last day, oldest first. `month` is `YYYY-MM`. */
+  byMonth: Array<{ month: string; earned: number; used: number; expired: number }>;
+  /** Tier moves in the period (joining excluded): the counts, and the 20 newest. */
+  tierMovements: {
+    up: number;
+    down: number;
+    items: Array<{
+      customerId: string;
+      customerName: string;
+      from: LoyaltyTierRef | null;
+      to: LoyaltyTierRef | null;
+      direction: "up" | "down";
+      reason: LoyaltyTierChangeReasonName;
+      note: string | null;
+      occurredAt: string;
+    }>;
+  };
+  /** Sales in the period that weren't voided: all of them, and those to members. */
+  salesShare: { allSales: string; memberSales: string };
+  /** Average sale in the period: walk-ins (`tier` null, `walkIn` true) and members by tier now. */
+  basketByTier: Array<{ tier: LoyaltyTierRef | null; walkIn: boolean; sales: number; average: string }>;
+  /** Points earned and spent in the period, by the branch where it happened. */
+  byBranch: Array<{ branch: { id: string; name: string } | null; earned: number; used: number }>;
+  /** As of now: active members with no sale in 90 days, by the branch of their last sale (or where
+   *  they joined). */
+  lapsing: { days: number; total: number; byBranch: Array<{ branch: { id: string; name: string } | null; members: number }> };
+  /** As of now: members with points that expire within 30 days. */
+  expiringSoon: { days: number; members: number; points: number };
 };
 
 /**

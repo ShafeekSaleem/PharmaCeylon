@@ -1,4 +1,4 @@
-import type { ReportSyncFreshness } from "@pharmaceylon/shared";
+import type { LoyaltyReport, ReportSyncFreshness } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
 import type {
   BranchMarginResponse,
@@ -631,4 +631,10 @@ export async function fetchBranchSalesReportComparison(days: number) {
  *  reports (Branch Sales/Profitability). */
 export function fetchOfflineSyncFreshness(days: number, scope: "tenant" | "branches" | null) {
   return apiJson<ReportSyncFreshness>(`/reports/offline-sync-freshness?days=${days}${scope ? `&scope=${scope}` : ""}`);
+}
+
+/** C1 #397 phase 6: Reports › Loyalty, for the whole pharmacy over the last `days` days. */
+export function fetchLoyaltyReport(days: number, now = new Date()) {
+  const from = new Date(now.getTime() - days * 86_400_000).toISOString();
+  return apiJson<LoyaltyReport>(`/loyalty/report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(now.toISOString())}`);
 }

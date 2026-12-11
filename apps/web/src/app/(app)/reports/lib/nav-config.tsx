@@ -4,13 +4,15 @@ import {
   IconBarChart,
   IconBox,
   IconTruck,
+  IconUsers,
 } from "@/components/icons";
 
 export type CategoryKey =
   | "sales"
   | "profitability"
   | "inventory"
-  | "purchasing";
+  | "purchasing"
+  | "loyalty";
 
 /** The reports this page actually renders against real data. Every other key below is a scoped-out placeholder — visible so the nav shape doesn't need a redesign when they're built, but not routed to real logic anywhere. */
 export type RealReportKey =
@@ -38,7 +40,8 @@ export type RealReportKey =
   | "stocktakes-report"
   | "purchase-summary"
   | "supplier-spend"
-  | "supplier-performance";
+  | "supplier-performance"
+  | "loyalty";
 export type ReportKey = RealReportKey | (string & {});
 
 /** Deep-links to a report key that has since been renamed/merged resolve to its replacement
@@ -152,6 +155,15 @@ export const CATEGORIES: CategoryDef[] = [
       { key: "purchase-summary", label: "Purchases summary", periodLabel: "Range", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
       { key: "supplier-spend", label: "Spend by supplier", periodLabel: "Range", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
       { key: "supplier-performance", label: "Supplier performance", periodLabel: "Range", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
+    ],
+  },
+  {
+    // C1 #397 phase 6: the rewards programme, across all branches.
+    key: "loyalty",
+    label: "Loyalty",
+    icon: <IconUsers size={16} />,
+    reports: [
+      { key: "loyalty", label: "Rewards programme", periodLabel: "Range", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
     ],
   },
 ];

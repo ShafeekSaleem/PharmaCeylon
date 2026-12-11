@@ -1,0 +1,103 @@
+/* C1 #397 phase 6: Reports › Loyalty. */
+.legend {
+  display: flex;
+  gap: 0.9rem;
+  font-size: 0.75rem;
+  color: var(--pc-muted-fg);
+  margin-bottom: 0.4rem;
+}
+.legend i {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 2px;
+  margin-right: 0.3rem;
+  vertical-align: -1px;
+}
+.earned {
+  background: var(--ui-chart-distinct-1);
+}
+.used {
+  background: var(--ui-chart-distinct-2);
+}
+.expired {
+  background: var(--ui-chart-distinct-3);
+}
+.cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.6rem;
+  height: 9rem;
+  align-items: end;
+  border-bottom: 1px solid var(--pc-border);
+}
+.group {
+  display: flex;
+  gap: 2px;
+  align-items: end;
+  justify-content: center;
+  height: 100%;
+}
+.group i {
+  display: block;
+  width: 0.55rem;
+  border-radius: 2px 2px 0 0;
+  min-height: 0;
+}
+.labels {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.6rem;
+  text-align: center;
+  font-size: 0.72rem;
+  color: var(--pc-muted-fg);
+  margin-top: 0.3rem;
+}
+.note {
+  font-size: 0.75rem;
+  color: var(--pc-muted-fg);
+  margin: 0.5rem 0 0;
+}
+.share {
+  display: flex;
+  height: 1.6rem;
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.share span {
+  display: flex;
+  align-items: center;
+  padding: 0 0.5rem;
+  white-space: nowrap;
+  color: var(--pc-foreground);
+}
+.shareMembers {
+  background: var(--ui-chart-accent-1);
+}
+.shareWalkIns {
+  background: var(--pc-muted-bg);
+}
+.moves {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.moves td {
+  padding: 0.35rem 0.25rem;
+  border-bottom: 1px solid var(--pc-border);
+  vertical-align: top;
+}
+.up {
+  color: var(--pc-tone-success);
+}
+.down {
+  color: var(--pc-tone-danger);
+}
+.sub {
+  color: var(--pc-muted-fg);
+  font-size: 0.75rem;
+}
