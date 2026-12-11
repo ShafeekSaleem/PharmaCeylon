@@ -63,9 +63,11 @@ type RawSale = {
 
 type CheckoutRequest = {
   items: { productId: string; qty: number; unitPrice: string; discountAmount?: string }[];
-  payments: { method: "cash" | "card"; amount: string; reference?: string }[];
+  payments: { method: "cash" | "card" | "loyalty_points"; amount: string; reference?: string }[];
   customerId?: string;
   prescriptionId?: string;
+  /** C1 #397: the code the member read back, with one `loyalty_points` payment. */
+  loyaltyRedemption?: { codeId: string };
 };
 
 /** What a recalled hold brings back: the lines plus the customer and prescription it was held with. */
@@ -261,16 +263,30 @@ export class CheckoutService {
     const payments: CheckoutRequest["payments"] = [];
     const cash = tender.cashAmount ? toMinor(tender.cashAmount) : 0;
     const card = tender.cardAmount ? toMinor(tender.cardAmount) : 0;
+    const points = tender.loyalty ? toMinor(tender.loyalty.amount) : 0;
+    if (tender.loyalty) {
+      // Points pay part of a member's bill; the server checks the code and the programme's limits.
+      if (!dispensing.customerId)
+        throw new ActionFailure(
+          "LOYALTY_CUSTOMER_REQUIRED",
+          "Choose the member before paying with points.",
+        );
+      if (points <= 0 || points > totalMinor)
+        throw new ActionFailure(
+          "LOYALTY_POINTS_AMOUNT",
+          `Points can pay at most the bill, ${fromMinor(totalMinor)}.`,
+        );
+    }
     // An empty tender would be booked by the server as exact cash nobody counted.
-    if (cash + card <= 0)
+    if (cash + card + points <= 0)
       throw new ActionFailure(
         "TENDER_REQUIRED",
         `Enter what the customer paid. The total is ${fromMinor(totalMinor)}.`,
       );
-    if (cash + card < totalMinor)
+    if (cash + card + points < totalMinor)
       throw new ActionFailure(
         "TENDER_SHORT",
-        `The customer has paid ${fromMinor(cash + card)} of ${fromMinor(totalMinor)}.`,
+        `The customer has paid ${fromMinor(cash + card + points)} of ${fromMinor(totalMinor)}.`,
       );
     if (card > 0) {
       if (!tender.cardReference?.trim())
@@ -285,10 +301,15 @@ export class CheckoutService {
       });
     }
     if (cash > 0) payments.push({ method: "cash", amount: fromMinor(cash) });
+    if (tender.loyalty)
+      payments.push({ method: "loyalty_points", amount: fromMinor(points) });
     return {
       request: {
         items,
         payments,
+        ...(tender.loyalty
+          ? { loyaltyRedemption: { codeId: tender.loyalty.codeId } }
+          : {}),
         ...(dispensing.customerId ? { customerId: dispensing.customerId } : {}),
         ...(dispensing.prescriptionId
           ? { prescriptionId: dispensing.prescriptionId }

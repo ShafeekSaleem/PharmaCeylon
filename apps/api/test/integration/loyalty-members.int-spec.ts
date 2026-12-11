@@ -184,6 +184,8 @@ describe("joining", () => {
     });
     const view = await members.forCustomer(fx.tenantId, noPhone.id);
     expect(view).toMatchObject({ programEnabled: true, hasMobile: false, member: null });
+    // The counter reads the redemption rules from the same call; no SMS provider is set up here.
+    expect(view.program).toEqual({ pointValue: expect.stringMatching(/^\d+\.\d{2}$/), minRedeemPoints: expect.any(Number), maxRedeemPercent: expect.any(Number), smsReady: false });
   });
 
   it("counts the last 12 months of sales toward the starting tier without back-dating points", async () => {

@@ -82,6 +82,12 @@ export class LoyaltyMembersService {
       consentText: LOYALTY_CONSENT_TEXT,
       hasMobile: Boolean(customer.phone?.trim()),
       member: member ? await this.summary(tenantId, member, now) : null,
+      program: {
+        pointValue: new Prisma.Decimal(program.pointValue).toFixed(2),
+        minRedeemPoints: program.minRedeemPoints,
+        maxRedeemPercent: program.maxRedeemPercent,
+        smsReady: program.smsProvider !== null,
+      },
     };
   }
 

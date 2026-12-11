@@ -116,6 +116,19 @@ export type CustomerLoyaltyResponse = {
   consentText: string;
   hasMobile: boolean;
   member: LoyaltyMemberSummary | null;
+  /** The rules the counter needs to offer points as payment. */
+  program?: LoyaltyCounterRules;
+};
+
+/** What a counter needs to know before it offers to spend points. */
+export type LoyaltyCounterRules = {
+  /** What one point is worth when spent, LKR. */
+  pointValue: string;
+  minRedeemPoints: number;
+  /** The most of a bill points may pay, as a percent. */
+  maxRedeemPercent: number;
+  /** False until an SMS provider is set up; no codes go out and points can't be spent. */
+  smsReady: boolean;
 };
 
 export type LoyaltyLedgerItem = {

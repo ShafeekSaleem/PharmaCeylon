@@ -51,6 +51,13 @@ export type ReceiptSale = {
   payments: { method: string; amount: string; reference: string | null }[];
 };
 
+/** How a payment reads on the receipt. Points (C1 #397) are named, never printed as cash. */
+function paymentLabel(p: { method: string; reference: string | null }): string {
+  if (p.method === "card") return `Card${p.reference ? ` (${p.reference})` : ""}`;
+  if (p.method === "loyalty_points") return "Points";
+  return "Cash";
+}
+
 /** A customer receipt for a completed sale, from the server's own totals. */
 export function renderSaleReceiptHtml(
   sale: ReceiptSale,
@@ -70,7 +77,7 @@ export function renderSaleReceiptHtml(
     })
     .join("\n");
   const payments = sale.payments
-    .map((p) => row(p.method === "card" ? `Card${p.reference ? ` (${p.reference})` : ""}` : "Cash", p.amount))
+    .map((p) => row(paymentLabel(p), p.amount))
     .join("\n");
   return `<!doctype html>
 <html>
