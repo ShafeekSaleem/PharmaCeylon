@@ -1,4 +1,5 @@
 import { Type } from "class-transformer";
+import { REFUND_METHODS } from "./refund-methods";
 import {
   ArrayMinSize,
   IsArray,
@@ -45,9 +46,12 @@ export class PrepareSaleRefundDto {
   @Type(() => RefundSaleItemDto)
   items?: RefundSaleItemDto[];
 
-  /** One method for the whole refund. Omitted, it goes back the way the sale was paid. */
+  /**
+   * One method for the whole refund. Omitted, it goes back the way the sale was paid. Never
+   * points: what points paid always goes back as points first (C1 #397).
+   */
   @IsOptional()
-  @IsEnum(PaymentMethod)
+  @IsIn(REFUND_METHODS, { message: "refundMethod must be cash, card, mobile wallet or credit" })
   refundMethod?: PaymentMethod;
 
   /** When set, must equal the computed refund total for the selected lines. */

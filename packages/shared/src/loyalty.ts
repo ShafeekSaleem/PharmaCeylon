@@ -150,3 +150,42 @@ export type LoyaltyReport = {
   outstanding: { points: number; value: string };
   memberSales: { count: number; eligibleSpend: string };
 };
+
+/**
+ * C1 #397 phase 3b: a one-time code sent to the member's mobile before points are spent. The
+ * code itself never comes back from the API; the counter shows where it went and for how long.
+ */
+export type LoyaltyRedemptionCodeView = {
+  codeId: string;
+  /** The most points the customer agreed to spend with it. */
+  points: number;
+  /** What those points are worth, LKR, as a decimal string. */
+  value: string;
+  /** The last digits of the number it went to, e.g. "••• 4567". */
+  sentTo: string;
+  expiresAt: string;
+  verified: boolean;
+  attemptsLeft: number;
+  /** Once checked: when it stops being good for a sale. */
+  useBy: string | null;
+};
+
+/** Error codes the counter shows a message for when spending points. */
+export const LOYALTY_REDEMPTION_ERRORS = [
+  "LOYALTY_SMS_NOT_SET_UP",
+  "LOYALTY_SMS_FAILED",
+  "LOYALTY_CODE_RATE_LIMIT",
+  "LOYALTY_CODE_WRONG",
+  "LOYALTY_CODE_LOCKED",
+  "LOYALTY_CODE_EXPIRED",
+  "LOYALTY_CODE_USED",
+  "LOYALTY_CODE_NOT_VERIFIED",
+  "LOYALTY_CODE_OTHER_CUSTOMER",
+  "LOYALTY_CODE_OTHER_COUNTER",
+  "LOYALTY_COUNTER_ONLY",
+  "LOYALTY_POINTS_AMOUNT",
+  "LOYALTY_POINTS_OVER_CODE",
+  "LOYALTY_REDEEM_LIMIT",
+  "LOYALTY_REFUND_METHOD",
+] as const;
+export type LoyaltyRedemptionError = (typeof LOYALTY_REDEMPTION_ERRORS)[number];

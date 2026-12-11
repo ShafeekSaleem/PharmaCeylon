@@ -215,6 +215,16 @@
     "source": "apps/api/src/loyalty/customer-loyalty.controller.ts"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/customers/:customerId/loyalty/redemption-codes",
+    "source": "apps/api/src/loyalty/customer-loyalty.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/customers/:customerId/loyalty/redemption-codes/:codeId/verify",
+    "source": "apps/api/src/loyalty/customer-loyalty.controller.ts"
+  },
+  {
     "method": "DELETE",
     "path": "/api/v1/customers/:customerId/loyalty/tier-override",
     "source": "apps/api/src/loyalty/customer-loyalty.controller.ts"

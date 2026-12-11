@@ -80,9 +80,10 @@ function earningFor(
   program: Parameters<typeof saleEarning>[0]["program"],
   multiplier: Prisma.Decimal,
 ) {
-  const creditTotal = sale.payments
-    .filter((payment) => payment.method === PaymentMethod.credit)
-    .reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0));
+  const paidBy = (method: PaymentMethod) =>
+    sale.payments
+      .filter((payment) => payment.method === method)
+      .reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0));
   return saleEarning({
     lines: sale.items.map((item) => ({
       productId: item.productId,
@@ -94,7 +95,8 @@ function earningFor(
     })),
     program,
     grandTotal: sale.grandTotal,
-    creditTotal,
+    creditTotal: paidBy(PaymentMethod.credit),
+    pointsTotal: paidBy(PaymentMethod.loyalty_points),
     multiplier,
   });
 }
@@ -195,6 +197,17 @@ export class LoyaltyEarningService {
       actorUserId: input.actorUserId,
     });
     return { memberId: member.id, points: earning.points, balance, tierId: standing.tierId, replayed: false };
+  }
+
+  /**
+   * The value of a sale's lines that earn points, net of tax: the most of the bill points may pay
+   * for, since points spent on medicines that never earn would be an inducement to buy them.
+   */
+  async eligibleCentsForSale(tx: Tx, tenantId: string, saleId: string): Promise<number> {
+    const program = await this.loyalty.getProgram(tenantId, tx);
+    const sale = await tx.sale.findFirst({ where: { id: saleId, tenantId }, select: SALE_EARNING_SELECT });
+    if (!sale) return 0;
+    return earningFor(sale, program, new Prisma.Decimal(1)).eligibleCents;
   }
 
   /**

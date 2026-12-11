@@ -56,6 +56,12 @@ export class CheckoutPaymentDto {
   reference?: string;
 }
 
+/** C1 #397: the checked SMS code that lets a `loyalty_points` tender spend the member's points. */
+export class CheckoutLoyaltyRedemptionDto {
+  @IsUUID()
+  codeId!: string;
+}
+
 export class CheckoutDto {
   @IsArray()
   @ArrayMinSize(1)
@@ -112,4 +118,13 @@ export class CheckoutDto {
   @ValidateNested()
   @Type(() => ApproverCoSignDto)
   discountApproval?: ApproverCoSignDto;
+
+  /**
+   * C1 #397: with one `loyalty_points` payment, the code the customer read back at this counter
+   * (`POST /customers/:id/loyalty/redemption-codes/:codeId/verify`). Online counters only.
+   */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CheckoutLoyaltyRedemptionDto)
+  loyaltyRedemption?: CheckoutLoyaltyRedemptionDto;
 }

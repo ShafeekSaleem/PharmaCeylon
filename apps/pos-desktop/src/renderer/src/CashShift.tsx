@@ -322,6 +322,7 @@ const METHODS: Record<string, { label: string; icon: IconName; tone: string; not
     tone: "amber",
     note: "Customer credit",
   },
+  loyalty_points: { label: "Loyalty points", icon: "tag", tone: "violet", note: "Not cash" },
 };
 const method = (key: string) => METHODS[key] ?? { label: key, icon: "receipt" as IconName, tone: "accent" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

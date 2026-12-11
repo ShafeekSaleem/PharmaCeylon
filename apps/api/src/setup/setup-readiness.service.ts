@@ -39,6 +39,7 @@ const PAYMENT_LABELS: Record<string, string> = {
   card: "Card",
   mobile_wallet: "Mobile wallet",
   credit: "Customer credit",
+  loyalty_points: "Loyalty points",
 };
 
 @Injectable()

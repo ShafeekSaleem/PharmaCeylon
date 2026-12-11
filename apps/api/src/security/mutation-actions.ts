@@ -57,6 +57,10 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/customers/:customerId/loyalty/leave": "management",
   "PUT /api/v1/customers/:customerId/loyalty/tier-override": "management",
   "DELETE /api/v1/customers/:customerId/loyalty/tier-override": "management",
+  // C1 #397 phase 3b: the member's SMS code for spending points, sent and checked at an enrolled
+  // counter only. Records only: the points leave with the checkout that uses the code.
+  "POST /api/v1/customers/:customerId/loyalty/redemption-codes": "local_record",
+  "POST /api/v1/customers/:customerId/loyalty/redemption-codes/:codeId/verify": "local_record",
   "PUT /api/v1/loyalty/settings": "management",
   "PATCH /api/v1/customers/:id": "management",
   "DELETE /api/v1/dashboard/layout": "personalization",

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * It locks the member row, takes spent points from the right lots and keeps the cached balance
  * in step with the ledger in one transaction. A write that goes around it could let two counters
  * spend the same points, or make a balance disagree with its ledger. This check fails the lint
- * step when a ledger, allocation, member, sale-earning or tier-history write appears anywhere else, or a
+ * step when a ledger, allocation, member, sale-earning, tier-history or redemption-code write appears anywhere else, or a
  * reviewed file writes a table outside its list.
  */
 
@@ -31,12 +31,17 @@ const ALLOWED = new Map([
     "src/loyalty/loyalty-members.service.ts",
     new Set(["customerLoyalty", "customerTierChange"]),
   ],
+  [
+    // SMS codes for spending points: sent, checked, used once. Points via LoyaltyService.
+    "src/loyalty/loyalty-redemption.service.ts",
+    new Set(["loyaltyRedemptionCode"]),
+  ],
 ]);
 
 const WRITE =
-  /\.(loyaltyLedgerEntry|loyaltyPointAllocation|customerLoyalty|customerTierChange|loyaltySale)\.(create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\s*\(/g;
+  /\.(loyaltyLedgerEntry|loyaltyPointAllocation|customerLoyalty|customerTierChange|loyaltySale|loyaltyRedemptionCode)\.(create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\s*\(/g;
 const RAW_WRITE =
-  /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?(loyalty_ledger_entry|loyalty_point_allocation|customer_loyalty|customer_tier_change|loyalty_sale)\b/gi;
+  /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?(loyalty_ledger_entry|loyalty_point_allocation|customer_loyalty|customer_tier_change|loyalty_sale|loyalty_redemption_code)\b/gi;
 
 function sourceFiles(dir) {
   const files = [];

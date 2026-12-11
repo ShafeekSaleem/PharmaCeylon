@@ -63,7 +63,7 @@ describe("routes a PIN-opened counter login may call", () => {
     [CustomersController, ["search", "getOne"]],
     // C1 #397: the counter reads a member's points and tier and signs customers up. Adjusting,
     // the owner's hand-set tier, leaving and the settings stay on the web.
-    [CustomerLoyaltyController, ["get", "enrol"]],
+    [CustomerLoyaltyController, ["get", "enrol", "requestCode", "verifyCode"]],
     [LoyaltyController, []],
     [PrescriptionsController, ["search", "getOne"]],
     [TerminalCommandsController, ["prepare", "execute", "cosign"]],
