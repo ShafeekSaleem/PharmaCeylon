@@ -1,4 +1,9 @@
-import { IsBoolean, IsOptional, ValidateIf } from "class-validator";
+import { NotificationCategory } from "@prisma/client";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, ValidateIf } from "class-validator";
+
+/** When the daily summary goes out, pharmacy time: that evening, or the next morning. */
+export const DIGEST_TIMES = ["20:00", "07:00"] as const;
+export type DigestTime = (typeof DIGEST_TIMES)[number];
 
 export class UpdateNotificationPreferencesDto {
   @IsOptional()
@@ -37,13 +42,20 @@ export class UpdateNotificationPreferencesDto {
   @IsBoolean()
   desktopBannerEnabled?: boolean;
 
-  /** Null puts it back to the default for the person's role. */
+  /** The categories whose critical notifications are emailed. Null puts it back to the
+   *  default for the person's role. */
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
-  @IsBoolean()
-  emailCriticalEnabled?: boolean | null;
+  @IsArray()
+  @ArrayMaxSize(8)
+  @IsIn(Object.values(NotificationCategory), { each: true })
+  emailCategories?: NotificationCategory[] | null;
 
   @IsOptional()
   @IsBoolean()
   emailDigestEnabled?: boolean;
+
+  @IsOptional()
+  @IsIn(DIGEST_TIMES)
+  emailDigestTime?: DigestTime;
 }

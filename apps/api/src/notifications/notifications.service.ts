@@ -40,6 +40,7 @@ import { RequestUser } from "../security/interfaces/authenticated-request.interf
 import { ListNotificationsDto } from "./dto/list-notifications.dto";
 import { notificationActions } from "./notification-actions";
 import { UpdateNotificationPreferencesDto } from "./dto/update-notification-preferences.dto";
+import { effectiveEmailCategories, isOwner } from "./notification-email-prefs";
 
 const OPERATIONAL_SOURCE = "operational_scan";
 const MAX_ACTION_ITEMS = 25;
@@ -260,15 +261,33 @@ export class NotificationsService {
     });
   }
 
+  /** What Settings › Notifications shows: the stored switches, with the email categories
+   *  resolved (a person on the role default sees what that default is). */
+  preferencesView(user: Pick<RequestUser, "branchRoles">, preferences: Preferences) {
+    return {
+      ...preferences,
+      emailCategories: effectiveEmailCategories(preferences.emailCategories, isOwner(user.branchRoles)),
+      emailCategoriesDefault: preferences.emailCategories === null,
+    };
+  }
+
   async updatePreferences(
     tenantId: string,
     userId: string,
     dto: UpdateNotificationPreferencesDto,
   ) {
+    // Null on a JSON column has to be spelt DbNull; it puts the role default back.
+    const { emailCategories, ...rest } = dto;
+    const data = {
+      ...rest,
+      ...(emailCategories === undefined
+        ? {}
+        : { emailCategories: emailCategories === null ? Prisma.DbNull : emailCategories }),
+    };
     const preferences = await this.prisma.notificationPreference.upsert({
       where: { tenantId_userId: { tenantId, userId } },
-      create: { tenantId, userId, ...dto },
-      update: dto,
+      create: { tenantId, userId, ...data },
+      update: data,
     });
     await this.clearRefreshThrottle(tenantId, userId);
     return preferences;

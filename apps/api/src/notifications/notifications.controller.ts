@@ -70,20 +70,22 @@ export class NotificationsController {
   }
 
   @Get("preferences")
-  preferences(@CurrentUser() user: RequestUser) {
-    return this.notifications.getPreferences(user.tenantId, user.userId);
+  async preferences(@CurrentUser() user: RequestUser) {
+    const preferences = await this.notifications.getPreferences(user.tenantId, user.userId);
+    return this.notifications.preferencesView(user, preferences);
   }
 
   @Patch("preferences")
-  updatePreferences(
+  async updatePreferences(
     @CurrentUser() user: RequestUser,
     @Body() dto: UpdateNotificationPreferencesDto,
   ) {
-    return this.notifications.updatePreferences(
+    const preferences = await this.notifications.updatePreferences(
       user.tenantId,
       user.userId,
       dto,
     );
+    return this.notifications.preferencesView(user, preferences);
   }
 
   @Patch("read-all")

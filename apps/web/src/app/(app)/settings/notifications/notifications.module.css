@@ -1,0 +1,52 @@
+/* N1 #391: the In app and Email columns on Settings › Notifications. */
+.channelHead,
+.channelRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 110px;
+  align-items: center;
+  column-gap: 1rem;
+}
+
+.channelHead {
+  padding: 0.25rem 1.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+}
+
+.channelRow {
+  padding: 0.625rem 1.25rem;
+  border-top: 1px solid var(--ui-line);
+}
+
+.channelText {
+  min-width: 0;
+}
+
+.channelLabel {
+  font-weight: 500;
+  color: var(--ui-text);
+}
+
+.channelHint {
+  font-size: 0.78rem;
+  color: var(--ui-text-muted);
+}
+
+.timeSelect {
+  width: 190px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .channelHead,
+  .channelRow {
+    grid-template-columns: minmax(0, 1fr) 90px 90px;
+  }
+}

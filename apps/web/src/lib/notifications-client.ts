@@ -79,7 +79,22 @@ export type NotificationPreferences = {
   salesEnabled: boolean;
   complianceEnabled: boolean;
   systemEnabled: boolean;
+  /** N1 #391: a banner on the desktop counter for new critical alerts. */
+  desktopBannerEnabled: boolean;
+  /** Categories whose critical alerts are emailed at once (resolved by the API, so a person
+   *  still on their role's default sees what that default is). */
+  emailCategories: NotificationCategory[];
+  /** True while the person has never chosen, and the role default applies. */
+  emailCategoriesDefault?: boolean;
+  emailDigestEnabled: boolean;
+  /** "20:00" that evening, or "07:00" the next morning. */
+  emailDigestTime: DigestTime;
 };
+
+export type DigestTime = "20:00" | "07:00";
+
+/** What Settings › Notifications saves: the switches, never the stored row's other fields. */
+export type NotificationPreferencesInput = Omit<NotificationPreferences, "emailCategoriesDefault">;
 
 export function fetchNotifications(query = "take=30") {
   return apiJson<NotificationsResponse>(`/notifications?${query}`);
@@ -148,7 +163,7 @@ export function fetchNotificationPreferences() {
 }
 
 export function saveNotificationPreferences(
-  preferences: NotificationPreferences,
+  preferences: NotificationPreferencesInput,
 ) {
   return apiJson<NotificationPreferences>("/notifications/preferences", {
     method: "PATCH",
