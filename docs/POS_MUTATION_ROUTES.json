@@ -326,6 +326,11 @@
   },
   {
     "method": "PATCH",
+    "path": "/api/v1/notifications/counter/sync",
+    "source": "apps/api/src/notifications/notifications.controller.ts"
+  },
+  {
+    "method": "PATCH",
     "path": "/api/v1/notifications/preferences",
     "source": "apps/api/src/notifications/notifications.controller.ts"
   },

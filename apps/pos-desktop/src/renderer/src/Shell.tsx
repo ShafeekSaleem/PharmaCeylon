@@ -231,6 +231,7 @@ export function TitleBar({
   journal = null,
   mode = null,
   queue = null,
+  bell = null,
 }: {
   state: DeviceState | null;
   api: ApiReachability | null;
@@ -239,6 +240,8 @@ export function TitleBar({
   mode?: OfflineModeState | null;
   /** This counter's offline journal, listed behind the "N to send" count (P4 #50). */
   queue?: OfflineJournalQueue | null;
+  /** N1 #391: the notifications bell, once someone is signed in. */
+  bell?: ReactNode;
 }) {
   const now = useNow();
   // The pharmacy brand (UI1 #205): accent and status colours, and a locked theme hides the switch.
@@ -286,6 +289,7 @@ export function TitleBar({
       {phase && chip && (
         <QueueChip phase={phase} label={chip} journal={journal} queue={queue} />
       )}
+      {bell}
       {!brand.themeLocked && <ThemeSwitch />}
       <div className={styles.clock}>
         {shortDay(now)} · {time(now)}

@@ -378,6 +378,7 @@ export function Sell({
   shift = null,
   onCloseShift,
   onStartReturn,
+  onSaleOpenChange,
 }: {
   onActivity?: () => void;
   onCommandSent?: () => void;
@@ -398,6 +399,8 @@ export function Sell({
   onCloseShift?: () => void;
   /** Opens Returns, from the empty sale. */
   onStartReturn?: () => void;
+  /** N1 #391 (D2): a sale is open, so the critical banner waits until it is finished. */
+  onSaleOpenChange?: (open: boolean) => void;
 } = {}) {
   const [catalog, setCatalog] = useState<CatalogProduct[] | null>(null);
   const [vatRatePercent, setVatRatePercent] = useState(0);
@@ -1087,6 +1090,10 @@ export function Sell({
   const quick = quickTenders(totals.totalMinor);
   const recent = recentProducts(catalog ?? [], recentIds);
   const empty = lines.length === 0;
+  const saleOpen = !empty || awaiting;
+  useEffect(() => {
+    onSaleOpenChange?.(saleOpen);
+  }, [onSaleOpenChange, saleOpen]);
   // The same scroll pane also holds the empty-ticket actions. Start them at the top
   // after checkout or clearing the cart, even if the previous line list was scrolled.
   useLayoutEffect(() => {

@@ -99,6 +99,7 @@ import { SignedCommandService } from "./terminal/signed-commands";
 import { ShiftService } from "./shifts/shift-service";
 import { OfflineSupportService } from "./terminal/offline-support-service";
 import { StockLookupService } from "./terminal/stock-lookup";
+import { CounterNotificationsService } from "./notifications/counter-notifications";
 import type { CompletedSale } from "../shared/ipc-contract";
 import {
   buildReadinessReport,
@@ -275,6 +276,7 @@ let commands: SignedCommandService | null = null;
 let counterWork: CounterWorkService | null = null;
 let shifts: ShiftService | null = null;
 let stock: StockLookupService | null = null;
+let notifications: CounterNotificationsService | null = null;
 let offlineSupport: OfflineSupportService | null = null;
 let returns: ReturnsService | null = null;
 let authorityRefresh: OfflineAuthorityRefresh | null = null;
@@ -1067,6 +1069,18 @@ function registerIpc(
             );
           return stock.permissions();
         }),
+      counterNotifications: () =>
+        act(logger, "counterNotifications", () => {
+          if (!notifications)
+            throw new ActionFailure("NOT_READY", "The counter is still starting.");
+          return notifications.list();
+        }),
+      counterNotificationAct: (input) =>
+        act(logger, "counterNotificationAct", () => {
+          if (!notifications)
+            throw new ActionFailure("NOT_READY", "The counter is still starting.");
+          return notifications.act(input);
+        }),
       counterWebTaskCount: () =>
         act(logger, "counterWebTaskCount", () => {
           if (!counterWork)
@@ -1646,6 +1660,29 @@ async function start(): Promise<void> {
     journal: offlineJournalWriter,
   });
   stock = new StockLookupService({ api: terminalApi, terminal, commands });
+  // N1 #391: whoever is at the counter, online (a PIN session) or signed in during an outage.
+  const signedInTerminal = terminal;
+  notifications = new CounterNotificationsService({
+    db: store.db,
+    api: terminalApi,
+    person: () => {
+      const online = signedInTerminal.current();
+      if (online)
+        return {
+          staffUserId: online.staff.staffUserId,
+          branchId: online.identity.branchId,
+          online: true,
+        };
+      const offline = offlineCounter?.state().signedIn;
+      const device = deviceStore.read();
+      if (!offline || !device) return null;
+      return {
+        staffUserId: offline.staffUserId,
+        branchId: device.identity.branchId,
+        online: false,
+      };
+    },
+  });
   returns = new ReturnsService({ api: terminalApi, terminal, commands });
   registerIpc(store.schemaVersion, logger);
   counterTheme.apply();

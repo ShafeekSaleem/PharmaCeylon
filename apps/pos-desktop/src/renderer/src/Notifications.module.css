@@ -1,0 +1,236 @@
+/* N1 #391 PR 5: the counter's bell, drawer and critical banner. */
+
+.bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  /* The title bar drags the window; the bell must still take a click. */
+  -webkit-app-region: no-drag;
+}
+.bell:hover,
+.bellOpen {
+  background: var(--pos-surface-3);
+}
+.bell:focus-visible {
+  outline: none;
+  box-shadow: var(--pos-focus);
+}
+.bell :global(.pos-ic) {
+  width: 17px;
+  height: 17px;
+}
+.count {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--pos-badge);
+  color: var(--pos-on-badge);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+
+.scrim {
+  position: fixed;
+  inset: 40px 0 0;
+  z-index: 29;
+  background: var(--pos-scrim);
+}
+
+aside.drawer {
+  position: fixed;
+  top: 48px;
+  right: 10px;
+  bottom: 38px;
+  z-index: 30;
+  width: 440px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  box-shadow: var(--pos-sheet-shadow);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid var(--pos-line);
+}
+.head > div {
+  flex: 1;
+  min-width: 0;
+}
+.head h2 {
+  margin: 0;
+  font-family: var(--pos-font-display);
+  font-size: 16px;
+}
+.head small {
+  display: block;
+  margin-top: 2px;
+  color: var(--pos-text-3);
+  font-size: 12.5px;
+}
+
+.offline {
+  margin: 12px 16px 0;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--pos-line);
+  border-radius: 10px;
+  background: var(--pos-surface);
+}
+.unread {
+  border-color: var(--pos-primary-soft-2);
+  background: var(--pos-primary-soft);
+}
+.critical {
+  border-color: var(--pos-bad-line);
+}
+.itemHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.itemHead b {
+  font-size: 13.5px;
+}
+.item p {
+  margin: 0;
+  color: var(--pos-text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.item small {
+  color: var(--pos-text-3);
+  font-size: 11.5px;
+}
+.criticalPill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--pos-bad-soft);
+  color: var(--pos-bad-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.itemActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.snoozeWrap {
+  position: relative;
+}
+.snoozeMenu {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 160px;
+  padding: 6px;
+  border: 1px solid var(--pos-line);
+  border-radius: 10px;
+  background: var(--pos-surface);
+  box-shadow: var(--pos-shadow-lg);
+}
+.snoozeMenu button {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pos-text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.snoozeMenu button:hover {
+  background: var(--pos-surface-3);
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 40px 12px;
+  color: var(--pos-text-3);
+  text-align: center;
+}
+.empty :global(.pos-ic) {
+  width: 26px;
+  height: 26px;
+  color: var(--pos-ok);
+}
+.empty b {
+  color: var(--pos-text);
+}
+
+.web {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--pos-line);
+  background: var(--pos-surface-2);
+}
+.web b {
+  display: block;
+  font-size: 13px;
+}
+.web small {
+  color: var(--pos-text-3);
+  font-size: 12px;
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--pos-bad-line);
+  border-radius: 10px;
+  background: var(--pos-bad-soft);
+  color: var(--pos-bad-ink);
+}
+.banner p {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+}
+.banner span {
+  color: var(--pos-text-2);
+}
