@@ -25,6 +25,7 @@ import {
 import { PrismaService } from "../prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
+import { LoyaltyEarningService } from "../loyalty/loyalty-earning.service";
 import { StockService } from "../inventory/stock/stock.service";
 import { blockedBatchIds } from "../inventory/stock/sale-blocks";
 import { TaxService } from "../pricing/tax.service";
@@ -212,6 +213,8 @@ export class SalesService {
     private readonly registrations?: PharmacistRegistrationService,
     private readonly coSign?: ApproverCoSignService,
     private readonly shifts?: TillShiftsService,
+    /** C1 #397: points for member sales, taken back on voids and refunds. */
+    private readonly loyaltyEarning?: LoyaltyEarningService,
   ) {}
 
   private branchEffectiveRoles(
@@ -887,6 +890,9 @@ export class SalesService {
               })),
             );
 
+            // C1 #397: a member earns on the sale in the same transaction, so both stand or fall.
+            await this.loyaltyEarning?.earnForSale(tx, { tenantId, saleId: sale.id, actorUserId: userId });
+
             if (discountAuthority) {
               // Seller and approver, recorded separately (revised D10), with the sale.
               await this.audit.log(
@@ -1086,6 +1092,8 @@ export class SalesService {
         where: { id: saleId, tenantId, branchId },
         data: { status: SaleStatus.voided },
       });
+      // C1 #397: a void takes back every point the sale earned.
+      await this.loyaltyEarning?.takeBackForVoid(tx, { tenantId, saleId, actorUserId: userId });
     });
 
     await this.audit.log({
@@ -1420,6 +1428,15 @@ export class SalesService {
     await tx.sale.update({
       where: { id: sale.id, tenantId, branchId },
       data: { status: nextStatus },
+    });
+    // C1 #397: points go back in proportion to the eligible value refunded, as the money does.
+    await this.loyaltyEarning?.takeBackForRefund(tx, {
+      tenantId,
+      saleId: sale.id,
+      goodsReturnId: created.id,
+      lines: plan.requested,
+      wholeSaleReturned: nextStatus === SaleStatus.refunded,
+      actorUserId: userId,
     });
 
     await this.audit.log(

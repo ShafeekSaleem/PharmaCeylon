@@ -8,18 +8,30 @@ import { fileURLToPath } from "node:url";
  * It locks the member row, takes spent points from the right lots and keeps the cached balance
  * in step with the ledger in one transaction. A write that goes around it could let two counters
  * spend the same points, or make a balance disagree with its ledger. This check fails the lint
- * step when a ledger, allocation, member or tier-history write appears anywhere else.
+ * step when a ledger, allocation, member, sale-earning or tier-history write appears anywhere else, or a
+ * reviewed file writes a table outside its list.
  */
 
 const apiRoot = fileURLToPath(new URL("..", import.meta.url));
 const sourceRoot = join(apiRoot, "src");
 
-const ALLOWED = new Map([["src/loyalty/loyalty.service.ts", "The loyalty service itself."]]);
+/** Each reviewed file and the tables it may write. Points move only through LoyaltyService.post. */
+const ALLOWED = new Map([
+  [
+    "src/loyalty/loyalty.service.ts",
+    new Set(["loyaltyLedgerEntry", "loyaltyPointAllocation", "customerLoyalty", "loyalty_ledger_entry", "loyalty_point_allocation", "customer_loyalty"]),
+  ],
+  [
+    // Sale earning records, tier moves and the cached 12-month figures; points via LoyaltyService.
+    "src/loyalty/loyalty-earning.service.ts",
+    new Set(["loyaltySale", "customerLoyalty", "customerTierChange"]),
+  ],
+]);
 
 const WRITE =
-  /\.(loyaltyLedgerEntry|loyaltyPointAllocation|customerLoyalty|customerTierChange)\.(create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\s*\(/g;
+  /\.(loyaltyLedgerEntry|loyaltyPointAllocation|customerLoyalty|customerTierChange|loyaltySale)\.(create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\s*\(/g;
 const RAW_WRITE =
-  /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?(loyalty_ledger_entry|loyalty_point_allocation|customer_loyalty|customer_tier_change)\b/gi;
+  /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?(loyalty_ledger_entry|loyalty_point_allocation|customer_loyalty|customer_tier_change|loyalty_sale)\b/gi;
 
 function sourceFiles(dir) {
   const files = [];
@@ -34,12 +46,14 @@ function sourceFiles(dir) {
 const violations = [];
 for (const path of sourceFiles(sourceRoot)) {
   const rel = relative(apiRoot, path).replaceAll("\\", "/");
-  if (ALLOWED.has(rel)) continue;
+  const allowed = ALLOWED.get(rel) ?? new Set();
   const source = readFileSync(path, "utf8");
   for (const pattern of [WRITE, RAW_WRITE]) {
     pattern.lastIndex = 0;
     let match;
     while ((match = pattern.exec(source)) !== null) {
+      const table = pattern === WRITE ? match[1] : match[2];
+      if (allowed.has(table)) continue;
       const line = source.slice(0, match.index).split("\n").length;
       violations.push(`${rel}:${line} writes ${match[1]} ${match[2]} directly`);
     }
@@ -53,4 +67,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log(`Loyalty write check passed: only ${ALLOWED.size} reviewed file writes loyalty tables.`);
+console.log(`Loyalty write check passed: only ${ALLOWED.size} reviewed files write loyalty tables.`);
