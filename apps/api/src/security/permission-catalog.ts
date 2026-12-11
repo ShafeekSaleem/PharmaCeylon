@@ -63,6 +63,7 @@ export const MODULE_SECTIONS: Record<string, string> = {
   uploads: "catalog_products",
   customers: "customers_prescriptions",
   prescriptions: "customers_prescriptions",
+  loyalty: "customers_prescriptions",
   // Its own group: cost is not an Inventory or a Purchasing concern any more, it governs every
   // screen that could show what something cost.
   costs: "costs_money",
@@ -202,6 +203,54 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
     description:
       "Correct customer details and deactivate records. Separate from adding, so counter staff can register a walk-in without being able to rewrite an existing profile.",
     defaultRoles: [owner, manager, pharmacist],
+  },
+
+  // ── Customer loyalty (C1 #397) ──
+  {
+    key: "loyalty.view",
+    module: "loyalty",
+    label: "See loyalty points and tiers",
+    description:
+      "See a member's tier, points balance, expiring points and perks on the customer page and the counter.",
+    defaultRoles: [owner, manager, pharmacist, cashier],
+    dependencies: ["customers.view"],
+  },
+  {
+    key: "loyalty.enrol",
+    module: "loyalty",
+    label: "Enrol customers in rewards",
+    description: "Sign a customer up to the rewards programme with their mobile number and consent.",
+    defaultRoles: [owner, manager, pharmacist, cashier],
+    dependencies: ["loyalty.view"],
+  },
+  {
+    key: "loyalty.redeem",
+    module: "loyalty",
+    label: "Take points as a payment",
+    description:
+      "At an enrolled online counter, take points as part of a payment after the customer's SMS code.",
+    defaultRoles: [owner, manager, pharmacist, cashier],
+    dependencies: ["loyalty.view"],
+  },
+  {
+    key: "loyalty.adjust",
+    module: "loyalty",
+    label: "Adjust points",
+    description:
+      "Add or remove a member's points with a reason. Recorded in the points ledger and the audit log.",
+    defaultRoles: [owner, manager],
+    riskLevel: "elevated",
+    dependencies: ["loyalty.view"],
+  },
+  {
+    key: "loyalty.configure",
+    module: "loyalty",
+    label: "Change loyalty settings",
+    description:
+      "Open Settings > Customer loyalty: turn the programme on or off and change rates, tiers, perks and limits.",
+    defaultRoles: [owner, manager],
+    riskLevel: "elevated",
+    dependencies: ["loyalty.view"],
   },
 
   // ── Prescriptions ──

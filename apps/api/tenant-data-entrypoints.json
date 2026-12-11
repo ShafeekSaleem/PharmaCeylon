@@ -124,6 +124,11 @@
       "path": "scripts/reconcile-stock.mjs",
       "mode": "controlled-admin",
       "reason": "Read-only reconciliation of batch_stock against stock_ledger and stock_reservation, optionally filtered by a bound tenant id."
+    },
+    {
+      "path": "scripts/reconcile-loyalty.mjs",
+      "mode": "controlled-admin",
+      "reason": "C1 #397: read-only reconciliation of customer_loyalty balances against loyalty_ledger_entry and loyalty_point_allocation, optionally filtered by a bound tenant id."
     }
   ],
   "backgroundWorkers": [],
@@ -282,6 +287,11 @@
       "path": "src/inventory/stock/stock.service.ts",
       "mode": "scoped-domain-lock",
       "reason": "Locks batch rows by tenant_id and a bound id array (FOR UPDATE, id order) before every stock change."
+    },
+    {
+      "path": "src/loyalty/loyalty.service.ts",
+      "mode": "scoped-domain-lock",
+      "reason": "C1 #397: locks one customer_loyalty row by bound tenant_id and id (FOR UPDATE) before every ledger change, and reads that member's outstanding take-backs by bound tenant_id and member_id; every write goes through Prisma."
     },
     {
       "path": "src/inventory/stock/stock-read.service.ts",
