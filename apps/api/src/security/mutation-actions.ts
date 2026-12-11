@@ -50,6 +50,14 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/counter-work/mismatches": "management",
   "POST /api/v1/counter-work/mismatches/:id/dismiss": "management",
   "POST /api/v1/customers": "management",
+  // C1 #397: membership, points corrections and the owner's hand-set tier. Points spent as a
+  // payment are part of checkout, not these routes.
+  "POST /api/v1/customers/:customerId/loyalty/adjustments": "management",
+  "POST /api/v1/customers/:customerId/loyalty/enrol": "management",
+  "POST /api/v1/customers/:customerId/loyalty/leave": "management",
+  "PUT /api/v1/customers/:customerId/loyalty/tier-override": "management",
+  "DELETE /api/v1/customers/:customerId/loyalty/tier-override": "management",
+  "PUT /api/v1/loyalty/settings": "management",
   "PATCH /api/v1/customers/:id": "management",
   "DELETE /api/v1/dashboard/layout": "personalization",
   "PUT /api/v1/dashboard/layout": "personalization",

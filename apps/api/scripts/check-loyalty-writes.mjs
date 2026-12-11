@@ -26,6 +26,11 @@ const ALLOWED = new Map([
     "src/loyalty/loyalty-earning.service.ts",
     new Set(["loyaltySale", "customerLoyalty", "customerTierChange"]),
   ],
+  [
+    // Joining and leaving, the owner's hand-set tier and its history; points via LoyaltyService.
+    "src/loyalty/loyalty-members.service.ts",
+    new Set(["customerLoyalty", "customerTierChange"]),
+  ],
 ]);
 
 const WRITE =

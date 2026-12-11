@@ -1596,6 +1596,26 @@ Two read paths per entity, deliberately different, because a counter picker and 
 - Deactivating a customer (`isActive: false`) hides them from the counter picker and keeps all history; there is no delete.
 - `customers.manage` is separate from `customers.create` so counter staff can register a walk-in without being able to rewrite an existing profile. Defaults to owner, manager and pharmacist.
 
+## Customer loyalty (C1 #397)
+
+Points and tiers for enrolled customers. Types are in `@pharmaceylon/shared` (`loyalty.ts`). Money is a two-decimal string, points a whole number. Points belong to the pharmacy, so every route is tenant-scoped, not branch-scoped.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /customers/:customerId/loyalty` | `CustomerLoyaltyResponse`: `programEnabled`, the consent wording, `hasMobile` and `member` (null if they never joined). The member summary carries the tier in force (`tier`: the owner's hand-set tier while it lasts, else `reachedTier`), `override`, `perks`, `pointsBalance` and its LKR `pointsValue`, `expiringSoon` (points expiring in the next 30 days and the first date), the 12-month `qualifyingSpend`, `qualifyingVisits` and `averageBasket`, and `nextTier` with `spendLeft` and `visitsLeft`. `loyalty.view`; counter route. |
+| `GET /customers/:customerId/loyalty/ledger` | Points history, newest first: `page`, `pageSize` (max 100); each row has `kind`, signed `points`, `remainingPoints` and `expiresAt` for a lot, the sale's invoice, branch, who did it and the reason. `loyalty.view`. |
+| `POST /customers/:customerId/loyalty/enrol` | `{ consentText, branchId? }`. `consentText` must be exactly the current wording (400 `LOYALTY_CONSENT_MISMATCH`); the customer needs a mobile number (400 `LOYALTY_MOBILE_REQUIRED`) and an active record (409 `CUSTOMER_INACTIVE`); the programme must be on (409 `LOYALTY_PROGRAM_OFF`); 409 `LOYALTY_ALREADY_MEMBER`. Posted, part-refunded sales from the last 12 months count toward the starting tier and visits, net of their refunds, and earn no points. A customer who left may join again, from zero points. A counter login records its own branch. Audit `loyalty.member.enrolled` / `rejoined`. `loyalty.enrol`; counter route. |
+| `POST /customers/:customerId/loyalty/leave` | `{ reason? }`. The remaining points are ended with an `adjust` row, the tier and any hand-set tier end (`left` in tier history); purchase history stays. Audit `loyalty.member.left`. `loyalty.enrol`. |
+| `POST /customers/:customerId/loyalty/adjustments` | `{ points, reason, requestId }`, or the key in an `Idempotency-Key` header instead of `requestId` (400 `LOYALTY_REQUEST_ID_REQUIRED` with neither, 400 `LOYALTY_REQUEST_ID_INVALID` when both are sent and differ): signed whole points, at most 1,000,000 either way; a removal can't take the balance below zero (409 `LOYALTY_ADJUST_BELOW_ZERO` with `available`). Added points expire like earned ones. The same key posts once and returns `replayed: true`; the same key with other points or another reason is refused (409 `LOYALTY_REQUEST_REUSED`). Audit `loyalty.points.adjusted`. `loyalty.adjust`. |
+| `PUT /customers/:customerId/loyalty/tier-override` | `{ tierId, reason, until }`, `until` in the future and within 24 months. Owner only (403 `LOYALTY_OWNER_ONLY` for anyone else, even with the key). Audit `loyalty.tier.overridden`. `loyalty.configure`. |
+| `DELETE /customers/:customerId/loyalty/tier-override` | Owner only: end the hand-set tier early. Audit `loyalty.tier.override_ended`. `loyalty.configure`. |
+| `GET /loyalty/settings` | `LoyaltySettings`: the programme and its tiers, the starting values before anyone saves (`updatedAt: null`). `loyalty.view`. |
+| `PUT /loyalty/settings` | `LoyaltySettingsInput`, saved whole, money as numbers. One to six tiers in rank order: the first needs no spend or visits, each tier above needs more spend and no fewer visits (400 `LOYALTY_TIERS_INVALID`). Tiers are matched by rank; one can be removed from the top only if nobody holds it and no tier history names it (409 `LOYALTY_TIER_IN_USE`). The SMS provider is not set here. New thresholds apply as members' sales post and at the nightly review. Audit `loyalty.settings.updated` with before and after. `loyalty.configure`. |
+| `GET /loyalty/members?customerIds=` | Tier badge and balance for up to 100 customers (comma-separated), for the customer directory. Customers who never joined are left out. `loyalty.view`. |
+| `GET /loyalty/report?from=&to=` | `LoyaltyReport` for a period (default the last 30 days, at most a year; 400 `LOYALTY_REPORT_RANGE`): members active now, joined and left; members per tier now; points earned, redeemed (net of refunds), expired, taken back and adjusted; points outstanding and their value; member sales that earned and their eligible spend net of refunds. `reports.view` or `loyalty.configure`. |
+
+Spending points at the counter, with the SMS code, is a checkout tender and arrives with phase 3b.
+
 ## Dashboard / Daily work
 
 `GET /dashboard/work` is a read-only projection of real pending work at a branch. Each item is a

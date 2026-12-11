@@ -1,0 +1,152 @@
+/**
+ * C1 #397: customer loyalty, shared by the API, the web customer page and the counter.
+ * Money is a string with two decimals, as elsewhere in the API; points are whole numbers.
+ */
+
+/** The wording a customer agrees to at enrolment, decided 11 Dec 2026 (#397). */
+export const LOYALTY_CONSENT_TEXT =
+  "I agree to join the PharmaCeylon rewards programme. My mobile number and purchases will be used to give me points and member benefits, and I can leave at any time.";
+
+export type LoyaltyLedgerKindName =
+  | "earn"
+  | "redeem"
+  | "earn_reversal"
+  | "redeem_reversal"
+  | "expire"
+  | "adjust";
+
+export type LoyaltyTierView = {
+  id: string;
+  rank: number;
+  name: string;
+  qualifyingSpend: string;
+  minVisits: number;
+  earnMultiplier: string;
+  memberDiscountPercent: string;
+  freeDelivery: boolean;
+  priority: boolean;
+};
+
+/** Settings › Customer loyalty. `GET` and `PUT /loyalty/settings`. */
+export type LoyaltySettings = {
+  enabled: boolean;
+  pointsPerSpendUnit: number;
+  spendUnit: string;
+  pointValue: string;
+  expiryMonths: number;
+  minRedeemPoints: number;
+  maxRedeemPercent: number;
+  earnRetail: boolean;
+  earnOtc: boolean;
+  earnPrescriptionOnly: boolean;
+  earnControlled: boolean;
+  creditEarnsWhenPaid: boolean;
+  smsCodeLength: number;
+  smsCodeTtlSeconds: number;
+  smsCodeMaxAttempts: number;
+  /** Which SMS provider sends redemption codes; null until one is set up, and no redeeming then. */
+  smsProvider: string | null;
+  updatedAt: string | null;
+  tiers: LoyaltyTierView[];
+  consentText: string;
+};
+
+/** The body of `PUT /loyalty/settings`: every field, tiers in rank order from 0. Money as numbers. */
+export type LoyaltySettingsInput = {
+  enabled: boolean;
+  pointsPerSpendUnit: number;
+  spendUnit: number;
+  pointValue: number;
+  expiryMonths: number;
+  minRedeemPoints: number;
+  maxRedeemPercent: number;
+  earnRetail: boolean;
+  earnOtc: boolean;
+  earnPrescriptionOnly: boolean;
+  earnControlled: boolean;
+  creditEarnsWhenPaid: boolean;
+  smsCodeLength: number;
+  smsCodeTtlSeconds: number;
+  smsCodeMaxAttempts: number;
+  tiers: Array<{
+    name: string;
+    qualifyingSpend: number;
+    minVisits: number;
+    earnMultiplier: number;
+    memberDiscountPercent: number;
+    freeDelivery: boolean;
+    priority: boolean;
+  }>;
+};
+
+export type LoyaltyTierRef = { id: string; name: string; rank: number };
+
+export type LoyaltyMemberSummary = {
+  memberId: string;
+  customerId: string;
+  status: "active" | "left";
+  enrolledAt: string;
+  consentAt: string;
+  leftAt: string | null;
+  /** The tier in force: the owner's hand-set tier while it lasts, otherwise the one reached. */
+  tier: LoyaltyTierRef | null;
+  /** The tier reached by spend and visits, which an override sits on top of. */
+  reachedTier: LoyaltyTierRef | null;
+  tierSince: string | null;
+  tierHeldUntil: string | null;
+  override: { tier: LoyaltyTierRef; reason: string; until: string | null } | null;
+  perks: { earnMultiplier: string; memberDiscountPercent: string; freeDelivery: boolean; priority: boolean } | null;
+  pointsBalance: number;
+  /** What the balance is worth when spent, in LKR. */
+  pointsValue: string;
+  /** Points that expire in the next 30 days, and the first date they do. */
+  expiringSoon: { points: number; firstOn: string } | null;
+  /** The last 12 months: eligible spend net of refunds, days with a sale, and the average sale. */
+  qualifyingSpend: string;
+  qualifyingVisits: number;
+  averageBasket: string | null;
+  nextTier: { tier: LoyaltyTierRef; spendLeft: string; visitsLeft: number } | null;
+};
+
+/** `GET /customers/:id/loyalty`. `member` is null for a customer who never joined. */
+export type CustomerLoyaltyResponse = {
+  programEnabled: boolean;
+  consentText: string;
+  hasMobile: boolean;
+  member: LoyaltyMemberSummary | null;
+};
+
+export type LoyaltyLedgerItem = {
+  id: string;
+  kind: LoyaltyLedgerKindName;
+  points: number;
+  remainingPoints: number | null;
+  occurredAt: string;
+  expiresAt: string | null;
+  sale: { id: string; invoiceNo: string } | null;
+  branch: { id: string; name: string } | null;
+  actor: { id: string; fullName: string } | null;
+  reason: string | null;
+};
+
+export type LoyaltyLedgerPage = { items: LoyaltyLedgerItem[]; total: number; page: number; pageSize: number };
+
+/** `GET /loyalty/members?customerIds=`: the tier column on the customer directory. */
+export type LoyaltyMemberBadge = {
+  customerId: string;
+  status: "active" | "left";
+  tier: LoyaltyTierRef | null;
+  pointsBalance: number;
+  priority: boolean;
+};
+
+/** `GET /loyalty/report?from=&to=`. Counts are for the period; `outstanding` is as of now. */
+export type LoyaltyReport = {
+  from: string;
+  to: string;
+  members: { active: number; joined: number; left: number };
+  byTier: Array<{ tier: LoyaltyTierRef; members: number }>;
+  points: { earned: number; redeemed: number; expired: number; reversed: number; adjusted: number };
+  outstanding: { points: number; value: string };
+  memberSales: { count: number; eligibleSpend: string };
+};
