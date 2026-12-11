@@ -189,3 +189,75 @@
   max-width: 2.1rem;
   width: 76%;
 }
+
+.trendControls {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.modeToggle {
+  display: flex;
+  border: 1px solid var(--pc-border);
+  border-radius: 0.45rem;
+  overflow: hidden;
+}
+.modeToggle button {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.65rem;
+  padding: 0;
+  border: 0;
+  background: var(--pc-card-bg);
+  color: var(--pc-muted-fg);
+  cursor: pointer;
+}
+.modeToggle button[aria-pressed="true"] {
+  color: var(--pc-primary);
+  background: var(--pc-primary-soft);
+}
+.modeToggle button:focus-visible {
+  outline: 2px solid var(--pc-primary);
+  outline-offset: -2px;
+}
+.chart .bars {
+  gap: 0;
+}
+.series {
+  grid-area: 2 / 2;
+  width: calc(100% - 0.44rem);
+  height: 100%;
+  margin-inline: 0.22rem;
+  z-index: 1;
+  pointer-events: none;
+  overflow: visible;
+}
+.series polyline {
+  fill: none;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.currentLine {
+  stroke: var(--pc-chart-1);
+}
+.previousLine {
+  stroke: var(--pc-muted-fg);
+  stroke-dasharray: 1 4;
+}
+.comparisonLegend {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.1rem 0 0;
+  font-size: 0.72rem;
+  color: var(--pc-muted-fg);
+}
+.comparisonLegend span {
+  width: 1rem;
+  border-top: 2px dotted currentColor;
+}

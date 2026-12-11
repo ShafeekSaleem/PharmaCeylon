@@ -56,6 +56,7 @@ export class AnalyticsController {
     @Query("days") days?: string,
     @Query("mixPeriod") mixPeriod?: string,
     @Query("branchId") branchId?: string,
+    @Query("compare") compare?: string,
   ) {
     const n = days ? Number(days) : 7;
     const mix =
@@ -67,6 +68,7 @@ export class AnalyticsController {
       Number.isFinite(n) ? n : 7,
       mix,
       branchId,
+      compare === "previous",
     );
   }
 
