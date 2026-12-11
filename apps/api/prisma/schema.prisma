@@ -567,6 +567,12 @@ model Tenant {
   dailyWorkItemStates     DailyWorkItemState[]
   dailyWorkSnoozes        DailyWorkSnooze[]
   stockRequests           StockRequest[]
+  loyaltyProgram          LoyaltyProgram?
+  loyaltyTiers            LoyaltyTier[]
+  loyaltyMembers          CustomerLoyalty[]
+  loyaltyLedgerEntries    LoyaltyLedgerEntry[]
+  loyaltyAllocations      LoyaltyPointAllocation[]
+  loyaltyTierChanges      CustomerTierChange[]
 
   @@map("tenant")
 }
@@ -667,6 +673,8 @@ model Branch {
   quickKeys          BranchQuickKeys?
   stockRequestsAsked StockRequest[]    @relation("StockRequestFromBranch")
   stockRequestsMade  StockRequest[]    @relation("StockRequestToBranch")
+  loyaltyEnrolments       CustomerLoyalty[]    @relation("CustomerLoyaltyEnrolBranch")
+  loyaltyLedgerEntries    LoyaltyLedgerEntry[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1642,6 +1650,12 @@ model AppUser {
   nmraLinksCreated         ProductNmraLink[]        @relation("ProductNmraLinkActor")
   catalogTasksResolved     CatalogTask[]            @relation("CatalogTaskResolver")
   passwordResetTokens      PasswordResetToken[]
+  loyaltyProgramEdits      LoyaltyProgram[]         @relation("LoyaltyProgramEditor")
+  loyaltyEnrolments        CustomerLoyalty[]        @relation("CustomerLoyaltyEnroller")
+  loyaltyLeavers           CustomerLoyalty[]        @relation("CustomerLoyaltyLeaver")
+  loyaltyOverrides         CustomerLoyalty[]        @relation("CustomerLoyaltyOverrider")
+  loyaltyLedgerEntries     LoyaltyLedgerEntry[]     @relation("LoyaltyLedgerActor")
+  loyaltyTierChanges       CustomerTierChange[]     @relation("CustomerTierChangeActor")
 
   @@unique([tenantId, id])
   @@index([tenantId])
@@ -3029,6 +3043,8 @@ model Sale {
   payments     SalePayment[]
   goodsReturns GoodsReturn[]
   offlineStockDiscrepancy OfflineStockDiscrepancy?
+  loyaltyLedgerEntries LoyaltyLedgerEntry[]
+  loyaltyTierChanges   CustomerTierChange[]
 
   @@unique([tenantId, branchId, invoiceNo])
   @@index([tenantId, branchId, soldAt(sort: Desc)])
@@ -3054,6 +3070,7 @@ model Customer {
   tenant        Tenant         @relation(fields: [tenantId], references: [id])
   sales         Sale[]
   prescriptions Prescription[]
+  loyalty       CustomerLoyalty?
 
   @@unique([tenantId, phone])
   @@index([tenantId, fullName])
@@ -4278,4 +4295,253 @@ model StockRequest {
   @@index([tenantId, fromBranchId, status], map: "stock_request_tenant_from_status_idx")
   @@index([tenantId, toBranchId, status], map: "stock_request_tenant_to_status_idx")
   @@map("stock_request")
+}
+
+// ── C1 #397: customer loyalty ──────────────────────────────────────────────────────────────────
+// Points and tiers belong to the pharmacy, not a branch: a member earns at one branch and spends
+// at another. Only LoyaltyService writes the member row's balance and the ledger
+// (scripts/check-loyalty-writes.mjs), and a balance always equals the sum of its ledger rows
+// (scripts/reconcile-loyalty.mjs).
+
+enum LoyaltyLedgerKind {
+  /// Points earned on a posted sale.
+  earn
+  /// Points spent as a payment at an online counter.
+  redeem
+  /// Points taken back because the sale that earned them was voided or refunded.
+  earn_reversal
+  /// Points given back because a sale paid with points was refunded.
+  redeem_reversal
+  /// Points that reached their expiry date unspent.
+  expire
+  /// A manager's or owner's correction, with a reason.
+  adjust
+}
+
+enum LoyaltyMemberStatus {
+  active
+  /// Left the programme: points and tier end, purchase history stays on the customer.
+  left
+}
+
+enum LoyaltyTierChangeReason {
+  /// Starting tier set at enrolment from the last 12 months of posted sales.
+  enrolled
+  /// A posted (or replayed offline) sale took the member over the next threshold.
+  upgrade
+  /// The monthly review found 12-month spend no longer supports the tier (one step at a time).
+  downgrade
+  /// A refund within 30 days of an upgrade took spend back below the threshold.
+  refund_undo
+  /// The owner set the tier by hand, with a reason and an end date.
+  override
+  /// An owner's override reached its end date.
+  override_ended
+  /// The member left the programme.
+  left
+}
+
+/// One per pharmacy, edited from Settings › Customer loyalty. Off until the owner or a manager
+/// turns it on. Every value is a starting value; a change applies to sales from then on.
+model LoyaltyProgram {
+  id                  String   @id @default(uuid()) @db.Uuid
+  tenantId            String   @unique @map("tenant_id") @db.Uuid
+  enabled             Boolean  @default(false)
+  /// Points earned for every `spendUnit` of eligible spend (rounded down): 1 point per LKR 100.
+  pointsPerSpendUnit  Int      @default(1) @map("points_per_spend_unit")
+  spendUnit           Decimal  @default(100) @map("spend_unit") @db.Decimal(12, 2)
+  /// What one point is worth when spent, in LKR.
+  pointValue          Decimal  @default(1) @map("point_value") @db.Decimal(12, 2)
+  /// Points expire this many months after the sale that earned them, oldest first.
+  expiryMonths        Int      @default(12) @map("expiry_months")
+  minRedeemPoints     Int      @default(100) @map("min_redeem_points")
+  /// The most of a bill that points may pay, as a percentage.
+  maxRedeemPercent    Int      @default(50) @map("max_redeem_percent")
+  /// Which kinds of item earn. Retail and OTC by default; prescription-only and controlled not.
+  earnRetail          Boolean  @default(true) @map("earn_retail")
+  earnOtc             Boolean  @default(true) @map("earn_otc")
+  earnPrescriptionOnly Boolean @default(false) @map("earn_prescription_only")
+  earnControlled      Boolean  @default(false) @map("earn_controlled")
+  /// The share of a sale put on credit earns only once it is paid.
+  creditEarnsWhenPaid Boolean  @default(true) @map("credit_earns_when_paid")
+  /// One-time code sent to the member's mobile before points are spent.
+  smsCodeLength       Int      @default(6) @map("sms_code_length")
+  smsCodeTtlSeconds   Int      @default(300) @map("sms_code_ttl_seconds")
+  smsCodeMaxAttempts  Int      @default(3) @map("sms_code_max_attempts")
+  /// Which SMS provider sends redemption codes. Null until one is set up; no redemption then.
+  smsProvider         String?  @map("sms_provider") @db.VarChar(64)
+  updatedBy           String?  @map("updated_by") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant   @relation(fields: [tenantId], references: [id])
+  editor AppUser? @relation("LoyaltyProgramEditor", fields: [tenantId, updatedBy], references: [tenantId, id])
+
+  @@map("loyalty_program")
+}
+
+/// A tier, also edited in Settings › Customer loyalty. Rank 0 is the entry tier every member
+/// starts in; a member reaches a tier with both its 12-month spend and its visit count.
+model LoyaltyTier {
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  rank                  Int
+  name                  String   @db.VarChar(40)
+  /// Eligible spend on posted sales over the last 12 months, net of refunds.
+  qualifyingSpend       Decimal  @default(0) @map("qualifying_spend") @db.Decimal(12, 2)
+  /// Visits (days with a posted sale) over the last 12 months.
+  minVisits             Int      @default(0) @map("min_visits")
+  earnMultiplier        Decimal  @default(1) @map("earn_multiplier") @db.Decimal(4, 2)
+  /// Discount on retail items at an online counter. 0 until the owner sets it.
+  memberDiscountPercent Decimal  @default(0) @map("member_discount_percent") @db.Decimal(5, 2)
+  freeDelivery          Boolean  @default(false) @map("free_delivery")
+  /// Prescription refill priority, shown as a badge on the counter strip and customer page.
+  priority              Boolean  @default(false)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  tenant          Tenant               @relation(fields: [tenantId], references: [id])
+  members         CustomerLoyalty[]    @relation("CustomerLoyaltyTier")
+  overrides       CustomerLoyalty[]    @relation("CustomerLoyaltyOverrideTier")
+  changesFrom     CustomerTierChange[] @relation("CustomerTierChangeFrom")
+  changesTo       CustomerTierChange[] @relation("CustomerTierChangeTo")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, rank])
+  @@map("loyalty_tier")
+}
+
+/// A customer's membership. One row per customer; leaving keeps the row with status `left`.
+model CustomerLoyalty {
+  id               String              @id @default(uuid()) @db.Uuid
+  tenantId         String              @map("tenant_id") @db.Uuid
+  customerId       String              @unique @map("customer_id") @db.Uuid
+  status           LoyaltyMemberStatus @default(active)
+  enrolledAt       DateTime            @default(now()) @map("enrolled_at")
+  enrolledBy       String              @map("enrolled_by") @db.Uuid
+  enrolledBranchId String?             @map("enrolled_branch_id") @db.Uuid
+  /// The consent wording read to the customer, exactly as shown, and when they agreed.
+  consentText      String              @map("consent_text") @db.VarChar(1000)
+  consentAt        DateTime            @map("consent_at")
+  leftAt           DateTime?           @map("left_at")
+  leftBy           String?             @map("left_by") @db.Uuid
+  tierId           String?             @map("tier_id") @db.Uuid
+  tierSince        DateTime?           @map("tier_since")
+  /// A tier is held for at least 12 months from the day it was reached.
+  tierHeldUntil    DateTime?           @map("tier_held_until")
+  /// The owner's hand-set tier, with its reason and end date. Wins over `tierId` until then.
+  overrideTierId   String?             @map("override_tier_id") @db.Uuid
+  overrideReason   String?             @map("override_reason") @db.VarChar(500)
+  overrideUntil    DateTime?           @map("override_until")
+  overrideBy       String?             @map("override_by") @db.Uuid
+  /// Cached sum of this member's ledger rows. May go below zero after a take-back.
+  pointsBalance    Int                 @default(0) @map("points_balance")
+  balanceUpdatedAt DateTime            @default(now()) @map("balance_updated_at")
+  /// Cached 12-month qualifying spend and visits, refreshed when a sale posts and nightly.
+  qualifyingSpend  Decimal             @default(0) @map("qualifying_spend") @db.Decimal(12, 2)
+  qualifyingVisits Int                 @default(0) @map("qualifying_visits")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  tenant         Tenant               @relation(fields: [tenantId], references: [id])
+  customer       Customer             @relation(fields: [customerId], references: [id])
+  enroller       AppUser              @relation("CustomerLoyaltyEnroller", fields: [tenantId, enrolledBy], references: [tenantId, id])
+  enrolledBranch Branch?              @relation("CustomerLoyaltyEnrolBranch", fields: [tenantId, enrolledBranchId], references: [tenantId, id])
+  leaver         AppUser?             @relation("CustomerLoyaltyLeaver", fields: [tenantId, leftBy], references: [tenantId, id])
+  tier           LoyaltyTier?         @relation("CustomerLoyaltyTier", fields: [tenantId, tierId], references: [tenantId, id])
+  overrideTier   LoyaltyTier?         @relation("CustomerLoyaltyOverrideTier", fields: [tenantId, overrideTierId], references: [tenantId, id])
+  overrider      AppUser?             @relation("CustomerLoyaltyOverrider", fields: [tenantId, overrideBy], references: [tenantId, id])
+  ledgerEntries  LoyaltyLedgerEntry[]
+  allocations    LoyaltyPointAllocation[]
+  tierChanges    CustomerTierChange[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, tierId])
+  @@map("customer_loyalty")
+}
+
+/// Every change to a balance. Positive rows (earn, redeem_reversal, a positive adjust) are lots
+/// with an expiry date; `remainingPoints` is what is left of a lot after spends, expiry and
+/// take-backs consumed it oldest first (see LoyaltyPointAllocation).
+model LoyaltyLedgerEntry {
+  id              String            @id @default(uuid()) @db.Uuid
+  tenantId        String            @map("tenant_id") @db.Uuid
+  memberId        String            @map("member_id") @db.Uuid
+  kind            LoyaltyLedgerKind
+  /// Signed: positive adds to the balance, negative takes from it.
+  points          Int
+  /// Lots only: what is left to spend, expire or take back.
+  remainingPoints Int?              @map("remaining_points")
+  /// Lots only: when what is left of it expires.
+  expiresAt       DateTime?         @map("expires_at")
+  saleId          String?           @map("sale_id") @db.Uuid
+  /// The refund, return or settlement document behind a take-back, where there is one.
+  sourceId        String?           @map("source_id") @db.Uuid
+  branchId        String?           @map("branch_id") @db.Uuid
+  actorUserId     String?           @map("actor_user_id") @db.Uuid
+  reason          String?           @db.VarChar(500)
+  /// What makes posting idempotent: e.g. "earn:sale:<id>". Retrying a post finds this row.
+  dedupeKey       String            @map("dedupe_key") @db.VarChar(160)
+  /// When the thing happened: the sale time for an offline sale replayed later.
+  occurredAt      DateTime          @map("occurred_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+
+  tenant         Tenant                   @relation(fields: [tenantId], references: [id])
+  member         CustomerLoyalty          @relation(fields: [tenantId, memberId], references: [tenantId, id])
+  sale           Sale?                    @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  branch         Branch?                  @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  actor          AppUser?                 @relation("LoyaltyLedgerActor", fields: [tenantId, actorUserId], references: [tenantId, id])
+  lotAllocations LoyaltyPointAllocation[] @relation("LoyaltyAllocationLot")
+  usedFrom       LoyaltyPointAllocation[] @relation("LoyaltyAllocationDebit")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, dedupeKey])
+  @@index([tenantId, memberId, occurredAt(sort: Desc)])
+  @@index([tenantId, saleId])
+  @@map("loyalty_ledger_entry")
+}
+
+/// Which lots a negative row took its points from, so a refund can give spent points back with
+/// their original expiry and a take-back removes the points the sale actually earned.
+model LoyaltyPointAllocation {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  memberId     String   @map("member_id") @db.Uuid
+  debitEntryId String   @map("debit_entry_id") @db.Uuid
+  lotEntryId   String   @map("lot_entry_id") @db.Uuid
+  points       Int
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  tenant Tenant             @relation(fields: [tenantId], references: [id])
+  member CustomerLoyalty    @relation(fields: [tenantId, memberId], references: [tenantId, id])
+  debit  LoyaltyLedgerEntry @relation("LoyaltyAllocationDebit", fields: [tenantId, debitEntryId], references: [tenantId, id])
+  lot    LoyaltyLedgerEntry @relation("LoyaltyAllocationLot", fields: [tenantId, lotEntryId], references: [tenantId, id])
+
+  @@unique([debitEntryId, lotEntryId])
+  @@index([tenantId, lotEntryId])
+  @@map("loyalty_point_allocation")
+}
+
+/// Tier history: every move, with why and who.
+model CustomerTierChange {
+  id          String                  @id @default(uuid()) @db.Uuid
+  tenantId    String                  @map("tenant_id") @db.Uuid
+  memberId    String                  @map("member_id") @db.Uuid
+  fromTierId  String?                 @map("from_tier_id") @db.Uuid
+  toTierId    String?                 @map("to_tier_id") @db.Uuid
+  reason      LoyaltyTierChangeReason
+  note        String?                 @db.VarChar(500)
+  saleId      String?                 @map("sale_id") @db.Uuid
+  actorUserId String?                 @map("actor_user_id") @db.Uuid
+  createdAt   DateTime                @default(now()) @map("created_at")
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id])
+  member   CustomerLoyalty @relation(fields: [tenantId, memberId], references: [tenantId, id])
+  fromTier LoyaltyTier?    @relation("CustomerTierChangeFrom", fields: [tenantId, fromTierId], references: [tenantId, id])
+  toTier   LoyaltyTier?    @relation("CustomerTierChangeTo", fields: [tenantId, toTierId], references: [tenantId, id])
+  sale     Sale?           @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  actor    AppUser?        @relation("CustomerTierChangeActor", fields: [tenantId, actorUserId], references: [tenantId, id])
+
+  @@index([tenantId, memberId, createdAt(sort: Desc)])
+  @@map("customer_tier_change")
 }

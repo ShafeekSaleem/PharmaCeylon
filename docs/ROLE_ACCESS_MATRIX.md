@@ -138,6 +138,20 @@ The Inventory page is visible to every role holding `inventory.view` (all five b
 - **Money is separate from stock.** Recording what a supplier billed and what was paid moved out of `suppliers.manage` (which the clerk holds) into `purchasing.invoice` and `suppliers.pay`. The clerk who books a delivery in never sees payables; the Invoices tab only appears for someone holding either key. Custom roles that already had `suppliers.manage` kept both.
 - **Agreeing what a supplier charges is its own permission.** `suppliers.manage` (which the inventory clerk holds) covers the supplier record; the price list — reading it included — needs `suppliers.manage_prices`, granted to owners and managers. A clerk raising an order still gets lines priced from the list; they just cannot change what the pharmacy has agreed to pay. Custom roles that already held `suppliers.manage` keep the new key, because that was a deliberate choice someone made.
 
+## Customer loyalty (C1 #397, built-in defaults)
+
+| Action | Permission | owner | manager | pharmacist | cashier | inventory_clerk |
+| --- | --- | --- | --- | --- | --- | --- |
+| See tier, points balance, expiring points and perks | `loyalty.view` | yes | yes | yes | yes | — |
+| Enrol a customer, with their mobile number and consent | `loyalty.enrol` | yes | yes | yes | yes | — |
+| Take points as a payment at an online counter, after the SMS code | `loyalty.redeem` | yes | yes | yes | yes | — |
+| Add or remove points with a reason | `loyalty.adjust` | yes | yes | — | — | — |
+| Settings › Customer loyalty (rates, tiers, perks, limits) | `loyalty.configure` | yes | yes | — | — | — |
+
+- **Points belong to the pharmacy, not a branch.** A member earns at one branch and spends at another, so every key is checked like `customers.view`, not per branch stock.
+- **Only the owner sets a tier by hand.** That stays an owner action (the owner role cannot be edited), with a reason and an end date, rather than a grantable key.
+- **Spending points needs the counter.** `loyalty.redeem` is only honoured on an enrolled online counter; the web has no route that spends points.
+
 ## Pharmacist qualification (P1)
 
 | Action | Permission | owner | manager | pharmacist | cashier | inventory_clerk |
