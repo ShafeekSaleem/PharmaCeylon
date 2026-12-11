@@ -2213,6 +2213,8 @@ export const ipcContract = {
       checkoutDraftId: uuid,
       items: z.array(offlineSaleItemSchema).min(1).max(200),
       cashTenderedMinor: z.number().int().min(0).optional(),
+      /** C1 #397: the member's mobile number, kept with the sale so it earns at sync. */
+      loyaltyMobile: z.string().trim().min(1).max(32).optional(),
     }),
     output: result(offlineReceiptSchema),
   },

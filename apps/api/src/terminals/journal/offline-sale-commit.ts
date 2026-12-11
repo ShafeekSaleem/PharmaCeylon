@@ -16,6 +16,7 @@ import type { AuditService } from "../../audit/audit.service";
 import { countsAfterSale } from "../../inventory/stock/counts-after-sale";
 import { blockedBatchIds } from "../../inventory/stock/sale-blocks";
 import type { StockService } from "../../inventory/stock/stock.service";
+import type { LoyaltyEarningService } from "../../loyalty/loyalty-earning.service";
 
 type Tx = Prisma.TransactionClient;
 
@@ -161,7 +162,12 @@ export type CommittedOfflineSale = Readonly<{
  */
 export async function commitOfflineSale(
   tx: Tx,
-  deps: { stock: StockService; audit: AuditService },
+  deps: {
+    stock: StockService;
+    audit: AuditService;
+    /** C1 #397: links the sale to the member whose mobile the cashier typed, and earns. */
+    loyalty?: Pick<LoyaltyEarningService, "memberCustomerByMobile" | "earnForSale">;
+  },
   input: {
     identity: TerminalIdentity;
     command: OfflineSaleCommand;
@@ -209,6 +215,13 @@ export async function commitOfflineSale(
     if (payment.method === "cash") changeMinor += payment.changeMinor;
   }
 
+  // C1 #397: the member's mobile number the cashier typed. The sale is theirs only when it names
+  // exactly one active member; otherwise it posts as a walk-in sale, as it would have without it.
+  const customerId =
+    command.loyaltyMobile && deps.loyalty
+      ? await deps.loyalty.memberCustomerByMobile(tx, tenantId, command.loyaltyMobile)
+      : null;
+
   const saleId = randomUUID();
   // Option A: the number the customer was given is final. Its till prefix is never an online
   // invoice's, so only another sale from this till could hold it, and the callers refuse that first.
@@ -220,6 +233,7 @@ export async function commitOfflineSale(
       tenantId,
       branchId,
       invoiceNo,
+      customerId,
       status: SaleStatus.posted,
       soldAt,
       subtotal: fromMinor(subtotalMinor),
@@ -325,6 +339,10 @@ export async function commitOfflineSale(
     outcome = { stockPosting: "pending_reconciliation", reconciliationCaseId: caseId };
   }
 
+  // Points for the member, in this transaction, so the sale and its points stand or fall together.
+  // Earned whether or not the stock posted: the customer paid for the sale either way.
+  if (customerId) await deps.loyalty!.earnForSale(tx, { tenantId, saleId, actorUserId: staffUserId });
+
   await deps.audit.log(
     {
       tenantId,
@@ -349,6 +367,8 @@ export async function commitOfflineSale(
         uploadedByUserId: input.uploadedByUserId,
         stockPosting: outcome.stockPosting,
         reconciliationCaseId: outcome.reconciliationCaseId,
+        // Never the number itself: whether one was typed, and the member it matched.
+        ...(command.loyaltyMobile ? { loyaltyMobileGiven: true, loyaltyCustomerId: customerId } : {}),
         ...(review ? { journalSettlementId: review.settlementId, settledByUserId: review.settledByUserId } : {}),
       },
     },

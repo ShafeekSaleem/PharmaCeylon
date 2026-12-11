@@ -453,6 +453,34 @@ describe("offline sales (P4 #50)", () => {
     expect(sales()).toHaveLength(1);
   });
 
+  it("keeps the member's mobile number with the sale so it earns at sync (C1 #397)", () => {
+    const receipt = sale.commit({
+      checkoutDraftId: randomUUID(),
+      items: cart,
+      cashTenderedMinor: 30_000,
+      loyaltyMobile: "077 123-4521",
+    });
+    const [entry] = sales();
+    expect(entry).toMatchObject({ commandId: receipt.saleCommandId, loyaltyMobile: "0771234521" });
+    // Without one, the sale carries no such key at all: the server's parser takes exact keys.
+    sale.commit({ checkoutDraftId: randomUUID(), items: cart, cashTenderedMinor: 30_000 });
+    expect("loyaltyMobile" in sales()[1]!).toBe(false);
+  });
+
+  it("refuses a mobile number that isn't one, writing nothing", () => {
+    fails(
+      () =>
+        sale.commit({
+          checkoutDraftId: randomUUID(),
+          items: cart,
+          cashTenderedMinor: 30_000,
+          loyaltyMobile: "077 12",
+        }),
+      "INVALID_MOBILE",
+    );
+    expect(sales()).toHaveLength(0);
+  });
+
   it("refuses blocked items, short cash and an empty sale, writing nothing", () => {
     fails(
       () =>

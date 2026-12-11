@@ -4,6 +4,7 @@ import {
   classifyLoyaltyItem,
   expiryFor,
   itemClassEarns,
+  mobileKey,
   nextTierProgress,
   pointsForSpend,
   qualifyingTier,
@@ -16,6 +17,14 @@ import {
 
 const rate = { pointsPerSpendUnit: 1, spendUnit: 100 };
 const tiers = DEFAULT_LOYALTY_TIERS.map((tier) => ({ ...tier, id: tier.name }));
+
+describe("mobileKey (C1 #397)", () => {
+  it("gives the same key however the number was typed", () => {
+    for (const typed of ["0771234521", "077 123 4521", "+94 77 123 4521", "94771234521", "771234521", "0094771234521"])
+      expect(mobileKey(typed)).toBe("771234521");
+    expect(mobileKey("0112345678")).toBe("112345678");
+  });
+});
 
 describe("classifyLoyaltyItem", () => {
   it("puts controlled before prescription-only before OTC before retail", () => {

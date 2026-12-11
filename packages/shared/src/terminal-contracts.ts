@@ -261,7 +261,17 @@ export type OfflineSaleCommand = OfflineCommandContext & Readonly<{
   lines: ReadonlyArray<OrdinarySaleLine>;
   payments: ReadonlyArray<OfflinePayment>;
   totalMinor: number;
+  /**
+   * C1 #397: the loyalty member's mobile number the cashier typed, digits with an optional
+   * leading `+` (`OFFLINE_LOYALTY_MOBILE_PATTERN`). Absent when none was given. At sync the
+   * server links the sale to the one active member whose mobile matches and adds their points;
+   * it never creates a customer or a member from it.
+   */
+  loyaltyMobile?: string;
 }>;
+
+/** C1 #397: how an offline sale carries a member's mobile number (see `loyaltyMobile`). */
+export const OFFLINE_LOYALTY_MOBILE_PATTERN = /^\+?[0-9]{9,15}$/;
 
 /** Approved D7b: shifts share the same terminal journal sequence, stock usage and expiry. */
 export type OfflineShiftOpenCommand = OfflineCommandContext & Readonly<{

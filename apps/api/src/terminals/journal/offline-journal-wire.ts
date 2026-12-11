@@ -2,6 +2,7 @@ import {
   MAX_OFFLINE_JOURNAL_SYNC_COMMANDS,
   MAX_OFFLINE_JOURNAL_SYNC_SIGN_INS,
   MAX_OFFLINE_JOURNAL_SYNC_SUPPORT_RECORDS,
+  OFFLINE_LOYALTY_MOBILE_PATTERN,
   type OfflineJournalCommand,
   type OfflinePayment,
   type OfflineSaleCommand,
@@ -149,6 +150,8 @@ function parsePayment(raw: unknown): OfflinePayment {
 export function parseJournalCommand(raw: unknown): OfflineJournalCommand {
   const kind = raw && typeof raw === "object" ? (raw as Record<string, unknown>).kind : undefined;
   if (kind === "ordinary_sale") {
+    // C1 #397: `loyaltyMobile` is the one optional key; a sale without it omits it entirely.
+    const withMobile = Object.prototype.hasOwnProperty.call(raw, "loyaltyMobile");
     const p = object(raw, [
       ...CONTEXT_KEYS,
       "kind",
@@ -159,6 +162,7 @@ export function parseJournalCommand(raw: unknown): OfflineJournalCommand {
       "lines",
       "payments",
       "totalMinor",
+      ...(withMobile ? ["loyaltyMobile"] : []),
     ]);
     parseContext(p);
     // Its prefix and floor are checked against the grant by offlineSalePolicyError.
@@ -172,6 +176,8 @@ export function parseJournalCommand(raw: unknown): OfflineJournalCommand {
     lines.forEach(parseSaleLine);
     payments.forEach(parsePayment);
     safe(p.totalMinor);
+    if (withMobile && (typeof p.loyaltyMobile !== "string" || !OFFLINE_LOYALTY_MOBILE_PATTERN.test(p.loyaltyMobile)))
+      invalid();
     return p as OfflineSaleCommand;
   }
   if (kind === "shift_open") {

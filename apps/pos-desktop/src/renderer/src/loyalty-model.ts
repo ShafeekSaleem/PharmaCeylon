@@ -3,7 +3,7 @@
  * The server checks all of it again at checkout, and also limits points to the items that earn
  * them, which only it knows; its refusal then says how many points the bill can take.
  */
-import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, OFFLINE_LOYALTY_MOBILE_PATTERN } from "@pharmaceylon/shared";
 import type { CounterLoyalty, PointsCode } from "../../shared/ipc-contract";
 import { minor, money } from "./sell-model";
 
@@ -93,4 +93,15 @@ export function pointsFromInput(value: string): number | null {
 /** What the points pay, said on the tender line: "300 pts · Rs 300.00". */
 export function pointsPaymentText(payment: PointsPayment) {
   return `${pointsText(payment.points)} · Rs ${money(payment.amountMinor)}`;
+}
+
+/**
+ * C1 #397 offline: the member's mobile number as the cashier typed it, with spaces, dashes and
+ * brackets taken out. `value` is what goes with the sale (null when nothing was typed); `ok` is
+ * false while what was typed isn't a phone number yet.
+ */
+export function memberMobile(typed: string): { value: string | null; ok: boolean } {
+  const value = typed.replace(/[\s().-]/g, "");
+  if (value === "") return { value: null, ok: true };
+  return { value, ok: OFFLINE_LOYALTY_MOBILE_PATTERN.test(value) };
 }

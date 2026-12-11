@@ -294,6 +294,11 @@
       "reason": "C1 #397: locks one customer_loyalty row by bound tenant_id and id (FOR UPDATE) before every ledger change, and reads that member's outstanding take-backs by bound tenant_id and member_id; every write goes through Prisma."
     },
     {
+      "path": "src/loyalty/loyalty-earning.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "C1 #397 phase 5b: an offline sale's typed member mobile reads customer ids JOIN customer_loyalty WHERE both tenant_id = the sale's tenant, the member is active and the phone's digits end with the typed number's digits (regexp_replace in SQL, since phones are free text). Read only, LIMIT 5; the one exact match is kept in code and every write goes through Prisma."
+    },
+    {
       "path": "src/loyalty/loyalty-redemption.service.ts",
       "mode": "scoped-domain-lock",
       "reason": "C1 #397 phase 3b: locks one loyalty_redemption_code row by bound tenant_id and id (FOR UPDATE) so two checks or two checkouts of the same code queue; every write goes through Prisma."

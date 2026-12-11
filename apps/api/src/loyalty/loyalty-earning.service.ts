@@ -16,6 +16,7 @@ import {
   addMonths,
   classifyLoyaltyItem,
   expiryFor,
+  mobileKey,
   pointsToTakeBack,
   qualifyingTier,
   refundedEligibleCents,
@@ -114,6 +115,30 @@ function earningFor(
 @Injectable()
 export class LoyaltyEarningService {
   constructor(private readonly loyalty: LoyaltyService) {}
+
+  /**
+   * C1 #397: the customer behind an offline sale's member mobile number (`loyaltyMobile`), or
+   * null. Only when the programme is on and exactly one active member's mobile matches, however
+   * either number was typed; never creates a customer or a member. Read only: the caller puts the
+   * customer on the sale and then calls `earnForSale`.
+   */
+  async memberCustomerByMobile(tx: Tx, tenantId: string, mobile: string): Promise<string | null> {
+    const key = mobileKey(mobile);
+    if (key.length < 9) return null;
+    const program = await this.loyalty.getProgram(tenantId, tx);
+    if (!program.enabled) return null;
+    const rows = await tx.$queryRaw<{ customer_id: string; phone: string }[]>`
+      SELECT c.id AS customer_id, c.phone
+      FROM customer c
+      JOIN customer_loyalty m ON m.customer_id = c.id AND m.tenant_id = c.tenant_id
+      WHERE c.tenant_id = ${tenantId}::uuid
+        AND c.phone IS NOT NULL
+        AND m.status = 'active'
+        AND regexp_replace(c.phone, '[^0-9]', '', 'g') LIKE ${`%${key}`}
+      LIMIT 5`;
+    const matches = rows.filter((row) => mobileKey(row.phone) === key);
+    return matches.length === 1 ? matches[0].customer_id : null;
+  }
 
   /**
    * Points for a sale that just posted, when the programme is on and the customer is an active
