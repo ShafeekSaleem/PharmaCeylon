@@ -29,7 +29,7 @@ export class AdjustPointsDto {
   @MaxLength(500)
   reason!: string;
 
-  /** Makes a retry safe: the same id posts once. */
+  /** Makes a retry safe: the same id posts once. Required unless an Idempotency-Key header is sent. */
   @IsOptional()
   @IsUUID()
   requestId?: string;

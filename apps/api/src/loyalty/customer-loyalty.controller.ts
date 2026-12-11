@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Post, Put, Query } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
@@ -59,15 +59,20 @@ export class CustomerLoyaltyController {
     return this.members.leave(user, customerId, dto);
   }
 
-  @ApiOperation({ summary: "Add or remove points with a reason" })
+  @ApiOperation({
+    summary: "Add or remove points with a reason",
+    description:
+      "Needs a requestId in the body or an Idempotency-Key header: a retry with the same key returns the first result, and the same key with other points or another reason is refused.",
+  })
   @RequirePermission("loyalty.adjust")
   @Post("adjustments")
   adjust(
     @CurrentUser() user: RequestUser,
     @Param("customerId", ParseUUIDPipe) customerId: string,
     @Body() dto: AdjustPointsDto,
+    @Headers("idempotency-key") idempotencyKey: string | undefined,
   ) {
-    return this.members.adjust(user, customerId, dto);
+    return this.members.adjust(user, customerId, dto, new Date(), idempotencyKey);
   }
 
   @ApiOperation({ summary: "Owner only: set the member's tier by hand, with a reason and end date" })

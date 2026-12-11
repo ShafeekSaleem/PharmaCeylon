@@ -14,7 +14,6 @@ import {
   type CustomerLoyalty,
   type LoyaltyTier,
 } from "@prisma/client";
-import { randomUUID } from "node:crypto";
 import {
   LOYALTY_CONSENT_TEXT,
   type CustomerLoyaltyResponse,
@@ -43,6 +42,8 @@ export const EXPIRING_SOON_DAYS = 30;
 export const OVERRIDE_MAX_MONTHS = 24;
 /** The most points one adjustment may add or remove. */
 export const ADJUST_MAX_POINTS = 1_000_000;
+/** The longest Idempotency-Key header a correction accepts (the ledger key is at most 160). */
+const ADJUST_REQUEST_KEY_MAX = 120;
 
 const money = (value: Prisma.Decimal | number) => new Prisma.Decimal(value).toFixed(2);
 const iso = (value: Date | null | undefined) => (value ? value.toISOString() : null);
@@ -401,8 +402,15 @@ export class LoyaltyMembersService {
   }
 
   /** A manager's or owner's correction. Added points expire like earned ones. */
-  async adjust(user: RequestUser, customerId: string, dto: AdjustPointsDto, now = new Date()) {
+  async adjust(
+    user: RequestUser,
+    customerId: string,
+    dto: AdjustPointsDto,
+    now = new Date(),
+    idempotencyKey?: string,
+  ) {
     const { tenantId } = user;
+    const requestKey = adjustRequestKey(dto.requestId, idempotencyKey);
     if (!Number.isInteger(dto.points) || dto.points === 0 || Math.abs(dto.points) > ADJUST_MAX_POINTS) {
       throw new BadRequestException({
         code: "LOYALTY_ADJUST_POINTS",
@@ -416,13 +424,19 @@ export class LoyaltyMembersService {
       if (locked.status !== LoyaltyMemberStatus.active) {
         throw new ConflictException({ code: "LOYALTY_NOT_MEMBER", message: "This customer is not a member." });
       }
-      const dedupeKey = `adjust:${dto.requestId ?? randomUUID()}`;
+      const dedupeKey = `adjust:${requestKey}`;
       const replay = await tx.loyaltyLedgerEntry.findUnique({
         where: { tenantId_dedupeKey: { tenantId, dedupeKey } },
-        select: { memberId: true },
+        select: { memberId: true, points: true, reason: true },
       });
       if (replay && replay.memberId !== member.id) {
         throw new ConflictException({ code: "LOYALTY_REQUEST_REUSED", message: "That request id was used for another member." });
+      }
+      if (replay && (replay.points !== dto.points || (replay.reason ?? "") !== reason)) {
+        throw new ConflictException({
+          code: "LOYALTY_REQUEST_REUSED",
+          message: "That request id was already used for a different correction.",
+        });
       }
       if (!replay && dto.points < 0 && locked.points_balance + dto.points < 0) {
         throw new ConflictException({
@@ -817,4 +831,32 @@ function parseDate(value: string, field: string) {
     throw new BadRequestException({ code: "LOYALTY_REPORT_RANGE", message: `${field} is not a date.` });
   }
   return date;
+}
+
+/**
+ * A correction must carry a key so a retry posts once: the body's `requestId` or the
+ * `Idempotency-Key` header. Both may be sent, but then they must match.
+ */
+function adjustRequestKey(requestId: string | undefined, header: string | undefined): string {
+  const fromHeader = header?.trim() || undefined;
+  if (fromHeader && fromHeader.length > ADJUST_REQUEST_KEY_MAX) {
+    throw new BadRequestException({
+      code: "LOYALTY_REQUEST_ID_INVALID",
+      message: `The Idempotency-Key header can be at most ${ADJUST_REQUEST_KEY_MAX} characters.`,
+    });
+  }
+  if (requestId && fromHeader && requestId !== fromHeader) {
+    throw new BadRequestException({
+      code: "LOYALTY_REQUEST_ID_INVALID",
+      message: "The requestId and the Idempotency-Key header don't match.",
+    });
+  }
+  const key = requestId ?? fromHeader;
+  if (!key) {
+    throw new BadRequestException({
+      code: "LOYALTY_REQUEST_ID_REQUIRED",
+      message: "Send a requestId or an Idempotency-Key header so a retry can't add the points twice.",
+    });
+  }
+  return key;
 }
