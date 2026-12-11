@@ -281,6 +281,47 @@ describe("the offline counter (P4 #50)", () => {
     expect(screen.getByText("Pending upload")).toBeTruthy();
   });
 
+  it("keeps a member's mobile number with the sale so it earns when the counter reconnects (C1 #397)", async () => {
+    await show(signedIn());
+    fireEvent.change(screen.getByLabelText("Search offline stock"), {
+      target: { value: "panadol" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText("Panadol 500mg Tablets"));
+    });
+    fireEvent.change(screen.getByLabelText("Cash received"), {
+      target: { value: "200" },
+    });
+    expect(
+      screen.getByText("Points and member discount are off while this counter is offline."),
+    ).toBeTruthy();
+    const complete = screen.getByRole("button", {
+      name: /Complete sale/,
+    }) as HTMLButtonElement;
+
+    const mobile = screen.getByLabelText("Member's mobile number");
+    fireEvent.change(mobile, { target: { value: "077 12" } });
+    expect(screen.getByText("That doesn't look like a mobile number yet.")).toBeTruthy();
+    expect(complete.disabled).toBe(true);
+
+    fireEvent.change(mobile, { target: { value: "077 123 4521" } });
+    expect(
+      screen.getByText("Points will be added when this counter reconnects."),
+    ).toBeTruthy();
+    expect(complete.disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(complete);
+    });
+    expect(pos.offlineCommitSale).toHaveBeenCalledWith({
+      checkoutDraftId: expect.any(String),
+      items: [{ snapshotLineId: "line-panadol", quantity: 1 }],
+      cashTenderedMinor: 20000,
+      loyaltyMobile: "0771234521",
+    });
+    // The next sale starts without a member.
+    expect((screen.getByLabelText("Member's mobile number") as HTMLInputElement).value).toBe("");
+  });
+
   it("won't complete a cart the saved stock refuses, or outside selling hours", async () => {
     await show(signedIn(), shift(), {
       offlineQuote: async () =>

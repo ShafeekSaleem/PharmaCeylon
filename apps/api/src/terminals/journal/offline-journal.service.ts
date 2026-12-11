@@ -51,6 +51,7 @@ import { authenticateJournalUploader } from "./journal-uploader";
 import { SupportEvidenceReconciler } from "./support-evidence";
 import { commitOfflineSale, receiptNumberTaken, resolveSaleLines } from "./offline-sale-commit";
 import { localOpenShift, readTillShiftState, replayShiftClose, replayShiftOpen } from "./offline-shift-replay";
+import { LoyaltyEarningService } from "../../loyalty/loyalty-earning.service";
 
 type Tx = Prisma.TransactionClient;
 type CommandItem = JournalItem<OfflineJournalCommand>;
@@ -118,6 +119,8 @@ export class OfflineJournalService {
     private readonly shifts: TillShiftsService,
     private readonly config: ConfigService,
     private readonly supportEvidence: SupportEvidenceReconciler,
+    /** C1 #397: points for offline sales that carry a member's mobile number. */
+    private readonly loyaltyEarning?: LoyaltyEarningService,
   ) {}
 
   async sync(user: RequestUser, branchId: string, raw: unknown, now: number = Date.now()): Promise<Signed<SyncResponse>> {
@@ -491,7 +494,7 @@ export class OfflineJournalService {
     if (await receiptNumberTaken(tx, identity, command.receiptNumber))
       return rejected("REPLAY_CONFLICT", "Another sale already holds this receipt number.");
 
-    const sale = await commitOfflineSale(tx, { stock: this.stock, audit: this.audit }, {
+    const sale = await commitOfflineSale(tx, { stock: this.stock, audit: this.audit, loyalty: this.loyaltyEarning }, {
       identity, command, commandHash: item.hash, snapshot, lines, uploadedByUserId: user.userId,
     });
     return {

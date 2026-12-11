@@ -75,6 +75,7 @@ import {
   type RecordBlocker,
   type SettleBlocker,
 } from "./journal-entry-settlement";
+import { LoyaltyEarningService } from "../loyalty/loyalty-earning.service";
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
@@ -133,6 +134,8 @@ export class JournalReviewsService {
     private readonly approvals: ManagementApprovalsService,
     private readonly stock: StockService,
     private readonly shifts: TillShiftsService,
+    /** C1 #397: points for a recorded offline sale that carries a member's mobile number. */
+    private readonly loyaltyEarning?: LoyaltyEarningService,
   ) {}
 
   // ── Review (read-only) ──────────────────────────────────────────────────────────────────────
@@ -765,7 +768,7 @@ export class JournalReviewsService {
       const lines = resolveSaleLines(command, snapshot);
       const sale = await commitOfflineSale(
         tx,
-        { stock: this.stock, audit: this.audit },
+        { stock: this.stock, audit: this.audit, loyalty: this.loyaltyEarning },
         {
           identity,
           command,

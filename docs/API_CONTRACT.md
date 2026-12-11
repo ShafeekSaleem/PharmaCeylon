@@ -2139,6 +2139,19 @@ never posted into (`counted_after_sale`): that count already took the sale's uni
 `stockPosting` and `reconciliationCaseId`; a retry returns the same, case included. The shared
 `OfflineStockDiscrepancy` is one line of a case (case ID + batch).
 
+**Loyalty (C1 #397 phase 5b).** An `ordinary_sale` may carry `loyaltyMobile`, the member's
+mobile number the cashier typed (`OFFLINE_LOYALTY_MOBILE_PATTERN`: digits with an optional
+leading `+`, 9 to 15 digits; any other value, or the key on another kind, is 400
+`INVALID_COMMAND`). When the loyalty programme is on and exactly one active member's
+`customer.phone` matches it (compared on its significant digits, so `0771234521`,
+`077 123 4521` and `+94771234521` are the same number), the sale's `customerId` is that customer
+and the member earns through `LoyaltyEarningService.earnForSale` in the same transaction, as an
+online sale would, whether the stock posted or waits on a case. No match, several matches, a
+member who left or the programme off: the sale posts as a walk-in sale and earns nothing. It
+never creates a customer or a member. The `sale.offline_committed` audit records
+`loyaltyMobileGiven` and `loyaltyCustomerId`, never the number. A manager's recorded settlement
+of a refused entry ([slice 4](#refused-offline-journal-entries-p5-51-slice-4)) does the same.
+
 While a block is open: central checkout refuses that batch by name with 409
 `BATCH_STOCK_REVIEW` and FEFO skips it (other batches, including the same product's, keep
 selling); offline snapshots mark it `stockReviewRequired`; a later offline sale from it is

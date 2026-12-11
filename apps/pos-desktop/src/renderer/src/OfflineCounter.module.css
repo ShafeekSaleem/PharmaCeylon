@@ -237,3 +237,47 @@
   justify-self: center;
   margin-top: 12px;
 }
+
+/* C1 #397: the member's mobile number on an offline sale, so it earns at sync. */
+.member {
+  display: grid;
+  gap: 4px;
+}
+
+.memberIn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--pos-line-strong);
+  background: var(--pos-surface);
+  color: var(--pos-text-3);
+}
+
+.memberIn:focus-within {
+  border-color: var(--pos-primary);
+  box-shadow: var(--pos-focus);
+}
+
+.memberIn input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--pos-text);
+  font-size: 15px;
+}
+
+.memberBad {
+  border-color: var(--pos-bad);
+}
+
+.memberNote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--pos-text-3);
+}

@@ -31,6 +31,7 @@ import {
 import { OfflineClose } from "./OfflineClose";
 import { HoursBanner, HoursSheet } from "./OfflineHours";
 import { KeyHint } from "./KeyHint";
+import { memberMobile } from "./loyalty-model";
 import { clickSubmit, inField, useKeyBinding } from "./keymap";
 import {
   blockedText,
@@ -511,6 +512,7 @@ export function OfflineSell({
   const [cardIn, setCardIn] = useState("");
   const [attempt, setAttempt] = useState<OfflineCardAttempt | null>(null);
   const [cashIn, setCashIn] = useState("");
+  const [mobileIn, setMobileIn] = useState("");
   const [draftId, setDraftId] = useState<string>(() => crypto.randomUUID());
   const [receipt, setReceipt] = useState<OfflineReceiptView | null>(null);
   const [lastSale, setLastSale] = useState<OfflineReceiptView | null>(null);
@@ -614,10 +616,12 @@ export function OfflineSell({
   const short = cashDue > 0 && tenderedMinor < cashDue;
   const priced =
     cart.length > 0 && quote !== null && blocked.length === 0 && !hours;
+  const mobile = memberMobile(mobileIn);
   const canComplete =
     !busy &&
     priced &&
     !short &&
+    mobile.ok &&
     (method === "cash" ? !locked : attempt?.state === "approved");
 
   function add(line: OfflineStockLine) {
@@ -654,6 +658,7 @@ export function OfflineSell({
           items: cart,
           // Main refuses cash on a sale the card already covers.
           cashTenderedMinor: cashDue > 0 ? tenderedMinor : 0,
+          ...(mobile.value ? { loyaltyMobile: mobile.value } : {}),
         }),
       (sold) => {
         setReceipt(sold);
@@ -662,6 +667,7 @@ export function OfflineSell({
         setCart([]);
         setCashIn("");
         setCardIn("");
+        setMobileIn("");
         setAttempt(null);
         setMethod("cash");
         setSelected(null);
@@ -970,6 +976,31 @@ export function OfflineSell({
                 <dd>{money(quote.taxMinor)}</dd>
               </dl>
             )}
+          </div>
+          <div className={styles.member}>
+            <label className={s.fldL} htmlFor="offline-member-mobile">
+              Member&apos;s mobile number
+            </label>
+            <div className={cx(styles.memberIn, !mobile.ok && styles.memberBad)}>
+              <Icon name="user" />
+              <input
+                id="offline-member-mobile"
+                inputMode="tel"
+                autoComplete="off"
+                value={mobileIn}
+                onChange={(event) => setMobileIn(event.target.value)}
+                placeholder="Optional"
+                aria-invalid={!mobile.ok}
+                aria-describedby="offline-member-note"
+              />
+            </div>
+            <p id="offline-member-note" className={styles.memberNote}>
+              {!mobile.ok
+                ? "That doesn't look like a mobile number yet."
+                : mobile.value
+                  ? "Points will be added when this counter reconnects."
+                  : "Points and member discount are off while this counter is offline."}
+            </p>
           </div>
           <div className={s.methods} role="group" aria-label="Payment method">
             {(

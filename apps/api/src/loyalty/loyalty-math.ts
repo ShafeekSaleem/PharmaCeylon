@@ -344,3 +344,14 @@ export function tierBelow<T extends { rank: number }>(tiers: readonly T[], curre
 export function addMonths(from: Date, months: number): Date {
   return expiryFor(from, months);
 }
+
+/**
+ * C1 #397: a mobile number reduced to the digits that identify it, however it was typed:
+ * "077 123 4521", "0771234521" and "+94 77 123 4521" all give "771234521". Matches the way the
+ * sales search compares phones (`phoneSearchDigits`).
+ */
+export function mobileKey(value: string): string {
+  let digits = value.replace(/\D/g, "").replace(/^0+/, "");
+  if (digits.startsWith("94") && digits.length >= 11) digits = digits.slice(2);
+  return digits.replace(/^0+/, "");
+}

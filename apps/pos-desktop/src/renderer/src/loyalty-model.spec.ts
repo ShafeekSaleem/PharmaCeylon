@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import type { CounterLoyalty } from "../../shared/ipc-contract";
-import { perksText, pointsFromInput, pointsOffer, pointsText, tierTone } from "./loyalty-model";
+import { perksText, pointsFromInput, pointsOffer, pointsText, tierTone, memberMobile } from "./loyalty-model";
 
 const member = (balance: number): CounterLoyalty => ({
   programEnabled: true,
@@ -53,5 +53,16 @@ describe("points as payment (C1 #397)", () => {
     expect(perksText({ memberDiscountPercent: "5.00", freeDelivery: true, priority: true })).toBe(
       "5% member discount · free delivery · refill priority",
     );
+  });
+});
+
+describe("memberMobile (C1 #397 offline)", () => {
+  it("takes out spaces and dashes, and says when it isn't a number yet", () => {
+    expect(memberMobile("")).toEqual({ value: null, ok: true });
+    expect(memberMobile("  ")).toEqual({ value: null, ok: true });
+    expect(memberMobile("077 123-4521")).toEqual({ value: "0771234521", ok: true });
+    expect(memberMobile("+94 (77) 123 4521")).toEqual({ value: "+94771234521", ok: true });
+    expect(memberMobile("077 12").ok).toBe(false);
+    expect(memberMobile("077abc4521").ok).toBe(false);
   });
 });
