@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { DesktopPosRollout, RoleName } from "@prisma/client";
 import { addDays, businessToday } from "../../src/common/business-date.util";
+import { AuditService } from "../../src/audit/audit.service";
+import { DailyWorkAssignmentService } from "../../src/dashboard/daily-work-assignment.service";
 import { DailyWorkService } from "../../src/dashboard/daily-work.service";
+import { NotificationInboxService } from "../../src/notifications/notification-inbox.service";
 import { NotificationScanService } from "../../src/notifications/notification-scan.service";
 import { NotificationsService } from "../../src/notifications/notifications.service";
 import { AccessService } from "../../src/security/access.service";
@@ -244,6 +247,76 @@ describe("Notifications follow Daily work", () => {
       await prisma.branch.update({ where: { id: fx.otherBranchId, tenantId: fx.tenantId }, data: { isActive: false } });
       const after = await scanner().targets({ tenantId: fx.tenantId });
       expect(after.flatMap((t) => t.branchIds)).not.toContain(fx.otherBranchId);
+    });
+  });
+
+  describe("N1 #391 snooze, restore and actions", () => {
+    const inbox = () =>
+      new NotificationInboxService(
+        prisma as never,
+        notifications(),
+        new DailyWorkAssignmentService(
+          prisma as never,
+          new AccessService(prisma as never, permissions),
+          work,
+          new AuditService(prisma as never),
+        ),
+      );
+    const listed = async (fx: TenantFixture, status: "all" | "snoozed" | "archived") => {
+      await forgetRefresh(fx);
+      return notifications().list(manager(fx), fx.mainBranchId, { status, take: 100 });
+    };
+
+    it("snoozing a decision snoozes its task: gone from the list and the count, shown under Snoozed", async () => {
+      const fx = await setup("n1-snooze-task");
+      const order = await po(fx, "pending_approval", fx.clerkId);
+      const [row] = await open(fx);
+      expect(row).toBeDefined();
+
+      const before = await listed(fx, "all");
+      expect(before.items.find((item) => item.id === row!.id)?.actions.map((a) => a.type)).toEqual([
+        "approve",
+        "reject",
+        "open",
+      ]);
+
+      await inbox().snooze(manager(fx), row!.id, { preset: "tomorrow" });
+
+      const snoozeRow = await prisma.dailyWorkSnooze.findFirst({
+        where: { tenantId: fx.tenantId, userId: fx.managerId, itemId: `po:${order.id}` },
+      });
+      expect(snoozeRow).not.toBeNull();
+      const after = await listed(fx, "all");
+      expect(after.items.map((item) => item.id)).not.toContain(row!.id);
+      expect((await listed(fx, "snoozed")).items.map((item) => item.id)).toContain(row!.id);
+      expect((await notifications().unreadCount(manager(fx), fx.mainBranchId)).unread).toBe(after.unread);
+
+      await inbox().unsnooze(manager(fx), row!.id);
+      expect(await prisma.dailyWorkSnooze.count({ where: { tenantId: fx.tenantId, userId: fx.managerId } })).toBe(0);
+      const back = await listed(fx, "all");
+      const again = back.items.find((item) => item.id === row!.id);
+      expect(again).toMatchObject({ readAt: null, snoozedUntil: null, resolvedAt: null });
+    });
+
+    it("dismiss, find it under Archived, restore it", async () => {
+      const fx = await setup("n1-restore");
+      const notice = await prisma.notification.create({
+        data: {
+          tenantId: fx.tenantId,
+          recipientUserId: fx.managerId,
+          branchId: fx.mainBranchId,
+          category: "purchasing",
+          title: "Delivery approved",
+          dedupeKey: `event:test:${randomUUID()}`,
+        },
+      });
+
+      await notifications().archive(fx.tenantId, fx.managerId, notice.id);
+      expect((await listed(fx, "archived")).items.map((item) => item.id)).toEqual([notice.id]);
+
+      const result = await inbox().bulk(manager(fx), { ids: [notice.id], action: "restore" });
+      expect(result).toEqual({ done: [notice.id], failed: [] });
+      expect((await listed(fx, "all")).items.map((item) => item.id)).toContain(notice.id);
     });
   });
 });

@@ -1716,6 +1716,8 @@ model Notification {
   readAt          DateTime?            @map("read_at")
   archivedAt      DateTime?            @map("archived_at")
   resolvedAt      DateTime?            @map("resolved_at")
+  /// N1 #391: hidden from the person's lists until then, and unread when it comes back.
+  snoozedUntil    DateTime?            @map("snoozed_until")
   createdAt       DateTime             @default(now()) @map("created_at")
   updatedAt       DateTime             @updatedAt @map("updated_at")
 
@@ -1742,6 +1744,13 @@ model NotificationPreference {
   salesEnabled      Boolean  @default(true) @map("sales_enabled")
   complianceEnabled Boolean  @default(true) @map("compliance_enabled")
   systemEnabled     Boolean  @default(true) @map("system_enabled")
+  /// N1 #391 (D2): a banner on the desktop counter for new critical notifications.
+  desktopBannerEnabled Boolean  @default(true) @map("desktop_banner_enabled")
+  /// N1 #391 (D3): email critical notifications at once. Null = the default for the person's
+  /// role (on for owners, off for everyone else).
+  emailCriticalEnabled Boolean? @map("email_critical_enabled")
+  /// N1 #391 (D3): one email a day, at branch opening, listing what still needs them.
+  emailDigestEnabled   Boolean  @default(false) @map("email_digest_enabled")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 

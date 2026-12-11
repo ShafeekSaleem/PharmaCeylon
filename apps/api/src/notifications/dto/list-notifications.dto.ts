@@ -13,8 +13,8 @@ import { Type } from "class-transformer";
 
 export class ListNotificationsDto {
   @IsOptional()
-  @IsIn(["all", "unread", "action_required"])
-  status?: "all" | "unread" | "action_required";
+  @IsIn(["all", "unread", "action_required", "snoozed", "archived"])
+  status?: "all" | "unread" | "action_required" | "snoozed" | "archived";
 
   @IsOptional()
   @IsEnum(NotificationCategory)

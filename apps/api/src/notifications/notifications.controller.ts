@@ -14,12 +14,17 @@ import {
   RequestUser,
 } from "../security/interfaces/authenticated-request.interface";
 import { ListNotificationsDto } from "./dto/list-notifications.dto";
+import { BulkNotificationsDto, SnoozeNotificationDto } from "./dto/notification-actions.dto";
+import { NotificationInboxService } from "./notification-inbox.service";
 import { UpdateNotificationPreferencesDto } from "./dto/update-notification-preferences.dto";
 import { NotificationsService } from "./notifications.service";
 
 @Controller("notifications")
 export class NotificationsController {
-  constructor(private readonly notifications: NotificationsService) {}
+  constructor(
+    private readonly notifications: NotificationsService,
+    private readonly inbox: NotificationInboxService,
+  ) {}
 
   @Get()
   list(
@@ -67,6 +72,12 @@ export class NotificationsController {
     );
   }
 
+  /** N1 #391: one action (read, unread, archive, restore, snooze) on several notifications. */
+  @Patch("bulk")
+  bulk(@CurrentUser() user: RequestUser, @Body() dto: BulkNotificationsDto) {
+    return this.inbox.bulk(user, dto);
+  }
+
   @Patch(":id/read")
   markRead(
     @CurrentUser() user: RequestUser,
@@ -81,5 +92,38 @@ export class NotificationsController {
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     return this.notifications.archive(user.tenantId, user.userId, id);
+  }
+
+  @Patch(":id/unread")
+  markUnread(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.inbox.markUnread(user, id);
+  }
+
+  @Patch(":id/restore")
+  restore(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.inbox.restore(user, id);
+  }
+
+  @Patch(":id/snooze")
+  snooze(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: SnoozeNotificationDto,
+  ) {
+    return this.inbox.snooze(user, id, dto);
+  }
+
+  @Patch(":id/unsnooze")
+  unsnooze(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.inbox.unsnooze(user, id);
   }
 }
