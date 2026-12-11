@@ -7,7 +7,11 @@ import {
   nextTierProgress,
   pointsForSpend,
   qualifyingTier,
+  pointsToTakeBack,
   redemptionLimits,
+  refundedEligibleCents,
+  saleEarning,
+  tierBelow,
 } from "./loyalty-math";
 
 const rate = { pointsPerSpendUnit: 1, spendUnit: 100 };
@@ -141,5 +145,82 @@ describe("allocateFromLots", () => {
   it("refuses a fraction or a negative", () => {
     expect(() => allocateFromLots([], 1.5)).toThrow(RangeError);
     expect(() => allocateFromLots([], -1)).toThrow(RangeError);
+  });
+});
+
+describe("saleEarning", () => {
+  const program = {
+    earnRetail: true,
+    earnOtc: true,
+    earnPrescriptionOnly: false,
+    earnControlled: false,
+    pointsPerSpendUnit: 1,
+    spendUnit: 100,
+    creditEarnsWhenPaid: true,
+  };
+  const line = (over: Partial<Parameters<typeof saleEarning>[0]["lines"][number]>) => ({
+    productId: "p1",
+    batchId: "b1",
+    qty: 1,
+    itemClass: "retail" as const,
+    lineTotal: "0",
+    taxAmount: "0",
+    ...over,
+  });
+
+  it("counts line totals net of tax on the lines that earn, merged per batch", () => {
+    const result = saleEarning({
+      lines: [
+        line({ qty: 2, lineTotal: "2360.00", taxAmount: "360.00" }),
+        line({ qty: 1, lineTotal: "1000.00" }),
+        line({ productId: "rx", itemClass: "prescription_only", lineTotal: "5000.00" }),
+      ],
+      program,
+      grandTotal: "8360.00",
+      creditTotal: "0",
+      multiplier: 1,
+    });
+    expect(result).toEqual({
+      eligibleCents: 300_000,
+      earningCents: 300_000,
+      points: 30,
+      lines: [{ productId: "p1", batchId: "b1", qty: 3, eligibleCents: 300_000 }],
+    });
+  });
+
+  it("earns only on the share paid now when credit waits for payment", () => {
+    const base = { lines: [line({ lineTotal: "3000.00" })], program, grandTotal: "3000.00", creditTotal: "2000.00", multiplier: 1 };
+    expect(saleEarning(base).points).toBe(10);
+    expect(saleEarning({ ...base, program: { ...program, creditEarnsWhenPaid: false } }).points).toBe(30);
+  });
+});
+
+describe("refund take-back", () => {
+  const basis = [{ productId: "p1", batchId: "b1", qty: 3, eligibleCents: 300_000 }];
+
+  it("values returned units at their eligible price as sold, and ignores lines that never earned", () => {
+    expect(refundedEligibleCents(basis, [{ productId: "p1", batchId: "b1", qty: 1 }])).toBe(100_000);
+    expect(refundedEligibleCents(basis, [{ productId: "rx", batchId: "b9", qty: 4 }])).toBe(0);
+  });
+
+  it("adds part refunds up to the whole of the points earned", () => {
+    const first = pointsToTakeBack({ earnedPoints: 31, reversedPoints: 0, eligibleCents: 300_000, refundedCentsAfter: 100_000, wholeSaleReturned: false });
+    expect(first).toBe(10);
+    const second = pointsToTakeBack({ earnedPoints: 31, reversedPoints: first, eligibleCents: 300_000, refundedCentsAfter: 200_000, wholeSaleReturned: false });
+    expect(second).toBe(10);
+    const last = pointsToTakeBack({ earnedPoints: 31, reversedPoints: first + second, eligibleCents: 300_000, refundedCentsAfter: 300_000, wholeSaleReturned: true });
+    expect(first + second + last).toBe(31);
+  });
+
+  it("takes nothing more once everything is back", () => {
+    expect(pointsToTakeBack({ earnedPoints: 20, reversedPoints: 20, eligibleCents: 1, refundedCentsAfter: 1, wholeSaleReturned: true })).toBe(0);
+  });
+});
+
+describe("tierBelow", () => {
+  it("is the next lower rank, or nothing at the bottom", () => {
+    const tiers = [{ rank: 0 }, { rank: 2 }, { rank: 1 }];
+    expect(tierBelow(tiers, { rank: 2 })).toEqual({ rank: 1 });
+    expect(tierBelow(tiers, { rank: 0 })).toBeNull();
   });
 });

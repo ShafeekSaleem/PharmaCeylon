@@ -55,7 +55,7 @@ export type LoyaltyPostResult = {
   balance: number;
 };
 
-type LockedMember = { id: string; status: LoyaltyMemberStatus; points_balance: number };
+export type LockedMember = { id: string; status: LoyaltyMemberStatus; points_balance: number };
 
 /**
  * C1 #397: the only writer of loyalty balances and the points ledger.
@@ -263,7 +263,11 @@ export class LoyaltyService {
     return entry;
   }
 
-  private async lockMember(tx: Tx, tenantId: string, memberId: string): Promise<LockedMember> {
+  /**
+   * Locks the member row for the rest of the caller's transaction. Every balance or tier change
+   * takes this lock first, so changes to one member queue instead of racing.
+   */
+  async lockMember(tx: Tx, tenantId: string, memberId: string): Promise<LockedMember> {
     const rows = await tx.$queryRaw<LockedMember[]>`
       SELECT "id", "status", "points_balance"
         FROM "customer_loyalty"

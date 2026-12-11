@@ -227,3 +227,117 @@ export const DEFAULT_LOYALTY_TIERS: readonly DefaultTier[] = [
 /** The wording a customer agrees to at enrolment, decided 11 Dec 2026 (#397). */
 export const LOYALTY_CONSENT_TEXT =
   "I agree to join the PharmaCeylon rewards programme. My mobile number and purchases will be used to give me points and member benefits, and I can leave at any time.";
+
+/** One sale line as the earning rules see it. */
+export type EarningLineInput = {
+  productId: string;
+  batchId: string;
+  qty: number;
+  itemClass: LoyaltyItemClass;
+  lineTotal: number | string | { toString(): string };
+  taxAmount: number | string | { toString(): string };
+};
+
+/** A line that earns, kept with the sale so a refund can take back its share later. */
+export type EarningBasisLine = { productId: string; batchId: string; qty: number; eligibleCents: number };
+
+export type SaleEarning = {
+  /** Line totals after line discounts, excluding tax, of the lines that earn. */
+  eligibleCents: number;
+  /** The part that earns now: the eligible amount less the credit share, when credit waits. */
+  earningCents: number;
+  points: number;
+  lines: EarningBasisLine[];
+};
+
+/**
+ * What one posted sale earns. Lines whose class does not earn are left out. When credit earns
+ * only once paid, the eligible amount earns in the share of the bill paid now; the credit share
+ * earns when a settlement is recorded (no settlements exist yet, so it earns nothing for now).
+ */
+export function saleEarning(input: {
+  lines: readonly EarningLineInput[];
+  program: EarningSwitches & EarnRate & { creditEarnsWhenPaid: boolean };
+  grandTotal: number | string | { toString(): string };
+  creditTotal: number | string | { toString(): string };
+  multiplier: number | string | { toString(): string };
+}): SaleEarning {
+  const byKey = new Map<string, EarningBasisLine>();
+  for (const line of input.lines) {
+    if (!itemClassEarns(line.itemClass, input.program)) continue;
+    const cents = Math.max(0, toCents(line.lineTotal) - toCents(line.taxAmount));
+    const key = `${line.productId}:${line.batchId}`;
+    const found = byKey.get(key);
+    if (found) {
+      found.qty += line.qty;
+      found.eligibleCents += cents;
+    } else {
+      byKey.set(key, { productId: line.productId, batchId: line.batchId, qty: line.qty, eligibleCents: cents });
+    }
+  }
+  const lines = [...byKey.values()].filter((line) => line.eligibleCents > 0);
+  const eligibleCents = lines.reduce((sum, line) => sum + line.eligibleCents, 0);
+  const grandCents = toCents(input.grandTotal);
+  const creditCents = Math.min(Math.max(0, toCents(input.creditTotal)), Math.max(0, grandCents));
+  const earningCents =
+    input.program.creditEarnsWhenPaid && creditCents > 0 && grandCents > 0
+      ? Math.floor((eligibleCents * (grandCents - creditCents)) / grandCents)
+      : eligibleCents;
+  return {
+    eligibleCents,
+    earningCents,
+    points: pointsForSpend(earningCents / 100, input.program, input.multiplier),
+    lines,
+  };
+}
+
+/**
+ * Eligible value returned by a refund of these lines: each line's eligible value per unit as
+ * sold, times the units coming back. Lines that did not earn return nothing.
+ */
+export function refundedEligibleCents(
+  basis: readonly EarningBasisLine[],
+  refunded: ReadonlyArray<{ productId: string; batchId: string; qty: number }>,
+): number {
+  const byKey = new Map(basis.map((line) => [`${line.productId}:${line.batchId}`, line]));
+  let cents = 0;
+  for (const line of refunded) {
+    const sold = byKey.get(`${line.productId}:${line.batchId}`);
+    if (!sold || sold.qty <= 0) continue;
+    cents += Math.round((sold.eligibleCents * Math.min(line.qty, sold.qty)) / sold.qty);
+  }
+  return cents;
+}
+
+/**
+ * How many more points a refund takes back. Worked on the running total, so several part
+ * refunds take back the same as one refund of everything: the share of the earned points that
+ * the eligible value returned so far stands for, rounded down, and all of them once nothing is
+ * left.
+ */
+export function pointsToTakeBack(input: {
+  earnedPoints: number;
+  reversedPoints: number;
+  eligibleCents: number;
+  refundedCentsAfter: number;
+  wholeSaleReturned: boolean;
+}): number {
+  const { earnedPoints, reversedPoints, eligibleCents } = input;
+  if (earnedPoints <= 0) return 0;
+  const target =
+    input.wholeSaleReturned || eligibleCents <= 0 || input.refundedCentsAfter >= eligibleCents
+      ? earnedPoints
+      : Math.floor((earnedPoints * Math.max(0, input.refundedCentsAfter)) / eligibleCents);
+  return Math.max(0, Math.min(earnedPoints, target) - reversedPoints);
+}
+
+/** The tier one step below `current`, or null at the bottom. */
+export function tierBelow<T extends { rank: number }>(tiers: readonly T[], current: T): T | null {
+  const lower = tiers.filter((tier) => tier.rank < current.rank).sort((a, b) => b.rank - a.rank);
+  return lower[0] ?? null;
+}
+
+/** `months` calendar months after `from`, the same way points expire. */
+export function addMonths(from: Date, months: number): Date {
+  return expiryFor(from, months);
+}

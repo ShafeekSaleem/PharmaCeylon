@@ -1,0 +1,483 @@
+import { Injectable } from "@nestjs/common";
+import {
+  LoyaltyLedgerKind,
+  LoyaltyMemberStatus,
+  LoyaltyTierChangeReason,
+  PaymentMethod,
+  Prisma,
+  type CustomerLoyalty,
+  type LoyaltyTier,
+} from "@prisma/client";
+import { businessDateKey, safeTimeZone } from "../common/business-date.util";
+import {
+  addMonths,
+  classifyLoyaltyItem,
+  expiryFor,
+  pointsToTakeBack,
+  qualifyingTier,
+  refundedEligibleCents,
+  saleEarning,
+  tierBelow,
+  toCents,
+  type EarningBasisLine,
+} from "./loyalty-math";
+import { LoyaltyService } from "./loyalty.service";
+
+type Tx = Prisma.TransactionClient;
+
+/** A refund soon after an upgrade that takes spend back under the line undoes the upgrade. */
+export const UPGRADE_UNDO_DAYS = 30;
+/** Qualifying spend and visits look back this far; a tier reached is held this long. */
+export const QUALIFYING_MONTHS = 12;
+
+export type SaleEarnResult = {
+  memberId: string;
+  points: number;
+  balance: number;
+  tierId: string | null;
+  replayed: boolean;
+};
+
+export type TakeBackResult = { memberId: string; points: number; balance: number } | null;
+
+const cents = (amount: number) => new Prisma.Decimal(amount).div(100);
+
+/**
+ * C1 #397 phase 2: points for member sales, taken back on voids and refunds, and the tier rules.
+ *
+ * Every method runs in the caller's transaction, the one that posts, voids or refunds the sale,
+ * so a sale and its points stand or fall together. Points go through `LoyaltyService.post`,
+ * which locks the member row; the member is locked here first, after any stock locks the sale
+ * path took, so the order is always stock then member.
+ *
+ * Only this file and `loyalty.service.ts` write loyalty tables (`check:loyalty-writes`).
+ */
+@Injectable()
+export class LoyaltyEarningService {
+  constructor(private readonly loyalty: LoyaltyService) {}
+
+  /**
+   * Points for a sale that just posted, when the programme is on and the customer is an active
+   * member. Records what the sale counted for, earns at the tier held at the sale, and moves the
+   * member up a tier when this sale takes them over the next line. Safe to call twice.
+   */
+  async earnForSale(
+    tx: Tx,
+    input: { tenantId: string; saleId: string; actorUserId: string | null; now?: Date },
+  ): Promise<SaleEarnResult | null> {
+    const { tenantId, saleId } = input;
+    const program = await this.loyalty.getProgram(tenantId, tx);
+    if (!program.enabled) return null;
+
+    const sale = await tx.sale.findFirst({
+      where: { id: saleId, tenantId },
+      select: {
+        id: true,
+        branchId: true,
+        customerId: true,
+        soldAt: true,
+        grandTotal: true,
+        items: {
+          select: {
+            productId: true,
+            batchId: true,
+            qty: true,
+            lineTotal: true,
+            taxAmount: true,
+            product: {
+              select: {
+                isControlled: true,
+                requiresPrescription: true,
+                registrationNo: true,
+                nmraReferenceId: true,
+                schedule: true,
+              },
+            },
+          },
+        },
+        payments: { select: { method: true, amount: true } },
+      },
+    });
+    if (!sale?.customerId) return null;
+    const found = await tx.customerLoyalty.findFirst({
+      where: { tenantId, customerId: sale.customerId },
+      select: { id: true },
+    });
+    if (!found) return null;
+
+    await this.loyalty.lockMember(tx, tenantId, found.id);
+    const member = await this.member(tx, tenantId, found.id);
+    if (member.status !== LoyaltyMemberStatus.active) return null;
+
+    const existing = await tx.loyaltySale.findUnique({ where: { saleId } });
+    if (existing) {
+      return {
+        memberId: member.id,
+        points: existing.earnedPoints,
+        balance: member.pointsBalance,
+        tierId: member.tierId,
+        replayed: true,
+      };
+    }
+
+    const now = input.now ?? new Date();
+    const tier = await this.effectiveTier(tx, tenantId, member, now);
+    const multiplier = tier?.earnMultiplier ?? new Prisma.Decimal(1);
+    const creditTotal = sale.payments
+      .filter((payment) => payment.method === PaymentMethod.credit)
+      .reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0));
+    const earning = saleEarning({
+      lines: sale.items.map((item) => ({
+        productId: item.productId,
+        batchId: item.batchId,
+        qty: item.qty,
+        itemClass: classifyLoyaltyItem(item.product),
+        lineTotal: item.lineTotal,
+        taxAmount: item.taxAmount,
+      })),
+      program,
+      grandTotal: sale.grandTotal,
+      creditTotal,
+      multiplier,
+    });
+
+    await tx.loyaltySale.create({
+      data: {
+        tenantId,
+        saleId,
+        memberId: member.id,
+        branchId: sale.branchId,
+        soldAt: sale.soldAt,
+        eligibleAmount: cents(earning.eligibleCents),
+        earningAmount: cents(earning.earningCents),
+        earnMultiplier: multiplier,
+        earnedPoints: earning.points,
+        lines: earning.lines as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    let balance = member.pointsBalance;
+    if (earning.points > 0) {
+      const posted = await this.loyalty.post(tx, {
+        tenantId,
+        memberId: member.id,
+        kind: LoyaltyLedgerKind.earn,
+        points: earning.points,
+        dedupeKey: `earn:sale:${saleId}`,
+        occurredAt: sale.soldAt,
+        expiresAt: expiryFor(sale.soldAt, program.expiryMonths),
+        saleId,
+        branchId: sale.branchId,
+        actorUserId: input.actorUserId,
+      });
+      balance = posted.balance;
+    }
+
+    const standing = await this.refreshStanding(tx, tenantId, member.id, {
+      now,
+      saleId,
+      actorUserId: input.actorUserId,
+    });
+    return { memberId: member.id, points: earning.points, balance, tierId: standing.tierId, replayed: false };
+  }
+
+  /** A void takes back every point the sale still holds and stops it counting toward tiers. */
+  async takeBackForVoid(
+    tx: Tx,
+    input: { tenantId: string; saleId: string; actorUserId: string | null; now?: Date },
+  ): Promise<TakeBackResult> {
+    const row = await tx.loyaltySale.findUnique({ where: { saleId: input.saleId } });
+    if (!row || row.tenantId !== input.tenantId) return null;
+    await this.loyalty.lockMember(tx, input.tenantId, row.memberId);
+    const fresh = await tx.loyaltySale.findUniqueOrThrow({ where: { saleId: input.saleId } });
+    const points = fresh.earnedPoints - fresh.reversedPoints;
+    const now = input.now ?? new Date();
+    let balance = (await this.member(tx, input.tenantId, row.memberId)).pointsBalance;
+    if (points > 0) {
+      const posted = await this.loyalty.post(tx, {
+        tenantId: input.tenantId,
+        memberId: row.memberId,
+        kind: LoyaltyLedgerKind.earn_reversal,
+        points: -points,
+        dedupeKey: `earn_reversal:void:${input.saleId}`,
+        occurredAt: now,
+        saleId: input.saleId,
+        branchId: row.branchId,
+        actorUserId: input.actorUserId,
+        reason: "Sale voided",
+      });
+      balance = posted.balance;
+    }
+    await tx.loyaltySale.update({
+      where: { tenantId_id: { tenantId: input.tenantId, id: row.id } },
+      data: { reversedPoints: fresh.earnedPoints, counted: false, voidedAt: now },
+    });
+    await this.refreshStanding(tx, input.tenantId, row.memberId, {
+      now,
+      saleId: input.saleId,
+      actorUserId: input.actorUserId,
+      afterTakeBack: true,
+    });
+    return { memberId: row.memberId, points: -points, balance };
+  }
+
+  /**
+   * A refund takes back points in proportion to the eligible value it returns, worked on the
+   * running total so part refunds add up to a full one. Lines that never earned take nothing.
+   */
+  async takeBackForRefund(
+    tx: Tx,
+    input: {
+      tenantId: string;
+      saleId: string;
+      goodsReturnId: string;
+      lines: ReadonlyArray<{ productId: string; batchId: string; qty: number }>;
+      wholeSaleReturned: boolean;
+      actorUserId: string | null;
+      now?: Date;
+    },
+  ): Promise<TakeBackResult> {
+    const row = await tx.loyaltySale.findUnique({ where: { saleId: input.saleId } });
+    if (!row || row.tenantId !== input.tenantId) return null;
+    await this.loyalty.lockMember(tx, input.tenantId, row.memberId);
+    const fresh = await tx.loyaltySale.findUniqueOrThrow({ where: { saleId: input.saleId } });
+    const now = input.now ?? new Date();
+    const basis = fresh.lines as unknown as EarningBasisLine[];
+    const eligibleCents = toCents(fresh.eligibleAmount);
+    const refundedAfter = Math.min(
+      eligibleCents,
+      toCents(fresh.refundedEligibleAmount) + refundedEligibleCents(basis, input.lines),
+    );
+    const points = pointsToTakeBack({
+      earnedPoints: fresh.earnedPoints,
+      reversedPoints: fresh.reversedPoints,
+      eligibleCents,
+      refundedCentsAfter: refundedAfter,
+      wholeSaleReturned: input.wholeSaleReturned,
+    });
+    let balance = (await this.member(tx, input.tenantId, row.memberId)).pointsBalance;
+    if (points > 0) {
+      const posted = await this.loyalty.post(tx, {
+        tenantId: input.tenantId,
+        memberId: row.memberId,
+        kind: LoyaltyLedgerKind.earn_reversal,
+        points: -points,
+        dedupeKey: `earn_reversal:return:${input.goodsReturnId}`,
+        occurredAt: now,
+        saleId: input.saleId,
+        sourceId: input.goodsReturnId,
+        branchId: row.branchId,
+        actorUserId: input.actorUserId,
+        reason: "Items refunded",
+      });
+      balance = posted.balance;
+    }
+    await tx.loyaltySale.update({
+      where: { tenantId_id: { tenantId: input.tenantId, id: row.id } },
+      data: {
+        refundedEligibleAmount: cents(input.wholeSaleReturned ? eligibleCents : refundedAfter),
+        reversedPoints: fresh.reversedPoints + points,
+        counted: !input.wholeSaleReturned,
+      },
+    });
+    await this.refreshStanding(tx, input.tenantId, row.memberId, {
+      now,
+      saleId: input.saleId,
+      actorUserId: input.actorUserId,
+      afterTakeBack: true,
+    });
+    return { memberId: row.memberId, points: -points, balance };
+  }
+
+  /**
+   * Refreshes the member's 12-month spend and visits and applies the moves that happen at once:
+   * up a tier as soon as they qualify, and, after a take-back, undoing an upgrade from the last
+   * 30 days that the spend no longer supports. Downgrades wait for the monthly review.
+   * Call with the member locked.
+   */
+  async refreshStanding(
+    tx: Tx,
+    tenantId: string,
+    memberId: string,
+    opts: { now: Date; saleId?: string | null; actorUserId?: string | null; afterTakeBack?: boolean },
+  ): Promise<{ tierId: string | null; spend: Prisma.Decimal; visits: number }> {
+    const member = await this.member(tx, tenantId, memberId);
+    const { spend, visits } = await this.qualifying(tx, tenantId, memberId, opts.now);
+    await tx.customerLoyalty.update({
+      where: { tenantId_id: { tenantId, id: memberId } },
+      data: { qualifyingSpend: spend, qualifyingVisits: visits },
+    });
+    if (member.status !== LoyaltyMemberStatus.active) return { tierId: member.tierId, spend, visits };
+
+    const tiers = await tx.loyaltyTier.findMany({ where: { tenantId }, orderBy: { rank: "asc" } });
+    const qualifies = qualifyingTier(tiers, spend, visits);
+    if (!qualifies) return { tierId: member.tierId, spend, visits };
+    const current = tiers.find((tier) => tier.id === member.tierId) ?? null;
+
+    if (!current || qualifies.rank > current.rank) {
+      await this.moveTier(tx, member, current, qualifies, {
+        reason: current ? LoyaltyTierChangeReason.upgrade : LoyaltyTierChangeReason.enrolled,
+        now: opts.now,
+        heldUntil: addMonths(opts.now, QUALIFYING_MONTHS),
+        saleId: opts.saleId ?? null,
+        actorUserId: opts.actorUserId ?? null,
+      });
+      return { tierId: qualifies.id, spend, visits };
+    }
+
+    if (opts.afterTakeBack && qualifies.rank < current.rank) {
+      const last = await tx.customerTierChange.findFirst({
+        where: { tenantId, memberId },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      });
+      const undoFrom = new Date(opts.now.getTime() - UPGRADE_UNDO_DAYS * 86_400_000);
+      if (
+        last &&
+        last.reason === LoyaltyTierChangeReason.upgrade &&
+        last.toTierId === current.id &&
+        last.createdAt >= undoFrom
+      ) {
+        const before = tiers.find((tier) => tier.id === last.fromTierId) ?? null;
+        const target = before && before.rank > qualifies.rank ? before : qualifies;
+        // The tier they go back to keeps the hold it had before the upgrade.
+        const reached = await tx.customerTierChange.findFirst({
+          where: { tenantId, memberId, toTierId: target.id, createdAt: { lt: last.createdAt } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { createdAt: true },
+        });
+        const since = reached?.createdAt ?? member.enrolledAt;
+        await this.moveTier(tx, member, current, target, {
+          reason: LoyaltyTierChangeReason.refund_undo,
+          now: opts.now,
+          since,
+          heldUntil: addMonths(since, QUALIFYING_MONTHS),
+          saleId: opts.saleId ?? null,
+          actorUserId: opts.actorUserId ?? null,
+        });
+        return { tierId: target.id, spend, visits };
+      }
+    }
+    return { tierId: current.id, spend, visits };
+  }
+
+  /**
+   * The monthly review for one member whose hold has ended: one step down when their spend no
+   * longer supports the tier, at most once per calendar month. A hand-set tier still in force is
+   * left alone. Call with the member locked.
+   */
+  async reviewDowngrade(tx: Tx, tenantId: string, memberId: string, now: Date): Promise<boolean> {
+    const member = await this.member(tx, tenantId, memberId);
+    if (member.status !== LoyaltyMemberStatus.active || !member.tierId) return false;
+    if (member.tierHeldUntil && member.tierHeldUntil > now) return false;
+    if (overrideActive(member, now)) return false;
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const already = await tx.customerTierChange.findFirst({
+      where: { tenantId, memberId, reason: LoyaltyTierChangeReason.downgrade, createdAt: { gte: monthStart } },
+      select: { id: true },
+    });
+    if (already) return false;
+    const { tierId, spend, visits } = await this.refreshStanding(tx, tenantId, memberId, { now });
+    if (tierId !== member.tierId) return false; // they went up instead
+    const tiers = await tx.loyaltyTier.findMany({ where: { tenantId }, orderBy: { rank: "asc" } });
+    const current = tiers.find((tier) => tier.id === member.tierId);
+    const qualifies = qualifyingTier(tiers, spend, visits);
+    if (!current || !qualifies || qualifies.rank >= current.rank) return false;
+    const below = tierBelow(tiers, current);
+    if (!below) return false;
+    // One step per review: the lower tier is reviewed again next month, not held for a year.
+    await this.moveTier(tx, member, current, below, {
+      reason: LoyaltyTierChangeReason.downgrade,
+      now,
+      heldUntil: now,
+      saleId: null,
+      actorUserId: null,
+    });
+    return true;
+  }
+
+  /** Ends a hand-set tier whose end date has passed. Call with the member locked. */
+  async endOverride(tx: Tx, tenantId: string, memberId: string, now: Date): Promise<boolean> {
+    const member = await this.member(tx, tenantId, memberId);
+    if (!member.overrideTierId || !member.overrideUntil || member.overrideUntil > now) return false;
+    await tx.customerLoyalty.update({
+      where: { tenantId_id: { tenantId, id: memberId } },
+      data: { overrideTierId: null, overrideReason: null, overrideUntil: null, overrideBy: null },
+    });
+    await tx.customerTierChange.create({
+      data: {
+        tenantId,
+        memberId,
+        fromTierId: member.overrideTierId,
+        toTierId: member.tierId,
+        reason: LoyaltyTierChangeReason.override_ended,
+        note: "The hand-set tier reached its end date.",
+      },
+    });
+    return true;
+  }
+
+  /** Spend (eligible, net of refunds) and visits (local days with a sale) in the last 12 months. */
+  private async qualifying(tx: Tx, tenantId: string, memberId: string, now: Date) {
+    const from = addMonths(now, -QUALIFYING_MONTHS);
+    const rows = await tx.loyaltySale.findMany({
+      where: { tenantId, memberId, counted: true, soldAt: { gt: from, lte: now } },
+      select: { soldAt: true, eligibleAmount: true, refundedEligibleAmount: true },
+    });
+    const tenant = await tx.tenant.findUnique({ where: { id: tenantId }, select: { timezone: true } });
+    const zone = safeTimeZone(tenant?.timezone);
+    const days = new Set<string>();
+    let spend = new Prisma.Decimal(0);
+    for (const row of rows) {
+      spend = spend.add(row.eligibleAmount).sub(row.refundedEligibleAmount);
+      days.add(businessDateKey(zone, row.soldAt));
+    }
+    return { spend, visits: days.size };
+  }
+
+  /** The tier a sale earns at: the hand-set one while it lasts, otherwise the one reached. */
+  private async effectiveTier(tx: Tx, tenantId: string, member: CustomerLoyalty, now: Date) {
+    const tierId = overrideActive(member, now) ? member.overrideTierId : member.tierId;
+    if (!tierId) return null;
+    return tx.loyaltyTier.findUnique({ where: { tenantId_id: { tenantId, id: tierId } } });
+  }
+
+  private async moveTier(
+    tx: Tx,
+    member: CustomerLoyalty,
+    from: LoyaltyTier | null,
+    to: LoyaltyTier,
+    opts: {
+      reason: LoyaltyTierChangeReason;
+      now: Date;
+      since?: Date;
+      heldUntil: Date;
+      saleId: string | null;
+      actorUserId: string | null;
+    },
+  ) {
+    await tx.customerLoyalty.update({
+      where: { tenantId_id: { tenantId: member.tenantId, id: member.id } },
+      data: { tierId: to.id, tierSince: opts.since ?? opts.now, tierHeldUntil: opts.heldUntil },
+    });
+    await tx.customerTierChange.create({
+      data: {
+        tenantId: member.tenantId,
+        memberId: member.id,
+        fromTierId: from?.id ?? null,
+        toTierId: to.id,
+        reason: opts.reason,
+        saleId: opts.saleId,
+        actorUserId: opts.actorUserId,
+        createdAt: opts.now,
+      },
+    });
+  }
+
+  private member(tx: Tx, tenantId: string, memberId: string) {
+    return tx.customerLoyalty.findUniqueOrThrow({ where: { tenantId_id: { tenantId, id: memberId } } });
+  }
+}
+
+function overrideActive(member: Pick<CustomerLoyalty, "overrideTierId" | "overrideUntil">, now: Date) {
+  return Boolean(member.overrideTierId && (!member.overrideUntil || member.overrideUntil > now));
+}

@@ -573,6 +573,7 @@ model Tenant {
   loyaltyLedgerEntries    LoyaltyLedgerEntry[]
   loyaltyAllocations      LoyaltyPointAllocation[]
   loyaltyTierChanges      CustomerTierChange[]
+  loyaltySales            LoyaltySale[]
 
   @@map("tenant")
 }
@@ -675,6 +676,7 @@ model Branch {
   stockRequestsMade  StockRequest[]    @relation("StockRequestToBranch")
   loyaltyEnrolments       CustomerLoyalty[]    @relation("CustomerLoyaltyEnrolBranch")
   loyaltyLedgerEntries    LoyaltyLedgerEntry[]
+  loyaltySales            LoyaltySale[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -3045,6 +3047,7 @@ model Sale {
   offlineStockDiscrepancy OfflineStockDiscrepancy?
   loyaltyLedgerEntries LoyaltyLedgerEntry[]
   loyaltyTierChanges   CustomerTierChange[]
+  loyaltySale          LoyaltySale?
 
   @@unique([tenantId, branchId, invoiceNo])
   @@index([tenantId, branchId, soldAt(sort: Desc)])
@@ -4452,6 +4455,7 @@ model CustomerLoyalty {
   overrideTier   LoyaltyTier?         @relation("CustomerLoyaltyOverrideTier", fields: [tenantId, overrideTierId], references: [tenantId, id])
   overrider      AppUser?             @relation("CustomerLoyaltyOverrider", fields: [tenantId, overrideBy], references: [tenantId, id])
   ledgerEntries  LoyaltyLedgerEntry[]
+  sales          LoyaltySale[]
   allocations    LoyaltyPointAllocation[]
   tierChanges    CustomerTierChange[]
 
@@ -4520,6 +4524,46 @@ model LoyaltyPointAllocation {
   @@unique([debitEntryId, lotEntryId])
   @@index([tenantId, lotEntryId])
   @@map("loyalty_point_allocation")
+}
+
+/// C1 #397 phase 2: what a member's sale counted for. One row per sale to an enrolled member,
+/// written when the sale posts, so a later void or refund takes back points in proportion to the
+/// eligible value it returns even if the programme's settings have changed since, and so the
+/// 12-month qualifying spend and visits come from one place. Written only by LoyaltyService.
+model LoyaltySale {
+  id                     String    @id @default(uuid()) @db.Uuid
+  tenantId               String    @map("tenant_id") @db.Uuid
+  saleId                 String    @map("sale_id") @db.Uuid
+  memberId               String    @map("member_id") @db.Uuid
+  branchId               String    @map("branch_id") @db.Uuid
+  soldAt                 DateTime  @map("sold_at")
+  /// Line totals after line discounts, excluding tax, of the lines that earn.
+  eligibleAmount         Decimal   @map("eligible_amount") @db.Decimal(12, 2)
+  /// The part of the eligible amount that earned now: less the credit share until it is paid.
+  earningAmount          Decimal   @map("earning_amount") @db.Decimal(12, 2)
+  /// The tier multiplier applied, from the tier the member held at the sale.
+  earnMultiplier         Decimal   @map("earn_multiplier") @db.Decimal(4, 2)
+  earnedPoints           Int       @default(0) @map("earned_points")
+  /// Eligible value returned by refunds so far, and the points taken back for it and for a void.
+  refundedEligibleAmount Decimal   @default(0) @map("refunded_eligible_amount") @db.Decimal(12, 2)
+  reversedPoints         Int       @default(0) @map("reversed_points")
+  /// Per sale line (product and batch) that earns: quantity sold and eligible value in cents.
+  lines                  Json
+  /// False once the sale is voided or wholly refunded: it no longer counts as a visit or spend.
+  counted                Boolean   @default(true)
+  voidedAt               DateTime? @map("voided_at")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id])
+  sale   Sale            @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  member CustomerLoyalty @relation(fields: [tenantId, memberId], references: [tenantId, id])
+  branch Branch          @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([saleId])
+  @@index([tenantId, memberId, soldAt(sort: Desc)])
+  @@map("loyalty_sale")
 }
 
 /// Tier history: every move, with why and who.

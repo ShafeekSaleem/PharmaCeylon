@@ -17,9 +17,10 @@ import { CheckoutResolutionService } from "./checkout-resolution.service";
 import { SetupModule } from "../setup/setup.module";
 import { OperationalAuthorizationModule } from "../security/operational-authorization.module";
 import { ClinicalModule } from "../clinical/clinical.module";
+import { LoyaltyModule } from "../loyalty/loyalty.module";
 
 @Module({
-  imports: [CatalogModule, SetupModule, OperationalAuthorizationModule, TerminalsModule, ClinicalModule],
+  imports: [CatalogModule, SetupModule, OperationalAuthorizationModule, TerminalsModule, ClinicalModule, LoyaltyModule],
   // Refund requests first: `/sales/refund-requests` must not reach `GET /sales/:id`.
   controllers: [RefundRequestsController, SalesQueuesController, SalesController],
   providers: [
