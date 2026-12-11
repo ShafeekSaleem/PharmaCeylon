@@ -13,6 +13,8 @@ export function useCustomersList(filters: {
   q: string;
   status: string;
   page: number;
+  /** C1 #397: "members" or one tier's id; empty for everyone. */
+  loyalty?: string;
 }) {
   const [rows, setRows] = useState<CustomerListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -27,6 +29,7 @@ export function useCustomersList(filters: {
       const params = new URLSearchParams();
       if (filters.q.trim()) params.set("q", filters.q.trim());
       if (filters.status !== "all") params.set("status", filters.status);
+      if (filters.loyalty) params.set("loyalty", filters.loyalty);
       params.set("page", String(filters.page));
       params.set("pageSize", String(PAGE_SIZE));
       const res = await apiJson<CustomerListResponse>(
@@ -44,7 +47,7 @@ export function useCustomersList(filters: {
     } finally {
       setLoading(false);
     }
-  }, [filters.q, filters.status, filters.page]);
+  }, [filters.q, filters.status, filters.page, filters.loyalty]);
 
   useEffect(() => {
     void reload();
@@ -53,7 +56,7 @@ export function useCustomersList(filters: {
   return { rows, total, owing, loading, error, reload };
 }
 
-/** Loads the profile behind the detail drawer. `null` id means nothing is open. */
+/** Loads the record behind a customer's page. `null` id loads nothing. */
 export function useCustomerProfile(customerId: string | null) {
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [loading, setLoading] = useState(false);

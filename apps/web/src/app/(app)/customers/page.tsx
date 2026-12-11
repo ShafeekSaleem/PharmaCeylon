@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, LOYALTY_DIRECTORY_MEMBERS, type LoyaltyMemberBadge, type LoyaltyTierView } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import {
   IconDownload,
@@ -22,7 +22,6 @@ import {
 } from "@/components/ui";
 import { RowMenu } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
-import { CustomerDetailModal } from "./components/customer-detail-modal";
 import { CustomerFormModal } from "./components/customer-form-modal";
 import { useCustomersList } from "./hooks/use-customers";
 import css from "./customers.module.css";
@@ -35,6 +34,9 @@ import {
 import { exportCustomersCsv } from "./utils";
 import { formatMoney } from "@/lib/money";
 import { lastVisitLabel, owesLabel, prescriptionLine, visitsLine } from "./customer-row-display";
+import { loyaltyApi } from "./loyalty/loyalty-api";
+import { formatPoints } from "./loyalty/loyalty-display";
+import { TierBadge } from "./loyalty/tier-badge";
 
 const STATUS_CHIPS: { id: CustomerStatusFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -64,12 +66,16 @@ function CustomersPageContent() {
   const { permissionKeys } = usePermissions();
   const canCreate = permissionKeys.includes("customers.create");
   const canManage = permissionKeys.includes("customers.manage");
+  const canSeeLoyalty = permissionKeys.includes("loyalty.view");
 
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<CustomerStatusFilter>("all");
   const [page, setPage] = useState(1);
+  const [loyalty, setLoyalty] = useState("");
+  const [tiers, setTiers] = useState<LoyaltyTierView[]>([]);
+  const [programOn, setProgramOn] = useState(false);
+  const [badges, setBadges] = useState<Map<string, LoyaltyMemberBadge>>(new Map());
 
-  const [detailId, setDetailId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
 
@@ -77,26 +83,67 @@ function CustomersPageContent() {
     q,
     status,
     page,
+    loyalty,
   });
 
-  // Deep link from elsewhere in the app (a Prescriptions row naming its
-  // customer). Consumed once, then stripped so a refresh doesn't reopen it.
+  // An older deep link (`/customers?open=<id>`) now goes to the customer's own page.
   const openParam = searchParams.get("open");
   useEffect(() => {
-    if (!openParam) return;
-    setDetailId(openParam);
-    router.replace("/customers");
+    if (openParam) router.replace(`/customers/${openParam}`);
   }, [openParam, router]);
 
-  const filterActive = q.trim() !== "" || status !== "all";
+  // C1 #397: the tier chips come from the pharmacy's own tiers.
+  useEffect(() => {
+    if (!canSeeLoyalty) return;
+    loyaltyApi
+      .settings()
+      .then((s) => {
+        setTiers(s.tiers);
+        setProgramOn(s.enabled);
+      })
+      .catch(() => setTiers([]));
+  }, [canSeeLoyalty]);
+
+  // Tier and points for the rows on screen, in one call per page.
+  useEffect(() => {
+    if (!canSeeLoyalty || rows.length === 0) {
+      setBadges(new Map());
+      return;
+    }
+    let live = true;
+    loyaltyApi
+      .badges(rows.map((r) => r.id))
+      .then((res) => {
+        if (live) setBadges(new Map(res.items.filter((b) => b.status === "active").map((b) => [b.customerId, b])));
+      })
+      .catch(() => live && setBadges(new Map()));
+    return () => {
+      live = false;
+    };
+  }, [canSeeLoyalty, rows]);
+
+  const loyaltyChips = useMemo(
+    () => [
+      { id: "", label: "Everyone" },
+      { id: LOYALTY_DIRECTORY_MEMBERS, label: "Members" },
+      ...tiers.map((t) => ({ id: t.id, label: t.name })),
+    ],
+    [tiers],
+  );
+  const showLoyalty = canSeeLoyalty && (programOn || badges.size > 0);
+
+  const filterActive = q.trim() !== "" || status !== "all" || loyalty !== "";
   const pills = useMemo<FilterPill[]>(() => {
     const list: FilterPill[] = [];
     if (q.trim()) list.push({ key: "q", label: `Search: ${q.trim()}` });
     if (status !== "all") {
       list.push({ key: "status", label: STATUS_PILL[status] });
     }
+    if (loyalty) {
+      list.push({ key: "loyalty", label: loyaltyChips.find((c) => c.id === loyalty)?.label ?? "Loyalty" });
+    }
     return list;
-  }, [q, status]);
+  }, [q, status, loyalty, loyaltyChips]);
 
   function openCreate() {
     setEditing(null);
@@ -127,6 +174,12 @@ function CustomersPageContent() {
         <div className={css.nameCell}>
           <span className={css.nameMain}>
             {r.fullName}
+            {badges.get(r.id)?.tier ? (
+              <>
+                {" "}
+                <TierBadge tier={badges.get(r.id)?.tier} />
+              </>
+            ) : null}
             {r.isActive ? null : (
               <>
                 {" "}
@@ -174,6 +227,20 @@ function CustomersPageContent() {
         );
       },
     },
+    ...(showLoyalty
+      ? [
+          {
+            key: "points",
+            header: "Points",
+            width: "7rem",
+            align: "right" as const,
+            render: (r: CustomerListItem) => {
+              const badge = badges.get(r.id);
+              return badge ? <span>{formatPoints(badge.pointsBalance)}</span> : <span className={css.nameSub}>—</span>;
+            },
+          },
+        ]
+      : []),
     {
       key: "owes",
       header: "Owes",
@@ -194,8 +261,8 @@ function CustomersPageContent() {
           label={`Actions for ${r.fullName}`}
           actions={[
             {
-              label: "View record",
-              onClick: () => setDetailId(r.id),
+              label: "Open customer",
+              onClick: () => router.push(`/customers/${r.id}`),
             },
             ...(canManage
               ? [
@@ -275,6 +342,17 @@ function CustomersPageContent() {
             setPage(1);
           }}
         />
+        {showLoyalty ? (
+          <FilterChips<string>
+            label="Loyalty"
+            chips={loyaltyChips}
+            active={loyalty}
+            onChange={(id) => {
+              setLoyalty(id);
+              setPage(1);
+            }}
+          />
+        ) : null}
       </div>
 
       <ActiveFilterBanner
@@ -284,6 +362,7 @@ function CustomersPageContent() {
         onClear={() => {
           setQ("");
           setStatus("all");
+          setLoyalty("");
           setPage(1);
         }}
       />
@@ -293,7 +372,7 @@ function CustomersPageContent() {
         data={rows}
         rowKey={(r) => r.id}
         loading={loading}
-        onRowClick={(r) => setDetailId(r.id)}
+        onRowClick={(r) => router.push(`/customers/${r.id}`)}
         page={page}
         pageSize={PAGE_SIZE}
         total={total}
@@ -308,18 +387,6 @@ function CustomersPageContent() {
         }
       />
 
-      <CustomerDetailModal
-        customerId={detailId}
-        onClose={() => setDetailId(null)}
-        canManage={canManage}
-        onEdit={() => {
-          const row = rows.find((r) => r.id === detailId);
-          if (row) {
-            setDetailId(null);
-            openEdit(row);
-          }
-        }}
-      />
 
       <CustomerFormModal
         open={formOpen}

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { LoyaltyLedgerKind, LoyaltyTierChangeReason, RoleName, StockMovementType } from "@prisma/client";
 import { LOYALTY_CONSENT_TEXT } from "@pharmaceylon/shared";
 import { AuditService } from "../../src/audit/audit.service";
+import { CustomersService } from "../../src/customers/customers.service";
 import { StockService } from "../../src/inventory/stock/stock.service";
 import { LoyaltyEarningService } from "../../src/loyalty/loyalty-earning.service";
 import { LoyaltyMembersService } from "../../src/loyalty/loyalty-members.service";
@@ -322,9 +323,31 @@ describe("points and tiers by hand", () => {
       expect.objectContaining({ customerId, tier: expect.objectContaining({ name: "Gold" }), priority: true }),
     ]);
 
+    // The directory's tier chip follows the hand-set tier while it lasts.
+    const directory = new CustomersService(prisma as never);
+    const inGold = await directory.list(fx.tenantId, { loyalty: gold.id, pageSize: 100 });
+    expect(inGold.items.map((c) => c.id)).toContain(customerId);
+    const memberTier = (await members.getSettings(fx.tenantId)).tiers.find((t) => t.name === "Member")!;
+    const inMember = await directory.list(fx.tenantId, { loyalty: memberTier.id, pageSize: 100 });
+    expect(inMember.items.map((c) => c.id)).not.toContain(customerId);
+    const afterEnd = await directory.list(fx.tenantId, { loyalty: gold.id, pageSize: 100 }, daysFromToday(61));
+    expect(afterEnd.items.map((c) => c.id)).not.toContain(customerId);
+
     const cleared = await members.clearOverride(owner, customerId);
     expect(cleared.tier?.name).toBe("Member");
     expect(cleared.override).toBeNull();
+    expect((await directory.list(fx.tenantId, { loyalty: memberTier.id, pageSize: 100 })).items.map((c) => c.id)).toContain(
+      customerId,
+    );
+
+    const history = await members.tierHistory(fx.tenantId, customerId);
+    expect(history.items.map((h) => h.reason)).toEqual(["override_ended", "override", "enrolled"]);
+    expect(history.items[1]).toMatchObject({ to: { name: "Gold" }, from: { name: "Member" }, actor: { id: fx.ownerId } });
+  });
+
+  it("keeps the consent record: the wording, who took it and where", async () => {
+    const { member } = await members.forCustomer(fx.tenantId, customerId);
+    expect(member?.consent).toMatchObject({ text: LOYALTY_CONSENT_TEXT, takenBy: { id: fx.managerId } });
   });
 
   it("ends points and tier on leaving, and lets them join again from zero", async () => {
@@ -339,6 +362,12 @@ describe("points and tiers by hand", () => {
     const back = await members.enrol(manager, customerId, { consentText: LOYALTY_CONSENT_TEXT });
     expect(back).toMatchObject({ status: "active", pointsBalance: 0, memberId });
     expect(back.tier?.name).toBe("Member");
+
+    const directory = new CustomersService(prisma as never);
+    const stranger = await customer("not a member");
+    const enrolled = await directory.list(fx.tenantId, { loyalty: "members", pageSize: 100 });
+    expect(enrolled.items.map((c) => c.id)).toContain(customerId);
+    expect(enrolled.items.map((c) => c.id)).not.toContain(stranger.id);
   });
 });
 

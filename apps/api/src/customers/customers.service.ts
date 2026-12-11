@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { LoyaltyMemberStatus, Prisma } from "@prisma/client";
 import { assertOneScopedMutation } from "../common/scoped-mutation.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
@@ -55,7 +55,8 @@ export class CustomersService {
    */
   async list(
     tenantId: string,
-    filters: { q?: string; status?: string; page?: number; pageSize?: number } = {},
+    filters: { q?: string; status?: string; loyalty?: string; page?: number; pageSize?: number } = {},
+    now = new Date(),
   ) {
     const term = filters.q?.trim();
     const pageSize = Math.min(Math.max(filters.pageSize ?? 25, 1), 100);
@@ -73,6 +74,7 @@ export class CustomersService {
         : filters.status === "inactive"
           ? { isActive: false }
           : {}),
+      ...loyaltyFilter(filters.loyalty, now),
       ...(term
         ? {
             OR: [
@@ -314,4 +316,30 @@ export class CustomersService {
       select: CUSTOMER_SELECT,
     });
   }
+}
+
+/**
+ * C1 #397: the directory's membership chips. `members` is everyone enrolled now; a tier id is the
+ * members whose tier in force is that one: the owner's hand-set tier while it lasts, otherwise
+ * the tier reached. Anything else filters nothing.
+ */
+export function loyaltyFilter(value: string | undefined, now: Date): Prisma.CustomerWhereInput {
+  if (!value) return {};
+  if (value === "members") return { loyalty: { is: { status: LoyaltyMemberStatus.active } } };
+  if (!/^[0-9a-f-]{36}$/i.test(value)) return {};
+  const overrideLive: Prisma.CustomerLoyaltyWhereInput = {
+    overrideTierId: { not: null },
+    OR: [{ overrideUntil: null }, { overrideUntil: { gt: now } }],
+  };
+  return {
+    loyalty: {
+      is: {
+        status: LoyaltyMemberStatus.active,
+        OR: [
+          { ...overrideLive, overrideTierId: value },
+          { tierId: value, NOT: overrideLive },
+        ],
+      },
+    },
+  };
 }

@@ -1,0 +1,191 @@
+/* C1 #397: the customer's own page. Colours come from the --ui-* tokens only. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.notice {
+  color: var(--ui-text-muted);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--pc-radius-sm);
+  background: var(--ui-surface);
+}
+
+.bandText {
+  font-size: 0.85rem;
+  color: var(--ui-text-2);
+}
+
+.bandNote {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  color: var(--ui-text-muted);
+}
+
+.perks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.perk {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--ui-surface-raised);
+  border: 1px solid var(--ui-line);
+  font-size: 0.75rem;
+  color: var(--ui-text-2);
+}
+
+.performance {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1rem;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--pc-radius-sm);
+  background: var(--ui-surface);
+}
+
+.perfGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.9rem;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.figureLabel {
+  font-size: 0.75rem;
+  color: var(--ui-text-muted);
+}
+
+.figureValue {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.statSub {
+  font-size: 0.75rem;
+  color: var(--ui-text-muted);
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.progressLabel {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.8rem;
+  color: var(--ui-text-2);
+}
+
+.progressTrack {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--ui-surface-raised);
+  border: 1px solid var(--ui-line);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--ui-accent);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.tabBody {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.cellStack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.cellSub {
+  font-size: 0.8rem;
+  color: var(--ui-text-muted);
+}
+
+.plus {
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text);
+}
+
+.minus {
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-2);
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.timelineRow {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr;
+  gap: 0.75rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--ui-line);
+  font-size: 0.875rem;
+}
+
+.timelineDate {
+  color: var(--ui-text-muted);
+}
+
+.consentRecord {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.subhead {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.consentQuote {
+  margin: 0;
+  padding: 0.6rem 0.85rem;
+  border-left: 3px solid var(--ui-line-strong);
+  background: var(--ui-surface-raised);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}

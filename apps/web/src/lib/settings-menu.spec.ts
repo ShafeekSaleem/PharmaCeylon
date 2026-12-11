@@ -87,6 +87,7 @@ describe("settings menu (UI1 #205)", () => {
       ["Desktop POS", "/settings/desktop-pos"],
       ["Receipts", "/settings/receipts"],
       ["Payments", "/settings/payments"],
+      ["Customer loyalty", "/settings/loyalty"],
       ["Offline selling", "/settings/offline-selling"],
       // UI1 #205 decision 2: quick keys are chosen per branch here.
       ["Quick keys", "/settings/quick-keys"],

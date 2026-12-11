@@ -1,18 +1,21 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import CustomersPage from "./page";
 import { prescriptionLine } from "./customer-row-display";
 import type { CustomerListItem } from "./types";
 
 const apiJson = jest.fn();
 jest.mock("@/lib/auth-client", () => ({ apiJson: (...args: unknown[]) => apiJson(...args) }));
+const push = jest.fn();
+const replace = jest.fn();
+let search = new URLSearchParams();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ replace, push }),
+  useSearchParams: () => search,
 }));
+let permissionKeys = ["customers.create", "customers.manage"];
 jest.mock("@/lib/permissions", () => ({
-  usePermissions: () => ({ permissionKeys: ["customers.create", "customers.manage"], loading: false }),
+  usePermissions: () => ({ permissionKeys, loading: false }),
 }));
-jest.mock("./components/customer-detail-modal", () => ({ CustomerDetailModal: () => null }));
 jest.mock("./components/customer-form-modal", () => ({ CustomerFormModal: () => null }));
 
 function customer(overrides: Partial<CustomerListItem> = {}): CustomerListItem {
@@ -35,6 +38,10 @@ function customer(overrides: Partial<CustomerListItem> = {}): CustomerListItem {
 }
 
 beforeEach(() => {
+  push.mockReset();
+  replace.mockReset();
+  search = new URLSearchParams();
+  permissionKeys = ["customers.create", "customers.manage"];
   apiJson.mockReset();
   apiJson.mockResolvedValue({
     items: [customer(), customer({ id: "c2", fullName: "Dilani Gunasekara", isActive: false, _count: { sales: 0, prescriptions: 0 }, lastVisitAt: null, spend: "0.00", activePrescriptions: 0, nextPrescriptionEnd: null })],
@@ -84,4 +91,65 @@ it("flags a prescription that runs out within two weeks only", () => {
   expect(prescriptionLine(customer(), today)).toEqual({ main: "2 active", runsOut: "Runs out 15 Dec" });
   expect(prescriptionLine(customer({ nextPrescriptionEnd: "2027-03-01T00:00:00.000Z" }), today).runsOut).toBeNull();
   expect(prescriptionLine(customer({ activePrescriptions: 0, nextPrescriptionEnd: null }), today).main).toBe("None active");
+});
+
+it("opens a customer's own page from the row, and sends an old ?open= link there (C1 #397)", async () => {
+  search = new URLSearchParams("open=c9");
+  render(<CustomersPage />);
+  expect(replace).toHaveBeenCalledWith("/customers/c9");
+  fireEvent.click(await screen.findByText("Gayani Silva"));
+  expect(push).toHaveBeenCalledWith("/customers/c1");
+});
+
+describe("loyalty on the directory (C1 #397)", () => {
+  beforeEach(() => {
+    permissionKeys = ["customers.manage", "loyalty.view"];
+    apiJson.mockImplementation((url: string) => {
+      if (url === "/loyalty/settings") {
+        return Promise.resolve({
+          enabled: true,
+          tiers: [
+            { id: "tier-member", rank: 0, name: "Member" },
+            { id: "tier-gold", rank: 2, name: "Gold" },
+          ],
+        });
+      }
+      if (url.startsWith("/loyalty/members")) {
+        return Promise.resolve({
+          items: [
+            { customerId: "c1", status: "active", tier: { id: "tier-gold", name: "Gold", rank: 2 }, pointsBalance: 1250, priority: true },
+            { customerId: "c2", status: "left", tier: null, pointsBalance: 0, priority: false },
+          ],
+        });
+      }
+      return Promise.resolve({ items: [customer(), customer({ id: "c2", fullName: "Amaya Dias" })], total: 2, page: 1, pageSize: 25 });
+    });
+  });
+
+  it("shows each member's tier and points, and nothing for someone who left", async () => {
+    render(<CustomersPage />);
+    expect(await screen.findByText("1,250 pts")).toBeInTheDocument();
+    const row = screen.getByText("1,250 pts").closest("tr") as HTMLElement;
+    expect(within(row).getByText("Gold")).toBeInTheDocument();
+    const left = screen.getByText("Amaya Dias").closest("tr") as HTMLElement;
+    expect(within(left).queryByText(/pts/)).toBeNull();
+    expect(apiJson).toHaveBeenCalledWith("/loyalty/members?customerIds=c1,c2");
+  });
+
+  it("filters to members, or to one tier", async () => {
+    render(<CustomersPage />);
+    await screen.findByText("1,250 pts");
+    fireEvent.click(screen.getByRole("button", { name: /^Members/ }));
+    await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=members"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /^Gold/ }));
+    await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=tier-gold"))).toBe(true));
+  });
+
+  it("leaves loyalty off for staff without access to it", async () => {
+    permissionKeys = ["customers.manage"];
+    render(<CustomersPage />);
+    await screen.findByText("Gayani Silva");
+    expect(apiJson.mock.calls.every(([u]) => !String(u).startsWith("/loyalty"))).toBe(true);
+    expect(screen.queryByRole("button", { name: /^Members/ })).toBeNull();
+  });
 });

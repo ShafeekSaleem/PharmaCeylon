@@ -180,7 +180,7 @@ function PrescriptionsPageContent() {
               so it's worth surfacing on the row rather than in the detail. */}
           <span className={css.nameSub}>
             {r.customer ? (
-              <Link href={`/customers?open=${r.customer.id}`}>
+              <Link href={`/customers/${r.customer.id}`}>
                 {r.customer.fullName}
               </Link>
             ) : (

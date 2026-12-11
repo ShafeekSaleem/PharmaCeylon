@@ -23,6 +23,8 @@ import {
   type LoyaltyMemberSummary,
   type LoyaltyReport,
   type LoyaltySettings,
+  type LoyaltyTierChangeItem,
+  type LoyaltyTierChangeReasonName,
   type LoyaltyTierRef,
 } from "@pharmaceylon/shared";
 import { AuditService } from "../audit/audit.service";
@@ -110,6 +112,18 @@ export class LoyaltyMembersService {
         where: { tenantId, memberId: member.id, counted: true, soldAt: { gt: addMonths(now, -QUALIFYING_MONTHS), lte: now } },
       }),
     ]);
+    const [takenBy, enrolBranch] = await Promise.all([
+      this.prisma.appUser.findFirst({
+        where: { tenantId, id: member.enrolledBy },
+        select: { id: true, fullName: true },
+      }),
+      member.enrolledBranchId
+        ? this.prisma.branch.findFirst({
+            where: { tenantId, id: member.enrolledBranchId },
+            select: { id: true, name: true },
+          })
+        : null,
+    ]);
     const expiringPoints = expiring._sum.remainingPoints ?? 0;
     const next = active ? nextTierProgress(tiers, reached, member.qualifyingSpend, member.qualifyingVisits) : null;
 
@@ -147,6 +161,39 @@ export class LoyaltyMembersService {
       nextTier: next
         ? { tier: tierRef(next.tier), spendLeft: money(next.spendLeft), visitsLeft: next.visitsLeft }
         : null,
+      consent: { text: member.consentText, takenBy, branch: enrolBranch },
+    };
+  }
+
+  /** Tier history, newest first: enrolment, upgrades and downgrades, hand-set tiers, leaving. */
+  async tierHistory(tenantId: string, customerId: string): Promise<{ items: LoyaltyTierChangeItem[] }> {
+    const member = await this.requireMember(tenantId, customerId);
+    const rows = await this.prisma.customerTierChange.findMany({
+      where: { tenantId, memberId: member.id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 50,
+      select: {
+        id: true,
+        createdAt: true,
+        reason: true,
+        note: true,
+        fromTier: { select: { id: true, name: true, rank: true } },
+        toTier: { select: { id: true, name: true, rank: true } },
+        sale: { select: { id: true, invoiceNo: true } },
+        actor: { select: { id: true, fullName: true } },
+      },
+    });
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        occurredAt: row.createdAt.toISOString(),
+        from: row.fromTier,
+        to: row.toTier,
+        reason: row.reason as LoyaltyTierChangeReasonName,
+        note: row.note,
+        sale: row.sale,
+        actor: row.actor,
+      })),
     };
   }
 

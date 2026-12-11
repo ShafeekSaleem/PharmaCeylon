@@ -106,6 +106,8 @@ export type LoyaltyMemberSummary = {
   qualifyingVisits: number;
   averageBasket: string | null;
   nextTier: { tier: LoyaltyTierRef; spendLeft: string; visitsLeft: number } | null;
+  /** The consent record: the wording agreed to, who took it and where. Read only. */
+  consent?: { text: string; takenBy: { id: string; fullName: string } | null; branch: { id: string; name: string } | null };
 };
 
 /** `GET /customers/:id/loyalty`. `member` is null for a customer who never joined. */
@@ -130,6 +132,31 @@ export type LoyaltyLedgerItem = {
 };
 
 export type LoyaltyLedgerPage = { items: LoyaltyLedgerItem[]; total: number; page: number; pageSize: number };
+
+/** Why a member's tier changed, as stored in tier history. */
+export type LoyaltyTierChangeReasonName =
+  | "enrolled"
+  | "upgrade"
+  | "downgrade"
+  | "refund_undo"
+  | "override"
+  | "override_ended"
+  | "left";
+
+/** `GET /customers/:id/loyalty/tier-history`: newest first, at most 50. */
+export type LoyaltyTierChangeItem = {
+  id: string;
+  occurredAt: string;
+  from: LoyaltyTierRef | null;
+  to: LoyaltyTierRef | null;
+  reason: LoyaltyTierChangeReasonName;
+  note: string | null;
+  sale: { id: string; invoiceNo: string } | null;
+  actor: { id: string; fullName: string } | null;
+};
+
+/** The customer directory's loyalty filter: `members`, or one tier's id. */
+export const LOYALTY_DIRECTORY_MEMBERS = "members";
 
 /** `GET /loyalty/members?customerIds=`: the tier column on the customer directory. */
 export type LoyaltyMemberBadge = {
