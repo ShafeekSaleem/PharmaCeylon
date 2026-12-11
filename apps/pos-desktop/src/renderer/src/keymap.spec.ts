@@ -325,7 +325,7 @@ describe("the barcode scanner", () => {
 });
 
 describe("reserved keys", () => {
-  it.each(["F5", "F6", "F7", "F8", "F9", "F10", "F12"])(
+  it.each(["F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F12"])(
     "keeps %s from Chromium and Windows even when nothing is bound",
     (key) => {
       expect(press(key).defaultPrevented).toBe(true);

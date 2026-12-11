@@ -56,6 +56,7 @@ import {
 } from "./shifts/shift-posting-from-execute";
 import { CheckoutService } from "./checkout/checkout-service";
 import { DispensingService } from "./checkout/dispensing";
+import { CounterLoyaltyService } from "./checkout/loyalty";
 import { CounterWorkService } from "./terminal/counter-work";
 import { ReturnsService } from "./returns/returns-service";
 import { journalSyncForRenderer } from "./journal-sync-renderer";
@@ -271,6 +272,7 @@ let appUpdates: UpdateService | null = null;
 let terminal: TerminalService | null = null;
 let checkout: CheckoutService | null = null;
 let dispensing: DispensingService | null = null;
+let loyalty: CounterLoyaltyService | null = null;
 let commands: SignedCommandService | null = null;
 let counterWork: CounterWorkService | null = null;
 let shifts: ShiftService | null = null;
@@ -342,6 +344,12 @@ function requireShifts(): ShiftService {
   if (!shifts)
     throw new ActionFailure("NOT_READY", "The counter is still starting.");
   return shifts;
+}
+
+function requireLoyalty(): CounterLoyaltyService {
+  if (!loyalty)
+    throw new ActionFailure("NOT_READY", "The counter is still starting.");
+  return loyalty;
 }
 
 function requireOfflineSupport(): OfflineSupportService {
@@ -759,6 +767,20 @@ function registerIpc(
             );
           return dispensing.customers(q);
         }),
+      customerLoyalty: ({ customerId }) =>
+        act(logger, "customerLoyalty", () => requireLoyalty().customer(customerId)),
+      enrolLoyalty: ({ customerId, consentText }) =>
+        act(logger, "enrolLoyalty", () =>
+          requireLoyalty().enrol(customerId, consentText),
+        ),
+      requestPointsCode: ({ customerId, points }) =>
+        act(logger, "requestPointsCode", () =>
+          requireLoyalty().requestCode(customerId, points),
+        ),
+      verifyPointsCode: ({ customerId, codeId, code }) =>
+        act(logger, "verifyPointsCode", () =>
+          requireLoyalty().verifyCode(customerId, codeId, code),
+        ),
       searchPrescriptions: (filter) =>
         act(logger, "searchPrescriptions", () => {
           if (!dispensing)
@@ -1628,6 +1650,7 @@ async function start(): Promise<void> {
     logger,
   });
   dispensing = new DispensingService({ api: terminalApi, terminal, commands });
+  loyalty = new CounterLoyaltyService({ api: terminalApi, terminal });
   counterWork = new CounterWorkService({
     api: terminalApi,
     terminal,

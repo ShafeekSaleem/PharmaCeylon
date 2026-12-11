@@ -37,6 +37,21 @@ describe("sale receipt", () => {
     expect(html).not.toContain("11/19/2026");
   });
 
+  it("names a points payment, never printing it as cash (C1 #397)", () => {
+    const html = renderSaleReceiptHtml(
+      {
+        ...sale,
+        payments: [
+          { method: "loyalty_points", amount: "30.00", reference: null },
+          { method: "cash", amount: "70.00", reference: null },
+        ],
+      },
+      place,
+    );
+    expect(html).toContain("<td>Points</td><td>30.00</td>");
+    expect(html).toContain("<td>Cash</td><td>70.00</td>");
+  });
+
   it("prints the original with no reprint mark", () => {
     expect(renderSaleReceiptHtml(sale, place)).not.toContain("REPRINT");
   });

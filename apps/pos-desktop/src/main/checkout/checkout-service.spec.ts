@@ -487,6 +487,52 @@ describe("checkout safety", () => {
   });
 });
 
+describe("paying with points (C1 #397)", () => {
+  const codeId = randomUUID();
+
+  it("sends points as one loyalty_points payment with the member's checked code", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    // 4 x 2.50 = 10.00: 3.00 in points, the rest in cash.
+    await checkout.submit(
+      [{ productId: paracetamol, qty: 4 }],
+      { cashAmount: "7", loyalty: { codeId, amount: "3" } },
+      { customerId },
+    );
+    const sent = calls.find((c) => c.path === "/sales/checkout")!;
+    expect(sent.opts.body).toEqual({
+      items: [{ productId: paracetamol, qty: 4, unitPrice: "2.50" }],
+      payments: [
+        { method: "cash", amount: "7.00" },
+        { method: "loyalty_points", amount: "3.00" },
+      ],
+      customerId,
+      loyaltyRedemption: { codeId },
+    });
+  });
+
+  it("counts points toward what was paid, and refuses them without a member or over the bill", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    const lines = [{ productId: paracetamol, qty: 4 }];
+    await expect(
+      checkout.submit(lines, { loyalty: { codeId, amount: "3" } }, {}),
+    ).rejects.toMatchObject({ code: "LOYALTY_CUSTOMER_REQUIRED" });
+    await expect(
+      checkout.submit(lines, { loyalty: { codeId, amount: "10.50" } }, { customerId }),
+    ).rejects.toMatchObject({ code: "LOYALTY_POINTS_AMOUNT" });
+    await expect(
+      checkout.submit(lines, { cashAmount: "6", loyalty: { codeId, amount: "3" } }, { customerId }),
+    ).rejects.toMatchObject({ code: "TENDER_SHORT" });
+    expect(calls.some((c) => c.path === "/sales/checkout")).toBe(false);
+    // Points covering the whole bill need no other tender.
+    await checkout.submit(lines, { loyalty: { codeId, amount: "10" } }, { customerId });
+    expect(calls.find((c) => c.path === "/sales/checkout")!.opts.body).toMatchObject({
+      payments: [{ method: "loyalty_points", amount: "10.00" }],
+    });
+  });
+});
+
 describe("confirming someone else's unconfirmed sale", () => {
   async function leaveUnconfirmed(coSign?: { approverUserId: string; pin: string }) {
     const checkout = service();

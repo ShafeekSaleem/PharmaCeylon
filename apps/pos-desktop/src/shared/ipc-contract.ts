@@ -681,10 +681,72 @@ export const dispensingSchema = z.object({
 export type Dispensing = z.infer<typeof dispensingSchema>;
 
 const money = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/);
+
+/**
+ * C1 #397: the customer's membership as the counter shows it, from `GET /customers/:id/loyalty`.
+ * Points are spent only at an online counter, after the member reads back a texted code.
+ */
+const loyaltyTierRefSchema = z.object({
+  id: uuid,
+  name: z.string(),
+  rank: z.number().int(),
+});
+export const counterLoyaltySchema = z.object({
+  programEnabled: z.boolean(),
+  /** The wording read to the customer at sign-up; sent back exactly when they agree. */
+  consentText: z.string(),
+  hasMobile: z.boolean(),
+  member: z
+    .object({
+      status: z.enum(["active", "left"]),
+      tier: loyaltyTierRefSchema.nullable(),
+      pointsBalance: z.number().int(),
+      /** What the balance is worth when spent, LKR. */
+      pointsValue: z.string(),
+      expiringSoon: z
+        .object({ points: z.number().int(), firstOn: z.string() })
+        .nullable(),
+      perks: z
+        .object({
+          memberDiscountPercent: z.string(),
+          freeDelivery: z.boolean(),
+          priority: z.boolean(),
+        })
+        .nullable(),
+    })
+    .nullable(),
+  /** Null from a server older than the counter's points payment; points are then not offered. */
+  program: z
+    .object({
+      pointValue: z.string(),
+      minRedeemPoints: z.number().int(),
+      maxRedeemPercent: z.number(),
+      smsReady: z.boolean(),
+    })
+    .nullable(),
+});
+export type CounterLoyalty = z.infer<typeof counterLoyaltySchema>;
+
+/** A code texted to the member for spending points, as the counter tracks it. */
+export const pointsCodeSchema = z.object({
+  codeId: uuid,
+  points: z.number().int(),
+  value: z.string(),
+  /** The last digits of the number it went to, e.g. "••• 4567". */
+  sentTo: z.string(),
+  expiresAt: z.string(),
+  verified: z.boolean(),
+  attemptsLeft: z.number().int(),
+  useBy: z.string().nullable(),
+});
+export type PointsCode = z.infer<typeof pointsCodeSchema>;
+
 export const tenderSchema = z.object({
   cashAmount: money.optional(),
   cardAmount: money.optional(),
   cardReference: z.string().trim().max(128).optional(),
+  /** C1 #397: part of the bill paid with points, with the code the member read back here. */
+  loyalty: z.object({ codeId: uuid, amount: money }).optional(),
 });
 export type Tender = z.infer<typeof tenderSchema>;
 
@@ -1703,6 +1765,40 @@ export const ipcContract = {
     channel: "pos:dispensing:customers",
     input: z.object({ q: z.string().trim().min(1).max(120) }),
     output: result(z.array(customerSchema)),
+  },
+  /** C1 #397: the customer's tier, points and perks, and the programme's rules for spending. */
+  customerLoyalty: {
+    channel: "pos:loyalty:customer",
+    input: z.object({ customerId: uuid }),
+    output: result(counterLoyaltySchema),
+  },
+  /** Signs the customer up at this branch once they agree to the wording read to them. */
+  enrolLoyalty: {
+    channel: "pos:loyalty:enrol",
+    input: z.object({
+      customerId: uuid,
+      consentText: z.string().min(1).max(1000),
+    }),
+    output: result(counterLoyaltySchema),
+  },
+  /** Texts the member a code to spend up to `points` at this counter. Online only. */
+  requestPointsCode: {
+    channel: "pos:loyalty:request-code",
+    input: z.object({
+      customerId: uuid,
+      points: z.number().int().min(1).max(1_000_000),
+    }),
+    output: result(pointsCodeSchema),
+  },
+  /** Checks the code the member reads out; wrong tries count toward the lock. */
+  verifyPointsCode: {
+    channel: "pos:loyalty:verify-code",
+    input: z.object({
+      customerId: uuid,
+      codeId: uuid,
+      code: z.string().trim().regex(/^\d[\d\s]{2,14}$/),
+    }),
+    output: result(pointsCodeSchema),
   },
   searchPrescriptions: {
     channel: "pos:dispensing:prescriptions",
