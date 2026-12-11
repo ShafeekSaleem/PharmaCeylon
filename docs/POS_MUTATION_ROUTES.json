@@ -301,6 +301,31 @@
   },
   {
     "method": "PATCH",
+    "path": "/api/v1/notifications/:id/restore",
+    "source": "apps/api/src/notifications/notifications.controller.ts"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/notifications/:id/snooze",
+    "source": "apps/api/src/notifications/notifications.controller.ts"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/notifications/:id/unread",
+    "source": "apps/api/src/notifications/notifications.controller.ts"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/notifications/:id/unsnooze",
+    "source": "apps/api/src/notifications/notifications.controller.ts"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/notifications/bulk",
+    "source": "apps/api/src/notifications/notifications.controller.ts"
+  },
+  {
+    "method": "PATCH",
     "path": "/api/v1/notifications/preferences",
     "source": "apps/api/src/notifications/notifications.controller.ts"
   },

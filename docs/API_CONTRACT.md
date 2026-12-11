@@ -1758,16 +1758,25 @@ writes require switching to the item's branch; it never approves, posts, or exec
 
 All notification routes are authenticated and recipient-scoped. Branch-specific list/count calls honor `x-branch-id`; tenant-wide notices use a null branch and remain visible.
 
-| HTTP        | Route                                | Purpose                                                                     |
-| ----------- | ------------------------------------ | --------------------------------------------------------------------------- |
-| `GET`       | `/api/v1/notifications`              | List active notices; supports `status`, `category`, `q`, `skip`, and `take` |
-| `GET`       | `/api/v1/notifications/unread-count` | Lightweight unread badge count                                              |
-| `PATCH`     | `/api/v1/notifications/:id/read`     | Mark one owned notice read                                                  |
-| `PATCH`     | `/api/v1/notifications/read-all`     | Mark visible branch/global notices read                                     |
-| `PATCH`     | `/api/v1/notifications/:id/archive`  | Archive one owned notice                                                    |
-| `GET/PATCH` | `/api/v1/notifications/preferences`  | Read or update the caller's category preferences                            |
+| HTTP        | Route                                  | Purpose                                                                                                     |
+| ----------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `GET`       | `/api/v1/notifications`                | List notices; `status` (`all`, `unread`, `action_required`, `snoozed`, `archived`), `category`, `q`, `skip`, `take`. Each item carries `actions` |
+| `GET`       | `/api/v1/notifications/unread-count`   | Unread badge count from stored rows (no scan); snoozed notices are left out                                 |
+| `PATCH`     | `/api/v1/notifications/:id/read`       | Mark one owned notice read                                                                                  |
+| `PATCH`     | `/api/v1/notifications/:id/unread`     | Mark one owned notice unread                                                                                |
+| `PATCH`     | `/api/v1/notifications/read-all`       | Mark visible branch/global notices read                                                                     |
+| `PATCH`     | `/api/v1/notifications/:id/archive`    | Dismiss one owned notice                                                                                    |
+| `PATCH`     | `/api/v1/notifications/:id/restore`    | Undo a dismiss                                                                                              |
+| `PATCH`     | `/api/v1/notifications/:id/snooze`     | `{ preset: "1h" \| "tomorrow" \| "3d" }` or `{ until }` (at most 3 days); a task notice snoozes its Daily work task |
+| `PATCH`     | `/api/v1/notifications/:id/unsnooze`   | Bring a snoozed notice (and its task) back now                                                              |
+| `PATCH`     | `/api/v1/notifications/bulk`           | `{ ids (≤100), action: read \| unread \| archive \| restore \| snooze, preset?, until? }` → `{ done, failed }` |
+| `GET/PATCH` | `/api/v1/notifications/preferences`    | The caller's category switches and channels: `desktopBannerEnabled`, `emailCriticalEnabled` (null = role default), `emailDigestEnabled` |
 
-Operational alerts are durable, deduplicated projections. Header/page polling reconciles low-stock, expiry, purchase-order approval/overdue, transfer approval/receiving, and stocktake review/posting conditions at most once per user and branch every 20 seconds. When a condition clears, the notice is resolved instead of remaining as stale work.
+Operational alerts are durable, deduplicated projections. A background scan (`NotificationScanService`, every 2 minutes, `NOTIFICATION_SCAN_INTERVAL_MS`) rebuilds low-stock, expiry, Daily work and counter telemetry conditions for every active person at every branch they work at; opening the list also refreshes. Both run at most once per user and branch every 20 seconds, shared across API servers through `notification_refresh`. When a condition clears, the notice is resolved instead of remaining as stale work, including a dismissed one, which returns if the condition does.
+
+`actions` lists what a notice offers: `{ type: "open", label, href }`, and for refund, purchase order, transfer and write-off decisions (owner decision D1, N1 #391) also `{ type: "approve" | "reject", kind, entityId, branchId }`. Clients carry these out by calling the module's own approve / reject route with its usual confirm step; no notification route decides anything.
+
+Retention: read or dismissed notices are deleted after 90 days and resolved ones after 30 (hourly sweep); unread notices are kept.
 
 Apply migration `20260829183000_add_notifications` before enabling these endpoints.
 

@@ -97,6 +97,35 @@ describe("NotificationsService", () => {
     );
   });
 
+  it("leaves snoozed ones out of the list, counts them, and says what each one offers (N1)", async () => {
+    const { prisma, service, user } = setup();
+    prisma.notification.findMany.mockResolvedValue([
+      { id: "n-1", actionHref: "/inventory", actionLabel: "Open stock", metadata: null, requiresAction: false, resolvedAt: null, entityId: null, branchId: "branch-1" },
+    ]);
+
+    const result = await service.list(user, undefined, { status: "all" });
+
+    const where = prisma.notification.findMany.mock.calls[0]?.[0].where;
+    expect(where.AND).toEqual([
+      { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: expect.any(Date) } }] },
+    ]);
+    expect(result.items[0]!.actions).toEqual([{ type: "open", label: "Open stock", href: "/inventory" }]);
+    expect(result).toHaveProperty("snoozed");
+    expect(result).toHaveProperty("archived");
+  });
+
+  it("lists the snoozed and the dismissed in tabs of their own", async () => {
+    const { prisma, service, user } = setup();
+
+    await service.list(user, undefined, { status: "snoozed" });
+    await service.list(user, undefined, { status: "archived" });
+
+    const [snoozed, archived] = prisma.notification.findMany.mock.calls.map((call) => call[0].where);
+    expect(snoozed).toMatchObject({ archivedAt: null, snoozedUntil: { gt: expect.any(Date) } });
+    expect(snoozed).not.toHaveProperty("resolvedAt");
+    expect(archived).toMatchObject({ archivedAt: { not: null }, resolvedAt: null });
+  });
+
   it("scopes notification mutations by tenant and recipient", async () => {
     const { prisma, service } = setup();
     prisma.notification.findFirst.mockResolvedValue({

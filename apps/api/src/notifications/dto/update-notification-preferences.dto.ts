@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional } from "class-validator";
+import { IsBoolean, IsOptional, ValidateIf } from "class-validator";
 
 export class UpdateNotificationPreferencesDto {
   @IsOptional()
@@ -32,4 +32,18 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsBoolean()
   systemEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  desktopBannerEnabled?: boolean;
+
+  /** Null puts it back to the default for the person's role. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsBoolean()
+  emailCriticalEnabled?: boolean | null;
+
+  @IsOptional()
+  @IsBoolean()
+  emailDigestEnabled?: boolean;
 }

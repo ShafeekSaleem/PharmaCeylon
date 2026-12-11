@@ -38,6 +38,7 @@ import { PERMISSION_KEYS } from "../security/permission-catalog";
 import { PermissionsService } from "../security/permissions.service";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { ListNotificationsDto } from "./dto/list-notifications.dto";
+import { notificationActions } from "./notification-actions";
 import { UpdateNotificationPreferencesDto } from "./dto/update-notification-preferences.dto";
 
 const OPERATIONAL_SOURCE = "operational_scan";
@@ -91,6 +92,11 @@ export const PREFERENCE_FIELD: Record<
 
 /** Condition alerts for one person at one branch are rebuilt at most this often. */
 export const OPERATIONAL_REFRESH_MS = 20_000;
+
+/** Rows not hidden by a snooze that is still running. */
+export function notSnoozed(now = new Date()): Prisma.NotificationWhereInput {
+  return { AND: [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] }] };
+}
 
 /** The stored key of an event notification: stable when the caller names the event. */
 export function eventDedupeKey(eventKey?: string): string {
@@ -188,7 +194,9 @@ export class NotificationsService {
     const take = query.take ?? 30;
     const skip = query.skip ?? 0;
 
-    const [items, filteredTotal, total, unread, actionRequired] =
+    const statusWhere = (status: "snoozed" | "archived") =>
+      this.buildWhere(user.tenantId, user.userId, branchId, { ...query, status });
+    const [rows, filteredTotal, total, unread, actionRequired, snoozed, archived] =
       await Promise.all([
         this.prisma.notification.findMany({
           where,
@@ -209,9 +217,23 @@ export class NotificationsService {
         this.prisma.notification.count({
           where: { ...baseWhere, requiresAction: true },
         }),
+        this.prisma.notification.count({ where: statusWhere("snoozed") }),
+        this.prisma.notification.count({ where: statusWhere("archived") }),
       ]);
+    // N1 #391: what each notification offers (open; approve / reject for D1 decisions).
+    const items = rows.map((row) => ({ ...row, actions: notificationActions(row) }));
 
-    return { items, filteredTotal, total, unread, actionRequired, skip, take };
+    return {
+      items,
+      filteredTotal,
+      total,
+      unread,
+      actionRequired,
+      snoozed,
+      archived,
+      skip,
+      take,
+    };
   }
 
   /** Cheap enough to poll: reads the stored rows, which the background scan keeps current. */
@@ -223,6 +245,7 @@ export class NotificationsService {
         archivedAt: null,
         resolvedAt: null,
         readAt: null,
+        ...notSnoozed(),
         ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
       },
     });
@@ -440,6 +463,7 @@ export class NotificationsService {
         archivedAt: null,
         resolvedAt: null,
         readAt: null,
+        ...notSnoozed(),
         ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
       },
       data: { readAt: new Date() },
@@ -470,24 +494,40 @@ export class NotificationsService {
     query: ListNotificationsDto,
   ): Prisma.NotificationWhereInput {
     const q = query.q?.trim();
+    const now = new Date();
+    // N1 #391: Snoozed and Archived are tabs of their own; every other view leaves them out.
+    const lifecycle: Prisma.NotificationWhereInput =
+      query.status === "snoozed"
+        ? { archivedAt: null, snoozedUntil: { gt: now } }
+        : query.status === "archived"
+          ? { archivedAt: { not: null }, resolvedAt: null }
+          : {
+              archivedAt: null,
+              resolvedAt: null,
+              ...notSnoozed(now),
+            };
     return {
       tenantId,
       recipientUserId: userId,
-      archivedAt: null,
-      resolvedAt: null,
+      ...lifecycle,
       ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
       ...(query.status === "unread" ? { readAt: null } : {}),
       ...(query.status === "action_required" ? { requiresAction: true } : {}),
       ...(query.category ? { category: query.category } : {}),
-      ...(q
+      ...(q || lifecycle.AND
         ? {
             AND: [
-              {
-                OR: [
-                  { title: { contains: q, mode: "insensitive" } },
-                  { message: { contains: q, mode: "insensitive" } },
-                ],
-              },
+              ...((lifecycle.AND as Prisma.NotificationWhereInput[] | undefined) ?? []),
+              ...(q
+                ? [
+                    {
+                      OR: [
+                        { title: { contains: q, mode: "insensitive" as const } },
+                        { message: { contains: q, mode: "insensitive" as const } },
+                      ],
+                    },
+                  ]
+                : []),
             ],
           }
         : {}),
@@ -495,7 +535,7 @@ export class NotificationsService {
   }
 
   /** Lets the next look rebuild this person's condition alerts at once (their settings changed). */
-  private async clearRefreshThrottle(tenantId: string, userId: string) {
+  async clearRefreshThrottle(tenantId: string, userId: string) {
     await this.prisma.notificationRefresh.deleteMany({
       where: { tenantId, userId },
     });
@@ -576,7 +616,7 @@ export class NotificationsService {
           source: OPERATIONAL_SOURCE,
           resolvedAt: null,
           ...(prior?.resolvedAt
-            ? { readAt: null, archivedAt: null, createdAt: new Date() }
+            ? { readAt: null, archivedAt: null, snoozedUntil: null, createdAt: new Date() }
             : {}),
         };
         return this.prisma.notification.upsert({
@@ -1049,6 +1089,6 @@ function workNotification(
     entityType: item.kind.slice(0, item.kind.indexOf(".")),
     entityId: item.id.slice(item.id.indexOf(":") + 1),
     requiresAction: true,
-    metadata: { kind: item.kind, where: item.where },
+    metadata: { kind: item.kind, where: item.where, itemId: item.id },
   };
 }
