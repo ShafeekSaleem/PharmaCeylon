@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { DISPLAY_LOCALE, formatDayMonth } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
 import { withBranch } from "@/lib/api-branch";
@@ -67,60 +67,132 @@ export function SalesTrendCard({
   analyticsBranchId,
   fallback,
   compact = false,
+  branches,
+  refresh = 0,
 }: {
   analyticsBranchId: string | null;
   compact?: boolean;
   /** The page's own 7-day trend, shown until (or if) the range read lands. */
   fallback: DailySales[];
+  branches?: ReadonlyArray<{ id: string; name: string }>;
+  refresh?: number;
 }) {
+  const titleId = useId();
   const refreshVersion = useDashboardRefresh();
   const [days, setDays] = useState<TrendDays>(7);
-  const [points, setPoints] = useState<DailySales[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [selectedBranch, setSelectedBranch] = useState("");
+  const selection = branches?.some(({ id }) => id === selectedBranch)
+    ? selectedBranch
+    : "";
+  const branchIds = branches
+    ?.map(({ id }) => id)
+    .sort()
+    .join(",");
+  const requestKey = JSON.stringify([
+    days,
+    branchIds,
+    selection,
+    analyticsBranchId,
+  ]);
+  const [result, setResult] = useState<{
+    key: string;
+    points: DailySales[] | null;
+  } | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    setFailed(false);
-    apiJson<{ salesTrend?: DailySales[]; salesTrend7d?: DailySales[] }>(
-      withBranch(`/analytics/sales-pulse?days=${days}`, analyticsBranchId),
-    )
-      .then((res) => {
-        if (!cancelled) setPoints(res.salesTrend ?? res.salesTrend7d ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setPoints(null);
-          setFailed(true);
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      const ids =
+        branchIds === undefined
+          ? [analyticsBranchId]
+          : selection
+            ? [selection]
+            : branchIds.split(",").filter(Boolean);
+      const pointsByDay = new Map<string, DailySales>();
+      for (let offset = 0; offset < ids.length; offset += 4) {
+        if (signal.aborted) return [];
+        const responses = await Promise.all(
+          ids
+            .slice(offset, offset + 4)
+            .map((id) =>
+              apiJson<{
+                salesTrend?: DailySales[];
+                salesTrend7d?: DailySales[];
+              }>(withBranch(`/analytics/sales-pulse?days=${days}`, id), {
+                signal,
+                ...(id ? { headers: { "x-branch-id": id } } : {}),
+              }),
+            ),
+        );
+        if (branchIds === undefined) {
+          return responses[0].salesTrend ?? responses[0].salesTrend7d ?? [];
         }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [days, analyticsBranchId, refreshVersion]);
+        for (const response of responses) {
+          const points = response.salesTrend ?? response.salesTrend7d;
+          if (!points?.length || points.some((point) => !point.date)) {
+            throw new Error("Branch sales series unavailable");
+          }
+          for (const point of points) {
+            const date = point.date!;
+            pointsByDay.set(date, {
+              ...point,
+              value: (pointsByDay.get(date)?.value ?? 0) + point.value,
+            });
+          }
+        }
+      }
+      return [...pointsByDay.values()].sort((a, b) =>
+        a.date!.localeCompare(b.date!),
+      );
+    }
+    void load().then(
+      (points) => {
+        if (!signal.aborted) setResult({ key: requestKey, points });
+      },
+      () => {
+        if (!signal.aborted) setResult({ key: requestKey, points: null });
+      },
+    );
+    return () => controller.abort();
+  }, [
+    days,
+    branchIds,
+    selection,
+    analyticsBranchId,
+    requestKey,
+    refreshVersion,
+    refresh,
+  ]);
 
-  // The page's own 7-day trend stands in only for the 7-day range; other ranges show nothing
-  // until their read lands.
-  const shown = points ?? (days === 7 ? fallback : []);
+  const current = result?.key === requestKey ? result : null;
+  const failed = current?.points === null;
+  const shown = current?.points ?? (days === 7 ? fallback : []);
   const max = Math.max(0, ...shown.map((p) => p.value));
   const magnitude = 10 ** Math.floor(Math.log10(max || 1));
   const ceiling =
     ([2, 4, 6, 8, 10].find((step) => step * magnitude >= max) ?? 10) *
     magnitude;
-  const quiet = quietSince(shown, days);
+  const quiet = branches ? null : quietSince(shown, days);
   const showValues = days === 7;
   const labelEvery = days === 30 ? 5 : days === 14 ? 2 : 1;
-  const reportHref = dashboardHref(
-    `/reports?category=sales&report=sales-summary&scope=branch&days=${days}`,
-  );
+  const reportHref = branches
+    ? null
+    : dashboardHref(
+        `/reports?category=sales&report=sales-summary&scope=branch&days=${days}`,
+      );
 
   return (
     <section
       className={`${css.card} ${compact ? css.compact : ""}`}
-      aria-labelledby="sales-trend-title"
+      aria-labelledby={titleId}
     >
       <div className={css.head}>
         <div className={css.titleBlock}>
-          <h2 id="sales-trend-title">Sales, last {days} days</h2>
+          <h2 id={titleId}>
+            {branches ? "Sales trend" : `Sales, last ${days} days`}
+          </h2>
+          {branches ? <p>Recorded sales · today’s bar is partial</p> : null}
           {quiet ? <p>{quiet}</p> : null}
         </div>
         <select
@@ -130,8 +202,6 @@ export function SalesTrendCard({
           onChange={(event) => {
             const next = Number(event.target.value) as TrendDays;
             if (next === days) return;
-            setPoints(null);
-            setFailed(false);
             setDays(next);
           }}
         >
@@ -141,6 +211,21 @@ export function SalesTrendCard({
             </option>
           ))}
         </select>
+        {branches && branches.length > 1 ? (
+          <select
+            className={css.rangeSelect}
+            aria-label="Sales trend branch"
+            value={selection}
+            onChange={(event) => setSelectedBranch(event.target.value)}
+          >
+            <option value="">All branches</option>
+            {branches.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {reportHref ? (
           <div className={css.report}>
             <DashboardWidgetLink href={reportHref}>
@@ -149,7 +234,9 @@ export function SalesTrendCard({
           </div>
         ) : null}
       </div>
-      {failed && shown.length === 0 ? (
+      {branches?.length === 0 ? (
+        <p className={css.empty}>No branches to show.</p>
+      ) : failed && shown.length === 0 ? (
         <p className={css.empty} role="status">
           Sales trend unavailable. Refresh to try again.
         </p>
@@ -172,7 +259,12 @@ export function SalesTrendCard({
           >
             {shown.map((p, i) => {
               const last = i === shown.length - 1;
-              const label = dayBarLabel(p, last, days);
+              const label = dayBarLabel(
+                p,
+                last &&
+                  (!branches || Boolean(selection) || branches.length === 1),
+                days,
+              );
               const pct = (p.value / ceiling) * 100;
               const showLabel =
                 last || (shown.length - 1 - i) % labelEvery === 0;
