@@ -101,6 +101,7 @@ export const MUTATION_ACTIONS = Object.freeze({
   "PATCH /api/v1/notifications/:id/unread": "personalization",
   "PATCH /api/v1/notifications/:id/unsnooze": "personalization",
   "PATCH /api/v1/notifications/bulk": "personalization",
+  "PATCH /api/v1/notifications/counter/sync": "personalization",
   "PATCH /api/v1/notifications/preferences": "personalization",
   "PATCH /api/v1/notifications/read-all": "personalization",
   "PUT /api/v1/onboarding": "management",

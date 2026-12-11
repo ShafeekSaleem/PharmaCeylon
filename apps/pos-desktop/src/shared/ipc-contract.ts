@@ -1601,6 +1601,41 @@ export const counterBrandSchema = z.object({
 });
 export type CounterBrand = z.infer<typeof counterBrandSchema>;
 
+/**
+ * N1 #391 PR 5: the counter's notifications. Only notices about this counter's own work, counter
+ * alerts and stock conditions reach it (management tasks stay a count, W11). `offline` means the
+ * list is the one kept from `asOf`; read, dismiss and snooze made meanwhile are kept and sent on
+ * reconnect, and are already applied to this view.
+ */
+export const counterNotificationSchema = z.object({
+  id: z.string(),
+  category: z.string(),
+  severity: z.enum(["info", "warning", "critical"]),
+  title: z.string(),
+  message: z.string().nullable(),
+  requiresAction: z.boolean(),
+  readAt: z.string().nullable(),
+  createdAt: z.string(),
+  /** Which counter screen opens it. */
+  target: z.enum(["work", "counter", "stock"]),
+});
+export type CounterNotification = z.infer<typeof counterNotificationSchema>;
+
+export const counterNotificationsViewSchema = z.object({
+  items: z.array(counterNotificationSchema),
+  unread: z.number().int().min(0),
+  /** The person's "critical banner on the counter" choice (Settings › Notifications). */
+  bannerEnabled: z.boolean(),
+  asOf: z.string(),
+  offline: z.boolean(),
+  /** Actions made here that the server hasn't confirmed yet. */
+  pending: z.number().int().min(0),
+});
+export type CounterNotificationsView = z.infer<typeof counterNotificationsViewSchema>;
+
+export const counterNotificationActionSchema = z.enum(["read", "archive", "snooze"]);
+export type CounterNotificationAction = z.infer<typeof counterNotificationActionSchema>;
+
 export const ipcContract = {
   getCounterTheme: {
     channel: "pos:theme:get",
@@ -2355,6 +2390,22 @@ export const ipcContract = {
     channel: "pos:work:web-task-count",
     input: noInput,
     output: result(z.object({ count: z.number().int().min(0), asOf: z.string() }).nullable()),
+  },
+  /** N1 #391: the drawer, the bell's count and the critical banner (null: nobody signed in). */
+  counterNotifications: {
+    channel: "pos:notifications:list",
+    input: noInput,
+    output: result(counterNotificationsViewSchema.nullable()),
+  },
+  /** Read, dismiss or snooze; kept here and sent when the counter is online. */
+  counterNotificationAct: {
+    channel: "pos:notifications:act",
+    input: z.object({
+      ids: z.array(z.string().min(1)).min(1).max(100),
+      action: counterNotificationActionSchema,
+      preset: z.enum(["1h", "tomorrow", "3d"]).optional(),
+    }),
+    output: result(counterNotificationsViewSchema.nullable()),
   },
   /** Held write-offs for the counter frame (approved + read-only when the API supplies them). */
   heldWriteOffsAtCounter: {

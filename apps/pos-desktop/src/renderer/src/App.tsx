@@ -30,7 +30,15 @@ import { Stock } from "./Stock";
 import { SetupScreen } from "./Setup";
 import { Rail, ServerBlock, StatusBar, TitleBar, type Page } from "./Shell";
 import shell from "./Shell.module.css";
+import { invoke } from "./invoke";
 import { SignInScreen } from "./SignIn";
+import {
+  CriticalBanner,
+  NotificationBell,
+  NotificationDrawer,
+  useCounterNotifications,
+} from "./Notifications";
+import { bannerNotice, TARGET_PAGE } from "./notifications-model";
 import { ThisCounterPage } from "./ThisCounter";
 import ui from "./ui.module.css";
 import {
@@ -137,6 +145,22 @@ export function App() {
   const sessionId = session?.workSessionId;
   const pinReady = Boolean(device?.pin?.prepared);
   const unlocked = Boolean(sessionId) && !device?.locked;
+  // N1 #391: the counter's notifications, for whoever is signed in (online, or during an outage).
+  const notificationsActive = unlocked || offlineMode?.mode === "offline";
+  const notices = useCounterNotifications(notificationsActive);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [webTasks, setWebTasks] = useState<number | null>(null);
+  const [saleOpen, setSaleOpen] = useState(false);
+  const [bannerHidden, setBannerHidden] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!notificationsActive) setDrawerOpen(false);
+  }, [notificationsActive]);
+  useEffect(() => {
+    if (!drawerOpen || !unlocked) return;
+    void invoke(() => window.pos.counterWebTaskCount()).then((result) =>
+      setWebTasks(result.ok ? (result.value?.count ?? null) : null),
+    );
+  }, [drawerOpen, unlocked]);
 
   // The shift on this till: the counter's own copy, which answers locked or offline, and the
   // server's answer while someone is signed in (it also resends a close a restart interrupted).
@@ -355,6 +379,7 @@ export function App() {
       suggested={nextUp}
     />
   );
+  const criticalNotice = bannerNotice(notices.view, { saleOpen, hidden: bannerHidden });
   let body;
   if (!active)
     body = (
@@ -414,7 +439,21 @@ export function App() {
                 <KeyScope active={page === "sell" && !sellGated && !syncPaused}>
                   <div className={shell.page} hidden={page !== "sell"}>
                     {banner}
+                    {criticalNotice ? (
+                      <CriticalBanner
+                        notice={criticalNotice}
+                        onView={() => {
+                          setBannerHidden((hidden) => new Set(hidden).add(criticalNotice.id));
+                          openNotice(criticalNotice);
+                        }}
+                        onDismiss={() => {
+                          setBannerHidden((hidden) => new Set(hidden).add(criticalNotice.id));
+                          void notices.act([criticalNotice.id], "archive");
+                        }}
+                      />
+                    ) : null}
                     <Sell
+                      onSaleOpenChange={setSaleOpen}
                       key={sessionId}
                       onActivity={refreshReadiness}
                       onCommandSent={onCommandSent}
@@ -551,6 +590,12 @@ export function App() {
       </>
     );
 
+  const openNotice = (item: { id: string; target: keyof typeof TARGET_PAGE; readAt: string | null }) => {
+    if (!item.readAt) void notices.act([item.id], "read");
+    setDrawerOpen(false);
+    if (unlocked) setPage(TARGET_PAGE[item.target]);
+  };
+
   return (
     <div className={shell.win}>
       <TitleBar
@@ -559,8 +604,27 @@ export function App() {
         journal={journal}
         mode={offlineMode}
         queue={queue}
+        bell={
+          notices.view ? (
+            <NotificationBell
+              unread={notices.view.unread}
+              open={drawerOpen}
+              onClick={() => setDrawerOpen((value) => !value)}
+            />
+          ) : null
+        }
       />
       {body}
+      {drawerOpen && notices.view ? (
+        <NotificationDrawer
+          view={notices.view}
+          error={notices.error}
+          webTasks={notices.view.offline ? null : webTasks}
+          onClose={() => setDrawerOpen(false)}
+          onOpen={openNotice}
+          onAct={notices.act}
+        />
+      ) : null}
     </div>
   );
 }

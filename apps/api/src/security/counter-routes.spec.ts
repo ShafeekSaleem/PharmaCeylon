@@ -9,6 +9,7 @@ import { SalesController } from "../sales/sales.controller";
 import { StockCasesController } from "../stock-cases/stock-cases.controller";
 import { StocktakesController } from "../stocktakes/stocktakes.controller";
 import { DashboardController } from "../dashboard/dashboard.controller";
+import { NotificationsController } from "../notifications/notifications.controller";
 import { CounterWorkController } from "../terminal-commands/counter-work.controller";
 import { TenantController } from "../tenant/tenant.controller";
 import { TenantAppearanceController } from "../tenant/tenant-appearance.controller";
@@ -70,6 +71,8 @@ describe("routes a PIN-opened counter login may call", () => {
     // P6 #52: `report` is "Something doesn't match"; answering it (`dismiss`) and reading it stay on the web.
     [CounterWorkController, ["list", "imports", "detail", "report"]],
     [DashboardController, ["getCounterAttention", "getCounterWebTaskCount"]],
+    // N1 #391: the counter's drawer and banner (counter notices only) and read / dismiss / snooze.
+    [NotificationsController, ["counterList", "counterSync"]],
     [TenantController, ["myPermissions"]],
     // UI1 #205: the pharmacy brand (accent, counter theme default and lock). Reading only.
     [TenantAppearanceController, ["get"]],

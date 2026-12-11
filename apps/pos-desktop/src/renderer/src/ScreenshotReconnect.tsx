@@ -490,6 +490,11 @@ export function installAppFixture(shot: AppShot) {
         snapshotGeneratedAt: null,
       } satisfies OfflineModeState),
     getOfflineJournalQueue: () => Promise.resolve({ entries: [], more: false }),
+    // N1 #391: the counter's bell, drawer and critical banner (`?app=online`).
+    counterNotifications: () => Promise.resolve({ ok: true, value: notificationFixture() }),
+    counterNotificationAct: () => Promise.resolve({ ok: true, value: notificationFixture() }),
+    counterWebTaskCount: () =>
+      Promise.resolve({ ok: true, value: { count: 5, asOf: new Date().toISOString() } }),
     lock: () => {
       calls.push("lock");
       return ok({ ...state, locked: true });
@@ -531,4 +536,62 @@ export function installAppFixture(shot: AppShot) {
     configurable: true,
     writable: true,
   });
+}
+
+/** N1 #391: what the counter's drawer shows in the screenshot (the approved mockup's rows). */
+function notificationFixture() {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  return {
+    items: [
+      {
+        id: "00000000-0000-4000-8000-0000000000a1",
+        category: "sales",
+        severity: "info" as const,
+        title: "Approved — waiting at the counter · RF-0012",
+        message: "Refund INV-10477 · Rs 2,300 · approved by Shafeek · ready to pay out here",
+        requiresAction: true,
+        readAt: null,
+        createdAt: ago(12),
+        target: "work" as const,
+      },
+      {
+        id: "00000000-0000-4000-8000-0000000000b2",
+        category: "transfers",
+        severity: "info" as const,
+        title: "Approved — waiting at the counter · TR-0117",
+        message: "Transfer from Colombo 03 · 8 items · receive and check them in",
+        requiresAction: true,
+        readAt: null,
+        createdAt: ago(40),
+        target: "work" as const,
+      },
+      {
+        id: "00000000-0000-4000-8000-0000000000c3",
+        category: "system",
+        severity: "critical" as const,
+        title: "Counter 2 has not been heard from for 14 minutes",
+        message: "Sales there are kept and sent when it reconnects.",
+        requiresAction: true,
+        readAt: null,
+        createdAt: ago(14),
+        target: "counter" as const,
+      },
+      {
+        id: "00000000-0000-4000-8000-0000000000d4",
+        category: "inventory",
+        severity: "warning" as const,
+        title: "14 products are below their reorder point",
+        message: "Amoxicillin 500 mg, Metformin 500 mg and 12 more",
+        requiresAction: false,
+        readAt: "2026-12-11T08:00:00.000Z",
+        createdAt: ago(180),
+        target: "stock" as const,
+      },
+    ],
+    unread: 3,
+    bannerEnabled: true,
+    asOf: new Date().toISOString(),
+    offline: false,
+    pending: 0,
+  };
 }

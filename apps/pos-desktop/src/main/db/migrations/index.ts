@@ -29,6 +29,7 @@ import { hoursAcknowledgements } from "./0027-hours-acknowledgements";
 import { offlineCardCarts } from "./0028-offline-card-carts";
 import { offlineReceiptPrinted } from "./0029-offline-receipt-printed";
 import { enrollmentTestReceiptCache } from "./0030-enrollment-test-receipt-cache";
+import { notificationCache } from "./0031-notification-cache";
 
 /** Append only. A released migration is never edited or reordered. */
 export const migrations: readonly Migration[] = [
@@ -62,4 +63,5 @@ export const migrations: readonly Migration[] = [
   offlineCardCarts,
   offlineReceiptPrinted,
   enrollmentTestReceiptCache,
+  notificationCache,
 ];
