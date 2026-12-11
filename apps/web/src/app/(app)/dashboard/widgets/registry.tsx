@@ -6,6 +6,7 @@ import { CustomerBreakdownPanel } from "../components/customer-breakdown-panel";
 import { FootfallPanel } from "../components/footfall-panel";
 import { StockMovementTrendPanel } from "../components/stock-movement-trend-panel";
 import { OwnerPendingApprovalsWidget } from "./owner-pending-approvals";
+import { OwnerLoyaltyWidget } from "./owner-loyalty";
 import { OwnerBranchRevenueContributionWidget } from "./owner-branch-revenue-contribution";
 import { OwnerPaymentMixWidget } from "./owner-payment-mix";
 import { InventoryHealthWidget } from "./inventory-health";
@@ -146,6 +147,15 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     width: "narrow",
     rows: 16,
     component: OwnerPendingApprovalsWidget,
+  },
+  {
+    key: "owner.loyalty",
+    title: "Rewards Programme",
+    roles: ["owner", "manager"],
+    category: "Customers",
+    width: "narrow",
+    rows: 16,
+    component: OwnerLoyaltyWidget,
   },
   {
     key: "owner.branch-revenue-contribution",
