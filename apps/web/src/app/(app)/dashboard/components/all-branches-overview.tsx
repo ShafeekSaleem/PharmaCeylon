@@ -65,9 +65,23 @@ type BranchSnapshot = TenantBranch & {
   counters: CounterStatusRow[] | null;
 };
 
+function branchDateKey(timeZone: string): string {
+  const parts = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(Date.now());
+  const { year, month, day } = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+  return `${year}-${month}-${day}`;
+}
+
 async function loadBranch(
   branch: TenantBranch,
   signal: AbortSignal,
+  includeDeliveries: boolean,
 ): Promise<BranchSnapshot> {
   const options = { signal, headers: { "x-branch-id": branch.id } };
   const scoped = (path: string) => withBranch(path, branch.id);
@@ -88,19 +102,22 @@ async function loadBranch(
         scoped("/analytics/ops-snapshot"),
         options,
       ),
-      apiJson<PurchaseOrderListItem[]>("/purchasing/purchase-orders", options),
+      includeDeliveries
+        ? apiJson<PurchaseOrderListItem[]>(
+            "/purchasing/purchase-orders",
+            options,
+          )
+        : Promise.resolve(null),
     ]);
-  const today = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: branch.timezone,
-  }).format(new Date());
   const deliveryDates =
-    orders.status === "fulfilled"
+    orders.status === "fulfilled" && orders.value
       ? orders.value.flatMap(({ status, expectedOn }) =>
           expectedOn && (status === "issued" || status === "partially_received")
             ? [expectedOn.slice(0, 10)]
             : [],
         )
       : null;
+  const today = deliveryDates === null ? "" : branchDateKey(branch.timezone);
   return {
     ...branch,
     sales: sales.status === "fulfilled" ? sales.value : null,
@@ -226,6 +243,10 @@ export function AllBranchesOverview() {
       ),
     ) &&
     user?.branchRoles.every((entry) => assigned.has(entry.branchId));
+  const showDeliveries =
+    !ownerReport &&
+    permissionKeys.includes("purchasing.view") &&
+    Boolean(user?.branchRoles.some(({ role }) => role === "manager"));
   const work = useDailyWork(branchId, String(refresh), "all", PAGE_SIZE, {
     scope: "branches",
     deadline: "due",
@@ -263,7 +284,9 @@ export function AllBranchesOverview() {
             ...(await Promise.all(
               visible
                 .slice(offset, offset + PAGE_SIZE)
-                .map((branch) => loadBranch(branch, abort.signal)),
+                .map((branch) =>
+                  loadBranch(branch, abort.signal, showDeliveries),
+                ),
             )),
           );
         }
@@ -276,7 +299,7 @@ export function AllBranchesOverview() {
         if (!abort.signal.aborted) setLoading(false);
       });
     return () => abort.abort();
-  }, [assigned, ownerReport, refresh]);
+  }, [assigned, ownerReport, showDeliveries, refresh]);
 
   const ranked = [...rows].sort(
     (a, b) =>
@@ -298,7 +321,9 @@ export function AllBranchesOverview() {
   const customers = rows.flatMap((row) => row.customers ?? []);
   const stock = rows.flatMap((row) => row.stock ?? []);
   const expiry = rows.flatMap((row) => row.nearExpiry ?? []);
-  const deliveries = rows.flatMap((row) => row.deliveries ?? []);
+  const deliveries = showDeliveries
+    ? rows.flatMap((row) => row.deliveries ?? [])
+    : [];
   const coverage = (count: number) =>
     count < rows.length ? ` · ${count} of ${rows.length} branches` : "";
   const salesDetail =
