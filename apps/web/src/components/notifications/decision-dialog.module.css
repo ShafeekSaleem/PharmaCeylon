@@ -49,6 +49,8 @@
 
 .fullReview {
   margin-right: auto;
+  padding-right: 1rem;
+  white-space: nowrap;
   align-self: center;
   color: var(--pc-primary);
   font-size: 0.76rem;
