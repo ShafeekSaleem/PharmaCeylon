@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   Min,
   ValidateNested,
@@ -40,6 +41,15 @@ export class CheckoutLineDto {
   @IsOptional()
   @IsString()
   taxAmount?: string;
+
+  /**
+   * C1 #397: the member discount on a retail line, apart from `discountAmount` (the cashier's own,
+   * which the discount limit applies to). Checked against the member's tier at checkout; the
+   * line's stored discount is the two together.
+   */
+  @IsOptional()
+  @Matches(/^\d{1,9}(\.\d{1,2})?$/)
+  memberDiscountAmount?: string;
 }
 
 export class CheckoutPaymentDto {

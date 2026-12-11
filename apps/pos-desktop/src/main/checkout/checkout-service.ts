@@ -34,9 +34,16 @@ type RawCatalogProduct = {
   unit: string | null;
   isControlled: boolean;
   requiresPrescription: boolean;
+  /** C1 #397: absent from an older server. */
+  loyaltyClass?: string;
   qtyOnHand: number;
   batches: { sellingPrice: string; qtyOnHand: number }[];
 };
+
+const LOYALTY_CLASSES = ["retail", "otc", "prescription_only", "controlled"] as const;
+function isLoyaltyClass(value: unknown): value is (typeof LOYALTY_CLASSES)[number] {
+  return (LOYALTY_CLASSES as readonly unknown[]).includes(value);
+}
 
 type RawSale = {
   id: string;
@@ -62,7 +69,14 @@ type RawSale = {
 };
 
 type CheckoutRequest = {
-  items: { productId: string; qty: number; unitPrice: string; discountAmount?: string }[];
+  items: {
+    productId: string;
+    qty: number;
+    unitPrice: string;
+    discountAmount?: string;
+    /** C1 #397: the member's tier discount, apart from the cashier's own. */
+    memberDiscountAmount?: string;
+  }[];
   payments: { method: "cash" | "card" | "loyalty_points"; amount: string; reference?: string }[];
   customerId?: string;
   prescriptionId?: string;
@@ -191,6 +205,7 @@ export class CheckoutService {
         needsPharmacist: p.isControlled || p.requiresPrescription,
         requiresPrescription: p.requiresPrescription,
         isControlled: p.isControlled,
+        ...(isLoyaltyClass(p.loyaltyClass) ? { loyaltyClass: p.loyaltyClass } : {}),
       }));
     this.catalogCache = new Map(products.map((p) => [p.productId, p]));
     this.vatRatePercent =
@@ -239,7 +254,18 @@ export class CheckoutService {
       // A line discount is an amount off the line, never more than the line (the server refuses
       // that too). Whether it needs a manager is the server's call, against the limit it reads.
       const discountMinor = line.discountMinor ?? 0;
-      if (discountMinor > toMinor(product.unitPrice) * line.qty)
+      // C1 #397: a member's tier discount, on a retail item of a sale with a customer. The server
+      // checks the amount against the member's tier.
+      const memberDiscountMinor = line.memberDiscountMinor ?? 0;
+      if (
+        memberDiscountMinor > 0 &&
+        (product.loyaltyClass !== "retail" || !dispensing.customerId)
+      )
+        throw new ActionFailure(
+          "MEMBER_DISCOUNT",
+          `${product.name} doesn't take the member discount.`,
+        );
+      if (discountMinor + memberDiscountMinor > toMinor(product.unitPrice) * line.qty)
         throw new ActionFailure(
           "DISCOUNT_TOO_LARGE",
           `The discount on ${product.name} is more than the line.`,
@@ -249,6 +275,9 @@ export class CheckoutService {
         qty: line.qty,
         unitPrice: product.unitPrice,
         ...(discountMinor > 0 ? { discountAmount: fromMinor(discountMinor) } : {}),
+        ...(memberDiscountMinor > 0
+          ? { memberDiscountAmount: fromMinor(memberDiscountMinor) }
+          : {}),
       };
     });
     // The total the cashier reviewed, VAT included, as the server will compute it.
@@ -256,7 +285,9 @@ export class CheckoutService {
       items.map((i) => ({
         unitPriceMinor: toMinor(i.unitPrice),
         qty: i.qty,
-        discountMinor: i.discountAmount ? toMinor(i.discountAmount) : 0,
+        discountMinor:
+          (i.discountAmount ? toMinor(i.discountAmount) : 0) +
+          (i.memberDiscountAmount ? toMinor(i.memberDiscountAmount) : 0),
       })),
       this.vatRatePercent,
     );

@@ -1267,6 +1267,16 @@ Within the limit `discountApproval` is ignored and not verified. Over it the sal
 `sale.discount_approved` audit with the approver as actor and `{ soldByUserId, approvedByUserId,
 coSigned, limitPercent, maxLinePercent, discountTotal, workSessionId }`.
 
+**Member discount (C1 #397 phase 5c).** Each catalog product carries `loyaltyClass`
+(`retail`, `otc`, `prescription_only` or `controlled`). A checkout line for a member may add
+`memberDiscountAmount` (a money string) beside its own `discountAmount`. It is allowed only on a
+`retail` line of a sale with a `customerId` whose membership is active while the programme is on,
+and must equal the member's tier `memberDiscountPercent` of `unitPrice × qty`, rounded to the
+cent and never more than the line's own discount leaves. Otherwise **400** `code:
+"LOYALTY_MEMBER_DISCOUNT"`. The two are stored together as the line's `discountAmount`, but only
+the cashier's own part counts toward `posMaxDiscountPercent`. A sale that takes one writes a
+`sale.member_discount` audit `{ invoiceNo, customerId, tierName, percent, memberDiscountTotal }`.
+
 **Refunds** (`POST /sales/refund-requests/:id/approve`). The route now accepts `sales.refund` as
 well as `returns.approve`, and the body takes an optional `coSign` beside the review pin:
 

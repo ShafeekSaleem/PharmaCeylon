@@ -1,6 +1,15 @@
 import { describe, expect, it } from "@jest/globals";
 import type { CounterLoyalty } from "../../shared/ipc-contract";
-import { perksText, pointsFromInput, pointsOffer, pointsText, tierTone, memberMobile } from "./loyalty-model";
+import {
+  memberDiscountLabel,
+  memberDiscountMinor,
+  memberMobile,
+  perksText,
+  pointsFromInput,
+  pointsOffer,
+  pointsText,
+  tierTone,
+} from "./loyalty-model";
 
 const member = (balance: number): CounterLoyalty => ({
   programEnabled: true,
@@ -64,5 +73,45 @@ describe("memberMobile (C1 #397 offline)", () => {
     expect(memberMobile("+94 (77) 123 4521")).toEqual({ value: "+94771234521", ok: true });
     expect(memberMobile("077 12").ok).toBe(false);
     expect(memberMobile("077abc4521").ok).toBe(false);
+  });
+});
+
+describe("memberDiscountMinor (C1 #397 phase 5c)", () => {
+  const gold = (percent: string): CounterLoyalty => {
+    const loyalty = member(0);
+    return {
+      ...loyalty,
+      member: {
+        ...loyalty.member!,
+        tier: { ...loyalty.member!.tier!, name: "Gold" },
+        perks: { memberDiscountPercent: percent, freeDelivery: false, priority: false },
+      },
+    };
+  };
+  const retail = { loyaltyClass: "retail" as const };
+
+  it("takes the tier's percent off a retail line, rounded to the cent", () => {
+    expect(memberDiscountMinor(gold("5.00"), retail, 210_000, 0, true)).toBe(10_500);
+    expect(memberDiscountMinor(gold("2.5"), retail, 333, 0, true)).toBe(8);
+  });
+
+  it("never takes more than the cashier's own discount leaves", () => {
+    expect(memberDiscountMinor(gold("50"), retail, 10_000, 6_000, true)).toBe(4_000);
+  });
+
+  it("gives nothing off retail, offline, at 0%, to a member who left or with the programme off", () => {
+    expect(memberDiscountMinor(gold("5"), { loyaltyClass: "otc" }, 10_000, 0, true)).toBe(0);
+    expect(memberDiscountMinor(gold("5"), {}, 10_000, 0, true)).toBe(0);
+    expect(memberDiscountMinor(gold("5"), retail, 10_000, 0, false)).toBe(0);
+    expect(memberDiscountMinor(gold("0.00"), retail, 10_000, 0, true)).toBe(0);
+    const left = gold("5");
+    expect(memberDiscountMinor({ ...left, member: { ...left.member!, status: "left" } }, retail, 10_000, 0, true)).toBe(0);
+    expect(memberDiscountMinor({ ...gold("5"), programEnabled: false }, retail, 10_000, 0, true)).toBe(0);
+    expect(memberDiscountMinor(null, retail, 10_000, 0, true)).toBe(0);
+  });
+
+  it("names the member's tier", () => {
+    expect(memberDiscountLabel(gold("5"))).toBe("Member discount (Gold)");
+    expect(memberDiscountLabel(null)).toBe("Member discount");
   });
 });

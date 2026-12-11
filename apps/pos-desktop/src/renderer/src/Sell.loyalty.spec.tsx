@@ -219,4 +219,80 @@ describe("rewards at the counter (C1 #397)", () => {
     await act(async () => undefined);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  describe("the member discount on retail items (phase 5c)", () => {
+    const vitamins: CatalogProduct = {
+      ...panadol,
+      productId: "00000000-0000-4000-8000-00000000a002",
+      name: "Vitamin C 1000mg",
+      barcode: "4790000000001",
+      unitPrice: "1050.00",
+      loyaltyClass: "retail",
+    };
+    beforeEach(() => {
+      loyaltyReply = {
+        ...membership,
+        member: {
+          ...membership.member!,
+          perks: { memberDiscountPercent: "5.00", freeDelivery: true, priority: true },
+        },
+      };
+      pos.catalog!.mockImplementation(async () => ({
+        ok: true,
+        value: {
+          products: [{ ...panadol, loyaltyClass: "otc" }, vitamins],
+          vatRatePercent: 0,
+          maxDiscountPercent: 10,
+        },
+      }));
+      pos.holdCart = jest.fn(async () => ({ ok: true, value: { holdRef: "H-0001" } })) as never;
+    });
+
+    it("marks a member's retail line, shows it in the totals and sends it with the sale", async () => {
+      pos.submitCheckout!.mockImplementation(() => new Promise(() => undefined));
+      await renderSell();
+      await addCustomer();
+      await scan(vitamins.barcode!);
+      await scan(vitamins.barcode!);
+      await scan(panadol.barcode!);
+      expect(screen.getByText(/Member discount −5%/)).toBeTruthy();
+      expect(screen.getAllByText(/Member discount −/)).toHaveLength(1); // not on the OTC line
+      expect(screen.getByText("Member discount (Gold)")).toBeTruthy();
+      expect(screen.getByText("−105.00")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Exact" }));
+      press("F12");
+      expect(pos.submitCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lines: [
+            { productId: vitamins.productId, qty: 2, memberDiscountMinor: 10_500 },
+            { productId: panadol.productId, qty: 1 },
+          ],
+          tender: { cashAmount: "2495.00" },
+        }),
+      );
+    });
+
+    it("leaves the member discount off a held sale", async () => {
+      await renderSell();
+      await addCustomer();
+      await scan(vitamins.barcode!);
+      press("F8");
+      await act(async () => undefined);
+      expect(pos.holdCart).toHaveBeenCalledWith(
+        expect.objectContaining({ lines: [{ productId: vitamins.productId, qty: 1 }] }),
+      );
+    });
+
+    it("gives no member discount while offline", async () => {
+      renderWithKeys(
+        <KeyScope active>
+          <Sell online={false} />
+        </KeyScope>,
+      );
+      await act(async () => undefined);
+      await addCustomer();
+      await scan(vitamins.barcode!);
+      expect(screen.queryByText(/Member discount/)).toBeNull();
+    });
+  });
 });

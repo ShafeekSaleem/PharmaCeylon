@@ -55,6 +55,7 @@ const catalogResponse = {
       unit: "tab",
       isControlled: false,
       requiresPrescription: false,
+      loyaltyClass: "retail",
       qtyOnHand: 10,
       batches: [{ sellingPrice: "2.50", qtyOnHand: 10 }],
     },
@@ -67,6 +68,7 @@ const catalogResponse = {
       unit: null,
       isControlled: true,
       requiresPrescription: true,
+      loyaltyClass: "controlled",
       qtyOnHand: 5,
       batches: [{ sellingPrice: "40.00", qtyOnHand: 5 }],
     },
@@ -530,6 +532,54 @@ describe("paying with points (C1 #397)", () => {
     expect(calls.find((c) => c.path === "/sales/checkout")!.opts.body).toMatchObject({
       payments: [{ method: "loyalty_points", amount: "10.00" }],
     });
+  });
+});
+
+describe("the member discount (C1 #397 phase 5c)", () => {
+  it("passes on each item's loyalty class, and none an older server didn't send", async () => {
+    const checkout = service();
+    const view = await checkout.catalog();
+    expect(view.products.map((p) => p.loyaltyClass)).toEqual(["retail", "controlled"]);
+  });
+
+  it("sends the member discount apart from the cashier's own, and counts both off the total", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    // 4 x 2.50 = 10.00, less 0.50 member discount and 1.00 off: 8.50.
+    await checkout.submit(
+      [{ productId: paracetamol, qty: 4, discountMinor: 100, memberDiscountMinor: 50 }],
+      { cashAmount: "8.50" },
+      { customerId },
+    );
+    expect(calls.find((c) => c.path === "/sales/checkout")!.opts.body).toMatchObject({
+      items: [
+        { productId: paracetamol, qty: 4, unitPrice: "2.50", discountAmount: "1.00", memberDiscountAmount: "0.50" },
+      ],
+      payments: [{ method: "cash", amount: "8.50" }],
+    });
+  });
+
+  it("refuses it off a retail item, without a customer, or past the line", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    await expect(
+      checkout.submit([{ productId: paracetamol, qty: 4, memberDiscountMinor: 50 }], { cashAmount: "10" }, {}),
+    ).rejects.toMatchObject({ code: "MEMBER_DISCOUNT" });
+    await expect(
+      checkout.submit(
+        [{ productId: morphine, qty: 1, memberDiscountMinor: 50 }],
+        { cashAmount: "40" },
+        { customerId, prescriptionId: randomUUID() },
+      ),
+    ).rejects.toMatchObject({ code: "MEMBER_DISCOUNT" });
+    await expect(
+      checkout.submit(
+        [{ productId: paracetamol, qty: 4, discountMinor: 900, memberDiscountMinor: 200 }],
+        { cashAmount: "10" },
+        { customerId },
+      ),
+    ).rejects.toMatchObject({ code: "DISCOUNT_TOO_LARGE" });
+    expect(calls.some((c) => c.path === "/sales/checkout")).toBe(false);
   });
 });
 

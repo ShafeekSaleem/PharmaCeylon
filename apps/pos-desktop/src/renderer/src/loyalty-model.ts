@@ -4,7 +4,7 @@
  * them, which only it knows; its refusal then says how many points the bill can take.
  */
 import { DISPLAY_LOCALE, OFFLINE_LOYALTY_MOBILE_PATTERN } from "@pharmaceylon/shared";
-import type { CounterLoyalty, PointsCode } from "../../shared/ipc-contract";
+import type { CatalogProduct, CounterLoyalty, PointsCode } from "../../shared/ipc-contract";
 import { minor, money } from "./sell-model";
 
 const whole = new Intl.NumberFormat(DISPLAY_LOCALE, { maximumFractionDigits: 0 });
@@ -104,4 +104,32 @@ export function memberMobile(typed: string): { value: string | null; ok: boolean
   const value = typed.replace(/[\s().-]/g, "");
   if (value === "") return { value: null, ok: true };
   return { value, ok: OFFLINE_LOYALTY_MOBILE_PATTERN.test(value) };
+}
+
+/**
+ * C1 #397 phase 5c: the member discount on one line, in cents. Only a retail item, only for an
+ * active member of a programme that's on, only while online, at the tier's percent of the line
+ * rounded to the cent, and never more than the cashier's own discount leaves. The server works
+ * it out the same way and refuses a sale where the two differ.
+ */
+export function memberDiscountMinor(
+  loyalty: CounterLoyalty | null,
+  product: Pick<CatalogProduct, "loyaltyClass">,
+  grossMinor: number,
+  otherDiscountMinor: number,
+  online: boolean,
+): number {
+  if (!online || !loyalty?.programEnabled) return 0;
+  const member = loyalty.member;
+  if (!member || member.status !== "active" || product.loyaltyClass !== "retail") return 0;
+  const hundredths = Math.round(Number(member.perks?.memberDiscountPercent ?? 0) * 100);
+  if (!Number.isFinite(hundredths) || hundredths <= 0 || grossMinor <= 0) return 0;
+  const discount = Math.round((grossMinor * hundredths) / 10_000);
+  return Math.max(0, Math.min(discount, grossMinor - Math.max(0, otherDiscountMinor)));
+}
+
+/** "Member discount (Gold)", or without the tier when the counter doesn't know it. */
+export function memberDiscountLabel(loyalty: CounterLoyalty | null) {
+  const tier = loyalty?.member?.tier?.name;
+  return tier ? `Member discount (${tier})` : "Member discount";
 }
