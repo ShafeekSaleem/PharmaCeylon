@@ -214,8 +214,8 @@ export class NotificationsService {
     return { items, filteredTotal, total, unread, actionRequired, skip, take };
   }
 
+  /** Cheap enough to poll: reads the stored rows, which the background scan keeps current. */
   async unreadCount(user: RequestUser, branchId?: string) {
-    await this.refreshOperationalNotifications(user, branchId);
     const unread = await this.prisma.notification.count({
       where: {
         tenantId: user.tenantId,
@@ -521,12 +521,14 @@ export class NotificationsService {
   }
 
   /**
-   * Keeps durable operational alerts in sync without requiring a separate scheduler in v1.
-   * Header/page polling invokes this at most once per user+branch every 20 seconds, counted in
-   * the database so several API servers share the limit (`claimRefresh`). Dedupe
-   * keys update an existing condition; conditions that disappear are resolved automatically.
+   * Keeps durable operational alerts in sync. `NotificationScanService` calls this for every
+   * person and branch every 2 minutes (N1 #391), and opening the list calls it too, so a fresh
+   * look never waits for the next scan. Either way it runs at most once per user+branch every
+   * 20 seconds, counted in the database so several API servers share the limit
+   * (`claimRefresh`). Dedupe keys update an existing condition; conditions that disappear are
+   * resolved automatically.
    */
-  private async refreshOperationalNotifications(
+  async refreshOperationalNotifications(
     user: RequestUser,
     branchId?: string,
   ) {
