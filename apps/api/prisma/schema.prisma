@@ -404,12 +404,12 @@ enum ProductImportStatus {
 /// stamped with its id (`Product.importId`, and `StockLedger.referenceId` with
 /// `referenceType = "product_import"`), which is what makes undo possible.
 model ProductImport {
-  id        String  @id @default(uuid()) @db.Uuid
-  tenantId  String  @map("tenant_id") @db.Uuid
+  id                    String  @id @default(uuid()) @db.Uuid
+  tenantId              String  @map("tenant_id") @db.Uuid
   /// Where opening stock was posted. Null when the file carried products only.
-  branchId  String? @map("branch_id") @db.Uuid
+  branchId              String? @map("branch_id") @db.Uuid
   /// Who ran it — an import can create thousands of rows, so this is never anonymous.
-  createdBy String  @map("created_by") @db.Uuid
+  createdBy             String  @map("created_by") @db.Uuid
   /// P1 worker provenance. "request": started by an authenticated request whose authority the
   /// background worker revalidates before every write. "legacy": created before provenance was
   /// recorded; a worker refuses to write for it. Immutable once written.
@@ -428,12 +428,12 @@ model ProductImport {
   mapping Json @default("{}")
 
   /// D-W2 management draft. Never a reservation or posted available stock.
-  stockStaged Boolean @default(false) @map("stock_staged")
-  stockVersion Int @default(1) @map("stock_version")
-  stockStagedBy String? @map("stock_staged_by") @db.Uuid
-  stagedStock Json @default("[]") @map("staged_stock")
-  stockPostedAt DateTime? @map("stock_posted_at")
-  stockPostedBy String? @map("stock_posted_by") @db.Uuid
+  stockStaged        Boolean   @default(false) @map("stock_staged")
+  stockVersion       Int       @default(1) @map("stock_version")
+  stockStagedBy      String?   @map("stock_staged_by") @db.Uuid
+  stagedStock        Json      @default("[]") @map("staged_stock")
+  stockPostedAt      DateTime? @map("stock_posted_at")
+  stockPostedBy      String?   @map("stock_posted_by") @db.Uuid
   /// Set once every staged row has its batch. Posting is a category at a time and a posted draft
   /// is frozen, so this only ever goes from null to set; list polls filter on it instead of
   /// scanning `staged_stock`.
@@ -520,33 +520,33 @@ model IdempotencyRecord {
 }
 
 model Tenant {
-  supplierPaymentEvidence SupplierPaymentEvidence[]
-  id                       String   @id @default(uuid()) @db.Uuid
-  code                     String   @unique
-  legalName                String   @map("legal_name")
-  displayName              String   @map("display_name")
-  complianceRegion         String   @map("compliance_region")
-  timezone                 String   @default("Asia/Colombo")
-  isActive                 Boolean  @default(true) @map("is_active")
+  supplierPaymentEvidence  SupplierPaymentEvidence[]
+  id                       String                    @id @default(uuid()) @db.Uuid
+  code                     String                    @unique
+  legalName                String                    @map("legal_name")
+  displayName              String                    @map("display_name")
+  complianceRegion         String                    @map("compliance_region")
+  timezone                 String                    @default("Asia/Colombo")
+  isActive                 Boolean                   @default(true) @map("is_active")
   /// Tenant-configured gross margin % goal shown on Reports → Profitability → Gross Profit's
   /// goal tracker. Null until an owner/manager sets one in Settings — never defaulted/fabricated.
-  targetGrossMarginPercent Decimal? @map("target_gross_margin_percent") @db.Decimal(5, 2)
+  targetGrossMarginPercent Decimal?                  @map("target_gross_margin_percent") @db.Decimal(5, 2)
   /// Operating defaults shown in Settings → General → Tenant Profile, apply across every branch.
-  currency                 String   @default("LKR")
-  dateFormat               String   @default("DD/MM/YYYY") @map("date_format")
-  fiscalYearStartMonth     Int      @default(1) @map("fiscal_year_start_month")
-  businessRegistrationNo   String?  @map("business_registration_no")
-  logoUrl                  String?  @map("logo_url")
-  addressLine1             String?  @map("address_line1")
-  addressLine2             String?  @map("address_line2")
+  currency                 String                    @default("LKR")
+  dateFormat               String                    @default("DD/MM/YYYY") @map("date_format")
+  fiscalYearStartMonth     Int                       @default(1) @map("fiscal_year_start_month")
+  businessRegistrationNo   String?                   @map("business_registration_no")
+  logoUrl                  String?                   @map("logo_url")
+  addressLine1             String?                   @map("address_line1")
+  addressLine2             String?                   @map("address_line2")
   city                     String?
-  postalCode               String?  @map("postal_code")
+  postalCode               String?                   @map("postal_code")
   email                    String?
   phone                    String?
-  taxIdentificationNo      String?  @map("tax_identification_no")
-  vatRegistrationNo        String?  @map("vat_registration_no")
-  createdAt                DateTime @default(now()) @map("created_at")
-  updatedAt                DateTime @updatedAt @map("updated_at")
+  taxIdentificationNo      String?                   @map("tax_identification_no")
+  vatRegistrationNo        String?                   @map("vat_registration_no")
+  createdAt                DateTime                  @default(now()) @map("created_at")
+  updatedAt                DateTime                  @updatedAt @map("updated_at")
 
   branches                Branch[]
   memberships             TenantMembership[]
@@ -564,6 +564,7 @@ model Tenant {
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
   notificationRefreshes   NotificationRefresh[]
+  notificationDigests     NotificationDigest[]
   dashboardLayouts        DashboardLayout[]
   productImports          ProductImport[]
   dailyWorkItemStates     DailyWorkItemState[]
@@ -583,104 +584,104 @@ model Tenant {
 
 model Branch {
   supplierPaymentEvidence SupplierPaymentEvidence[]
-  id                      String    @id @default(uuid()) @db.Uuid
-  tenantId                String    @map("tenant_id") @db.Uuid
+  id                      String                    @id @default(uuid()) @db.Uuid
+  tenantId                String                    @map("tenant_id") @db.Uuid
   code                    String
   name                    String
   timezone                String
-  addressLine1            String?   @map("address_line1")
-  addressLine2            String?   @map("address_line2")
+  addressLine1            String?                   @map("address_line1")
+  addressLine2            String?                   @map("address_line2")
   city                    String?
   district                String?
-  postalCode              String?   @map("postal_code")
+  postalCode              String?                   @map("postal_code")
   phone                   String?
   email                   String?
-  pharmacyLicenceNo       String?   @map("pharmacy_licence_no")
-  pharmacyLicenceExpiry   DateTime? @map("pharmacy_licence_expiry") @db.Date
-  responsiblePharmacist   String?   @map("responsible_pharmacist")
-  pharmacistSlmcNo        String?   @map("pharmacist_slmc_no")
+  pharmacyLicenceNo       String?                   @map("pharmacy_licence_no")
+  pharmacyLicenceExpiry   DateTime?                 @map("pharmacy_licence_expiry") @db.Date
+  responsiblePharmacist   String?                   @map("responsible_pharmacist")
+  pharmacistSlmcNo        String?                   @map("pharmacist_slmc_no")
   /// Free text entered before structured hours existed (D-W6). Kept exactly as it was and never
   /// written again; `operatingHours` replaces it.
-  legacyOpeningHours      String?   @map("opening_hours")
+  legacyOpeningHours      String?                   @map("opening_hours")
   /// Structured hours — `BranchHours` in @pharmaceylon/shared, checked with
   /// `validateBranchHours`. Null until the branch has hours. P3 signs these into grants.
-  operatingHours          Json?     @map("operating_hours")
+  operatingHours          Json?                     @map("operating_hours")
   /// "legacy_text" (read from `legacyOpeningHours` by the migration, not yet saved by a person)
   /// or "editor".
-  operatingHoursOrigin    String?   @map("operating_hours_origin") @db.VarChar(20)
+  operatingHoursOrigin    String?                   @map("operating_hours_origin") @db.VarChar(20)
   /// Bumps on every change to hours or business extensions, so grants can say which they used.
-  operatingHoursVersion   Int       @default(1) @map("operating_hours_version")
-  operatingHoursUpdatedAt DateTime? @map("operating_hours_updated_at")
-  operatingHoursUpdatedBy String?   @map("operating_hours_updated_by") @db.Uuid
-  isActive                Boolean   @default(true) @map("is_active")
+  operatingHoursVersion   Int                       @default(1) @map("operating_hours_version")
+  operatingHoursUpdatedAt DateTime?                 @map("operating_hours_updated_at")
+  operatingHoursUpdatedBy String?                   @map("operating_hours_updated_by") @db.Uuid
+  isActive                Boolean                   @default(true) @map("is_active")
   /// First-run readiness is enabled only for branches created by the guided
   /// owner onboarding flow. Existing branches keep normal POS behaviour.
-  setupRequired           Boolean   @default(false) @map("setup_required")
-  setupMode               String    @default("fresh") @map("setup_mode")
+  setupRequired           Boolean                   @default(false) @map("setup_required")
+  setupMode               String                    @default("fresh") @map("setup_mode")
   /// Onboarding planning preference only; never treated as an enrolled/ready terminal.
-  plannedCounterCount     Int       @default(1) @map("planned_counter_count")
-  salesSettingsReviewedAt DateTime? @map("sales_settings_reviewed_at")
+  plannedCounterCount     Int                       @default(1) @map("planned_counter_count")
+  salesSettingsReviewedAt DateTime?                 @map("sales_settings_reviewed_at")
   /// When someone confirmed the opening stock figures match the shelves. Posting stock is a
   /// fact; agreeing it is correct is a decision, and only the second one means the branch is
   /// ready to sell from it — an import of 1,400 units shouldn't tick this off by itself.
-  openingStockConfirmedAt DateTime? @map("opening_stock_confirmed_at")
-  checkoutPreparedAt      DateTime? @map("checkout_prepared_at")
-  setupCompletedAt        DateTime? @map("setup_completed_at")
+  openingStockConfirmedAt DateTime?                 @map("opening_stock_confirmed_at")
+  checkoutPreparedAt      DateTime?                 @map("checkout_prepared_at")
+  setupCompletedAt        DateTime?                 @map("setup_completed_at")
   /// D-W1/D-W7 desktop POS rollout switch. Only owners change it and every change is audited
   /// (`tenant/pos-rollout.service.ts`). A fallback is active while the branch is live and
   /// `posFallbackEndsAt` is in the future, so it ends on its own without a job.
-  desktopPosRollout       DesktopPosRollout @default(not_live) @map("desktop_pos_rollout")
-  desktopPosLiveAt        DateTime? @map("desktop_pos_live_at")
-  posFallbackStartedAt    DateTime? @map("pos_fallback_started_at")
-  posFallbackEndsAt       DateTime? @map("pos_fallback_ends_at")
+  desktopPosRollout       DesktopPosRollout         @default(not_live) @map("desktop_pos_rollout")
+  desktopPosLiveAt        DateTime?                 @map("desktop_pos_live_at")
+  posFallbackStartedAt    DateTime?                 @map("pos_fallback_started_at")
+  posFallbackEndsAt       DateTime?                 @map("pos_fallback_ends_at")
   /// W7 branch policy document. Null retains the safe disabled defaults; P3 signs it later.
-  counterPolicy           Json?     @map("counter_policy")
-  counterPolicyVersion    Int       @default(1) @map("counter_policy_version")
-  createdAt               DateTime  @default(now()) @map("created_at")
-  updatedAt               DateTime  @updatedAt @map("updated_at")
+  counterPolicy           Json?                     @map("counter_policy")
+  counterPolicyVersion    Int                       @default(1) @map("counter_policy_version")
+  createdAt               DateTime                  @default(now()) @map("created_at")
+  updatedAt               DateTime                  @updatedAt @map("updated_at")
 
-  tenant             Tenant                      @relation(fields: [tenantId], references: [id])
-  userBranchRoles    UserBranchRole[]
-  invitationRoles    StaffInvitationBranchRole[]
-  batches            Batch[]
-  purchaseOrders     PurchaseOrder[]
-  goodsReceipts      GoodsReceipt[]
-  heldDeliveries     HeldDelivery[]
-  preparedReceipts   PreparedReceipt[]
-  heldAdjustments    HeldAdjustment[]
-  supplierPayments   SupplierPayment[]
-  supplierDebitNotes SupplierDebitNote[]
-  sales              Sale[]
-  ledgerEntries      StockLedger[]
-  transfersFrom      Transfer[]                  @relation("TransferFromBranch")
-  transfersTo        Transfer[]                  @relation("TransferToBranch")
-  goodsReturns       GoodsReturn[]
-  stocktakes         Stocktake[]
-  documentSequences  DocumentSequence[]
-  supplierInvoices   SupplierInvoice[]
-  auditEvents        AuditEvent[]
-  prescriptions      Prescription[]
-  heldSales          HeldSale[]
-  monthlyTargets     BranchMonthlyTarget[]
-  notifications      Notification[]
-  notificationRefreshes NotificationRefresh[]
-  productImports     ProductImport[]
-  terminals          OperationalTerminal[]
-  terminalCounters   TerminalCounter[]
-  terminalChallenges TerminalChallenge[]
-  attendanceProofs   TerminalAttendanceProof[]
-  managementApprovals ManagementApproval[]
-  hoursExtensions    BranchHoursExtension[]
-  offlineDelegations OfflineTerminalDelegation[]
-  dailyWorkItemStates DailyWorkItemState[]
-  dailyWorkSnoozes    DailyWorkSnooze[]
-  quickKeys          BranchQuickKeys?
-  stockRequestsAsked StockRequest[]    @relation("StockRequestFromBranch")
-  stockRequestsMade  StockRequest[]    @relation("StockRequestToBranch")
-  loyaltyEnrolments       CustomerLoyalty[]    @relation("CustomerLoyaltyEnrolBranch")
-  loyaltyLedgerEntries    LoyaltyLedgerEntry[]
-  loyaltySales            LoyaltySale[]
-  loyaltyRedemptionCodes  LoyaltyRedemptionCode[]
+  tenant                 Tenant                      @relation(fields: [tenantId], references: [id])
+  userBranchRoles        UserBranchRole[]
+  invitationRoles        StaffInvitationBranchRole[]
+  batches                Batch[]
+  purchaseOrders         PurchaseOrder[]
+  goodsReceipts          GoodsReceipt[]
+  heldDeliveries         HeldDelivery[]
+  preparedReceipts       PreparedReceipt[]
+  heldAdjustments        HeldAdjustment[]
+  supplierPayments       SupplierPayment[]
+  supplierDebitNotes     SupplierDebitNote[]
+  sales                  Sale[]
+  ledgerEntries          StockLedger[]
+  transfersFrom          Transfer[]                  @relation("TransferFromBranch")
+  transfersTo            Transfer[]                  @relation("TransferToBranch")
+  goodsReturns           GoodsReturn[]
+  stocktakes             Stocktake[]
+  documentSequences      DocumentSequence[]
+  supplierInvoices       SupplierInvoice[]
+  auditEvents            AuditEvent[]
+  prescriptions          Prescription[]
+  heldSales              HeldSale[]
+  monthlyTargets         BranchMonthlyTarget[]
+  notifications          Notification[]
+  notificationRefreshes  NotificationRefresh[]
+  productImports         ProductImport[]
+  terminals              OperationalTerminal[]
+  terminalCounters       TerminalCounter[]
+  terminalChallenges     TerminalChallenge[]
+  attendanceProofs       TerminalAttendanceProof[]
+  managementApprovals    ManagementApproval[]
+  hoursExtensions        BranchHoursExtension[]
+  offlineDelegations     OfflineTerminalDelegation[]
+  dailyWorkItemStates    DailyWorkItemState[]
+  dailyWorkSnoozes       DailyWorkSnooze[]
+  quickKeys              BranchQuickKeys?
+  stockRequestsAsked     StockRequest[]              @relation("StockRequestFromBranch")
+  stockRequestsMade      StockRequest[]              @relation("StockRequestToBranch")
+  loyaltyEnrolments      CustomerLoyalty[]           @relation("CustomerLoyaltyEnrolBranch")
+  loyaltyLedgerEntries   LoyaltyLedgerEntry[]
+  loyaltySales           LoyaltySale[]
+  loyaltyRedemptionCodes LoyaltyRedemptionCode[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -734,16 +735,16 @@ model BranchHoursExtension {
 /// P1 registry foundation, shared by future P1 verification and P2 enrollment.
 /// No private keys, nomination, grants or client-authority flags belong here.
 model OperationalTerminal {
-  id          String    @id @default(uuid()) @db.Uuid
-  tenantId    String    @map("tenant_id") @db.Uuid
-  branchId    String    @map("branch_id") @db.Uuid
-  label       String    @db.VarChar(120)
-  createdAt   DateTime  @default(now()) @map("created_at")
-  retiredAt   DateTime? @map("retired_at")
-  registerId  String?   @map("register_id") @db.Uuid
-  tillId      String?   @map("till_id") @db.Uuid
-  counter     TerminalCounter? @relation(fields: [tenantId, branchId, registerId, tillId], references: [tenantId, branchId, id, tillId], onDelete: Restrict, onUpdate: Restrict)
-  branch      Branch    @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  id          String               @id @default(uuid()) @db.Uuid
+  tenantId    String               @map("tenant_id") @db.Uuid
+  branchId    String               @map("branch_id") @db.Uuid
+  label       String               @db.VarChar(120)
+  createdAt   DateTime             @default(now()) @map("created_at")
+  retiredAt   DateTime?            @map("retired_at")
+  registerId  String?              @map("register_id") @db.Uuid
+  tillId      String?              @map("till_id") @db.Uuid
+  counter     TerminalCounter?     @relation(fields: [tenantId, branchId, registerId, tillId], references: [tenantId, branchId, id, tillId], onDelete: Restrict, onUpdate: Restrict)
+  branch      Branch               @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   enrollments TerminalEnrollment[]
 
   @@unique([tenantId, branchId, id])
@@ -752,24 +753,24 @@ model OperationalTerminal {
 
 /// Each key rotation creates a new enrollment; historical keys/receipts are retained.
 model TerminalEnrollment {
-  id               String    @id @default(uuid()) @db.Uuid
-  tenantId         String    @map("tenant_id") @db.Uuid
-  branchId         String    @map("branch_id") @db.Uuid
-  terminalId       String    @map("terminal_id") @db.Uuid
-  keyId            String    @map("key_id") @db.VarChar(128)
-  publicKeyHex     String    @map("public_key_hex") @db.Char(64)
-  enrolledByUserId String    @map("enrolled_by_user_id") @db.Uuid
-  createdAt        DateTime  @default(now()) @map("created_at")
-  revokedAt        DateTime? @map("revoked_at")
-  revocationReason String?   @map("revocation_reason") @db.VarChar(500)
-  terminal         OperationalTerminal @relation(fields: [tenantId, branchId, terminalId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
-  receipts         TerminalCommandReceipt[]
-  sessions         TerminalStaffSession[]
-  staffPreparations TerminalStaffPreparation[]
-  testReceipts     TerminalTestReceipt[]
-  hoursAcknowledgements BusinessHoursAcknowledgement[]
-  supportRecords        OfflineSupportRecord[]
-  supportConflicts      OfflineSupportConflict[]
+  id                              String                                   @id @default(uuid()) @db.Uuid
+  tenantId                        String                                   @map("tenant_id") @db.Uuid
+  branchId                        String                                   @map("branch_id") @db.Uuid
+  terminalId                      String                                   @map("terminal_id") @db.Uuid
+  keyId                           String                                   @map("key_id") @db.VarChar(128)
+  publicKeyHex                    String                                   @map("public_key_hex") @db.Char(64)
+  enrolledByUserId                String                                   @map("enrolled_by_user_id") @db.Uuid
+  createdAt                       DateTime                                 @default(now()) @map("created_at")
+  revokedAt                       DateTime?                                @map("revoked_at")
+  revocationReason                String?                                  @map("revocation_reason") @db.VarChar(500)
+  terminal                        OperationalTerminal                      @relation(fields: [tenantId, branchId, terminalId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  receipts                        TerminalCommandReceipt[]
+  sessions                        TerminalStaffSession[]
+  staffPreparations               TerminalStaffPreparation[]
+  testReceipts                    TerminalTestReceipt[]
+  hoursAcknowledgements           BusinessHoursAcknowledgement[]
+  supportRecords                  OfflineSupportRecord[]
+  supportConflicts                OfflineSupportConflict[]
   offlineAssignmentAuthorizations OfflineTerminalAssignmentAuthorization[]
   offlineNominations              OfflineTerminalNomination[]
   offlineStockSnapshots           OfflineStockSnapshot[]
@@ -795,20 +796,20 @@ model TerminalEnrollment {
 /// each time: telemetry for Settings → Counters, never evidence (that is `TerminalEnrollment`,
 /// which is immutable and so cannot carry it).
 model TerminalCheckIn {
-  tenantId     String   @map("tenant_id") @db.Uuid
-  enrollmentId String   @map("enrollment_id") @db.Uuid
-  branchId     String   @map("branch_id") @db.Uuid
-  terminalId   String   @map("terminal_id") @db.Uuid
-  keyId        String   @map("key_id") @db.VarChar(128)
-  lastSeenAt   DateTime @map("last_seen_at")
-  appVersion   String   @map("app_version") @db.VarChar(64)
+  tenantId         String             @map("tenant_id") @db.Uuid
+  enrollmentId     String             @map("enrollment_id") @db.Uuid
+  branchId         String             @map("branch_id") @db.Uuid
+  terminalId       String             @map("terminal_id") @db.Uuid
+  keyId            String             @map("key_id") @db.VarChar(128)
+  lastSeenAt       DateTime           @map("last_seen_at")
+  appVersion       String             @map("app_version") @db.VarChar(64)
   /// Whose open session carried the latest check-in.
-  staffUserId  String   @map("staff_user_id") @db.Uuid
+  staffUserId      String             @map("staff_user_id") @db.Uuid
   /// W6 #68 Phase C: the counter's own `TerminalHealthReport` with the latest check-in that
   /// carried one (parsed and bounded by the server), and when it arrived. Null from older desktops.
-  health           Json?     @map("health")
-  healthReportedAt DateTime? @map("health_reported_at")
-  enrollment   TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict)
+  health           Json?              @map("health")
+  healthReportedAt DateTime?          @map("health_reported_at")
+  enrollment       TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([tenantId, enrollmentId])
   @@unique([tenantId, branchId, terminalId, enrollmentId, keyId])
@@ -818,21 +819,21 @@ model TerminalCheckIn {
 
 /// Backend counter/drawer identity; not a cash balance or an open financial shift.
 model TerminalCounter {
-  id        String   @id @default(uuid()) @db.Uuid
-  tenantId  String   @map("tenant_id") @db.Uuid
-  branchId  String   @map("branch_id") @db.Uuid
-  tillId    String   @default(uuid()) @map("till_id") @db.Uuid
-  label     String   @db.VarChar(120)
-  isActive  Boolean  @default(true) @map("is_active")
+  id                   String                   @id @default(uuid()) @db.Uuid
+  tenantId             String                   @map("tenant_id") @db.Uuid
+  branchId             String                   @map("branch_id") @db.Uuid
+  tillId               String                   @default(uuid()) @map("till_id") @db.Uuid
+  label                String                   @db.VarChar(120)
+  isActive             Boolean                  @default(true) @map("is_active")
   /// P4 #50, receipt numbering option A: the prefix this till's offline receipts are numbered
   /// under (`C1R`, `C2R`, ...), given the first time it is granted offline selling and never
   /// changed or reused at the branch, so its offline receipt numbers stay final as invoice numbers.
-  offlineReceiptPrefix String? @map("offline_receipt_prefix") @db.VarChar(8)
-  branch    Branch   @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  terminals OperationalTerminal[]
-  sessions  TerminalStaffSession[]
-  enrollmentCodes TerminalEnrollmentCode[]
-  shifts    TillShift[]
+  offlineReceiptPrefix String?                  @map("offline_receipt_prefix") @db.VarChar(8)
+  branch               Branch                   @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  terminals            OperationalTerminal[]
+  sessions             TerminalStaffSession[]
+  enrollmentCodes      TerminalEnrollmentCode[]
+  shifts               TillShift[]
 
   @@unique([tenantId, branchId, id, tillId])
   @@unique([tenantId, tillId])
@@ -842,20 +843,20 @@ model TerminalCounter {
 
 /// Online staff authorization binding. Cash/shift posting and offline PIN access are separate protocols.
 model TerminalStaffSession {
-  id           String    @id @default(uuid()) @db.Uuid
-  tenantId     String    @map("tenant_id") @db.Uuid
-  branchId     String    @map("branch_id") @db.Uuid
-  terminalId   String    @map("terminal_id") @db.Uuid
-  enrollmentId String    @map("enrollment_id") @db.Uuid
-  keyId        String    @map("key_id") @db.VarChar(128)
-  registerId   String    @map("register_id") @db.Uuid
-  tillId       String    @map("till_id") @db.Uuid
-  staffUserId  String    @map("staff_user_id") @db.Uuid
-  tokenVersion Int       @map("token_version")
-  openedAt     DateTime  @default(now()) @map("opened_at")
-  closedAt     DateTime? @map("closed_at")
+  id           String             @id @default(uuid()) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  branchId     String             @map("branch_id") @db.Uuid
+  terminalId   String             @map("terminal_id") @db.Uuid
+  enrollmentId String             @map("enrollment_id") @db.Uuid
+  keyId        String             @map("key_id") @db.VarChar(128)
+  registerId   String             @map("register_id") @db.Uuid
+  tillId       String             @map("till_id") @db.Uuid
+  staffUserId  String             @map("staff_user_id") @db.Uuid
+  tokenVersion Int                @map("token_version")
+  openedAt     DateTime           @default(now()) @map("opened_at")
+  closedAt     DateTime?          @map("closed_at")
   enrollment   TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict)
-  counter      TerminalCounter @relation(fields: [tenantId, branchId, registerId, tillId], references: [tenantId, branchId, id, tillId], onDelete: Restrict, onUpdate: Restrict)
+  counter      TerminalCounter    @relation(fields: [tenantId, branchId, registerId, tillId], references: [tenantId, branchId, id, tillId], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([tenantId, branchId, enrollmentId])
   @@map("terminal_staff_session")
@@ -922,11 +923,11 @@ model TillShift {
   /// The counter's command ID for the close, so a resend after a lost response replays it.
   closeCommandId              String?             @unique @map("close_command_id") @db.Uuid
 
-  counter       TerminalCounter    @relation(fields: [tenantId, branchId, registerId, tillId], references: [tenantId, branchId, id, tillId], onDelete: Restrict, onUpdate: Restrict)
-  sales         Sale[]
-  payments      SalePayment[]
-  goodsReturns  GoodsReturn[]
-  cashMovements TillCashMovement[]
+  counter          TerminalCounter           @relation(fields: [tenantId, branchId, registerId, tillId], references: [tenantId, branchId, id, tillId], onDelete: Restrict, onUpdate: Restrict)
+  sales            Sale[]
+  payments         SalePayment[]
+  goodsReturns     GoodsReturn[]
+  cashMovements    TillCashMovement[]
   /// Card money taken for offline sales that were not honoured (P5 slice 4).
   collectedNotSold OfflineCollectedPayment[]
 
@@ -963,15 +964,15 @@ model TillCashMovement {
 /// entering it there while online. The counter keeps its own local verifier; nothing secret is
 /// stored here. A PIN change makes older preparations stale until the person signs in again.
 model TerminalStaffPreparation {
-  id           String   @id @default(uuid()) @db.Uuid
-  tenantId     String   @map("tenant_id") @db.Uuid
-  branchId     String   @map("branch_id") @db.Uuid
-  terminalId   String   @map("terminal_id") @db.Uuid
-  enrollmentId String   @map("enrollment_id") @db.Uuid
-  keyId        String   @map("key_id") @db.VarChar(128)
-  staffUserId  String   @map("staff_user_id") @db.Uuid
-  pinVersion   Int      @map("pin_version")
-  preparedAt   DateTime @default(now()) @map("prepared_at")
+  id           String             @id @default(uuid()) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  branchId     String             @map("branch_id") @db.Uuid
+  terminalId   String             @map("terminal_id") @db.Uuid
+  enrollmentId String             @map("enrollment_id") @db.Uuid
+  keyId        String             @map("key_id") @db.VarChar(128)
+  staffUserId  String             @map("staff_user_id") @db.Uuid
+  pinVersion   Int                @map("pin_version")
+  preparedAt   DateTime           @default(now()) @map("prepared_at")
   enrollment   TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, enrollmentId, staffUserId])
@@ -983,21 +984,21 @@ model TerminalStaffPreparation {
 /// can enroll it with their own account. Only the SHA-256 of the code is kept. Single use, short
 /// lived, revocable; consumed with the enrollment it creates.
 model TerminalEnrollmentCode {
-  id              String    @id @default(uuid()) @db.Uuid
-  tenantId        String    @map("tenant_id") @db.Uuid
-  branchId        String    @map("branch_id") @db.Uuid
-  registerId      String    @map("register_id") @db.Uuid
-  tillId          String    @map("till_id") @db.Uuid
-  codeHash        String    @unique @map("code_hash") @db.Char(64)
-  createdByUserId String    @map("created_by_user_id") @db.Uuid
-  createdAt       DateTime  @default(now()) @map("created_at")
-  expiresAt       DateTime  @map("expires_at")
-  usedAt          DateTime? @map("used_at")
-  usedByUserId    String?   @map("used_by_user_id") @db.Uuid
-  enrollmentId    String?   @map("enrollment_id") @db.Uuid
-  revokedAt       DateTime? @map("revoked_at")
-  revokedByUserId String?   @map("revoked_by_user_id") @db.Uuid
-  counter         TerminalCounter @relation(fields: [tenantId, branchId, registerId, tillId], references: [tenantId, branchId, id, tillId], onDelete: Restrict, onUpdate: Restrict)
+  id              String              @id @default(uuid()) @db.Uuid
+  tenantId        String              @map("tenant_id") @db.Uuid
+  branchId        String              @map("branch_id") @db.Uuid
+  registerId      String              @map("register_id") @db.Uuid
+  tillId          String              @map("till_id") @db.Uuid
+  codeHash        String              @unique @map("code_hash") @db.Char(64)
+  createdByUserId String              @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at")
+  expiresAt       DateTime            @map("expires_at")
+  usedAt          DateTime?           @map("used_at")
+  usedByUserId    String?             @map("used_by_user_id") @db.Uuid
+  enrollmentId    String?             @map("enrollment_id") @db.Uuid
+  revokedAt       DateTime?           @map("revoked_at")
+  revokedByUserId String?             @map("revoked_by_user_id") @db.Uuid
+  counter         TerminalCounter     @relation(fields: [tenantId, branchId, registerId, tillId], references: [tenantId, branchId, id, tillId], onDelete: Restrict, onUpdate: Restrict)
   challenges      TerminalChallenge[]
 
   @@index([tenantId, branchId, expiresAt])
@@ -1007,16 +1008,16 @@ model TerminalEnrollmentCode {
 /// P2 go-live evidence (D-W1): a person at an enrolled counter printed a test receipt and confirmed
 /// it came out. Recorded through their own open staff session there.
 model TerminalTestReceipt {
-  id            String   @id @default(uuid()) @db.Uuid
-  tenantId      String   @map("tenant_id") @db.Uuid
-  branchId      String   @map("branch_id") @db.Uuid
-  terminalId    String   @map("terminal_id") @db.Uuid
-  enrollmentId  String   @map("enrollment_id") @db.Uuid
-  keyId         String   @map("key_id") @db.VarChar(128)
-  workSessionId String   @map("work_session_id") @db.Uuid
-  confirmedBy   String   @map("confirmed_by") @db.Uuid
-  printerName   String   @map("printer_name") @db.VarChar(260)
-  confirmedAt   DateTime @default(now()) @map("confirmed_at")
+  id            String             @id @default(uuid()) @db.Uuid
+  tenantId      String             @map("tenant_id") @db.Uuid
+  branchId      String             @map("branch_id") @db.Uuid
+  terminalId    String             @map("terminal_id") @db.Uuid
+  enrollmentId  String             @map("enrollment_id") @db.Uuid
+  keyId         String             @map("key_id") @db.VarChar(128)
+  workSessionId String             @map("work_session_id") @db.Uuid
+  confirmedBy   String             @map("confirmed_by") @db.Uuid
+  printerName   String             @map("printer_name") @db.VarChar(260)
+  confirmedAt   DateTime           @default(now()) @map("confirmed_at")
   enrollment    TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([tenantId, branchId, confirmedAt])
@@ -1027,23 +1028,23 @@ model TerminalTestReceipt {
 
 /// Short-lived server nonce and exact canonical payload; consumed in the caller's transaction.
 model TerminalChallenge {
-  id            String    @id @default(uuid()) @db.Uuid
-  tenantId      String    @map("tenant_id") @db.Uuid
-  branchId      String    @map("branch_id") @db.Uuid
-  actorUserId   String    @map("actor_user_id") @db.Uuid
-  purpose       String    @db.VarChar(24)
-  nonceHash     String    @unique @map("nonce_hash") @db.Char(64)
-  payloadDigest String    @map("payload_digest") @db.Char(64)
-  payload       Json
-  createdAt     DateTime  @default(now()) @map("created_at")
-  expiresAt     DateTime  @map("expires_at")
-  consumedAt    DateTime? @map("consumed_at")
+  id               String                    @id @default(uuid()) @db.Uuid
+  tenantId         String                    @map("tenant_id") @db.Uuid
+  branchId         String                    @map("branch_id") @db.Uuid
+  actorUserId      String                    @map("actor_user_id") @db.Uuid
+  purpose          String                    @db.VarChar(24)
+  nonceHash        String                    @unique @map("nonce_hash") @db.Char(64)
+  payloadDigest    String                    @map("payload_digest") @db.Char(64)
+  payload          Json
+  createdAt        DateTime                  @default(now()) @map("created_at")
+  expiresAt        DateTime                  @map("expires_at")
+  consumedAt       DateTime?                 @map("consumed_at")
   /// Set when the challenge was issued against a one-time enrollment code (P2), which the finish
   /// step consumes in the same transaction as the enrollment.
-  enrollmentCodeId String? @map("enrollment_code_id") @db.Uuid
-  enrollmentCode   TerminalEnrollmentCode? @relation(fields: [enrollmentCodeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  enrollmentCodeId String?                   @map("enrollment_code_id") @db.Uuid
+  enrollmentCode   TerminalEnrollmentCode?   @relation(fields: [enrollmentCodeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   attendanceProofs TerminalAttendanceProof[]
-  branch        Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch           Branch                    @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([tenantId, branchId, expiresAt])
   @@map("terminal_challenge")
@@ -1055,29 +1056,29 @@ model TerminalChallenge {
 /// the enrollment/session/command transaction. Evidence of a supported local session, not proof
 /// of physical inspection; see docs/API_CONTRACT.md for the limits.
 model TerminalAttendanceProof {
-  id                String    @id @db.Uuid
-  tenantId          String    @map("tenant_id") @db.Uuid
-  branchId          String    @map("branch_id") @db.Uuid
-  challengeId       String    @map("challenge_id") @db.Uuid
-  purpose           String    @db.VarChar(24)
-  actorUserId       String    @map("actor_user_id") @db.Uuid
-  terminalId        String    @map("terminal_id") @db.Uuid
-  enrollmentId      String    @map("enrollment_id") @db.Uuid
-  keyId             String    @map("key_id") @db.VarChar(128)
-  registerId        String    @map("register_id") @db.Uuid
-  tillId            String    @map("till_id") @db.Uuid
-  payloadDigest     String    @map("payload_digest") @db.Char(64)
-  attestationDigest String    @map("attestation_digest") @db.Char(64)
+  id                String            @id @db.Uuid
+  tenantId          String            @map("tenant_id") @db.Uuid
+  branchId          String            @map("branch_id") @db.Uuid
+  challengeId       String            @map("challenge_id") @db.Uuid
+  purpose           String            @db.VarChar(24)
+  actorUserId       String            @map("actor_user_id") @db.Uuid
+  terminalId        String            @map("terminal_id") @db.Uuid
+  enrollmentId      String            @map("enrollment_id") @db.Uuid
+  keyId             String            @map("key_id") @db.VarChar(128)
+  registerId        String            @map("register_id") @db.Uuid
+  tillId            String            @map("till_id") @db.Uuid
+  payloadDigest     String            @map("payload_digest") @db.Char(64)
+  attestationDigest String            @map("attestation_digest") @db.Char(64)
   attestation       Json
-  sessionProtocol   String    @map("session_protocol") @db.VarChar(16)
-  windowsSessionId  Int       @map("windows_session_id")
-  appVersion        String    @map("app_version") @db.VarChar(64)
-  observedAt        DateTime  @map("observed_at")
-  createdAt         DateTime  @default(now()) @map("created_at")
-  expiresAt         DateTime  @map("expires_at")
-  consumedAt        DateTime? @map("consumed_at")
+  sessionProtocol   String            @map("session_protocol") @db.VarChar(16)
+  windowsSessionId  Int               @map("windows_session_id")
+  appVersion        String            @map("app_version") @db.VarChar(64)
+  observedAt        DateTime          @map("observed_at")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  expiresAt         DateTime          @map("expires_at")
+  consumedAt        DateTime?         @map("consumed_at")
   challenge         TerminalChallenge @relation(fields: [challengeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  branch            Branch    @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch            Branch            @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([tenantId, branchId, expiresAt])
   @@index([challengeId])
@@ -1112,20 +1113,20 @@ model ManagementApproval {
 /// Final results only. Future execution must insert this in the SAME transaction as
 /// business effects and success audit. A row alone is not proof of runtime enforcement.
 model TerminalCommandReceipt {
-  id              String   @id @default(uuid()) @db.Uuid
-  tenantId        String   @map("tenant_id") @db.Uuid
-  branchId        String   @map("branch_id") @db.Uuid
-  terminalId      String   @map("terminal_id") @db.Uuid
-  enrollmentId    String   @map("enrollment_id") @db.Uuid
-  keyId           String   @map("key_id") @db.VarChar(128)
-  commandId       String   @map("command_id") @db.Uuid
-  operation       String   @db.VarChar(160)
-  requestDigest   String   @map("request_digest") @db.Char(64)
-  offlineSequence BigInt?  @map("offline_sequence")
-  actorUserId     String   @map("actor_user_id") @db.Uuid
+  id              String             @id @default(uuid()) @db.Uuid
+  tenantId        String             @map("tenant_id") @db.Uuid
+  branchId        String             @map("branch_id") @db.Uuid
+  terminalId      String             @map("terminal_id") @db.Uuid
+  enrollmentId    String             @map("enrollment_id") @db.Uuid
+  keyId           String             @map("key_id") @db.VarChar(128)
+  commandId       String             @map("command_id") @db.Uuid
+  operation       String             @db.VarChar(160)
+  requestDigest   String             @map("request_digest") @db.Char(64)
+  offlineSequence BigInt?            @map("offline_sequence")
+  actorUserId     String             @map("actor_user_id") @db.Uuid
   command         Json
   result          Json
-  recordedAt      DateTime @default(now()) @map("recorded_at")
+  recordedAt      DateTime           @default(now()) @map("recorded_at")
   enrollment      TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, enrollmentId, commandId])
@@ -1139,30 +1140,30 @@ model TerminalCommandReceipt {
 /// SHA-256 of the signed payload; the exact signed envelope is kept. Held until the grant and
 /// manager sign-in it cites are verified (P3/P5). Never authorizes an online command.
 model BusinessHoursAcknowledgement {
-  id                String    @id @default(uuid()) @db.Uuid
-  tenantId          String    @map("tenant_id") @db.Uuid
-  branchId          String    @map("branch_id") @db.Uuid
-  terminalId        String    @map("terminal_id") @db.Uuid
-  enrollmentId      String    @map("enrollment_id") @db.Uuid
-  keyId             String    @map("key_id") @db.VarChar(128)
-  recordId          String    @map("record_id") @db.Uuid
-  recordHash        String    @map("record_hash") @db.Char(64)
+  id                String             @id @default(uuid()) @db.Uuid
+  tenantId          String             @map("tenant_id") @db.Uuid
+  branchId          String             @map("branch_id") @db.Uuid
+  terminalId        String             @map("terminal_id") @db.Uuid
+  enrollmentId      String             @map("enrollment_id") @db.Uuid
+  keyId             String             @map("key_id") @db.VarChar(128)
+  recordId          String             @map("record_id") @db.Uuid
+  recordHash        String             @map("record_hash") @db.Char(64)
   envelope          Json
-  grantId           String    @map("grant_id") @db.Uuid
-  grantVersion      Int       @map("grant_version")
-  nominationVersion Int       @map("nomination_version")
-  offlineSessionId  String    @map("offline_session_id") @db.Uuid
-  managerSignInId   String    @map("manager_sign_in_id") @db.Uuid
-  recordedAt        DateTime  @map("recorded_at")
-  startsAt          DateTime  @map("starts_at")
-  endsAt            DateTime  @map("ends_at")
-  reason            String    @db.VarChar(500)
+  grantId           String             @map("grant_id") @db.Uuid
+  grantVersion      Int                @map("grant_version")
+  nominationVersion Int                @map("nomination_version")
+  offlineSessionId  String             @map("offline_session_id") @db.Uuid
+  managerSignInId   String             @map("manager_sign_in_id") @db.Uuid
+  recordedAt        DateTime           @map("recorded_at")
+  startsAt          DateTime           @map("starts_at")
+  endsAt            DateTime           @map("ends_at")
+  reason            String             @db.VarChar(500)
   /// "held" until verified against the grant/sign-in; "accepted" or "rejected" afterwards.
-  status            String    @default("held") @db.VarChar(16)
-  heldReason        String?   @map("held_reason") @db.VarChar(64)
-  verifiedAt        DateTime? @map("verified_at")
-  receivedAt        DateTime  @default(now()) @map("received_at")
-  receivedByUserId  String    @map("received_by_user_id") @db.Uuid
+  status            String             @default("held") @db.VarChar(16)
+  heldReason        String?            @map("held_reason") @db.VarChar(64)
+  verifiedAt        DateTime?          @map("verified_at")
+  receivedAt        DateTime           @default(now()) @map("received_at")
+  receivedByUserId  String             @map("received_by_user_id") @db.Uuid
   enrollment        TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, enrollmentId, recordId])
@@ -1175,43 +1176,43 @@ model BusinessHoursAcknowledgement {
 /// the sign-in, shift, sale and card-machine result they cite. Never posts a sale, stock, cash or
 /// refund effect. Signed content is immutable; only the verification outcome moves, once.
 model OfflineSupportRecord {
-  id                 String    @id @default(uuid()) @db.Uuid
-  tenantId           String    @map("tenant_id") @db.Uuid
-  branchId           String    @map("branch_id") @db.Uuid
-  terminalId         String    @map("terminal_id") @db.Uuid
-  enrollmentId       String    @map("enrollment_id") @db.Uuid
-  keyId              String    @map("key_id") @db.VarChar(128)
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @map("tenant_id") @db.Uuid
+  branchId           String             @map("branch_id") @db.Uuid
+  terminalId         String             @map("terminal_id") @db.Uuid
+  enrollmentId       String             @map("enrollment_id") @db.Uuid
+  keyId              String             @map("key_id") @db.VarChar(128)
   /// "sale_incident" | "external_card_attempt"
-  kind               String    @db.VarChar(32)
-  recordId           String    @map("record_id") @db.Uuid
-  recordHash         String    @map("record_hash") @db.Char(64)
+  kind               String             @db.VarChar(32)
+  recordId           String             @map("record_id") @db.Uuid
+  recordHash         String             @map("record_hash") @db.Char(64)
   envelope           Json
-  staffSignInId      String    @map("staff_sign_in_id") @db.Uuid
-  workSessionId      String    @map("work_session_id") @db.Uuid
-  recordedAt         DateTime  @map("recorded_at")
+  staffSignInId      String             @map("staff_sign_in_id") @db.Uuid
+  workSessionId      String             @map("work_session_id") @db.Uuid
+  recordedAt         DateTime           @map("recorded_at")
   /// Incident: the sale it is about. Card attempt: the sale it was linked to (linked_to_sale only).
-  saleCommandId      String?   @map("sale_command_id") @db.Uuid
-  recordedByUserId   String?   @map("recorded_by_user_id") @db.Uuid
-  incidentCategory   String?   @map("incident_category") @db.VarChar(32)
-  description        String?   @db.VarChar(1000)
-  attemptId          String?   @map("attempt_id") @db.Uuid
-  checkoutDraftId    String?   @map("checkout_draft_id") @db.Uuid
-  reviewedSaleDigest String?   @map("reviewed_sale_digest") @db.Char(64)
-  amountMinor        BigInt?   @map("amount_minor")
-  cardState          String?   @map("card_state") @db.VarChar(16)
-  providerReference  String?   @map("provider_reference") @db.VarChar(64)
-  approvalCode       String?   @map("approval_code") @db.VarChar(32)
-  approvedAt         DateTime? @map("approved_at")
-  verifiedByUserId   String?   @map("verified_by_user_id") @db.Uuid
+  saleCommandId      String?            @map("sale_command_id") @db.Uuid
+  recordedByUserId   String?            @map("recorded_by_user_id") @db.Uuid
+  incidentCategory   String?            @map("incident_category") @db.VarChar(32)
+  description        String?            @db.VarChar(1000)
+  attemptId          String?            @map("attempt_id") @db.Uuid
+  checkoutDraftId    String?            @map("checkout_draft_id") @db.Uuid
+  reviewedSaleDigest String?            @map("reviewed_sale_digest") @db.Char(64)
+  amountMinor        BigInt?            @map("amount_minor")
+  cardState          String?            @map("card_state") @db.VarChar(16)
+  providerReference  String?            @map("provider_reference") @db.VarChar(64)
+  approvalCode       String?            @map("approval_code") @db.VarChar(32)
+  approvedAt         DateTime?          @map("approved_at")
+  verifiedByUserId   String?            @map("verified_by_user_id") @db.Uuid
   /// "held" until verified; "accepted" or "rejected" afterwards.
-  status             String    @default("held") @db.VarChar(16)
-  heldReason         String?   @map("held_reason") @db.VarChar(64)
-  verifiedAt         DateTime? @map("verified_at")
-  receivedAt         DateTime  @default(now()) @map("received_at")
-  receivedByUserId   String    @map("received_by_user_id") @db.Uuid
+  status             String             @default("held") @db.VarChar(16)
+  heldReason         String?            @map("held_reason") @db.VarChar(64)
+  verifiedAt         DateTime?          @map("verified_at")
+  receivedAt         DateTime           @default(now()) @map("received_at")
+  receivedByUserId   String             @map("received_by_user_id") @db.Uuid
   enrollment         TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict, map: "offline_support_record_enrollment_fkey")
 
-  incidentReview     OfflineIncidentReview?
+  incidentReview OfflineIncidentReview?
 
   @@unique([tenantId, enrollmentId, recordId])
   @@index([tenantId, enrollmentId, attemptId])
@@ -1223,20 +1224,20 @@ model OfflineSupportRecord {
 /// original keeps its receipt; this keeps the conflicting signed upload for repair. One row per
 /// distinct conflicting content. Immutable and never deleted.
 model OfflineSupportConflict {
-  id                 String   @id @default(uuid()) @db.Uuid
-  tenantId           String   @map("tenant_id") @db.Uuid
-  branchId           String   @map("branch_id") @db.Uuid
-  terminalId         String   @map("terminal_id") @db.Uuid
-  enrollmentId       String   @map("enrollment_id") @db.Uuid
-  keyId              String   @map("key_id") @db.VarChar(128)
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @map("tenant_id") @db.Uuid
+  branchId           String             @map("branch_id") @db.Uuid
+  terminalId         String             @map("terminal_id") @db.Uuid
+  enrollmentId       String             @map("enrollment_id") @db.Uuid
+  keyId              String             @map("key_id") @db.VarChar(128)
   /// The kind the conflicting upload claims; may differ from the original's.
-  kind               String   @db.VarChar(32)
-  recordId           String   @map("record_id") @db.Uuid
-  recordHash         String   @map("record_hash") @db.Char(64)
-  originalRecordHash String   @map("original_record_hash") @db.Char(64)
+  kind               String             @db.VarChar(32)
+  recordId           String             @map("record_id") @db.Uuid
+  recordHash         String             @map("record_hash") @db.Char(64)
+  originalRecordHash String             @map("original_record_hash") @db.Char(64)
   envelope           Json
-  receivedAt         DateTime @default(now()) @map("received_at")
-  receivedByUserId   String   @map("received_by_user_id") @db.Uuid
+  receivedAt         DateTime           @default(now()) @map("received_at")
+  receivedByUserId   String             @map("received_by_user_id") @db.Uuid
   enrollment         TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict, map: "offline_support_conflict_enrollment_fkey")
 
   @@unique([tenantId, enrollmentId, recordId, recordHash], map: "offline_support_conflict_record_content_key")
@@ -1248,19 +1249,19 @@ model OfflineSupportConflict {
 /// timezone. Roles and permissions never stand in for it, an owner's included. Rows are kept:
 /// content never changes, revocation is recorded once, and a renewal revokes the row it replaces.
 model PharmacistRegistration {
-  id               String           @id @default(uuid()) @db.Uuid
-  tenantId         String           @map("tenant_id") @db.Uuid
-  userId           String           @map("user_id") @db.Uuid
-  slmcNumber       String           @map("slmc_number") @db.VarChar(32)
-  expiresOn        DateTime         @map("expires_on") @db.Date
-  recordedByUserId String           @map("recorded_by_user_id") @db.Uuid
-  recordedAt       DateTime         @default(now()) @map("recorded_at")
-  revokedAt        DateTime?        @map("revoked_at")
-  revokedByUserId  String?          @map("revoked_by_user_id") @db.Uuid
-  revocationReason String?          @map("revocation_reason") @db.VarChar(500)
-  membership       TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId], onDelete: Restrict, onUpdate: Restrict)
+  id                   String           @id @default(uuid()) @db.Uuid
+  tenantId             String           @map("tenant_id") @db.Uuid
+  userId               String           @map("user_id") @db.Uuid
+  slmcNumber           String           @map("slmc_number") @db.VarChar(32)
+  expiresOn            DateTime         @map("expires_on") @db.Date
+  recordedByUserId     String           @map("recorded_by_user_id") @db.Uuid
+  recordedAt           DateTime         @default(now()) @map("recorded_at")
+  revokedAt            DateTime?        @map("revoked_at")
+  revokedByUserId      String?          @map("revoked_by_user_id") @db.Uuid
+  revocationReason     String?          @map("revocation_reason") @db.VarChar(500)
+  membership           TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId], onDelete: Restrict, onUpdate: Restrict)
   /// Sales whose controlled lines this registration qualified the dispenser for.
-  dispensedSales   Sale[]
+  dispensedSales       Sale[]
   /// Prescriptions this registration qualified the checking pharmacist for.
   checkedPrescriptions Prescription[]
 
@@ -1368,15 +1369,15 @@ model OfflineTerminalNomination {
 /// Immutable signed stock evidence retained for offline reconciliation (rows are never updated or
 /// deleted; a trigger enforces it).
 model OfflineStockSnapshot {
-  id            String   @id @db.Uuid
-  tenantId      String   @map("tenant_id") @db.Uuid
-  branchId      String   @map("branch_id") @db.Uuid
-  enrollmentId  String   @map("enrollment_id") @db.Uuid
-  version       Int
-  generatedAt   DateTime @map("generated_at")
-  envelope      Json
-  enrollment    TerminalEnrollment @relation(fields: [tenantId, branchId, enrollmentId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict, map: "offline_stock_snapshot_enrollment_fkey")
-  issuances     OfflineAuthorityIssuance[]
+  id           String                     @id @db.Uuid
+  tenantId     String                     @map("tenant_id") @db.Uuid
+  branchId     String                     @map("branch_id") @db.Uuid
+  enrollmentId String                     @map("enrollment_id") @db.Uuid
+  version      Int
+  generatedAt  DateTime                   @map("generated_at")
+  envelope     Json
+  enrollment   TerminalEnrollment         @relation(fields: [tenantId, branchId, enrollmentId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict, map: "offline_stock_snapshot_enrollment_fkey")
+  issuances    OfflineAuthorityIssuance[]
 
   @@unique([tenantId, branchId, enrollmentId, version], map: "offline_stock_snapshot_enrollment_version_key")
   @@unique([tenantId, branchId, enrollmentId, id], map: "offline_stock_snapshot_enrollment_id_key")
@@ -1386,11 +1387,11 @@ model OfflineStockSnapshot {
 /// One committed response per authenticated offline refresh command (immutable, like the
 /// snapshot it pairs with).
 model OfflineAuthorityIssuance {
-  tenantId     String @map("tenant_id") @db.Uuid
-  branchId     String @map("branch_id") @db.Uuid
-  enrollmentId String @map("enrollment_id") @db.Uuid
-  commandId    String @map("command_id") @db.Uuid
-  snapshotId   String @unique @map("snapshot_id") @db.Uuid
+  tenantId     String               @map("tenant_id") @db.Uuid
+  branchId     String               @map("branch_id") @db.Uuid
+  enrollmentId String               @map("enrollment_id") @db.Uuid
+  commandId    String               @map("command_id") @db.Uuid
+  snapshotId   String               @unique @map("snapshot_id") @db.Uuid
   grant        Json
   enrollment   TerminalEnrollment   @relation(fields: [tenantId, branchId, enrollmentId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict, map: "offline_authority_issuance_enrollment_fkey")
   snapshot     OfflineStockSnapshot @relation(fields: [tenantId, branchId, enrollmentId, snapshotId], references: [tenantId, branchId, enrollmentId, id], onDelete: Restrict, onUpdate: Restrict, map: "offline_authority_issuance_snapshot_fkey")
@@ -1571,34 +1572,34 @@ model TenantSettings {
 
 model AppUser {
   supplierPaymentEvidence SupplierPaymentEvidence[]
-  id                   String    @id @default(uuid()) @db.Uuid
-  tenantId             String    @map("tenant_id") @db.Uuid
+  id                      String                    @id @default(uuid()) @db.Uuid
+  tenantId                String                    @map("tenant_id") @db.Uuid
   /// Most recently selected membership. `tenantId` remains the legacy/home tenant.
-  lastTenantId         String?   @map("last_tenant_id") @db.Uuid
+  lastTenantId            String?                   @map("last_tenant_id") @db.Uuid
   /// Globally unique — login resolves tenant from this email alone (subdomains may refine UX later).
-  email                String    @unique
-  fullName             String    @map("full_name")
-  phone                String?   @map("phone")
-  avatarUrl            String?   @map("avatar_url")
-  passwordHash         String    @map("password_hash")
+  email                   String                    @unique
+  fullName                String                    @map("full_name")
+  phone                   String?                   @map("phone")
+  avatarUrl               String?                   @map("avatar_url")
+  passwordHash            String                    @map("password_hash")
   /// Optional short till PIN (bcrypt). Used for pharmacist co-sign at POS without switching sessions.
-  posPinHash           String?   @map("pos_pin_hash")
-  failedPosPinAttempts Int       @default(0) @map("failed_pos_pin_attempts")
-  posPinLockedUntil    DateTime? @map("pos_pin_locked_until")
+  posPinHash              String?                   @map("pos_pin_hash")
+  failedPosPinAttempts    Int                       @default(0) @map("failed_pos_pin_attempts")
+  posPinLockedUntil       DateTime?                 @map("pos_pin_locked_until")
   /// Timed PIN locks since the person last proved their password. The third switches the PIN off
   /// until they sign in with it or set a new PIN; a correct PIN doesn't reset it.
-  posPinLockouts       Int       @default(0) @map("pos_pin_lockouts")
+  posPinLockouts          Int                       @default(0) @map("pos_pin_lockouts")
   /// Bumped whenever the PIN is set, changed, cleared or reset. Counters prepare against a version,
   /// so an old local verifier stops working after a change (D-W5).
-  posPinVersion        Int       @default(0) @map("pos_pin_version")
+  posPinVersion           Int                       @default(0) @map("pos_pin_version")
   /// Bumped on logout-all, password change, role change, or detected refresh-reuse.
   /// Embedded in every access JWT; mismatch ⇒ 401.
-  tokenVersion         Int       @default(0) @map("token_version")
-  failedLoginAttempts  Int       @default(0) @map("failed_login_attempts")
-  lockedUntil          DateTime? @map("locked_until")
-  isActive             Boolean   @default(true) @map("is_active")
-  createdAt            DateTime  @default(now()) @map("created_at")
-  updatedAt            DateTime  @updatedAt @map("updated_at")
+  tokenVersion            Int                       @default(0) @map("token_version")
+  failedLoginAttempts     Int                       @default(0) @map("failed_login_attempts")
+  lockedUntil             DateTime?                 @map("locked_until")
+  isActive                Boolean                   @default(true) @map("is_active")
+  createdAt               DateTime                  @default(now()) @map("created_at")
+  updatedAt               DateTime                  @updatedAt @map("updated_at")
 
   tenant                   Tenant                   @relation(fields: [tenantId], references: [id])
   userBranchRoles          UserBranchRole[]
@@ -1649,6 +1650,7 @@ model AppUser {
   notifications            Notification[]
   notificationPreferences  NotificationPreference[]
   notificationRefreshes    NotificationRefresh[]
+  notificationDigests      NotificationDigest[]
   dashboardLayouts         DashboardLayout[]
   tenantMemberships        TenantMembership[]
   invitationsSent          StaffInvitation[]        @relation("StaffInvitationInviter")
@@ -1708,8 +1710,8 @@ model TenantMembership {
   joinedAt  DateTime @default(now()) @map("joined_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user   AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant                  Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                    AppUser                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   pharmacistRegistrations PharmacistRegistration[]
 
   @@unique([tenantId, userId])
@@ -1739,6 +1741,10 @@ model Notification {
   resolvedAt      DateTime?            @map("resolved_at")
   /// N1 #391: hidden from the person's lists until then, and unread when it comes back.
   snoozedUntil    DateTime?            @map("snoozed_until")
+  /// N1 #391 (D3): the critical email for this notification. Null = not looked at yet;
+  /// "sending", "sent", "skipped" (the person doesn't want it) or "failed".
+  emailStatus     String?              @map("email_status") @db.VarChar(16)
+  emailedAt       DateTime?            @map("emailed_at")
   createdAt       DateTime             @default(now()) @map("created_at")
   updatedAt       DateTime             @updatedAt @map("updated_at")
 
@@ -1754,26 +1760,29 @@ model Notification {
 }
 
 model NotificationPreference {
-  id                String   @id @default(uuid()) @db.Uuid
-  tenantId          String   @map("tenant_id") @db.Uuid
-  userId            String   @map("user_id") @db.Uuid
-  inventoryEnabled  Boolean  @default(true) @map("inventory_enabled")
-  expiryEnabled     Boolean  @default(true) @map("expiry_enabled")
-  purchasingEnabled Boolean  @default(true) @map("purchasing_enabled")
-  transfersEnabled  Boolean  @default(true) @map("transfers_enabled")
-  stocktakesEnabled Boolean  @default(true) @map("stocktakes_enabled")
-  salesEnabled      Boolean  @default(true) @map("sales_enabled")
-  complianceEnabled Boolean  @default(true) @map("compliance_enabled")
-  systemEnabled     Boolean  @default(true) @map("system_enabled")
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  userId               String   @map("user_id") @db.Uuid
+  inventoryEnabled     Boolean  @default(true) @map("inventory_enabled")
+  expiryEnabled        Boolean  @default(true) @map("expiry_enabled")
+  purchasingEnabled    Boolean  @default(true) @map("purchasing_enabled")
+  transfersEnabled     Boolean  @default(true) @map("transfers_enabled")
+  stocktakesEnabled    Boolean  @default(true) @map("stocktakes_enabled")
+  salesEnabled         Boolean  @default(true) @map("sales_enabled")
+  complianceEnabled    Boolean  @default(true) @map("compliance_enabled")
+  systemEnabled        Boolean  @default(true) @map("system_enabled")
   /// N1 #391 (D2): a banner on the desktop counter for new critical notifications.
   desktopBannerEnabled Boolean  @default(true) @map("desktop_banner_enabled")
-  /// N1 #391 (D3): email critical notifications at once. Null = the default for the person's
-  /// role (on for owners, off for everyone else).
-  emailCriticalEnabled Boolean? @map("email_critical_enabled")
-  /// N1 #391 (D3): one email a day, at branch opening, listing what still needs them.
+  /// N1 #391 (D3): the categories whose critical notifications are emailed at once, as a JSON
+  /// array of NotificationCategory. Null = the default for the person's role (every category
+  /// for owners, none for everyone else).
+  emailCategories      Json?    @map("email_categories")
+  /// N1 #391 (D3): one email a day with the day's sales and refunds and what still needs them.
   emailDigestEnabled   Boolean  @default(false) @map("email_digest_enabled")
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  /// "20:00" (that evening) or "07:00" (the next morning), pharmacy time.
+  emailDigestTime      String   @default("20:00") @map("email_digest_time") @db.VarChar(5)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user   AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1781,6 +1790,24 @@ model NotificationPreference {
   @@unique([tenantId, userId])
   @@index([tenantId])
   @@map("notification_preference")
+}
+
+/// N1 #391 (D3): one row per person per pharmacy day whose daily summary was sent (or tried),
+/// so several API servers never send it twice.
+model NotificationDigest {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  /// The pharmacy day the summary covers, YYYY-MM-DD.
+  digestDate String   @map("digest_date") @db.VarChar(10)
+  status     String   @default("sending") @db.VarChar(16)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, tenantId, digestDate])
+  @@index([tenantId])
+  @@map("notification_digest")
 }
 
 /// N1 #391: when one person's condition alerts at one branch were last rebuilt. Kept in the
@@ -1935,27 +1962,27 @@ model Permission {
 }
 
 model Role {
-  backOfficeAccess Boolean @default(true) @map("back_office_access")
-  id          String   @id @default(uuid()) @db.Uuid
-  tenantId    String   @map("tenant_id") @db.Uuid
+  backOfficeAccess Boolean  @default(true) @map("back_office_access")
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
   /**
    * Stable slug: matches the RoleName enum value for built-ins, or a generated slug for custom roles.
    */
-  key         String
-  name        String
-  description String?
+  key              String
+  name             String
+  description      String?
   /**
    * True for the 6 seeded built-in roles; false for tenant-created custom roles.
    */
-  isSystem    Boolean  @default(false) @map("is_system")
+  isSystem         Boolean  @default(false) @map("is_system")
   /**
    * True only for the "owner" role row. Permissions on a locked role can't
    * be edited and the role can't be deleted/renamed — prevents a tenant
    * from ever locking out all owners.
    */
-  isLocked    Boolean  @default(false) @map("is_locked")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  isLocked         Boolean  @default(false) @map("is_locked")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
   tenant          Tenant                      @relation(fields: [tenantId], references: [id])
   permissions     RolePermission[]
@@ -1981,29 +2008,28 @@ model RolePermission {
 }
 
 model Supplier {
-  paymentEvidence SupplierPaymentEvidence[]
-  @@unique([tenantId, id])
-  id                String         @id @default(uuid()) @db.Uuid
-  tenantId          String         @map("tenant_id") @db.Uuid
+  paymentEvidence   SupplierPaymentEvidence[]
+  id                String                    @id @default(uuid()) @db.Uuid
+  tenantId          String                    @map("tenant_id") @db.Uuid
   code              String
   name              String
-  type              SupplierType   @default(distributor)
-  status            SupplierStatus @default(active)
+  type              SupplierType              @default(distributor)
+  status            SupplierStatus            @default(active)
   phone             String?
   email             String?
-  contactName       String?        @map("contact_name")
-  leadTimeDays      Int            @default(2) @map("lead_time_days")
-  paymentTermsDays  Int            @default(30) @map("payment_terms_days")
-  addressLine       String?        @map("address_line")
+  contactName       String?                   @map("contact_name")
+  leadTimeDays      Int                       @default(2) @map("lead_time_days")
+  paymentTermsDays  Int                       @default(30) @map("payment_terms_days")
+  addressLine       String?                   @map("address_line")
   city              String?
   /// VAT / TIN registration, as it must appear on an invoice.
-  taxRegistrationNo String?        @map("tax_registration_no")
-  bankName          String?        @map("bank_name")
-  bankAccountName   String?        @map("bank_account_name")
-  bankAccountNo     String?        @map("bank_account_no")
-  isActive          Boolean        @default(true) @map("is_active")
-  createdAt         DateTime       @default(now()) @map("created_at")
-  updatedAt         DateTime       @updatedAt @map("updated_at")
+  taxRegistrationNo String?                   @map("tax_registration_no")
+  bankName          String?                   @map("bank_name")
+  bankAccountName   String?                   @map("bank_account_name")
+  bankAccountNo     String?                   @map("bank_account_no")
+  isActive          Boolean                   @default(true) @map("is_active")
+  createdAt         DateTime                  @default(now()) @map("created_at")
+  updatedAt         DateTime                  @updatedAt @map("updated_at")
 
   tenant         Tenant                 @relation(fields: [tenantId], references: [id])
   purchaseOrders PurchaseOrder[]
@@ -2014,6 +2040,7 @@ model Supplier {
   payments       SupplierPayment[]
   debitNotes     SupplierDebitNote[]
 
+  @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@index([tenantId, status])
   @@index([tenantId, type])
@@ -2141,30 +2168,30 @@ model SupplierInvoiceReceipt {
 /// month or to correct a mistake. A payment is its own record now, allocated across the
 /// invoices it settles.
 model SupplierPayment {
-  evidence SupplierPaymentEvidence?
-  @@unique([tenantId, id])
-  id         String                @id @default(uuid()) @db.Uuid
-  tenantId   String                @map("tenant_id") @db.Uuid
-  supplierId String                @map("supplier_id") @db.Uuid
-  branchId   String?               @map("branch_id") @db.Uuid
-  paymentNo  String                @map("payment_no")
-  paidOn     DateTime              @map("paid_on") @db.Date
-  amount     Decimal               @db.Decimal(14, 2)
-  method     SupplierPaymentMethod @default(bank_transfer)
+  evidence   SupplierPaymentEvidence?
+  id         String                   @id @default(uuid()) @db.Uuid
+  tenantId   String                   @map("tenant_id") @db.Uuid
+  supplierId String                   @map("supplier_id") @db.Uuid
+  branchId   String?                  @map("branch_id") @db.Uuid
+  paymentNo  String                   @map("payment_no")
+  paidOn     DateTime                 @map("paid_on") @db.Date
+  amount     Decimal                  @db.Decimal(14, 2)
+  method     SupplierPaymentMethod    @default(bank_transfer)
   /// Cheque number, transfer reference, receipt number.
   reference  String?
   notes      String?
   /// Set when the payment is reversed; the row stays, because money that moved is history.
-  voidedAt   DateTime?             @map("voided_at")
-  voidedBy   String?               @map("voided_by") @db.Uuid
-  createdBy  String                @map("created_by") @db.Uuid
-  createdAt  DateTime              @default(now()) @map("created_at")
+  voidedAt   DateTime?                @map("voided_at")
+  voidedBy   String?                  @map("voided_by") @db.Uuid
+  createdBy  String                   @map("created_by") @db.Uuid
+  createdAt  DateTime                 @default(now()) @map("created_at")
 
   supplier    Supplier                    @relation(fields: [supplierId], references: [id])
   branch      Branch?                     @relation(fields: [branchId], references: [id])
   creator     AppUser                     @relation("SupplierPaymentCreator", fields: [createdBy], references: [id])
   allocations SupplierPaymentAllocation[]
 
+  @@unique([tenantId, id])
   @@unique([tenantId, paymentNo])
   @@index([tenantId, supplierId])
   @@index([tenantId, paidOn(sort: Desc)])
@@ -2692,18 +2719,18 @@ model Batch {
   product  Product   @relation(fields: [productId], references: [id])
   supplier Supplier? @relation(fields: [supplierId], references: [id])
 
-  receiptItems           GoodsReceiptItem[]
-  saleItems              SaleItem[]
+  receiptItems            GoodsReceiptItem[]
+  saleItems               SaleItem[]
   offlineDiscrepancyLines OfflineStockDiscrepancyLine[]
-  saleBlocks             BatchSaleBlock[]
-  ledgerEntries          StockLedger[]
-  transferItems          TransferItem[]
-  returnItems            GoodsReturnItem[]
-  heldAdjustments        HeldAdjustment[]
-  stocktakeLines         StocktakeLine[]
-  stocktakeSnapshotLines StocktakeSnapshotLine[]
-  stock                  BatchStock?
-  reservations           StockReservation[]
+  saleBlocks              BatchSaleBlock[]
+  ledgerEntries           StockLedger[]
+  transferItems           TransferItem[]
+  returnItems             GoodsReturnItem[]
+  heldAdjustments         HeldAdjustment[]
+  stocktakeLines          StocktakeLine[]
+  stocktakeSnapshotLines  StocktakeSnapshotLine[]
+  stock                   BatchStock?
+  reservations            StockReservation[]
 
   @@unique([tenantId, branchId, productId, batchNo])
   @@index([tenantId, branchId, productId])
@@ -2740,11 +2767,11 @@ model PurchaseOrder {
   supplier Supplier @relation(fields: [supplierId], references: [id])
   creator  AppUser  @relation("PurchaseOrderCreator", fields: [createdBy], references: [id])
 
-  items          PurchaseOrderItem[]
-  goodsReceipts  GoodsReceipt[]
-  heldDeliveries HeldDelivery[]
+  items            PurchaseOrderItem[]
+  goodsReceipts    GoodsReceipt[]
+  heldDeliveries   HeldDelivery[]
   preparedReceipts PreparedReceipt[]
-  goodsReturns   GoodsReturn[]
+  goodsReturns     GoodsReturn[]
 
   @@unique([tenantId, branchId, poNumber])
   @@index([tenantId, branchId, status])
@@ -2824,32 +2851,32 @@ enum HeldDeliveryStatus {
 /// ledger: accepting books it in through the normal receiving path and links the delivery it
 /// created. Approval and physical posting are separate; the original input is retained.
 model HeldDelivery {
-  preparedPayload Json? @map("prepared_payload")
-  approvalVersion Int @default(1) @map("approval_version")
-  metadataVersion Int @default(1) @map("metadata_version")
-  executionApprovalId String? @map("execution_approval_id") @db.Uuid
-  executedBy String? @map("executed_by") @db.Uuid
-  executedAt DateTime? @map("executed_at")
-  id              String             @id @default(uuid()) @db.Uuid
-  tenantId        String             @map("tenant_id") @db.Uuid
-  branchId        String             @map("branch_id") @db.Uuid
-  purchaseOrderId String             @map("purchase_order_id") @db.Uuid
-  status          HeldDeliveryStatus @default(awaiting_approval)
+  preparedPayload     Json?              @map("prepared_payload")
+  approvalVersion     Int                @default(1) @map("approval_version")
+  metadataVersion     Int                @default(1) @map("metadata_version")
+  executionApprovalId String?            @map("execution_approval_id") @db.Uuid
+  executedBy          String?            @map("executed_by") @db.Uuid
+  executedAt          DateTime?          @map("executed_at")
+  id                  String             @id @default(uuid()) @db.Uuid
+  tenantId            String             @map("tenant_id") @db.Uuid
+  branchId            String             @map("branch_id") @db.Uuid
+  purchaseOrderId     String             @map("purchase_order_id") @db.Uuid
+  status              HeldDeliveryStatus @default(awaiting_approval)
   /// Why it was held: `over_delivery`, `price_variance`, or both.
-  reasons         String[]
+  reasons             String[]
   /// What the refusal said, so the approver reads the same facts the receiver saw.
-  detail          String?            @db.VarChar(1000)
+  detail              String?            @db.VarChar(1000)
   /// The receiving form as submitted (`ReceiveGoodsDto` without the accept flags).
-  payload         Json
-  requestedBy     String             @map("requested_by") @db.Uuid
-  requestedAt     DateTime           @default(now()) @map("requested_at")
-  decidedBy       String?            @map("decided_by") @db.Uuid
-  decidedAt       DateTime?          @map("decided_at")
+  payload             Json
+  requestedBy         String             @map("requested_by") @db.Uuid
+  requestedAt         DateTime           @default(now()) @map("requested_at")
+  decidedBy           String?            @map("decided_by") @db.Uuid
+  decidedAt           DateTime?          @map("decided_at")
   /// The approver's reason for rejecting.
-  decisionNote    String?            @map("decision_note") @db.VarChar(512)
+  decisionNote        String?            @map("decision_note") @db.VarChar(512)
   /// True when the approver changed quantities or prices before accepting.
-  corrected       Boolean            @default(false)
-  goodsReceiptId  String?            @unique @map("goods_receipt_id") @db.Uuid
+  corrected           Boolean            @default(false)
+  goodsReceiptId      String?            @unique @map("goods_receipt_id") @db.Uuid
 
   branch        Branch        @relation(fields: [branchId], references: [id])
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
@@ -2920,32 +2947,32 @@ enum HeldAdjustmentStatus {
 /// is worth more than the tenant's write-off threshold — kept exactly as entered until someone
 /// who may write off stock approves or rejects it. Approval is separate from stock posting.
 model HeldAdjustment {
-  approvalVersion Int @default(1) @map("approval_version")
-  metadataVersion Int @default(1) @map("metadata_version")
-  executionApprovalId String? @map("execution_approval_id") @db.Uuid
-  executedBy String? @map("executed_by") @db.Uuid
-  executedAt DateTime? @map("executed_at")
-  id           String               @id @default(uuid()) @db.Uuid
-  tenantId     String               @map("tenant_id") @db.Uuid
-  branchId     String               @map("branch_id") @db.Uuid
-  productId    String               @map("product_id") @db.Uuid
-  batchId      String               @map("batch_id") @db.Uuid
+  approvalVersion     Int                  @default(1) @map("approval_version")
+  metadataVersion     Int                  @default(1) @map("metadata_version")
+  executionApprovalId String?              @map("execution_approval_id") @db.Uuid
+  executedBy          String?              @map("executed_by") @db.Uuid
+  executedAt          DateTime?            @map("executed_at")
+  id                  String               @id @default(uuid()) @db.Uuid
+  tenantId            String               @map("tenant_id") @db.Uuid
+  branchId            String               @map("branch_id") @db.Uuid
+  productId           String               @map("product_id") @db.Uuid
+  batchId             String               @map("batch_id") @db.Uuid
   /// What happened: `damaged`, `expired`, `lost` or `correction`.
-  kind         String               @db.VarChar(24)
-  qty          Int
+  kind                String               @db.VarChar(24)
+  qty                 Int
   /// Units × the batch's cost when it was entered.
-  value        Decimal              @db.Decimal(14, 2)
-  note         String?              @db.VarChar(512)
+  value               Decimal              @db.Decimal(14, 2)
+  note                String?              @db.VarChar(512)
   /// The adjustment as entered (`StockAdjustmentDto`).
-  payload      Json
-  status       HeldAdjustmentStatus @default(awaiting_approval)
-  requestedBy  String               @map("requested_by") @db.Uuid
-  requestedAt  DateTime             @default(now()) @map("requested_at")
-  decidedBy    String?              @map("decided_by") @db.Uuid
-  decidedAt    DateTime?            @map("decided_at")
-  decisionNote String?              @map("decision_note") @db.VarChar(512)
+  payload             Json
+  status              HeldAdjustmentStatus @default(awaiting_approval)
+  requestedBy         String               @map("requested_by") @db.Uuid
+  requestedAt         DateTime             @default(now()) @map("requested_at")
+  decidedBy           String?              @map("decided_by") @db.Uuid
+  decidedAt           DateTime?            @map("decided_at")
+  decisionNote        String?              @map("decision_note") @db.VarChar(512)
   /// The ledger reference of the adjustment, once accepted.
-  referenceId  String?              @map("reference_id") @db.Uuid
+  referenceId         String?              @map("reference_id") @db.Uuid
 
   branch    Branch   @relation(fields: [branchId], references: [id])
   product   Product  @relation(fields: [productId], references: [id])
@@ -2992,68 +3019,68 @@ model GoodsReceiptItem {
 }
 
 model Sale {
-  id             String     @id @default(uuid()) @db.Uuid
-  tenantId       String     @map("tenant_id") @db.Uuid
-  branchId       String     @map("branch_id") @db.Uuid
-  invoiceNo      String     @map("invoice_no")
-  status         SaleStatus @default(posted)
-  soldAt         DateTime   @default(now()) @map("sold_at")
-  subtotal       Decimal    @db.Decimal(12, 2)
-  discountTotal  Decimal    @default(0) @map("discount_total") @db.Decimal(12, 2)
-  taxTotal       Decimal    @default(0) @map("tax_total") @db.Decimal(12, 2)
-  grandTotal     Decimal    @map("grand_total") @db.Decimal(12, 2)
-  amountPaid     Decimal    @default(0) @map("amount_paid") @db.Decimal(12, 2)
-  changeDue      Decimal    @default(0) @map("change_due") @db.Decimal(12, 2)
-  customerId     String?    @map("customer_id") @db.Uuid
-  prescriptionId String?    @map("prescription_id") @db.Uuid
-  notes          String?    @db.VarChar(512)
-  soldBy         String     @map("sold_by") @db.Uuid
+  id                      String           @id @default(uuid()) @db.Uuid
+  tenantId                String           @map("tenant_id") @db.Uuid
+  branchId                String           @map("branch_id") @db.Uuid
+  invoiceNo               String           @map("invoice_no")
+  status                  SaleStatus       @default(posted)
+  soldAt                  DateTime         @default(now()) @map("sold_at")
+  subtotal                Decimal          @db.Decimal(12, 2)
+  discountTotal           Decimal          @default(0) @map("discount_total") @db.Decimal(12, 2)
+  taxTotal                Decimal          @default(0) @map("tax_total") @db.Decimal(12, 2)
+  grandTotal              Decimal          @map("grand_total") @db.Decimal(12, 2)
+  amountPaid              Decimal          @default(0) @map("amount_paid") @db.Decimal(12, 2)
+  changeDue               Decimal          @default(0) @map("change_due") @db.Decimal(12, 2)
+  customerId              String?          @map("customer_id") @db.Uuid
+  prescriptionId          String?          @map("prescription_id") @db.Uuid
+  notes                   String?          @db.VarChar(512)
+  soldBy                  String           @map("sold_by") @db.Uuid
   /// Pharmacist/manager/owner who authorised controlled dispense (self or PIN co-sign).
-  dispensedBy    String?    @map("dispensed_by") @db.Uuid
+  dispensedBy             String?          @map("dispensed_by") @db.Uuid
   /// P1 #47: the dispenser's SLMC registration that the checkout's own transaction checked and
   /// share-locked (a PIN co-signer, or the seller at a counter). The foreign key pins it to
   /// `dispensedBy` in this tenant. Null when no registration was checked.
-  dispenserRegistrationId String? @map("dispenser_registration_id") @db.Uuid
+  dispenserRegistrationId String?          @map("dispenser_registration_id") @db.Uuid
   /// P2b #103: who approved a line discount over `posMaxDiscountPercent` — the seller under their
   /// own authority, or a manager co-signing with their PIN on the seller's session. Kept apart from
   /// `soldBy` (revised D10). Null when every line was within the limit.
-  discountApprovedBy String? @map("discount_approved_by") @db.Uuid
+  discountApprovedBy      String?          @map("discount_approved_by") @db.Uuid
   /// P2 attribution: the enrolled counter, till and staff session the sale was rung up on, from
   /// the seller's own verified open session there. Null for web POS sales. For a sale replayed
   /// from the offline journal (P5 #51), `workSessionId` is the signed offline sign-in it cites.
-  terminalId     String?    @map("terminal_id") @db.Uuid
-  tillId         String?    @map("till_id") @db.Uuid
-  workSessionId  String?    @map("work_session_id") @db.Uuid
+  terminalId              String?          @map("terminal_id") @db.Uuid
+  tillId                  String?          @map("till_id") @db.Uuid
+  workSessionId           String?          @map("work_session_id") @db.Uuid
   /// P2b #103: the till shift (D7b work session) a counter sale belongs to: the seller's own open
   /// shift on that till. `workSessionId` above names the sign-in (`TerminalStaffSession`), not
   /// the shift. Null for web POS sales. See POS_P2_IMPLEMENTATION.md, D-P2b-shift.
-  shiftId        String?    @map("shift_id") @db.Uuid
+  shiftId                 String?          @map("shift_id") @db.Uuid
   /// P5 #51: the nominated counter's offline journal command this sale was replayed from; null
   /// for every sale rung up online. Its signed bytes and receipt are the terminal command receipt.
-  offlineCommandId String?  @map("offline_command_id") @db.Uuid
+  offlineCommandId        String?          @map("offline_command_id") @db.Uuid
   /// P5 #51, approved D1: `pending_reconciliation` when an accepted offline sale could not post
   /// its stock at sync. The sale and payment stand; an `OfflineStockDiscrepancy` case holds the
   /// stock effect and its batches are blocked from further sales until it is accounted for.
-  stockPosting   SaleStockPosting @default(posted) @map("stock_posting")
-  createdAt      DateTime   @default(now()) @map("created_at")
+  stockPosting            SaleStockPosting @default(posted) @map("stock_posting")
+  createdAt               DateTime         @default(now()) @map("created_at")
 
-  branch       Branch        @relation(fields: [branchId], references: [id])
-  shift        TillShift?    @relation(fields: [tenantId, branchId, shiftId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
-  seller       AppUser       @relation("SaleSeller", fields: [soldBy], references: [id])
-  dispenser    AppUser?      @relation("SaleDispenser", fields: [dispensedBy], references: [id])
-  discountApprover AppUser?  @relation("SaleDiscountApprover", fields: [discountApprovedBy], references: [id])
+  branch                Branch                  @relation(fields: [branchId], references: [id])
+  shift                 TillShift?              @relation(fields: [tenantId, branchId, shiftId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  seller                AppUser                 @relation("SaleSeller", fields: [soldBy], references: [id])
+  dispenser             AppUser?                @relation("SaleDispenser", fields: [dispensedBy], references: [id])
+  discountApprover      AppUser?                @relation("SaleDiscountApprover", fields: [discountApprovedBy], references: [id])
   dispenserRegistration PharmacistRegistration? @relation(fields: [tenantId, dispensedBy, dispenserRegistrationId], references: [tenantId, userId, id], onDelete: Restrict, onUpdate: Restrict)
-  customer     Customer?     @relation(fields: [customerId], references: [id])
-  prescription Prescription? @relation(fields: [prescriptionId], references: [id])
+  customer              Customer?               @relation(fields: [customerId], references: [id])
+  prescription          Prescription?           @relation(fields: [prescriptionId], references: [id])
 
-  items        SaleItem[]
-  payments     SalePayment[]
-  goodsReturns GoodsReturn[]
+  items                   SaleItem[]
+  payments                SalePayment[]
+  goodsReturns            GoodsReturn[]
   offlineStockDiscrepancy OfflineStockDiscrepancy?
-  loyaltyLedgerEntries LoyaltyLedgerEntry[]
-  loyaltyTierChanges   CustomerTierChange[]
-  loyaltyRedemptionCode LoyaltyRedemptionCode?
-  loyaltySale          LoyaltySale?
+  loyaltyLedgerEntries    LoyaltyLedgerEntry[]
+  loyaltyTierChanges      CustomerTierChange[]
+  loyaltyRedemptionCode   LoyaltyRedemptionCode?
+  loyaltySale             LoyaltySale?
 
   @@unique([tenantId, branchId, invoiceNo])
   @@index([tenantId, branchId, soldAt(sort: Desc)])
@@ -3076,7 +3103,7 @@ model Customer {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  tenant        Tenant           @relation(fields: [tenantId], references: [id])
   sales         Sale[]
   prescriptions Prescription[]
   loyalty       CustomerLoyalty?
@@ -3088,32 +3115,32 @@ model Customer {
 
 /// Doctor's prescription captured at the counter; required to dispense controlled medicines.
 model Prescription {
-  id          String    @id @default(uuid()) @db.Uuid
-  tenantId    String    @map("tenant_id") @db.Uuid
-  branchId    String    @map("branch_id") @db.Uuid
-  rxNumber    String    @map("rx_number") @db.VarChar(64)
-  patientName String    @map("patient_name")
-  doctorName  String    @map("doctor_name")
-  doctorRegNo String?   @map("doctor_reg_no") @db.VarChar(64)
-  issuedOn    DateTime  @map("issued_on") @db.Date
-  validUntil  DateTime? @map("valid_until") @db.Date
-  notes       String?   @db.VarChar(512)
-  customerId  String?   @map("customer_id") @db.Uuid
-  createdBy   String    @map("created_by") @db.Uuid
+  id                    String    @id @default(uuid()) @db.Uuid
+  tenantId              String    @map("tenant_id") @db.Uuid
+  branchId              String    @map("branch_id") @db.Uuid
+  rxNumber              String    @map("rx_number") @db.VarChar(64)
+  patientName           String    @map("patient_name")
+  doctorName            String    @map("doctor_name")
+  doctorRegNo           String?   @map("doctor_reg_no") @db.VarChar(64)
+  issuedOn              DateTime  @map("issued_on") @db.Date
+  validUntil            DateTime? @map("valid_until") @db.Date
+  notes                 String?   @db.VarChar(512)
+  customerId            String?   @map("customer_id") @db.Uuid
+  createdBy             String    @map("created_by") @db.Uuid
   /// P1 #47: the pharmacist who verified it, whose SLMC registration the signed counter command
   /// relied on: the PIN co-signer, or the registered pharmacist recording it alone. Null when it
   /// was recorded through the unsigned browser route, which checks no registration.
   checkedBy             String?   @map("checked_by") @db.Uuid
   checkedRegistrationId String?   @map("checked_registration_id") @db.Uuid
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
 
-  branch   Branch    @relation(fields: [branchId], references: [id])
-  customer Customer? @relation(fields: [customerId], references: [id])
-  creator  AppUser   @relation("PrescriptionCreator", fields: [createdBy], references: [id])
-  checker  AppUser?  @relation("PrescriptionChecker", fields: [checkedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch              Branch                  @relation(fields: [branchId], references: [id])
+  customer            Customer?               @relation(fields: [customerId], references: [id])
+  creator             AppUser                 @relation("PrescriptionCreator", fields: [createdBy], references: [id])
+  checker             AppUser?                @relation("PrescriptionChecker", fields: [checkedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   checkedRegistration PharmacistRegistration? @relation(fields: [tenantId, checkedBy, checkedRegistrationId], references: [tenantId, userId, id], onDelete: Restrict, onUpdate: Restrict)
-  sales    Sale[]
+  sales               Sale[]
 
   @@unique([tenantId, branchId, rxNumber])
   @@index([tenantId, branchId, issuedOn(sort: Desc)])
@@ -3165,19 +3192,19 @@ model HeldSale {
 }
 
 model SaleItem {
-  id             String   @id @default(uuid()) @db.Uuid
-  tenantId       String   @map("tenant_id") @db.Uuid
-  saleId         String   @map("sale_id") @db.Uuid
-  productId      String   @map("product_id") @db.Uuid
-  batchId        String   @map("batch_id") @db.Uuid
-  qty            Int
-  unitPrice      Decimal  @map("unit_price") @db.Decimal(12, 2)
-  discountAmount Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  saleId               String   @map("sale_id") @db.Uuid
+  productId            String   @map("product_id") @db.Uuid
+  batchId              String   @map("batch_id") @db.Uuid
+  qty                  Int
+  unitPrice            Decimal  @map("unit_price") @db.Decimal(12, 2)
+  discountAmount       Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
   /// C1 #397: the member's tier discount within `discountAmount`, for the receipt.
-  memberDiscountAmount Decimal @default(0) @map("member_discount_amount") @db.Decimal(12, 2)
-  taxAmount      Decimal  @default(0) @map("tax_amount") @db.Decimal(12, 2)
-  lineTotal      Decimal  @map("line_total") @db.Decimal(12, 2)
-  createdAt      DateTime @default(now()) @map("created_at")
+  memberDiscountAmount Decimal  @default(0) @map("member_discount_amount") @db.Decimal(12, 2)
+  taxAmount            Decimal  @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  lineTotal            Decimal  @map("line_total") @db.Decimal(12, 2)
+  createdAt            DateTime @default(now()) @map("created_at")
 
   sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id])
@@ -3311,7 +3338,7 @@ model SupplierCashPayout {
   branchId            String                   @map("branch_id") @db.Uuid
   supplierId          String                   @map("supplier_id") @db.Uuid
   payoutNumber        String                   @map("payout_number")
-  status              SupplierCashPayoutStatus   @default(prepared)
+  status              SupplierCashPayoutStatus @default(prepared)
   amount              Decimal                  @db.Decimal(14, 2)
   paidOn              DateTime                 @map("paid_on") @db.Date
   reference           String?
@@ -3338,32 +3365,32 @@ model SupplierCashPayout {
 }
 
 model Transfer {
-  id             String         @id @default(uuid()) @db.Uuid
-  tenantId       String         @map("tenant_id") @db.Uuid
-  fromBranchId   String         @map("from_branch_id") @db.Uuid
-  toBranchId     String         @map("to_branch_id") @db.Uuid
-  transferNumber String         @map("transfer_number")
-  status         TransferStatus @default(requested)
-  notes          String?
-  expectedOn     DateTime?      @map("expected_on") @db.Date
-  requestedBy    String         @map("requested_by") @db.Uuid
-  approvedBy     String?        @map("approved_by") @db.Uuid
-  receivedBy     String?        @map("received_by") @db.Uuid
-  createdAt      DateTime       @default(now()) @map("created_at")
-  updatedAt      DateTime       @updatedAt @map("updated_at")
-  approvalVersion Int          @default(1) @map("approval_version")
-  metadataVersion Int          @default(1) @map("metadata_version")
+  id                  String                    @id @default(uuid()) @db.Uuid
+  tenantId            String                    @map("tenant_id") @db.Uuid
+  fromBranchId        String                    @map("from_branch_id") @db.Uuid
+  toBranchId          String                    @map("to_branch_id") @db.Uuid
+  transferNumber      String                    @map("transfer_number")
+  status              TransferStatus            @default(requested)
+  notes               String?
+  expectedOn          DateTime?                 @map("expected_on") @db.Date
+  requestedBy         String                    @map("requested_by") @db.Uuid
+  approvedBy          String?                   @map("approved_by") @db.Uuid
+  receivedBy          String?                   @map("received_by") @db.Uuid
+  createdAt           DateTime                  @default(now()) @map("created_at")
+  updatedAt           DateTime                  @updatedAt @map("updated_at")
+  approvalVersion     Int                       @default(1) @map("approval_version")
+  metadataVersion     Int                       @default(1) @map("metadata_version")
   /// The exact approval dispatch is pinned to. Null: unapproved, or approval waived by tenant policy.
-  executionApprovalId String?  @map("execution_approval_id") @db.Uuid
-  approvedAt      DateTime?    @map("approved_at")
-  dispatchedBy    String?      @map("dispatched_by") @db.Uuid
-  dispatchedAt    DateTime?    @map("dispatched_at")
-  receivedAt      DateTime?    @map("received_at")
+  executionApprovalId String?                   @map("execution_approval_id") @db.Uuid
+  approvedAt          DateTime?                 @map("approved_at")
+  dispatchedBy        String?                   @map("dispatched_by") @db.Uuid
+  dispatchedAt        DateTime?                 @map("dispatched_at")
+  receivedAt          DateTime?                 @map("received_at")
   /// Decision 2: a manager closed what was still on the way, on the web.
-  shortClosedBy     String?                   @map("short_closed_by") @db.Uuid
-  shortClosedAt     DateTime?                 @map("short_closed_at")
-  shortCloseReason  TransferShortCloseReason? @map("short_close_reason")
-  shortCloseNote    String?                   @map("short_close_note") @db.VarChar(500)
+  shortClosedBy       String?                   @map("short_closed_by") @db.Uuid
+  shortClosedAt       DateTime?                 @map("short_closed_at")
+  shortCloseReason    TransferShortCloseReason? @map("short_close_reason")
+  shortCloseNote      String?                   @map("short_close_note") @db.VarChar(500)
 
   fromBranch Branch   @relation("TransferFromBranch", fields: [fromBranchId], references: [id])
   toBranch   Branch   @relation("TransferToBranch", fields: [toBranchId], references: [id])
@@ -3371,7 +3398,7 @@ model Transfer {
   approver   AppUser? @relation("TransferApprover", fields: [approvedBy], references: [id])
   receiver   AppUser? @relation("TransferReceiver", fields: [receivedBy], references: [id])
 
-  items TransferItem[]
+  items        TransferItem[]
   /// The other branch's request this transfer answers, if it was sent on request.
   stockRequest StockRequest?
 
@@ -3464,11 +3491,11 @@ model GoodsReturn {
   processedBy     String?           @map("processed_by") @db.Uuid
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
-  approvalVersion Int              @default(1) @map("approval_version")
-  metadataVersion Int              @default(1) @map("metadata_version")
+  approvalVersion Int               @default(1) @map("approval_version")
+  metadataVersion Int               @default(1) @map("metadata_version")
   /// P2b #103: the till shift a customer refund executed at a counter belongs to. Null for
   /// supplier returns and refunds off the counter.
-  shiftId         String?          @map("shift_id") @db.Uuid
+  shiftId         String?           @map("shift_id") @db.Uuid
 
   branch        Branch         @relation(fields: [branchId], references: [id])
   shift         TillShift?     @relation(fields: [tenantId, branchId, shiftId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -3768,21 +3795,21 @@ model OwnerRegistration {
 /// sale uploaded later can still be checked against the sign-in uploaded with an earlier batch.
 /// Retained and immutable: the person's PIN never reaches the server, only this attestation.
 model OfflineStaffSignIn {
-  id               String   @id @default(uuid()) @db.Uuid
-  tenantId         String   @map("tenant_id") @db.Uuid
-  branchId         String   @map("branch_id") @db.Uuid
-  terminalId       String   @map("terminal_id") @db.Uuid
-  enrollmentId     String   @map("enrollment_id") @db.Uuid
-  keyId            String   @map("key_id") @db.VarChar(128)
-  signInId         String   @map("sign_in_id") @db.Uuid
-  signInHash       String   @map("sign_in_hash") @db.Char(64)
-  staffUserId      String   @map("staff_user_id") @db.Uuid
-  workSessionId    String   @map("work_session_id") @db.Uuid
-  grantId          String   @map("grant_id") @db.Uuid
-  authenticatedAt  DateTime @map("authenticated_at")
+  id               String             @id @default(uuid()) @db.Uuid
+  tenantId         String             @map("tenant_id") @db.Uuid
+  branchId         String             @map("branch_id") @db.Uuid
+  terminalId       String             @map("terminal_id") @db.Uuid
+  enrollmentId     String             @map("enrollment_id") @db.Uuid
+  keyId            String             @map("key_id") @db.VarChar(128)
+  signInId         String             @map("sign_in_id") @db.Uuid
+  signInHash       String             @map("sign_in_hash") @db.Char(64)
+  staffUserId      String             @map("staff_user_id") @db.Uuid
+  workSessionId    String             @map("work_session_id") @db.Uuid
+  grantId          String             @map("grant_id") @db.Uuid
+  authenticatedAt  DateTime           @map("authenticated_at")
   envelope         Json
-  receivedAt       DateTime @default(now()) @map("received_at")
-  receivedByUserId String   @map("received_by_user_id") @db.Uuid
+  receivedAt       DateTime           @default(now()) @map("received_at")
+  receivedByUserId String             @map("received_by_user_id") @db.Uuid
   enrollment       TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict, map: "offline_staff_sign_in_enrollment_fkey")
 
   @@unique([tenantId, enrollmentId, signInId])
@@ -3795,28 +3822,28 @@ model OfflineStaffSignIn {
 /// chain). One row per distinct signed content; a repeat bumps `attempts`. Never deleted, so a
 /// changed or forked journal stays visible for review.
 model OfflineJournalReview {
-  id                 String   @id @default(uuid()) @db.Uuid
-  tenantId           String   @map("tenant_id") @db.Uuid
-  branchId           String   @map("branch_id") @db.Uuid
-  terminalId         String   @map("terminal_id") @db.Uuid
-  enrollmentId       String   @map("enrollment_id") @db.Uuid
-  keyId              String   @map("key_id") @db.VarChar(128)
+  id                 String                     @id @default(uuid()) @db.Uuid
+  tenantId           String                     @map("tenant_id") @db.Uuid
+  branchId           String                     @map("branch_id") @db.Uuid
+  terminalId         String                     @map("terminal_id") @db.Uuid
+  enrollmentId       String                     @map("enrollment_id") @db.Uuid
+  keyId              String                     @map("key_id") @db.VarChar(128)
   /// "command" | "staff_sign_in"
-  recordKind         String   @map("record_kind") @db.VarChar(16)
-  recordId           String   @map("record_id") @db.Uuid
+  recordKind         String                     @map("record_kind") @db.VarChar(16)
+  recordId           String                     @map("record_id") @db.Uuid
   sequence           BigInt?
-  recordHash         String   @map("record_hash") @db.Char(64)
+  recordHash         String                     @map("record_hash") @db.Char(64)
   /// "held" | "rejected" | "conflict"
-  outcome            String   @db.VarChar(16)
-  errorCode          String   @map("error_code") @db.VarChar(64)
+  outcome            String                     @db.VarChar(16)
+  errorCode          String                     @map("error_code") @db.VarChar(64)
   /// For a conflict: the hash of what was accepted first under that ID or sequence.
-  originalRecordHash String?  @map("original_record_hash") @db.Char(64)
+  originalRecordHash String?                    @map("original_record_hash") @db.Char(64)
   envelope           Json
-  attempts           Int      @default(1)
-  firstReceivedAt    DateTime @default(now()) @map("first_received_at")
-  lastReceivedAt     DateTime @default(now()) @map("last_received_at")
-  receivedByUserId   String   @map("received_by_user_id") @db.Uuid
-  enrollment         TerminalEnrollment @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict, map: "offline_journal_review_enrollment_fkey")
+  attempts           Int                        @default(1)
+  firstReceivedAt    DateTime                   @default(now()) @map("first_received_at")
+  lastReceivedAt     DateTime                   @default(now()) @map("last_received_at")
+  receivedByUserId   String                     @map("received_by_user_id") @db.Uuid
+  enrollment         TerminalEnrollment         @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict, map: "offline_journal_review_enrollment_fkey")
   settlements        OfflineJournalSettlement[]
 
   @@unique([tenantId, enrollmentId, recordKind, recordHash], map: "offline_journal_review_content_key")
@@ -3890,7 +3917,7 @@ model OfflineCollectedPayment {
   settlement        OfflineJournalSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "offline_collected_payment_settlement_fkey")
   shift             TillShift?               @relation(fields: [tenantId, shiftId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "offline_collected_payment_shift_fkey")
 
-  resolution        OfflineCollectedPaymentResolution?
+  resolution OfflineCollectedPaymentResolution?
 
   @@unique([settlementId, paymentIndex])
   @@index([tenantId, branchId, createdAt])
@@ -4011,31 +4038,31 @@ model OfflineStockResolution {
 /// units, then the sale was issued) or `linked` (an earlier stocktake or local movement already
 /// took the units off). Append-only evidence.
 model OfflineStockSettlement {
-  id                    String                      @id @db.Uuid
-  tenantId              String                      @map("tenant_id") @db.Uuid
-  branchId              String                      @map("branch_id") @db.Uuid
-  caseId                String                      @map("case_id") @db.Uuid
-  resolutionId          String                      @map("resolution_id") @db.Uuid
-  batchId               String                      @map("batch_id") @db.Uuid
-  productId             String                      @map("product_id") @db.Uuid
+  id                    String                       @id @db.Uuid
+  tenantId              String                       @map("tenant_id") @db.Uuid
+  branchId              String                       @map("branch_id") @db.Uuid
+  caseId                String                       @map("case_id") @db.Uuid
+  resolutionId          String                       @map("resolution_id") @db.Uuid
+  batchId               String                       @map("batch_id") @db.Uuid
+  productId             String                       @map("product_id") @db.Uuid
   /// "posted" | "counted" | "linked"
-  method                String                      @db.VarChar(16)
-  soldQuantity          Int                         @map("sold_quantity")
-  onHandBefore          Int                         @map("on_hand_before")
-  pendingOnBatch        Int                         @map("pending_on_batch")
-  countedQuantity       Int?                        @map("counted_quantity")
-  countedAt             DateTime?                   @map("counted_at")
-  countedBy             String?                     @map("counted_by") @db.Uuid
-  correctionQuantity    Int                         @default(0) @map("correction_quantity")
-  postedQuantity        Int                         @map("posted_quantity")
-  linkedStocktakeId     String?                     @map("linked_stocktake_id") @db.Uuid
-  linkedStocktakeLineId String?                     @map("linked_stocktake_line_id") @db.Uuid
-  stockTimelineDigest   String                      @map("stock_timeline_digest") @db.Char(64)
-  approvalId            String                      @map("approval_id") @db.Uuid
-  executionCommandId    String?                     @map("execution_command_id") @db.Uuid
-  createdAt             DateTime                    @default(now()) @map("created_at")
-  case                  OfflineStockDiscrepancy     @relation(fields: [tenantId, branchId, caseId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict, map: "offline_stock_settlement_case_fkey")
-  resolution            OfflineStockResolution      @relation(fields: [resolutionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "offline_stock_settlement_resolution_fkey")
+  method                String                       @db.VarChar(16)
+  soldQuantity          Int                          @map("sold_quantity")
+  onHandBefore          Int                          @map("on_hand_before")
+  pendingOnBatch        Int                          @map("pending_on_batch")
+  countedQuantity       Int?                         @map("counted_quantity")
+  countedAt             DateTime?                    @map("counted_at")
+  countedBy             String?                      @map("counted_by") @db.Uuid
+  correctionQuantity    Int                          @default(0) @map("correction_quantity")
+  postedQuantity        Int                          @map("posted_quantity")
+  linkedStocktakeId     String?                      @map("linked_stocktake_id") @db.Uuid
+  linkedStocktakeLineId String?                      @map("linked_stocktake_line_id") @db.Uuid
+  stockTimelineDigest   String                       @map("stock_timeline_digest") @db.Char(64)
+  approvalId            String                       @map("approval_id") @db.Uuid
+  executionCommandId    String?                      @map("execution_command_id") @db.Uuid
+  createdAt             DateTime                     @default(now()) @map("created_at")
+  case                  OfflineStockDiscrepancy      @relation(fields: [tenantId, branchId, caseId], references: [tenantId, branchId, id], onDelete: Restrict, onUpdate: Restrict, map: "offline_stock_settlement_case_fkey")
+  resolution            OfflineStockResolution       @relation(fields: [resolutionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "offline_stock_settlement_resolution_fkey")
   links                 OfflineStockSettlementLink[]
 
   @@unique([caseId, batchId])
@@ -4080,49 +4107,49 @@ enum OfflineJournalRecoveryStatus {
 }
 
 model OfflineJournalRecovery {
-  id                   String                       @id @db.Uuid
-  tenantId             String                       @map("tenant_id") @db.Uuid
-  branchId             String                       @map("branch_id") @db.Uuid
-  terminalId           String                       @map("terminal_id") @db.Uuid
-  enrollmentId         String                       @map("enrollment_id") @db.Uuid
-  keyId                String                       @map("key_id") @db.VarChar(128)
+  id                   String                        @id @db.Uuid
+  tenantId             String                        @map("tenant_id") @db.Uuid
+  branchId             String                        @map("branch_id") @db.Uuid
+  terminalId           String                        @map("terminal_id") @db.Uuid
+  enrollmentId         String                        @map("enrollment_id") @db.Uuid
+  keyId                String                        @map("key_id") @db.VarChar(128)
   kind                 OfflineJournalRecoveryKind
   status               OfflineJournalRecoveryStatus
   /// The accepted head when reported (restore) or signed off (missing journal).
-  serverHeadSequence   BigInt                       @map("server_head_sequence")
-  serverHeadHash       String?                      @map("server_head_hash") @db.Char(64)
+  serverHeadSequence   BigInt                        @map("server_head_sequence")
+  serverHeadHash       String?                       @map("server_head_hash") @db.Char(64)
   /// Counter restore: the device-signed report and the positions it names.
-  reportId             String?                      @map("report_id") @db.Uuid
+  reportId             String?                       @map("report_id") @db.Uuid
   report               Json?
-  localHeadSequence    BigInt?                      @map("local_head_sequence")
-  localHeadHash        String?                      @map("local_head_hash") @db.Char(64)
-  commonSequence       BigInt?                      @map("common_sequence")
-  commonHash           String?                      @map("common_hash") @db.Char(64)
+  localHeadSequence    BigInt?                       @map("local_head_sequence")
+  localHeadHash        String?                       @map("local_head_hash") @db.Char(64)
+  commonSequence       BigInt?                       @map("common_sequence")
+  commonHash           String?                       @map("common_hash") @db.Char(64)
   /// Missing journal: the nomination version signed off and the authority cutoff at the time.
-  nominationVersion    Int?                         @map("nomination_version")
+  nominationVersion    Int?                          @map("nomination_version")
   cutoff               Json?
-  createdAt            DateTime                     @default(now()) @map("created_at")
-  createdByUserId      String                       @map("created_by_user_id") @db.Uuid
-  approvedByUserId     String?                      @map("approved_by_user_id") @db.Uuid
-  approvedAt           DateTime?                    @map("approved_at")
-  approvalReason       String?                      @map("approval_reason")
+  createdAt            DateTime                      @default(now()) @map("created_at")
+  createdByUserId      String                        @map("created_by_user_id") @db.Uuid
+  approvedByUserId     String?                       @map("approved_by_user_id") @db.Uuid
+  approvedAt           DateTime?                     @map("approved_at")
+  approvalReason       String?                       @map("approval_reason")
   /// "owner" | "delegated_manager" (revised D13)
-  approvalAuthority    String?                      @map("approval_authority") @db.VarChar(24)
-  approvalDelegationId String?                      @map("approval_delegation_id") @db.Uuid
-  completedAt          DateTime?                    @map("completed_at")
+  approvalAuthority    String?                       @map("approval_authority") @db.VarChar(24)
+  approvalDelegationId String?                       @map("approval_delegation_id") @db.Uuid
+  completedAt          DateTime?                     @map("completed_at")
   completion           Json?
-  supersededAt         DateTime?                    @map("superseded_at")
+  supersededAt         DateTime?                     @map("superseded_at")
   /// Counter restore closed without completing: by whom, why, and on what authority (D13).
-  closedByUserId       String?                      @map("closed_by_user_id") @db.Uuid
-  closedAt             DateTime?                    @map("closed_at")
-  closeReason          String?                      @map("close_reason")
-  closeAuthority       String?                      @map("close_authority") @db.VarChar(24)
-  closeDelegationId    String?                      @map("close_delegation_id") @db.Uuid
+  closedByUserId       String?                       @map("closed_by_user_id") @db.Uuid
+  closedAt             DateTime?                     @map("closed_at")
+  closeReason          String?                       @map("close_reason")
+  closeAuthority       String?                       @map("close_authority") @db.VarChar(24)
+  closeDelegationId    String?                       @map("close_delegation_id") @db.Uuid
   /// Missing journal: the evidence the sign-off saw — retained refusals and restore reports for
   /// the enrollment. Either growing makes the sign-off stale. Null on a counter restore.
-  refusalsSeen         Int?                         @map("refusals_seen")
-  restoresSeen         Int?                         @map("restores_seen")
-  enrollment           TerminalEnrollment           @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict, map: "offline_journal_recovery_enrollment_fkey")
+  refusalsSeen         Int?                          @map("refusals_seen")
+  restoresSeen         Int?                          @map("restores_seen")
+  enrollment           TerminalEnrollment            @relation(fields: [tenantId, branchId, terminalId, enrollmentId, keyId], references: [tenantId, branchId, terminalId, id, keyId], onDelete: Restrict, onUpdate: Restrict, map: "offline_journal_recovery_enrollment_fkey")
   entries              OfflineJournalRecoveryEntry[]
 
   @@unique([tenantId, branchId, id])
@@ -4355,35 +4382,35 @@ enum LoyaltyTierChangeReason {
 /// One per pharmacy, edited from Settings › Customer loyalty. Off until the owner or a manager
 /// turns it on. Every value is a starting value; a change applies to sales from then on.
 model LoyaltyProgram {
-  id                  String   @id @default(uuid()) @db.Uuid
-  tenantId            String   @unique @map("tenant_id") @db.Uuid
-  enabled             Boolean  @default(false)
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @unique @map("tenant_id") @db.Uuid
+  enabled              Boolean  @default(false)
   /// Points earned for every `spendUnit` of eligible spend (rounded down): 1 point per LKR 100.
-  pointsPerSpendUnit  Int      @default(1) @map("points_per_spend_unit")
-  spendUnit           Decimal  @default(100) @map("spend_unit") @db.Decimal(12, 2)
+  pointsPerSpendUnit   Int      @default(1) @map("points_per_spend_unit")
+  spendUnit            Decimal  @default(100) @map("spend_unit") @db.Decimal(12, 2)
   /// What one point is worth when spent, in LKR.
-  pointValue          Decimal  @default(1) @map("point_value") @db.Decimal(12, 2)
+  pointValue           Decimal  @default(1) @map("point_value") @db.Decimal(12, 2)
   /// Points expire this many months after the sale that earned them, oldest first.
-  expiryMonths        Int      @default(12) @map("expiry_months")
-  minRedeemPoints     Int      @default(100) @map("min_redeem_points")
+  expiryMonths         Int      @default(12) @map("expiry_months")
+  minRedeemPoints      Int      @default(100) @map("min_redeem_points")
   /// The most of a bill that points may pay, as a percentage.
-  maxRedeemPercent    Int      @default(50) @map("max_redeem_percent")
+  maxRedeemPercent     Int      @default(50) @map("max_redeem_percent")
   /// Which kinds of item earn. Retail and OTC by default; prescription-only and controlled not.
-  earnRetail          Boolean  @default(true) @map("earn_retail")
-  earnOtc             Boolean  @default(true) @map("earn_otc")
-  earnPrescriptionOnly Boolean @default(false) @map("earn_prescription_only")
-  earnControlled      Boolean  @default(false) @map("earn_controlled")
+  earnRetail           Boolean  @default(true) @map("earn_retail")
+  earnOtc              Boolean  @default(true) @map("earn_otc")
+  earnPrescriptionOnly Boolean  @default(false) @map("earn_prescription_only")
+  earnControlled       Boolean  @default(false) @map("earn_controlled")
   /// The share of a sale put on credit earns only once it is paid.
-  creditEarnsWhenPaid Boolean  @default(true) @map("credit_earns_when_paid")
+  creditEarnsWhenPaid  Boolean  @default(true) @map("credit_earns_when_paid")
   /// One-time code sent to the member's mobile before points are spent.
-  smsCodeLength       Int      @default(6) @map("sms_code_length")
-  smsCodeTtlSeconds   Int      @default(300) @map("sms_code_ttl_seconds")
-  smsCodeMaxAttempts  Int      @default(3) @map("sms_code_max_attempts")
+  smsCodeLength        Int      @default(6) @map("sms_code_length")
+  smsCodeTtlSeconds    Int      @default(300) @map("sms_code_ttl_seconds")
+  smsCodeMaxAttempts   Int      @default(3) @map("sms_code_max_attempts")
   /// Which SMS provider sends redemption codes. Null until one is set up; no redemption then.
-  smsProvider         String?  @map("sms_provider") @db.VarChar(64)
-  updatedBy           String?  @map("updated_by") @db.Uuid
-  createdAt           DateTime @default(now()) @map("created_at")
-  updatedAt           DateTime @updatedAt @map("updated_at")
+  smsProvider          String?  @map("sms_provider") @db.VarChar(64)
+  updatedBy            String?  @map("updated_by") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   tenant Tenant   @relation(fields: [tenantId], references: [id])
   editor AppUser? @relation("LoyaltyProgramEditor", fields: [tenantId, updatedBy], references: [tenantId, id])
@@ -4411,11 +4438,11 @@ model LoyaltyTier {
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
-  tenant          Tenant               @relation(fields: [tenantId], references: [id])
-  members         CustomerLoyalty[]    @relation("CustomerLoyaltyTier")
-  overrides       CustomerLoyalty[]    @relation("CustomerLoyaltyOverrideTier")
-  changesFrom     CustomerTierChange[] @relation("CustomerTierChangeFrom")
-  changesTo       CustomerTierChange[] @relation("CustomerTierChangeTo")
+  tenant      Tenant               @relation(fields: [tenantId], references: [id])
+  members     CustomerLoyalty[]    @relation("CustomerLoyaltyTier")
+  overrides   CustomerLoyalty[]    @relation("CustomerLoyaltyOverrideTier")
+  changesFrom CustomerTierChange[] @relation("CustomerTierChangeFrom")
+  changesTo   CustomerTierChange[] @relation("CustomerTierChangeTo")
 
   @@unique([tenantId, id])
   @@unique([tenantId, rank])
@@ -4454,19 +4481,19 @@ model CustomerLoyalty {
   createdAt        DateTime            @default(now()) @map("created_at")
   updatedAt        DateTime            @updatedAt @map("updated_at")
 
-  tenant         Tenant               @relation(fields: [tenantId], references: [id])
-  customer       Customer             @relation(fields: [customerId], references: [id])
-  enroller       AppUser              @relation("CustomerLoyaltyEnroller", fields: [tenantId, enrolledBy], references: [tenantId, id])
-  enrolledBranch Branch?              @relation("CustomerLoyaltyEnrolBranch", fields: [tenantId, enrolledBranchId], references: [tenantId, id])
-  leaver         AppUser?             @relation("CustomerLoyaltyLeaver", fields: [tenantId, leftBy], references: [tenantId, id])
-  tier           LoyaltyTier?         @relation("CustomerLoyaltyTier", fields: [tenantId, tierId], references: [tenantId, id])
-  overrideTier   LoyaltyTier?         @relation("CustomerLoyaltyOverrideTier", fields: [tenantId, overrideTierId], references: [tenantId, id])
-  overrider      AppUser?             @relation("CustomerLoyaltyOverrider", fields: [tenantId, overrideBy], references: [tenantId, id])
-  ledgerEntries  LoyaltyLedgerEntry[]
-  sales          LoyaltySale[]
+  tenant          Tenant                   @relation(fields: [tenantId], references: [id])
+  customer        Customer                 @relation(fields: [customerId], references: [id])
+  enroller        AppUser                  @relation("CustomerLoyaltyEnroller", fields: [tenantId, enrolledBy], references: [tenantId, id])
+  enrolledBranch  Branch?                  @relation("CustomerLoyaltyEnrolBranch", fields: [tenantId, enrolledBranchId], references: [tenantId, id])
+  leaver          AppUser?                 @relation("CustomerLoyaltyLeaver", fields: [tenantId, leftBy], references: [tenantId, id])
+  tier            LoyaltyTier?             @relation("CustomerLoyaltyTier", fields: [tenantId, tierId], references: [tenantId, id])
+  overrideTier    LoyaltyTier?             @relation("CustomerLoyaltyOverrideTier", fields: [tenantId, overrideTierId], references: [tenantId, id])
+  overrider       AppUser?                 @relation("CustomerLoyaltyOverrider", fields: [tenantId, overrideBy], references: [tenantId, id])
+  ledgerEntries   LoyaltyLedgerEntry[]
+  sales           LoyaltySale[]
   redemptionCodes LoyaltyRedemptionCode[]
-  allocations    LoyaltyPointAllocation[]
-  tierChanges    CustomerTierChange[]
+  allocations     LoyaltyPointAllocation[]
+  tierChanges     CustomerTierChange[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status, tierId])

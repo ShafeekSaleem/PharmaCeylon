@@ -1,9 +1,6 @@
-import {
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { escapeHtml, sendEmail, type OutgoingEmail } from "../email/send-email";
 
 /**
  * W3 #65: sales happen on the desktop app, PharmaCeylon POS, not in the browser. Plain text with
@@ -106,78 +103,7 @@ export class VerificationEmailService {
     ).replace(/\/$/, "");
   }
 
-  /** One delivery path for every transactional email. In `console` mode it logs
-   *  (and refuses outright under NODE_ENV=production, so a misconfigured deploy
-   *  fails loudly instead of silently dropping credentials). */
-  private async deliver(input: {
-    to: string;
-    subject: string;
-    text: string;
-    html: string;
-    consoleLine: string;
-    label: string;
-  }): Promise<void> {
-    const mode = (
-      this.config.get<string>("EMAIL_DELIVERY_MODE") ?? "console"
-    ).toLowerCase();
-
-    if (mode === "console") {
-      if (
-        (this.config.get<string>("NODE_ENV") ?? "development") === "production"
-      ) {
-        throw new ServiceUnavailableException(
-          "Email delivery is not configured",
-        );
-      }
-      this.logger.log(input.consoleLine);
-      return;
-    }
-
-    if (mode !== "resend") {
-      throw new ServiceUnavailableException("Unsupported email delivery mode");
-    }
-
-    const apiKey = this.config.get<string>("RESEND_API_KEY");
-    const from = this.config.get<string>("EMAIL_FROM");
-    if (!apiKey || !from) {
-      throw new ServiceUnavailableException("Email delivery is not configured");
-    }
-
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: [input.to],
-        subject: input.subject,
-        text: input.text,
-        html: input.html,
-      }),
-    });
-
-    if (!response.ok) {
-      this.logger.error(
-        `${input.label} email provider returned HTTP ${response.status}`,
-      );
-      throw new ServiceUnavailableException(
-        `${input.label} email could not be sent`,
-      );
-    }
+  private deliver(input: OutgoingEmail): Promise<void> {
+    return sendEmail(this.config, this.logger, input);
   }
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => {
-    const replacements: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#039;",
-    };
-    return replacements[char] ?? char;
-  });
 }
