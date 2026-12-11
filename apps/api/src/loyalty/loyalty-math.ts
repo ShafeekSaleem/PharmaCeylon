@@ -259,6 +259,8 @@ export function saleEarning(input: {
   program: EarningSwitches & EarnRate & { creditEarnsWhenPaid: boolean };
   grandTotal: number | string | { toString(): string };
   creditTotal: number | string | { toString(): string };
+  /** The share paid with points. It never earns: points don't buy more points. */
+  pointsTotal?: number | string | { toString(): string };
   multiplier: number | string | { toString(): string };
 }): SaleEarning {
   const byKey = new Map<string, EarningBasisLine>();
@@ -277,10 +279,12 @@ export function saleEarning(input: {
   const lines = [...byKey.values()].filter((line) => line.eligibleCents > 0);
   const eligibleCents = lines.reduce((sum, line) => sum + line.eligibleCents, 0);
   const grandCents = toCents(input.grandTotal);
-  const creditCents = Math.min(Math.max(0, toCents(input.creditTotal)), Math.max(0, grandCents));
+  const creditCents = input.program.creditEarnsWhenPaid ? Math.max(0, toCents(input.creditTotal)) : 0;
+  const pointsCents = Math.max(0, toCents(input.pointsTotal ?? 0));
+  const unearnedCents = Math.min(creditCents + pointsCents, Math.max(0, grandCents));
   const earningCents =
-    input.program.creditEarnsWhenPaid && creditCents > 0 && grandCents > 0
-      ? Math.floor((eligibleCents * (grandCents - creditCents)) / grandCents)
+    unearnedCents > 0 && grandCents > 0
+      ? Math.floor((eligibleCents * (grandCents - unearnedCents)) / grandCents)
       : eligibleCents;
   return {
     eligibleCents,

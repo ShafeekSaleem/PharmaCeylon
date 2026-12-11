@@ -1,10 +1,10 @@
 "use client";
 
-import { IconActivity, IconBanknote, IconCreditCard, IconReceipt, IconSmartphone } from "@/components/icons";
+import { IconActivity, IconBanknote, IconCreditCard, IconReceipt, IconSmartphone, IconSparkles } from "@/components/icons";
 import { paymentMixColor } from "@/app/(app)/dashboard/lib/payment-mix-colors";
 import css from "../reports.module.css";
 
-const METHOD_LABELS: Record<string, string> = { cash: "Cash", card: "Card", bank_transfer: "Bank Transfer", mobile_wallet: "Mobile Wallet", credit: "Credit" };
+const METHOD_LABELS: Record<string, string> = { cash: "Cash", card: "Card", bank_transfer: "Bank Transfer", mobile_wallet: "Mobile Wallet", credit: "Credit", loyalty_points: "Loyalty Points" };
 
 const METHOD_ICONS: Record<string, React.ReactNode> = {
   cash: <IconBanknote size={15} />,
@@ -12,6 +12,7 @@ const METHOD_ICONS: Record<string, React.ReactNode> = {
   bank_transfer: <IconActivity size={15} />,
   mobile_wallet: <IconSmartphone size={15} />,
   credit: <IconReceipt size={15} />,
+  loyalty_points: <IconSparkles size={15} />,
 };
 
 export function paymentMethodLabel(method: string): string {

@@ -1614,7 +1614,23 @@ Points and tiers for enrolled customers. Types are in `@pharmaceylon/shared` (`l
 | `GET /loyalty/members?customerIds=` | Tier badge and balance for up to 100 customers (comma-separated), for the customer directory. Customers who never joined are left out. `loyalty.view`. |
 | `GET /loyalty/report?from=&to=` | `LoyaltyReport` for a period (default the last 30 days, at most a year; 400 `LOYALTY_REPORT_RANGE`): members active now, joined and left; members per tier now; points earned, redeemed (net of refunds), expired, taken back and adjusted; points outstanding and their value; member sales that earned and their eligible spend net of refunds. `reports.view` or `loyalty.configure`. |
 
-Spending points at the counter, with the SMS code, is a checkout tender and arrives with phase 3b.
+### Spending points (phase 3b)
+
+Points are spent only at an enrolled online counter, after the member reads back a one-time code texted to their mobile. The code is bound to the counter staff session that asked for it (the PIN sign-in's own session, or the one named in `x-terminal-session`); a request from anywhere else is 403 `LOYALTY_COUNTER_ONLY`. Only a SHA-256 of the code is stored, and no response contains it.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /customers/:customerId/loyalty/redemption-codes` | `{ points }`: the most the customer wants to spend. Texts the code through the programme's SMS provider and returns `LoyaltyRedemptionCodeView` (`codeId`, `points`, LKR `value`, `sentTo` like `••• 4567`, `expiresAt`, `attemptsLeft`). 409 `LOYALTY_SMS_NOT_SET_UP` while no provider is set up (there is none until the pharmacy chooses one), `LOYALTY_PROGRAM_OFF`, `LOYALTY_MEMBER_LEFT` or `LOYALTY_INSUFFICIENT_POINTS`; 400 `LOYALTY_BELOW_MINIMUM` or `LOYALTY_MOBILE_REQUIRED`; 429 `LOYALTY_CODE_RATE_LIMIT` with `retryAfterSeconds` (one a minute, three per 15 minutes per member); 502 `LOYALTY_SMS_FAILED` when the provider refuses, and the code is withdrawn. A new code replaces any unused one. Audit `loyalty.redemption_code.sent`. `loyalty.redeem`; counter route. |
+| `POST /customers/:customerId/loyalty/redemption-codes/:codeId/verify` | `{ code }`: the digits read back (spaces ignored). 200 with `verified: true` and `useBy`, 15 minutes on. A wrong code is 400 `LOYALTY_CODE_WRONG` with `attemptsLeft`, and the try is kept; at the programme's limit (3 by default) it is `LOYALTY_CODE_LOCKED`, even for the right code. 404 `LOYALTY_CODE_NOT_FOUND` for a code sent from another session or for another customer; 409 `LOYALTY_CODE_EXPIRED` or `LOYALTY_CODE_USED`. Audit `loyalty.redemption_code.verified`. `loyalty.redeem`; counter route. |
+
+**At checkout** the bill takes one `loyalty_points` payment line with `loyaltyRedemption: { codeId }` (400 `LOYALTY_POINTS_TENDER` otherwise), from the same counter session (`x-terminal-session`), for the member the code was sent to. In the sale's transaction, after its stock moves, the points leave the ledger (`redeem`, oldest expiry first) and the code is used up; any refusal posts nothing:
+
+- 400 `LOYALTY_CODE_NOT_VERIFIED`, `LOYALTY_CODE_OTHER_CUSTOMER`, `LOYALTY_CODE_OTHER_COUNTER`, `LOYALTY_POINTS_AMOUNT` (not whole points at the code's point value) or `LOYALTY_POINTS_OVER_CODE`;
+- 409 `LOYALTY_CODE_USED`, `LOYALTY_CODE_EXPIRED` or `LOYALTY_REDEEM_LIMIT` with `min` and `max`: at least the programme's minimum, and at most the balance, `maxRedeemPercent` of the bill and the value of the lines that earn points.
+
+The points share of a bill earns no points. Audit `loyalty.points_redeemed`.
+
+**Voids and refunds** give spent points back as points, never money. A refund puts what points paid back on points before anything else (`loyalty_points` first in the as-paid order; with a chosen `refundMethod`, the points share first and the rest to that method), and `refundMethod: "loyalty_points"` is refused (400). Points come back as `redeem_reversal` lots, one per lot they were taken from, with that lot's expiry date, or 30 days on if it has passed. A void gives back everything the sale spent.
 
 ## Dashboard / Daily work
 

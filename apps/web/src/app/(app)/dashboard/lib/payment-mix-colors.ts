@@ -7,6 +7,7 @@ export const PAYMENT_MIX_COLORS: Record<string, string> = {
   card: "var(--pc-chart-2)",
   mobile_wallet: "var(--pc-chart-3)",
   bank_transfer: "var(--pc-chart-4)",
+  loyalty_points: "var(--pc-chart-5)",
   credit: "var(--pc-chart-6)",
 };
 

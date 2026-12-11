@@ -5,7 +5,7 @@ export type { OfflineSaleSyncState };
 
 export type SaleStatus = "posted" | "voided" | "refunded" | "partially_refunded";
 
-export type PaymentMethod = "cash" | "card" | "mobile_wallet" | "credit";
+export type PaymentMethod = "cash" | "card" | "mobile_wallet" | "credit" | "loyalty_points";
 
 export type SaleAttribution = {
   channel: SaleChannel;

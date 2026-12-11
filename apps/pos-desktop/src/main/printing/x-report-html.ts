@@ -16,6 +16,7 @@ const METHOD: Record<string, string> = {
   card: "Card",
   mobile_wallet: "Mobile wallet",
   credit: "On account",
+  loyalty_points: "Loyalty points",
 };
 
 export type XReportInput = {

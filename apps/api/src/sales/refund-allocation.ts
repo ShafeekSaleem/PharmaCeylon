@@ -2,8 +2,12 @@ import { PaymentMethod, Prisma } from "@prisma/client";
 
 type Payment = { method: PaymentMethod; amount: Prisma.Decimal };
 
-/** Cash goes back last: a card or wallet refund lands where it came from without the drawer. */
+/**
+ * Points go back first (C1 #397), so a refund never turns points into money. Cash goes back
+ * last: a card or wallet refund lands where it came from without the drawer.
+ */
 const ORDER: PaymentMethod[] = [
+  PaymentMethod.loyalty_points,
   PaymentMethod.card,
   PaymentMethod.mobile_wallet,
   PaymentMethod.credit,

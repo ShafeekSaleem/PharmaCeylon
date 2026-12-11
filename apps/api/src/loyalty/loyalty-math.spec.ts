@@ -193,6 +193,13 @@ describe("saleEarning", () => {
     expect(saleEarning(base).points).toBe(10);
     expect(saleEarning({ ...base, program: { ...program, creditEarnsWhenPaid: false } }).points).toBe(30);
   });
+
+  it("earns nothing on the share paid with points, whatever the credit setting", () => {
+    const base = { lines: [line({ lineTotal: "3000.00" })], program, grandTotal: "3000.00", creditTotal: "0", pointsTotal: "1000.00", multiplier: 1 };
+    expect(saleEarning(base).points).toBe(20);
+    expect(saleEarning({ ...base, program: { ...program, creditEarnsWhenPaid: false } }).points).toBe(20);
+    expect(saleEarning({ ...base, creditTotal: "2000.00" }).points).toBe(0);
+  });
 });
 
 describe("refund take-back", () => {
