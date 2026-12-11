@@ -559,6 +559,34 @@ describe("the member discount (C1 #397 phase 5c)", () => {
     });
   });
 
+  it("brings back each line's member discount and the receipt's rewards box (phase 6)", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    const base = saleResponse();
+    checkoutReply = () => ({
+      ...base,
+      discountTotal: "0.50",
+      items: [{ ...base.items[0], discountAmount: "0.50", memberDiscountAmount: "0.50", lineTotal: "4.50" }],
+      loyaltyReceipt: { tierName: "Gold", pointsUsed: 0, pointsEarned: 4, balance: 120, mobile: "077***4521" },
+    });
+    const sale = await checkout.submit(
+      [{ productId: paracetamol, qty: 2, memberDiscountMinor: 50 }],
+      { cashAmount: "10" },
+      { customerId },
+    );
+    expect(sale.lines[0]).toMatchObject({ discountAmount: "0.50", memberDiscountAmount: "0.50" });
+    expect(sale.loyalty).toEqual({ tierName: "Gold", pointsUsed: 0, pointsEarned: 4, balance: 120, mobile: "077***4521" });
+  });
+
+  it("leaves both off when the server sends none", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    checkoutReply = () => saleResponse();
+    const sale = await checkout.submit([{ productId: paracetamol, qty: 2 }], { cashAmount: "10" });
+    expect("memberDiscountAmount" in sale.lines[0]!).toBe(false);
+    expect("loyalty" in sale).toBe(false);
+  });
+
   it("refuses it off a retail item, without a customer, or past the line", async () => {
     const checkout = service();
     await checkout.catalog();

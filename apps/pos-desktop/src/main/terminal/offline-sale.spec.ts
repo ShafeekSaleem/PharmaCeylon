@@ -462,9 +462,13 @@ describe("offline sales (P4 #50)", () => {
     });
     const [entry] = sales();
     expect(entry).toMatchObject({ commandId: receipt.saleCommandId, loyaltyMobile: "0771234521" });
+    // The receipt keeps it masked, and prints that points come at sync (phase 6).
+    expect(receipt.loyaltyMobile).toBe("077***4521");
+    expect(offlineReceiptForPrinting(receipt).loyalty).toEqual({ kind: "offline", mobile: "077***4521" });
     // Without one, the sale carries no such key at all: the server's parser takes exact keys.
-    sale.commit({ checkoutDraftId: randomUUID(), items: cart, cashTenderedMinor: 30_000 });
+    const plain = sale.commit({ checkoutDraftId: randomUUID(), items: cart, cashTenderedMinor: 30_000 });
     expect("loyaltyMobile" in sales()[1]!).toBe(false);
+    expect(offlineReceiptForPrinting(plain).loyalty).toBeNull();
   });
 
   it("refuses a mobile number that isn't one, writing nothing", () => {

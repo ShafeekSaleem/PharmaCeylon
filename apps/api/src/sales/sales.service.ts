@@ -469,6 +469,23 @@ export class SalesService {
     /** P2: the seller's own open staff session on an enrolled counter, for attribution only. */
     counter?: { user: RequestUser; workSessionId: string },
   ) {
+    const sale = await this.postCheckout(tenantId, branchId, userId, branchRoles, dto, idempotencyKeyRaw, counter);
+    // C1 #397 phase 6: a member's sale comes back with its rewards box for the receipt, when the
+    // pharmacy prints points. Read after the sale committed; left off when there is nothing to show.
+    if (!sale || !this.loyaltyEarning) return sale;
+    const loyaltyReceipt = await this.loyaltyEarning.receiptFor(this.prisma, tenantId, sale.id);
+    return loyaltyReceipt ? { ...sale, loyaltyReceipt } : sale;
+  }
+
+  private async postCheckout(
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    branchRoles: BranchRoleEntry[],
+    dto: CheckoutDto,
+    idempotencyKeyRaw: string | undefined,
+    counter?: { user: RequestUser; workSessionId: string },
+  ) {
     await this.setupReadiness.assertCanSell(tenantId, branchId);
     const idempotencyKey = normalizeIdempotencyKey(idempotencyKeyRaw);
     if (idempotencyKey) {
@@ -699,6 +716,8 @@ export class SalesService {
           qty: number;
           unitPrice: Prisma.Decimal;
           discountAmount: Prisma.Decimal;
+          /** C1 #397: the member's tier discount within `discountAmount`. */
+          memberDiscountAmount: Prisma.Decimal;
           taxAmount: Prisma.Decimal;
           lineTotal: Prisma.Decimal;
         }> = [];
@@ -831,6 +850,7 @@ export class SalesService {
           const unitPrice = d(item.unitPrice);
           // The cashier's discount and, on a member's retail line, the member discount together.
           let discountAmount = d(item.discountAmount ?? "0");
+          let memberLine = new Prisma.Decimal(0);
           if (memberDiscount && item.memberDiscountAmount && d(item.memberDiscountAmount).gt(0)) {
             const expected = memberDiscountCents(
               toCents(unitPrice.mul(item.qty)),
@@ -846,6 +866,7 @@ export class SalesService {
             const given = d(item.memberDiscountAmount);
             memberDiscountTotal = memberDiscountTotal.add(given);
             discountAmount = discountAmount.add(given);
+            memberLine = given;
           }
           const taxAmount =
             item.taxAmount !== undefined &&
@@ -867,6 +888,7 @@ export class SalesService {
             qty: item.qty,
             unitPrice,
             discountAmount,
+            memberDiscountAmount: memberLine,
             taxAmount,
             lineTotal,
           });
@@ -924,6 +946,7 @@ export class SalesService {
                     qty: l.qty,
                     unitPrice: l.unitPrice,
                     discountAmount: l.discountAmount,
+                    memberDiscountAmount: l.memberDiscountAmount,
                     taxAmount: l.taxAmount,
                     lineTotal: l.lineTotal,
                   })),

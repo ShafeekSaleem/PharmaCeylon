@@ -33,7 +33,10 @@ const RECEIPT_STYLE = `
   td:last-child { text-align: right; }
   hr { border: 0; border-top: 1px dashed #000; margin: 2mm 0; }
   .total td { font-weight: bold; }
-  .reprint { font-weight: bold; border: 1px solid #000; padding: 1mm 0; }`;
+  .reprint { font-weight: bold; border: 1px solid #000; padding: 1mm 0; }
+  .rewards { border: 1px solid #000; padding: 1mm 2mm; margin: 2mm 0 0; }
+  .rewards h2 { font-size: 12px; text-align: center; margin: 0 0 1mm; }
+  .rewards p { margin: 1mm 0 0; }`;
 
 export type ReceiptSale = {
   invoiceNo: string;
@@ -47,14 +50,81 @@ export type ReceiptSale = {
   sellerName: string;
   /** Who approved a discount over the limit (P2b #103), printed beside the seller. */
   discountApproverName?: string | null;
-  lines: { name: string; qty: number; unitPrice: string; discountAmount?: string; lineTotal: string }[];
+  lines: {
+    name: string;
+    qty: number;
+    unitPrice: string;
+    discountAmount?: string;
+    /** C1 #397: the member's tier discount within `discountAmount`, printed on its own row. */
+    memberDiscountAmount?: string;
+    lineTotal: string;
+  }[];
   payments: { method: string; amount: string; reference: string | null }[];
+  loyalty?: ReceiptLoyalty | null;
 };
 
+/**
+ * C1 #397 phase 6: the rewards box. Online it shows the tier, points used and earned and the new
+ * balance; offline only the member's masked mobile and that points come at sync, with no balance,
+ * because the counter can't know it. The mobile is always masked ("077***4521").
+ */
+export type ReceiptLoyalty =
+  | {
+      kind: "online";
+      tierName: string | null;
+      pointsUsed: number;
+      pointsEarned: number;
+      balance: number;
+      mobile: string | null;
+    }
+  | { kind: "offline"; mobile: string };
+
+type OnlineLoyalty = Omit<Extract<ReceiptLoyalty, { kind: "online" }>, "kind">;
+
+/** A sale the server confirmed, as its receipt prints: its rewards box marked as an online one. */
+export function onlineReceiptSale(
+  sale: Omit<ReceiptSale, "loyalty"> & { loyalty?: OnlineLoyalty | null },
+): ReceiptSale {
+  return { ...sale, loyalty: sale.loyalty ? { kind: "online", ...sale.loyalty } : null };
+}
+
+/** Cents from a "12.34" amount, so discount rows subtract exactly. */
+function cents(amount: string | undefined): number {
+  return amount ? Math.round(Number(amount) * 100) : 0;
+}
+
+function points(n: number): string {
+  return n.toLocaleString(DISPLAY_LOCALE);
+}
+
+function rewardsBox(loyalty: ReceiptLoyalty): string {
+  const row = (label: string, value: string) =>
+    `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`;
+  if (loyalty.kind === "offline")
+    return `<div class="rewards">
+<h2>Rewards</h2>
+<table>
+${row("Member", loyalty.mobile)}
+</table>
+<p>Points will be added at sync.</p>
+</div>`;
+  return `<div class="rewards">
+<h2>Rewards</h2>
+<table>
+${loyalty.tierName ? row("Tier", loyalty.tierName) : ""}
+${loyalty.pointsUsed > 0 ? row("Points used", `-${points(loyalty.pointsUsed)}`) : ""}
+${row("Points earned", `+${points(loyalty.pointsEarned)}`)}
+${row("New balance", points(loyalty.balance))}
+${loyalty.mobile ? row("Member", loyalty.mobile) : ""}
+</table>
+</div>`;
+}
+
 /** How a payment reads on the receipt. Points (C1 #397) are named, never printed as cash. */
-function paymentLabel(p: { method: string; reference: string | null }): string {
+function paymentLabel(p: { method: string; reference: string | null }, loyalty?: ReceiptLoyalty | null): string {
   if (p.method === "card") return `Card${p.reference ? ` (${p.reference})` : ""}`;
-  if (p.method === "loyalty_points") return "Points";
+  if (p.method === "loyalty_points")
+    return loyalty?.kind === "online" && loyalty.pointsUsed > 0 ? `Points (${points(loyalty.pointsUsed)} pts)` : "Points";
   return "Cash";
 }
 
@@ -70,14 +140,20 @@ export function renderSaleReceiptHtml(
   const lines = sale.lines
     // The line's discount on its own row, under the amount it's taken from (the line total is net).
     .map((l) => {
-      const discounted = l.discountAmount && Number(l.discountAmount) > 0;
-      return `${row(l.name, "")}${row(`  ${l.qty} x ${l.unitPrice}`, discounted ? "" : l.lineTotal)}${
-        discounted ? row(`  Discount -${l.discountAmount}`, l.lineTotal) : ""
-      }`;
+      // C1 #397: the member discount on its own row, named, under any discount the cashier gave.
+      const member = Math.max(0, cents(l.memberDiscountAmount));
+      const own = Math.max(0, cents(l.discountAmount) - member);
+      const discounts = [
+        own > 0 ? `  Discount -${(own / 100).toFixed(2)}` : null,
+        member > 0 ? `  Member discount -${(member / 100).toFixed(2)}` : null,
+      ].filter((label): label is string => label !== null);
+      return `${row(l.name, "")}${row(`  ${l.qty} x ${l.unitPrice}`, discounts.length ? "" : l.lineTotal)}${discounts
+        .map((label, i) => row(label, i === discounts.length - 1 ? l.lineTotal : ""))
+        .join("")}`;
     })
     .join("\n");
   const payments = sale.payments
-    .map((p) => row(paymentLabel(p), p.amount))
+    .map((p) => row(paymentLabel(p, sale.loyalty), p.amount))
     .join("\n");
   return `<!doctype html>
 <html>
@@ -107,6 +183,7 @@ ${row("Total", sale.grandTotal, "total")}
 ${payments}
 ${row("Change", sale.changeDue)}
 </table>
+${sale.loyalty ? rewardsBox(sale.loyalty) : ""}
 <hr>
 <p>Thank you</p>
 </body>

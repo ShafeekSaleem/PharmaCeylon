@@ -3173,6 +3173,8 @@ model SaleItem {
   qty            Int
   unitPrice      Decimal  @map("unit_price") @db.Decimal(12, 2)
   discountAmount Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  /// C1 #397: the member's tier discount within `discountAmount`, for the receipt.
+  memberDiscountAmount Decimal @default(0) @map("member_discount_amount") @db.Decimal(12, 2)
   taxAmount      Decimal  @default(0) @map("tax_amount") @db.Decimal(12, 2)
   lineTotal      Decimal  @map("line_total") @db.Decimal(12, 2)
   createdAt      DateTime @default(now()) @map("created_at")

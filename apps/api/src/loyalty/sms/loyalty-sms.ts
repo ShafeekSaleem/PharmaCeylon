@@ -29,6 +29,16 @@ export function findSmsSender(
   return senders.find((sender) => sender.id === name) ?? null;
 }
 
+/**
+ * C1 #397 phase 6: a member's mobile as a receipt prints it, "077***4521": the first three and
+ * last four digits, plain characters a thermal printer has. Null for a number too short to mask.
+ */
+export function receiptMobile(phone: string | null | undefined): string | null {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.length < 8) return null;
+  return `${digits.slice(0, 3)}***${digits.slice(-4)}`;
+}
+
 /** The last digits of a number, for "sent to ••• 4567" without showing the whole number. */
 export function mobileHint(phone: string): string {
   const digits = phone.replace(/\D/g, "");

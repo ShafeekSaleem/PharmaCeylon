@@ -93,6 +93,13 @@
   max-height: 100%;
 }
 
+/* C1 #397: the loyalty points box, as the counter prints it for a member. */
+.rewards {
+  margin-top: 0.5rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--ui-line-strong);
+}
+
 .rule {
   margin: 0.5rem 0;
   border: 0;
