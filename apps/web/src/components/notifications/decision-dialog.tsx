@@ -105,7 +105,7 @@ export function DecisionDialog({
       }
       size="sm"
       footer={
-        <>
+        <div className={css.footer}>
           {decision ? (
             <Link
               href={decision.href}
@@ -115,21 +115,23 @@ export function DecisionDialog({
               Open the full review
             </Link>
           ) : null}
-          <ModalButton onClick={onClose}>Cancel</ModalButton>
-          <ModalButton
-            variant={rejecting ? "danger" : "primary"}
-            loading={busy}
-            disabled={
-              !decision ||
-              loading ||
-              blockedReject ||
-              (needsReason && !reason.trim())
-            }
-            onClick={() => void confirm()}
-          >
-            {rejecting ? (decision?.rejectLabel ?? "Reject") : "Approve"}
-          </ModalButton>
-        </>
+          <div className={css.footerButtons}>
+            <ModalButton onClick={onClose}>Cancel</ModalButton>
+            <ModalButton
+              variant={rejecting ? "danger" : "primary"}
+              loading={busy}
+              disabled={
+                !decision ||
+                loading ||
+                blockedReject ||
+                (needsReason && !reason.trim())
+              }
+              onClick={() => void confirm()}
+            >
+              {rejecting ? (decision?.rejectLabel ?? "Reject") : "Approve"}
+            </ModalButton>
+          </div>
+        </div>
       }
     >
       {loading ? (
