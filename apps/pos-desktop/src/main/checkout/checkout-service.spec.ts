@@ -11,6 +11,12 @@ import type { TerminalService } from "../terminal/terminal-service";
 import { CheckoutService } from "./checkout-service";
 import { fromMinor, toMinor } from "./money";
 
+/** Random ids can hold a short PIN by chance ("…-dab62468b874" holds "2468"), so a "never stored" check strips them first. */
+const withoutRandomIds = (text: string) =>
+  text
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>")
+    .replace(/\b[0-9a-f]{16,}\b/gi, "<hex>");
+
 const protector: SecretProtector = {
   isAvailable: () => true,
   protect: (plain) => Buffer.from(plain, "utf8"),
@@ -295,7 +301,7 @@ describe("CheckoutService", () => {
       .prepare("SELECT request_json, co_signer_id FROM checkout_draft")
       .get() as { request_json: string; co_signer_id: string };
     expect(row.co_signer_id).toBe(pharmacistId);
-    expect(row.request_json).not.toContain("4321");
+    expect(withoutRandomIds(row.request_json)).not.toContain("4321");
     expect(JSON.parse(row.request_json)).not.toHaveProperty(
       "pharmacistApproval",
     );
@@ -536,7 +542,7 @@ describe("confirming someone else's unconfirmed sale", () => {
     resolveReply = () => ({ outcome: "landed", sale: saleResponse() });
     await checkout.retry(draftId, { approverUserId: pharmacistId, pin: "4321" });
     const lookup = calls.find((c) => c.path === "/sales/checkout/resolve")!;
-    expect(JSON.stringify(lookup.opts)).not.toContain("4321");
+    expect(withoutRandomIds(JSON.stringify(lookup.opts))).not.toContain("4321");
   });
 
   it("keeps the sale pending when the lookup gets no answer or is refused", async () => {
@@ -645,7 +651,7 @@ describe("line discounts and the manager co-sign (P2b #103)", () => {
       .prepare("SELECT request_json, co_signer_id, discount_co_signer_id FROM checkout_draft")
       .get() as { request_json: string; co_signer_id: string | null; discount_co_signer_id: string };
     expect(row).toMatchObject({ co_signer_id: null, discount_co_signer_id: managerId });
-    expect(row.request_json).not.toContain("8642");
+    expect(withoutRandomIds(row.request_json)).not.toContain("8642");
   });
 
   it("confirms an unanswered discounted sale with the same manager's PIN only", async () => {

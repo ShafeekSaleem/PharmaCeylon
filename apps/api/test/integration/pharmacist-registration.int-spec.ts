@@ -20,7 +20,7 @@ import { OperationAuthorizationService } from "../../src/security/operation-auth
 import { PERMISSION_KEYS } from "../../src/security/permission-catalog";
 import { PermissionsService } from "../../src/security/permissions.service";
 import { object } from "../../src/terminals/terminal-wire";
-import { createPrisma, createStockedBatch, createTenant, TenantFixture } from "./fixtures";
+import { createPrisma, createStockedBatch, createTenant, TenantFixture, withoutRandomIds } from "./fixtures";
 
 /** P1 #47: owner-recorded SLMC registrations are the only clinical qualification. */
 const prisma = createPrisma();
@@ -733,7 +733,7 @@ describe("the browser prescription route (#295)", () => {
       where: { tenantId: fx.tenantId, eventName: "prescription.recorded", entityId: rx.id },
     });
     expect(event.payload).toMatchObject({ check: { via: "co_sign", pharmacistUserId: pharmacistId, pharmacistRegistrationId: row.id } });
-    expect(JSON.stringify(event.payload)).not.toContain(PIN);
+    expect(withoutRandomIds(JSON.stringify(event.payload))).not.toContain(PIN);
     expect((await prescriptions.cosigners(fx.tenantId, fx.mainBranchId)).map((a) => a.id)).toEqual([pharmacistId]);
   });
 
