@@ -395,6 +395,22 @@ describe("paying with points", () => {
     // Oldest expiry first: all 300 of the short lot, then 200 of the long one.
     const allocations = await prisma.loyaltyPointAllocation.findMany({ where: { debitEntryId: redeem.id } });
     expect(allocations.map((a) => a.points).sort((a, b) => a - b)).toEqual([200, 300]);
+    // The receipt's rewards box (phase 6) shows what was spent and earned, once the pharmacy prints points.
+    expect(await earning.receiptFor(prisma as never, fx.tenantId, sale!.id)).toBeNull();
+    await prisma.tenantSettings.upsert({
+      where: { tenantId: fx.tenantId },
+      create: { tenantId: fx.tenantId, receiptShowLoyaltyPoints: true },
+      update: { receiptShowLoyaltyPoints: true },
+    });
+    try {
+      expect(await earning.receiptFor(prisma as never, fx.tenantId, sale!.id)).toMatchObject({
+        pointsUsed: 500,
+        pointsEarned: 15,
+        balance: 1815,
+      });
+    } finally {
+      await prisma.tenantSettings.update({ where: { tenantId: fx.tenantId }, data: { receiptShowLoyaltyPoints: false } });
+    }
 
     await expect(
       sell(m.customerId, 2, [

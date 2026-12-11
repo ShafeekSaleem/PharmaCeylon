@@ -18,7 +18,7 @@ import type { TenantSettings } from "./tenant-settings";
  *
  * A few keys here have no UI at all yet (`autoReceiveOnInvoiceMatch`,
  * `prescriptionTaxExempt`, `sessionTimeoutMinutes`, `auditLogRetentionDays`,
- * `passwordExpiryDays`, `receiptCopies`, `receiptShowLoyaltyPoints`). They
+ * `passwordExpiryDays`, `receiptCopies`). They
  * mislead nobody today, and are listed so that whoever adds the control finds
  * the note before shipping a second dead switch.
  *
@@ -43,7 +43,6 @@ export const PENDING_SETTINGS: Partial<Record<keyof TenantSettings, PendingNote>
 
   // ── Receipts ──
   receiptCopies: { note: "Printing uses your browser's copy count." },
-  receiptShowLoyaltyPoints: { note: "Loyalty points aren't tracked yet." },
 
   // ── Catalog / display ──
   defaultProductView: { note: "Products always open in grid view." },

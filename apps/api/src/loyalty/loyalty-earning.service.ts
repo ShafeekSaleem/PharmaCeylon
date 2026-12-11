@@ -11,6 +11,7 @@ import {
   type CustomerLoyalty,
   type LoyaltyTier,
 } from "@prisma/client";
+import type { LoyaltyReceipt } from "@pharmaceylon/shared";
 import { businessDateKey, safeTimeZone } from "../common/business-date.util";
 import {
   addMonths,
@@ -26,6 +27,7 @@ import {
   type EarningBasisLine,
 } from "./loyalty-math";
 import { LoyaltyService } from "./loyalty.service";
+import { receiptMobile } from "./sms/loyalty-sms";
 
 type Tx = Prisma.TransactionClient;
 
@@ -138,6 +140,52 @@ export class LoyaltyEarningService {
     if (!tier) return null;
     const percent = new Prisma.Decimal(tier.memberDiscountPercent);
     return percent.gt(0) ? { percent, tierName: tier.name } : null;
+  }
+
+  /**
+   * C1 #397 phase 6: the rewards box for a sale's printed receipt: the member's tier, points spent
+   * on and earned by this sale, the balance now and the masked mobile. Null unless the pharmacy
+   * prints points on receipts, the programme is on and the sale's customer is a member. Read only.
+   */
+  async receiptFor(
+    tx: Tx,
+    tenantId: string,
+    saleId: string,
+    now = new Date(),
+  ): Promise<LoyaltyReceipt | null> {
+    const settings = await tx.tenantSettings.findUnique({
+      where: { tenantId },
+      select: { receiptShowLoyaltyPoints: true },
+    });
+    if (!settings?.receiptShowLoyaltyPoints) return null;
+    const program = await this.loyalty.getProgram(tenantId, tx);
+    if (!program.enabled) return null;
+    const sale = await tx.sale.findFirst({
+      where: { id: saleId, tenantId },
+      select: { customer: { select: { id: true, phone: true } } },
+    });
+    if (!sale?.customer) return null;
+    const member = await tx.customerLoyalty.findFirst({ where: { tenantId, customerId: sale.customer.id } });
+    if (!member) return null;
+    const rows = await tx.loyaltyLedgerEntry.groupBy({
+      by: ["kind"],
+      where: {
+        tenantId,
+        memberId: member.id,
+        saleId,
+        kind: { in: [LoyaltyLedgerKind.earn, LoyaltyLedgerKind.redeem] },
+      },
+      _sum: { points: true },
+    });
+    const sum = (kind: LoyaltyLedgerKind) => rows.find((r) => r.kind === kind)?._sum.points ?? 0;
+    const tier = await this.effectiveTier(tx, tenantId, member, now);
+    return {
+      tierName: tier?.name ?? null,
+      pointsUsed: Math.abs(sum(LoyaltyLedgerKind.redeem)),
+      pointsEarned: sum(LoyaltyLedgerKind.earn),
+      balance: member.pointsBalance,
+      mobile: receiptMobile(sale.customer.phone),
+    };
   }
 
   /**

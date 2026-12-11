@@ -59,6 +59,8 @@ type RawSale = {
     qty: number;
     unitPrice: string;
     discountAmount?: string;
+    /** C1 #397: the member's tier discount within `discountAmount`. */
+    memberDiscountAmount?: string;
     lineTotal: string;
     product: { name: string; id?: string };
     batch?: { id: string };
@@ -66,6 +68,14 @@ type RawSale = {
   payments: { method: string; amount: string; reference: string | null }[];
   seller: { fullName: string } | null;
   discountApprover?: { fullName: string } | null;
+  /** C1 #397: the rewards box, only when the pharmacy prints points and the customer is a member. */
+  loyaltyReceipt?: {
+    tierName: string | null;
+    pointsUsed: number;
+    pointsEarned: number;
+    balance: number;
+    mobile: string | null;
+  };
 };
 
 type CheckoutRequest = {
@@ -125,6 +135,9 @@ const toSale = (sale: RawSale): CompletedSale => ({
     qty: i.qty,
     unitPrice: i.unitPrice,
     discountAmount: i.discountAmount ?? "0.00",
+    ...(i.memberDiscountAmount && Number(i.memberDiscountAmount) > 0
+      ? { memberDiscountAmount: i.memberDiscountAmount }
+      : {}),
     lineTotal: i.lineTotal,
     ...(i.product.id && i.batch?.id ? { productId: i.product.id, batchId: i.batch.id } : {}),
   })),
@@ -133,6 +146,17 @@ const toSale = (sale: RawSale): CompletedSale => ({
     amount: p.amount,
     reference: p.reference,
   })),
+  ...(sale.loyaltyReceipt
+    ? {
+        loyalty: {
+          tierName: sale.loyaltyReceipt.tierName,
+          pointsUsed: sale.loyaltyReceipt.pointsUsed,
+          pointsEarned: sale.loyaltyReceipt.pointsEarned,
+          balance: sale.loyaltyReceipt.balance,
+          mobile: sale.loyaltyReceipt.mobile,
+        },
+      }
+    : {}),
 });
 
 /**

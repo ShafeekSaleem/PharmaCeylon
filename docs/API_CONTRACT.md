@@ -1277,6 +1277,13 @@ cent and never more than the line's own discount leaves. Otherwise **400** `code
 the cashier's own part counts toward `posMaxDiscountPercent`. A sale that takes one writes a
 `sale.member_discount` audit `{ invoiceNo, customerId, tierName, percent, memberDiscountTotal }`.
 
+**Receipt rewards box (C1 #397 phase 6).** Each sale item now also carries `memberDiscountAmount`,
+the member's part of its `discountAmount` (`"0.00"` for lines sold before, or with none). When the
+pharmacy has `receiptShowLoyaltyPoints` on (Settings › Receipts), the programme is on and the
+sale's customer is a member, the checkout response adds `loyaltyReceipt`:
+`{ tierName, pointsUsed, pointsEarned, balance, mobile }`, where `mobile` is masked
+(`"077***4521"`) and `balance` is after the sale. Otherwise the key is absent.
+
 **Refunds** (`POST /sales/refund-requests/:id/approve`). The route now accepts `sales.refund` as
 well as `returns.approve`, and the body takes an optional `coSign` beside the review pin:
 

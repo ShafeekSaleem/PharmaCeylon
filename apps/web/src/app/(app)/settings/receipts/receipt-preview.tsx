@@ -64,6 +64,27 @@ export function ReceiptPreview({ settings, profile }: Props) {
           <span>Change</span>
           <span>140.00</span>
         </div>
+        {settings.receiptShowLoyaltyPoints ? (
+          <div className={rc.rewards} aria-label="Loyalty points box">
+            <div className={rc.center}>Rewards</div>
+            <div className={rc.line}>
+              <span>Tier</span>
+              <span>Gold</span>
+            </div>
+            <div className={rc.line}>
+              <span>Points earned</span>
+              <span>+3</span>
+            </div>
+            <div className={rc.line}>
+              <span>New balance</span>
+              <span>1,203</span>
+            </div>
+            <div className={rc.line}>
+              <span>Member</span>
+              <span>077***4521</span>
+            </div>
+          </div>
+        ) : null}
         {settings.receiptFooterText?.trim() ? (
           <>
             <hr className={rc.rule} />

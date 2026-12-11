@@ -783,6 +783,8 @@ export const completedSaleSchema = z.object({
       qty: z.number().int(),
       unitPrice: z.string(),
       discountAmount: z.string(),
+      /** C1 #397: the member's tier discount within `discountAmount`; omitted when none. */
+      memberDiscountAmount: z.string().optional(),
       lineTotal: z.string(),
       /** Filled by checkout for local offline consumption (P4); omitted in older responses. */
       productId: uuid.optional(),
@@ -796,6 +798,17 @@ export const completedSaleSchema = z.object({
       reference: z.string().nullable(),
     }),
   ),
+  /** C1 #397: the rewards box for the receipt, when the pharmacy prints points for members. */
+  loyalty: z
+    .object({
+      tierName: z.string().nullable(),
+      pointsUsed: z.number().int(),
+      pointsEarned: z.number().int(),
+      balance: z.number().int(),
+      mobile: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type CompletedSale = z.infer<typeof completedSaleSchema>;
 

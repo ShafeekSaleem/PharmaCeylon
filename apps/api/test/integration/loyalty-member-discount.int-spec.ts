@@ -125,9 +125,9 @@ describe("the member discount on retail items (C1 #397 phase 5c)", () => {
     expect(sale!.discountTotal.toFixed(2)).toBe("105.00");
     expect(sale!.grandTotal.toFixed(2)).toBe("3045.00");
     const items = await prisma.saleItem.findMany({ where: { saleId: sale!.id }, orderBy: { lineTotal: "desc" } });
-    expect(items.map((i) => [i.discountAmount.toFixed(2), i.lineTotal.toFixed(2)])).toEqual([
-      ["105.00", "1995.00"],
-      ["0.00", "1050.00"],
+    expect(items.map((i) => [i.discountAmount.toFixed(2), i.memberDiscountAmount.toFixed(2), i.lineTotal.toFixed(2)])).toEqual([
+      ["105.00", "105.00", "1995.00"],
+      ["0.00", "0.00", "1050.00"],
     ]);
     const event = await prisma.auditEvent.findFirstOrThrow({ where: { tenantId: fx.tenantId, eventName: "sale.member_discount", entityId: sale!.id } });
     expect(event.payload).toMatchObject({ customerId, tierName: "Gold", percent: "5.00", memberDiscountTotal: "105.00" });
@@ -142,6 +142,8 @@ describe("the member discount on retail items (C1 #397 phase 5c)", () => {
     const sale = await sell(customerId, [{ batchId: retailBatch, qty: 2, discountAmount: "21.00", memberDiscountAmount: "105.00" }]);
     const [item] = await prisma.saleItem.findMany({ where: { saleId: sale!.id } });
     expect(item!.discountAmount.toFixed(2)).toBe("126.00");
+    // The member's part is kept apart within it, for the receipt (phase 6).
+    expect(item!.memberDiscountAmount.toFixed(2)).toBe("105.00");
   });
 
   it("refuses an amount the tier doesn't give, a non-retail line, a sale with no member and a tier at 0%", async () => {
@@ -182,5 +184,48 @@ describe("the member discount on retail items (C1 #397 phase 5c)", () => {
     const classOf = (id: string) => catalog.products.find((p: { id: string }) => p.id === id)?.loyaltyClass;
     expect(classOf(fx.productId)).toBe("retail");
     expect(classOf(otcProductId)).toBe("otc");
+  });
+});
+
+describe("the receipt's rewards box (C1 #397 phase 6)", () => {
+  const receiptSetting = (on: boolean) =>
+    prisma.tenantSettings.update({ where: { tenantId: fx.tenantId }, data: { receiptShowLoyaltyPoints: on } });
+  afterEach(() => receiptSetting(false));
+
+  it("comes back with a member's sale only when the pharmacy prints points", async () => {
+    const customerId = await member("Gold");
+    const quiet = (await sell(customerId, [{ batchId: retailBatch, qty: 1 }])) as Record<string, unknown>;
+    expect("loyaltyReceipt" in quiet).toBe(false);
+
+    await receiptSetting(true);
+    const sale = (await sell(customerId, [{ batchId: retailBatch, qty: 2, memberDiscountAmount: "105.00" }])) as {
+      id: string;
+      loyaltyReceipt?: unknown;
+    };
+    const earned = await prisma.loyaltySale.findUniqueOrThrow({ where: { saleId: sale.id } });
+    const memberRow = await prisma.customerLoyalty.findFirstOrThrow({ where: { customerId } });
+    const phone = (await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })).phone!;
+    expect(earned.earnedPoints).toBeGreaterThan(0);
+    expect(sale.loyaltyReceipt).toEqual({
+      tierName: "Gold",
+      pointsUsed: 0,
+      pointsEarned: earned.earnedPoints,
+      balance: memberRow.pointsBalance,
+      mobile: `${phone.slice(0, 3)}***${phone.slice(-4)}`,
+    });
+  });
+
+  it("is left off for a walk-in and while the programme is off", async () => {
+    await receiptSetting(true);
+    const walkIn = (await sell(undefined, [{ batchId: retailBatch, qty: 1 }])) as Record<string, unknown>;
+    expect("loyaltyReceipt" in walkIn).toBe(false);
+    const customerId = await member("Gold");
+    await prisma.loyaltyProgram.update({ where: { tenantId: fx.tenantId }, data: { enabled: false } });
+    try {
+      const sale = (await sell(customerId, [{ batchId: retailBatch, qty: 1 }])) as Record<string, unknown>;
+      expect("loyaltyReceipt" in sale).toBe(false);
+    } finally {
+      await prisma.loyaltyProgram.update({ where: { tenantId: fx.tenantId }, data: { enabled: true } });
+    }
   });
 });

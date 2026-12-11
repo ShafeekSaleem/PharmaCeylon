@@ -7,6 +7,7 @@ export const RECEIPT_FIELDS = [
   { key: "receiptShowLogo", label: "logo" },
   { key: "receiptShowStaffName", label: "cashier name" },
   { key: "receiptShowVatBreakdown", label: "VAT line" },
+  { key: "receiptShowLoyaltyPoints", label: "loyalty points" },
   { key: "receiptPaperSize", label: "paper" },
   { key: "posAutoPrintReceipt", label: "print after every sale" },
 ] as const satisfies readonly { key: keyof TenantSettings; label: string }[];
@@ -34,5 +35,6 @@ export function toReceiptUpdate(draft: TenantSettings): Partial<TenantSettings> 
     receiptShowLogo: draft.receiptShowLogo,
     receiptShowVatBreakdown: draft.receiptShowVatBreakdown,
     receiptShowStaffName: draft.receiptShowStaffName,
+    receiptShowLoyaltyPoints: draft.receiptShowLoyaltyPoints,
   };
 }

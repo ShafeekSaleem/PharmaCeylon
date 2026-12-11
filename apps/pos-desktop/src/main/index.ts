@@ -43,6 +43,7 @@ import { printTestReceipt } from "./printing/test-receipt";
 import { printHtml } from "./printing/print-html";
 import { printCopies } from "./printing/print-copies";
 import {
+  onlineReceiptSale,
   renderSaleReceiptHtml,
   renderSupplierCashPayoutReceiptHtml,
   renderSupplierReturnNoteHtml,
@@ -819,7 +820,7 @@ function registerIpc(
         return printHtml(
           printerName,
           renderSaleReceiptHtml(
-            sale,
+            onlineReceiptSale(sale),
             {
               branchName: device.branchName,
               counterLabel: device.counterLabel,

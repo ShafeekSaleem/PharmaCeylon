@@ -126,7 +126,15 @@ export type OfflineReceipt = {
   totalMinor: number;
   payments: OfflinePayment[];
   changeMinor: number;
+  /** C1 #397: the member's mobile, masked ("077***4521"), when one was taken for points at sync. */
+  loyaltyMobile?: string;
 };
+
+/** C1 #397: a member mobile as the receipt prints it: first three and last four digits. */
+export function maskedLoyaltyMobile(mobile: string): string {
+  const digits = mobile.replace(/\D/g, "");
+  return digits.length < 8 ? "***" : `${digits.slice(0, 3)}***${digits.slice(-4)}`;
+}
 
 export type OfflineCardOutcome =
   | { kind: "not_sure" }
@@ -773,6 +781,7 @@ export class OfflineSaleService {
       totalMinor: quote.totalMinor,
       payments,
       changeMinor,
+      ...(loyaltyMobile ? { loyaltyMobile: maskedLoyaltyMobile(loyaltyMobile) } : {}),
     };
     const at = new Date(ready.trustedNow).toISOString();
     const workSessionId = context.openShift.session.workSessionId;
@@ -976,5 +985,7 @@ export function offlineReceiptForPrinting(
             reference: p.providerReference,
           },
     ),
+    // C1 #397: no balance offline; the server adds the points when the sale syncs.
+    loyalty: receipt.loyaltyMobile ? { kind: "offline", mobile: receipt.loyaltyMobile } : null,
   };
 }

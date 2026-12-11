@@ -258,3 +258,16 @@ export const LOYALTY_REDEMPTION_ERRORS = [
   "LOYALTY_REFUND_METHOD",
 ] as const;
 export type LoyaltyRedemptionError = (typeof LOYALTY_REDEMPTION_ERRORS)[number];
+
+/**
+ * C1 #397 phase 6: the rewards box on a member's printed receipt, from checkout. Only when the
+ * pharmacy has "Show loyalty points on receipt" on, the programme is on and the customer is a
+ * member. `mobile` is masked ("077***4521"); `balance` is the member's balance after the sale.
+ */
+export type LoyaltyReceipt = {
+  tierName: string | null;
+  pointsUsed: number;
+  pointsEarned: number;
+  balance: number;
+  mobile: string | null;
+};
