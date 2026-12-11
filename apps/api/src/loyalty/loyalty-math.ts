@@ -224,9 +224,8 @@ export const DEFAULT_LOYALTY_TIERS: readonly DefaultTier[] = [
   { rank: 3, name: "Platinum", qualifyingSpend: 200_000, minVisits: 6, earnMultiplier: 2, memberDiscountPercent: 0, freeDelivery: true, priority: true },
 ];
 
-/** The wording a customer agrees to at enrolment, decided 11 Dec 2026 (#397). */
-export const LOYALTY_CONSENT_TEXT =
-  "I agree to join the PharmaCeylon rewards programme. My mobile number and purchases will be used to give me points and member benefits, and I can leave at any time.";
+/** The wording a customer agrees to at enrolment, shared with the web and the counter. */
+export { LOYALTY_CONSENT_TEXT } from "@pharmaceylon/shared";
 
 /** One sale line as the earning rules see it. */
 export type EarningLineInput = {

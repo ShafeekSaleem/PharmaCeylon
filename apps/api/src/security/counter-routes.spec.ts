@@ -1,5 +1,7 @@
 import { AuthController } from "../auth/auth.controller";
 import { CustomersController } from "../customers/customers.controller";
+import { CustomerLoyaltyController } from "../loyalty/customer-loyalty.controller";
+import { LoyaltyController } from "../loyalty/loyalty.controller";
 import { InventoryController } from "../inventory/inventory.controller";
 import { PrescriptionsController } from "../customers/prescriptions.controller";
 import { RefundRequestsController } from "../sales/refund-requests.controller";
@@ -59,6 +61,10 @@ describe("routes a PIN-opened counter login may call", () => {
     // `approve` takes the approver co-sign on the counter (P2b #103); `prepare` is the Returns page.
     [RefundRequestsController, ["list", "prepare", "approve"]],
     [CustomersController, ["search", "getOne"]],
+    // C1 #397: the counter reads a member's points and tier and signs customers up. Adjusting,
+    // the owner's hand-set tier, leaving and the settings stay on the web.
+    [CustomerLoyaltyController, ["get", "enrol"]],
+    [LoyaltyController, []],
     [PrescriptionsController, ["search", "getOne"]],
     [TerminalCommandsController, ["prepare", "execute", "cosign"]],
     // P6 #52: `report` is "Something doesn't match"; answering it (`dismiss`) and reading it stay on the web.

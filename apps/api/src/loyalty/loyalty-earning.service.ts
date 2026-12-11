@@ -1,10 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import {
+  GoodsReturnStatus,
+  GoodsReturnType,
   LoyaltyLedgerKind,
   LoyaltyMemberStatus,
   LoyaltyTierChangeReason,
   PaymentMethod,
   Prisma,
+  SaleStatus,
   type CustomerLoyalty,
   type LoyaltyTier,
 } from "@prisma/client";
@@ -42,6 +45,60 @@ export type TakeBackResult = { memberId: string; points: number; balance: number
 
 const cents = (amount: number) => new Prisma.Decimal(amount).div(100);
 
+/** What earning reads from a sale: its lines with their product class, and how it was paid. */
+const SALE_EARNING_SELECT = {
+  id: true,
+  branchId: true,
+  customerId: true,
+  soldAt: true,
+  grandTotal: true,
+  items: {
+    select: {
+      productId: true,
+      batchId: true,
+      qty: true,
+      lineTotal: true,
+      taxAmount: true,
+      product: {
+        select: {
+          isControlled: true,
+          requiresPrescription: true,
+          registrationNo: true,
+          nmraReferenceId: true,
+          schedule: true,
+        },
+      },
+    },
+  },
+  payments: { select: { method: true, amount: true } },
+} satisfies Prisma.SaleSelect;
+
+type EarningSale = Prisma.SaleGetPayload<{ select: typeof SALE_EARNING_SELECT }>;
+
+function earningFor(
+  sale: EarningSale,
+  program: Parameters<typeof saleEarning>[0]["program"],
+  multiplier: Prisma.Decimal,
+) {
+  const creditTotal = sale.payments
+    .filter((payment) => payment.method === PaymentMethod.credit)
+    .reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0));
+  return saleEarning({
+    lines: sale.items.map((item) => ({
+      productId: item.productId,
+      batchId: item.batchId,
+      qty: item.qty,
+      itemClass: classifyLoyaltyItem(item.product),
+      lineTotal: item.lineTotal,
+      taxAmount: item.taxAmount,
+    })),
+    program,
+    grandTotal: sale.grandTotal,
+    creditTotal,
+    multiplier,
+  });
+}
+
 /**
  * C1 #397 phase 2: points for member sales, taken back on voids and refunds, and the tier rules.
  *
@@ -71,32 +128,7 @@ export class LoyaltyEarningService {
 
     const sale = await tx.sale.findFirst({
       where: { id: saleId, tenantId },
-      select: {
-        id: true,
-        branchId: true,
-        customerId: true,
-        soldAt: true,
-        grandTotal: true,
-        items: {
-          select: {
-            productId: true,
-            batchId: true,
-            qty: true,
-            lineTotal: true,
-            taxAmount: true,
-            product: {
-              select: {
-                isControlled: true,
-                requiresPrescription: true,
-                registrationNo: true,
-                nmraReferenceId: true,
-                schedule: true,
-              },
-            },
-          },
-        },
-        payments: { select: { method: true, amount: true } },
-      },
+      select: SALE_EARNING_SELECT,
     });
     if (!sale?.customerId) return null;
     const found = await tx.customerLoyalty.findFirst({
@@ -123,23 +155,7 @@ export class LoyaltyEarningService {
     const now = input.now ?? new Date();
     const tier = await this.effectiveTier(tx, tenantId, member, now);
     const multiplier = tier?.earnMultiplier ?? new Prisma.Decimal(1);
-    const creditTotal = sale.payments
-      .filter((payment) => payment.method === PaymentMethod.credit)
-      .reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0));
-    const earning = saleEarning({
-      lines: sale.items.map((item) => ({
-        productId: item.productId,
-        batchId: item.batchId,
-        qty: item.qty,
-        itemClass: classifyLoyaltyItem(item.product),
-        lineTotal: item.lineTotal,
-        taxAmount: item.taxAmount,
-      })),
-      program,
-      grandTotal: sale.grandTotal,
-      creditTotal,
-      multiplier,
-    });
+    const earning = earningFor(sale, program, multiplier);
 
     await tx.loyaltySale.create({
       data: {
@@ -179,6 +195,75 @@ export class LoyaltyEarningService {
       actorUserId: input.actorUserId,
     });
     return { memberId: member.id, points: earning.points, balance, tierId: standing.tierId, replayed: false };
+  }
+
+  /**
+   * At enrolment: the customer's sales from the last 12 months count toward their starting tier
+   * and their visits, but earn nothing (no back-dated points). Each gets a loyalty_sale row with
+   * no points, less what was already refunded, so later refunds and the monthly review see the
+   * same spend. Then the member is placed in the tier that spend reaches. Call with the member
+   * locked, before any sale has been counted for them.
+   */
+  async countPastSales(
+    tx: Tx,
+    input: { tenantId: string; memberId: string; customerId: string; actorUserId: string | null; now: Date },
+  ): Promise<{ sales: number; tierId: string | null }> {
+    const { tenantId, memberId, now } = input;
+    const program = await this.loyalty.getProgram(tenantId, tx);
+    const sales = await tx.sale.findMany({
+      where: {
+        tenantId,
+        customerId: input.customerId,
+        status: { in: [SaleStatus.posted, SaleStatus.partially_refunded] },
+        soldAt: { gt: addMonths(now, -QUALIFYING_MONTHS), lte: now },
+        loyaltySale: { is: null },
+      },
+      select: SALE_EARNING_SELECT,
+      orderBy: { soldAt: "asc" },
+    });
+    const returns = await tx.goodsReturn.findMany({
+      where: {
+        tenantId,
+        type: GoodsReturnType.customer,
+        status: GoodsReturnStatus.completed,
+        saleId: { in: sales.map((sale) => sale.id) },
+      },
+      select: { saleId: true, items: { select: { productId: true, batchId: true, qty: true } } },
+    });
+    for (const sale of sales) {
+      const earning = earningFor(sale, program, new Prisma.Decimal(1));
+      // Several returns of the same line add up before they are capped at what was sold.
+      const returnedByLine = new Map<string, { productId: string; batchId: string; qty: number }>();
+      for (const item of returns.filter((row) => row.saleId === sale.id).flatMap((row) => row.items)) {
+        if (!item.batchId) continue;
+        const key = `${item.productId}:${item.batchId}`;
+        const line = returnedByLine.get(key) ?? { productId: item.productId, batchId: item.batchId, qty: 0 };
+        line.qty += item.qty;
+        returnedByLine.set(key, line);
+      }
+      const returned = [...returnedByLine.values()];
+      const refunded = Math.min(earning.eligibleCents, refundedEligibleCents(earning.lines, returned));
+      await tx.loyaltySale.create({
+        data: {
+          tenantId,
+          saleId: sale.id,
+          memberId,
+          branchId: sale.branchId,
+          soldAt: sale.soldAt,
+          eligibleAmount: cents(earning.eligibleCents),
+          earningAmount: cents(0),
+          earnMultiplier: new Prisma.Decimal(1),
+          earnedPoints: 0,
+          refundedEligibleAmount: cents(refunded),
+          lines: earning.lines as unknown as Prisma.InputJsonValue,
+        },
+      });
+    }
+    const standing = await this.refreshStanding(tx, tenantId, memberId, {
+      now,
+      actorUserId: input.actorUserId,
+    });
+    return { sales: sales.length, tierId: standing.tierId };
   }
 
   /** A void takes back every point the sale still holds and stops it counting toward tiers. */
@@ -478,6 +563,6 @@ export class LoyaltyEarningService {
   }
 }
 
-function overrideActive(member: Pick<CustomerLoyalty, "overrideTierId" | "overrideUntil">, now: Date) {
+export function overrideActive(member: Pick<CustomerLoyalty, "overrideTierId" | "overrideUntil">, now: Date) {
   return Boolean(member.overrideTierId && (!member.overrideUntil || member.overrideUntil > now));
 }

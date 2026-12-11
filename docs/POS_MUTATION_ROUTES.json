@@ -200,6 +200,31 @@
     "source": "apps/api/src/customers/customers.controller.ts"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/customers/:customerId/loyalty/adjustments",
+    "source": "apps/api/src/loyalty/customer-loyalty.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/customers/:customerId/loyalty/enrol",
+    "source": "apps/api/src/loyalty/customer-loyalty.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/customers/:customerId/loyalty/leave",
+    "source": "apps/api/src/loyalty/customer-loyalty.controller.ts"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/customers/:customerId/loyalty/tier-override",
+    "source": "apps/api/src/loyalty/customer-loyalty.controller.ts"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/customers/:customerId/loyalty/tier-override",
+    "source": "apps/api/src/loyalty/customer-loyalty.controller.ts"
+  },
+  {
     "method": "PATCH",
     "path": "/api/v1/customers/:id",
     "source": "apps/api/src/customers/customers.controller.ts"
@@ -288,6 +313,11 @@
     "method": "POST",
     "path": "/api/v1/inventory/quarantine-expired",
     "source": "apps/api/src/inventory/inventory.controller.ts"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/loyalty/settings",
+    "source": "apps/api/src/loyalty/loyalty.controller.ts"
   },
   {
     "method": "PATCH",
