@@ -73,6 +73,19 @@
   --ui-info-line: #a5f3fc;
   /* Text on a solid status fill (count badges). */
   --ui-on-status: #ffffff;
+  /* Loyalty tier badges (C1 #397): Member, Silver, Gold, Platinum, by tier rank. */
+  --ui-tier-1-bg: #eef2f6;
+  --ui-tier-1-ink: #334155;
+  --ui-tier-1-line: #cbd5e1;
+  --ui-tier-2-bg: #f1f5f9;
+  --ui-tier-2-ink: #475569;
+  --ui-tier-2-line: #94a3b8;
+  --ui-tier-3-bg: #fdf6d8;
+  --ui-tier-3-ink: #854d0e;
+  --ui-tier-3-line: #facc15;
+  --ui-tier-4-bg: #eef2ff;
+  --ui-tier-4-ink: #4338ca;
+  --ui-tier-4-line: #a5b4fc;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -124,7 +137,20 @@
     --ui-info-soft: #0d2630;
     --ui-info-line: #155e75;
     --ui-on-status: #0b1220;
-  }
+      /* Loyalty tier badges (C1 #397). */
+    --ui-tier-1-bg: #1b2639;
+    --ui-tier-1-ink: #c3cede;
+    --ui-tier-1-line: #34425c;
+    --ui-tier-2-bg: #1e293b;
+    --ui-tier-2-ink: #cbd5e1;
+    --ui-tier-2-line: #64748b;
+    --ui-tier-3-bg: #2a1f0e;
+    --ui-tier-3-ink: #fcd34d;
+    --ui-tier-3-line: #a16207;
+    --ui-tier-4-bg: #1e1b4b;
+    --ui-tier-4-ink: #a5b4fc;
+    --ui-tier-4-line: #4f46e5;
+}
 }
 
 :root[data-theme="dark"] {
@@ -176,6 +202,19 @@
   --ui-info-soft: #0d2630;
   --ui-info-line: #155e75;
   --ui-on-status: #0b1220;
+  /* Loyalty tier badges (C1 #397). */
+  --ui-tier-1-bg: #1b2639;
+  --ui-tier-1-ink: #c3cede;
+  --ui-tier-1-line: #34425c;
+  --ui-tier-2-bg: #1e293b;
+  --ui-tier-2-ink: #cbd5e1;
+  --ui-tier-2-line: #64748b;
+  --ui-tier-3-bg: #2a1f0e;
+  --ui-tier-3-ink: #fcd34d;
+  --ui-tier-3-line: #a16207;
+  --ui-tier-4-bg: #1e1b4b;
+  --ui-tier-4-ink: #a5b4fc;
+  --ui-tier-4-line: #4f46e5;
 }
 
 /*

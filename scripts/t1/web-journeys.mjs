@@ -192,6 +192,7 @@ const PAGES = [
   "/settings/quick-keys",
   "/settings/receipts",
   "/settings/payments",
+  "/settings/loyalty",
   "/settings/offline-selling",
   "/settings/counter-alerts",
   "/settings/approval-rules",

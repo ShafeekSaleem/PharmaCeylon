@@ -42,6 +42,13 @@ export class CustomerLoyaltyController {
     });
   }
 
+  @ApiOperation({ summary: "The member's tier changes, newest first" })
+  @RequirePermission("loyalty.view")
+  @Get("tier-history")
+  tierHistory(@CurrentUser() user: RequestUser, @Param("customerId", ParseUUIDPipe) customerId: string) {
+    return this.members.tierHistory(user.tenantId, customerId);
+  }
+
   @ApiOperation({ summary: "Sign the customer up, with their mobile number and consent" })
   @RequirePermission("loyalty.enrol")
   @CounterRoute()

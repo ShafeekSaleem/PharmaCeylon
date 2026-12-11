@@ -119,7 +119,7 @@ it("shows the sale's items, payments, customer and prescription", async () => {
   expect(within(details).getByText("Ruwan Jayasuriya")).toBeInTheDocument();
   expect(within(details).getByRole("link", { name: "Kamala Silva" })).toHaveAttribute(
     "href",
-    "/customers?open=customer-1",
+    "/customers/customer-1",
   );
   expect(within(details).getByRole("link", { name: "RX-17" })).toHaveAttribute("href", "/prescriptions?q=RX-17");
 

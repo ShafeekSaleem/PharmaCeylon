@@ -1,0 +1,61 @@
+/* C1 #397: Settings › Customer loyalty. Colours come from the --ui-* tokens only. */
+
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-right: 0.5rem;
+}
+
+.tierActions {
+  display: inline-flex;
+  gap: 0.5rem;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.tiers {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.tiers th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 0.75rem;
+  color: var(--ui-text-muted);
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--ui-line);
+  vertical-align: bottom;
+}
+
+.tiers td {
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid var(--ui-line);
+  vertical-align: middle;
+}
+
+.tiers td input {
+  min-width: 6rem;
+}
+
+.tiers td .narrow {
+  width: 4.5rem;
+  min-width: 4.5rem;
+}
+
+.hint {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.7rem;
+  color: var(--ui-text-muted);
+}
+
+.note {
+  margin: 0.6rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ui-text-muted);
+}

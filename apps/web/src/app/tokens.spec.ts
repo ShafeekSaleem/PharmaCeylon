@@ -92,6 +92,8 @@ const PAIRS: [string, string, number][] = [
   ]),
   // Count badges: a solid danger fill with a number on it.
   ["on-status", "danger", 4.5],
+  // Loyalty tier badges (C1 #397): the tier name on its own fill.
+  ...[1, 2, 3, 4].map((n): [string, string, number] => [`tier-${n}-ink`, `tier-${n}-bg`, 4.5]),
 ];
 
 describe("tokens.css", () => {
