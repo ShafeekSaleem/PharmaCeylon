@@ -131,7 +131,12 @@
     {
       "path": "src/notifications/notifications.service.ts",
       "mode": "tenant-filtered-read-model",
-      "reason": "W9 #71 counter telemetry alerts in the operational scan for the caller's own selected branch: journalStatusQuery(tenantId, branchId) binds the caller's tenant and branch on terminal_enrollment and constrains every subquery to them, and the grant expiry read filters offline_authority_issuance by bound tenant_id, branch_id and an enrollment found under them. Read-only; nothing is written by raw SQL."
+      "reason": "W9 #71 counter telemetry alerts in the operational scan for the caller's own selected branch: journalStatusQuery(tenantId, branchId) binds the caller's tenant and branch on terminal_enrollment and constrains every subquery to them, and the grant expiry read filters offline_authority_issuance by bound tenant_id, branch_id and an enrollment found under them. The one raw write is the N1 #391 refresh claim on notification_refresh, keyed by the caller's own tenant_id, user_id and selected branch_id from the authenticated request."
+    },
+    {
+      "path": "src/notifications/notification-retention.service.ts",
+      "mode": "system-maintenance-sweep",
+      "reason": "N1 #391 retention (owner decision D5): an hourly sweep with no tenant context deletes only notification rows past their keep date (cleared condition alerts after 30 days, dismissed or read ones after 90 days; never unread ones or live condition alerts). It reads nothing back and writes nothing else, so no tenant's data can reach another."
     },
     {
       "path": "src/terminals/lost-device-alerts.service.ts",

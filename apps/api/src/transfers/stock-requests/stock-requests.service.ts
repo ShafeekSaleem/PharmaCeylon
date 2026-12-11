@@ -211,6 +211,7 @@ export class StockRequestsService {
           actionHref: `/transfers?tab=out&request=${created.id}`,
           entityType: "stock_request",
           entityId: created.id,
+          eventKey: `stock_request:${created.id}:requested`,
           requiresAction: true,
         },
         user.userId,
@@ -247,6 +248,7 @@ export class StockRequestsService {
           actionHref: `/transfers?tab=in&request=${row.id}`,
           entityType: "stock_request",
           entityId: row.id,
+          eventKey: `stock_request:${row.id}:declined`,
         },
         { branchId: row.toBranch.id },
       ),
@@ -272,6 +274,7 @@ export class StockRequestsService {
           actionHref: `/transfers?tab=in&request=${row.id}`,
           entityType: "stock_request",
           entityId: row.id,
+          eventKey: `stock_request:${row.id}:sending`,
         },
         { branchId: row.toBranchId },
       );

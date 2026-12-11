@@ -561,6 +561,7 @@ model Tenant {
   appearance              TenantAppearance?
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
+  notificationRefreshes   NotificationRefresh[]
   dashboardLayouts        DashboardLayout[]
   productImports          ProductImport[]
   dailyWorkItemStates     DailyWorkItemState[]
@@ -652,6 +653,7 @@ model Branch {
   heldSales          HeldSale[]
   monthlyTargets     BranchMonthlyTarget[]
   notifications      Notification[]
+  notificationRefreshes NotificationRefresh[]
   productImports     ProductImport[]
   terminals          OperationalTerminal[]
   terminalCounters   TerminalCounter[]
@@ -1632,6 +1634,7 @@ model AppUser {
   heldSales                HeldSale[]               @relation("HeldSaleHolder")
   notifications            Notification[]
   notificationPreferences  NotificationPreference[]
+  notificationRefreshes    NotificationRefresh[]
   dashboardLayouts         DashboardLayout[]
   tenantMemberships        TenantMembership[]
   invitationsSent          StaffInvitation[]        @relation("StaffInvitationInviter")
@@ -1748,6 +1751,23 @@ model NotificationPreference {
   @@unique([tenantId, userId])
   @@index([tenantId])
   @@map("notification_preference")
+}
+
+/// N1 #391: when one person's condition alerts at one branch were last rebuilt. Kept in the
+/// database, not API memory, so every API server shares the 20-second refresh limit.
+model NotificationRefresh {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  refreshedAt DateTime @map("refreshed_at")
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([userId, branchId])
+  @@index([tenantId, userId])
+  @@map("notification_refresh")
 }
 
 /// One persisted dashboard-canvas layout per user (widget positions/sizes).

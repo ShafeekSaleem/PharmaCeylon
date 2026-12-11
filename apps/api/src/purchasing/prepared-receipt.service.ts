@@ -164,6 +164,7 @@ export class PreparedReceiptService {
       actionHref: `/purchasing?po=${purchaseOrderId}`,
       entityType: "prepared_receipt",
       entityId: row.id,
+      eventKey: `prepared_receipt:${row.id}:requested`,
       requiresAction: true,
     }, user.userId, { branchId });
     return (await this.mapAll(user.tenantId, [row], actor.has("costs.view")))[0]!;
@@ -299,7 +300,7 @@ export class PreparedReceiptService {
       severity: NotificationSeverity.info, title: `Delivery posted · ${row.purchaseOrder.poNumber}`,
       message: "The prepared delivery has been received at the counter. Open the order for the receipt.",
       actionLabel: "Open the order", actionHref: `/purchasing?po=${row.purchaseOrderId}`,
-      entityType: "prepared_receipt", entityId: id,
+      entityType: "prepared_receipt", entityId: id, eventKey: `prepared_receipt:${id}:posted`,
     }, { branchId });
   }
 

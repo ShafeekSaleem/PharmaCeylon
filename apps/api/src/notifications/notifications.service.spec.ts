@@ -48,7 +48,10 @@ describe("NotificationsService", () => {
       offlineTerminalNomination: { findUnique: jest.fn().mockResolvedValue(null) },
       offlineSupportRecord: { count: jest.fn().mockResolvedValue(0) },
       offlineStockSnapshot: { findFirst: jest.fn().mockResolvedValue(null) },
+      notificationRefresh: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       $queryRaw: jest.fn().mockResolvedValue([]),
+      // The refresh claim: 1 = this request may rebuild the condition alerts now.
+      $executeRaw: jest.fn().mockResolvedValue(1),
       $transaction: jest.fn((operations: unknown[]) => Promise.all(operations)),
     };
     const permissions = {
@@ -154,6 +157,7 @@ describe("NotificationsService", () => {
             title: "New staff member",
           }),
         ],
+        skipDuplicates: true,
       });
     });
 
@@ -177,6 +181,7 @@ describe("NotificationsService", () => {
 
       expect(prisma.notification.createMany).toHaveBeenCalledWith({
         data: [expect.objectContaining({ recipientUserId: "manager-1" })],
+        skipDuplicates: true,
       });
     });
 
@@ -211,6 +216,128 @@ describe("NotificationsService", () => {
       );
 
       expect(prisma.notification.createMany).not.toHaveBeenCalled();
+    });
+
+    it("honours every category's switch, not only staff and settings (N1 #391)", async () => {
+      const { prisma, service } = setup();
+      prisma.userBranchRole.findMany.mockResolvedValue([
+        { userId: "owner-1", branchId: "branch-1", role: RoleName.owner, roleId: null },
+        { userId: "owner-2", branchId: "branch-1", role: RoleName.owner, roleId: null },
+      ]);
+      prisma.notificationPreference.findMany.mockResolvedValue([{ userId: "owner-1" }]);
+
+      await service.notifyByPermission(
+        "tenant-1",
+        "purchasing.approve",
+        NotificationCategory.purchasing,
+        { title: "Approve a delivery on PO-1" },
+      );
+
+      expect(prisma.notificationPreference.findMany).toHaveBeenCalledWith({
+        where: {
+          tenantId: "tenant-1",
+          userId: { in: ["owner-1", "owner-2"] },
+          purchasingEnabled: false,
+        },
+        select: { userId: true },
+      });
+      expect(prisma.notification.createMany).toHaveBeenCalledWith({
+        data: [expect.objectContaining({ recipientUserId: "owner-2" })],
+        skipDuplicates: true,
+      });
+    });
+
+    it("lands a named event once: a stable key, and duplicates skipped", async () => {
+      const { prisma, service } = setup();
+      prisma.userBranchRole.findMany.mockResolvedValue([
+        { userId: "owner-1", branchId: "branch-1", role: RoleName.owner, roleId: null },
+      ]);
+
+      await service.notifyByPermission(
+        "tenant-1",
+        "transfers.manage",
+        NotificationCategory.transfers,
+        { title: "Kandy asked for 5 × Panadol", eventKey: "stock_request:r-1:requested" },
+      );
+
+      expect(prisma.notification.createMany).toHaveBeenCalledWith({
+        data: [expect.objectContaining({ dedupeKey: "event:stock_request:r-1:requested" })],
+        skipDuplicates: true,
+      });
+    });
+  });
+
+  describe("notifyUser", () => {
+    it("skips the person when they turned the category off", async () => {
+      const { prisma, service } = setup();
+      prisma.notificationPreference.findMany.mockResolvedValue([{ userId: "user-2" }]);
+
+      await service.notifyUser("tenant-1", "user-2", NotificationCategory.inventory, {
+        title: "Write-off approved",
+      });
+
+      expect(prisma.notificationPreference.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ inventoryEnabled: false }),
+        }),
+      );
+      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+    });
+
+    it("gives an unnamed event its own key each time", async () => {
+      const { prisma, service } = setup();
+
+      await service.notifyUser("tenant-1", "user-2", NotificationCategory.inventory, { title: "A" });
+      await service.notifyUser("tenant-1", "user-2", NotificationCategory.inventory, { title: "A" });
+
+      const keys = prisma.notification.createMany.mock.calls.map(
+        (call) => (call[0] as { data: Array<{ dedupeKey: string }> }).data[0]!.dedupeKey,
+      );
+      expect(keys[0]).not.toEqual(keys[1]);
+      expect(keys[0]).not.toMatch(/^event:/);
+    });
+  });
+
+  describe("condition alert refresh", () => {
+    it("skips the scan when another request refreshed this person and branch moments ago", async () => {
+      const { prisma, service, user, work } = setup();
+      prisma.$executeRaw.mockResolvedValue(0);
+
+      await service.list(user, "branch-1", {});
+
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(work.get).not.toHaveBeenCalled();
+      expect(prisma.notification.upsert).not.toHaveBeenCalled();
+    });
+
+    it("lets the next look refresh at once after the person changes their settings", async () => {
+      const { prisma, service } = setup();
+
+      await service.updatePreferences("tenant-1", "user-1", { inventoryEnabled: false });
+
+      expect(prisma.notificationRefresh.deleteMany).toHaveBeenCalledWith({
+        where: { tenantId: "tenant-1", userId: "user-1" },
+      });
+    });
+
+    it("resolves a dismissed condition alert when its condition clears, so it can come back", async () => {
+      const { prisma, service, user } = setup();
+      prisma.notification.findMany.mockResolvedValue([
+        { id: "n-9", dedupeKey: "operational:branch-1:inventory:low-stock", resolvedAt: null },
+      ]);
+
+      await service.list(user, "branch-1", {});
+
+      const existingQuery = prisma.notification.findMany.mock.calls[0]?.[0] as {
+        where: Record<string, unknown>;
+      };
+      expect(existingQuery.where).not.toHaveProperty("archivedAt");
+      expect(prisma.notification.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ id: "n-9" }),
+          data: { resolvedAt: expect.any(Date) },
+        }),
+      );
     });
   });
 
@@ -491,6 +618,7 @@ describe("NotificationsService", () => {
             entityType: "counter_alert.fallback_changed",
           }),
         ],
+        skipDuplicates: true,
       });
     });
 

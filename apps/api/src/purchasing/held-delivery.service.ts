@@ -211,6 +211,7 @@ export class HeldDeliveryService {
         // Its own entity, so the request can be marked done once someone decides it.
         entityType: "held_delivery",
         entityId: row.id,
+        eventKey: `held_delivery:${row.id}:requested`,
         requiresAction: true,
       },
       userId,
@@ -374,6 +375,7 @@ export class HeldDeliveryService {
     await this.notifications.notifyUser(tenantId, row.requestedBy, NotificationCategory.purchasing, {
       severity: NotificationSeverity.info, title: "Delivery posted", message: "The approved delivery has been received. Open the order for the receipt.",
       actionLabel: "Open request", actionHref: `/purchasing?po=${row.purchaseOrderId}`, entityType: "held_delivery", entityId: id,
+      eventKey: `held_delivery:${id}:posted`,
     }, { branchId });
   }
 

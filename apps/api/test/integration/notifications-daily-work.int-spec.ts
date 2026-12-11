@@ -19,8 +19,11 @@ describe("Notifications follow Daily work", () => {
 
   const permissions = new PermissionsService(prisma as never, { get: () => 0 } as never);
   const work = new DailyWorkService(prisma as never, new AccessService(prisma as never, permissions));
-  // A fresh service per read: the real one skips a re-scan within 20 seconds for the same person.
   const notifications = () => new NotificationsService(prisma as never, permissions, work);
+  /** The real service skips a re-scan within 20 seconds for the same person and branch
+   *  (N1 #391: counted in notification_refresh); a test read stands for one after that. */
+  const forgetRefresh = (fx: TenantFixture) =>
+    prisma.notificationRefresh.deleteMany({ where: { tenantId: fx.tenantId } });
 
   const manager = (fx: TenantFixture): RequestUser => ({
     userId: fx.managerId,
@@ -51,6 +54,7 @@ describe("Notifications follow Daily work", () => {
   }
 
   async function open(fx: TenantFixture) {
+    await forgetRefresh(fx);
     await notifications().list(manager(fx), fx.mainBranchId, { status: "all", take: 100 });
     return prisma.notification.findMany({
       where: {
@@ -135,5 +139,79 @@ describe("Notifications follow Daily work", () => {
       expect(all[0].dedupeKey).toBe(`operational:${fx.mainBranchId}:work:transfer:${transfer.id}:transfer.receive`);
       expect(all[0].title.startsWith("Approved — waiting at the counter")).toBe(live);
     }
+  });
+
+  describe("N1 #391 delivery fixes", () => {
+    it("rebuilds a person's condition alerts at most once per 20 seconds, across service instances", async () => {
+      const fx = await setup("n1-refresh-claim");
+      await notifications().list(manager(fx), fx.mainBranchId, { status: "all", take: 10 });
+      const first = await prisma.notificationRefresh.findFirstOrThrow({
+        where: { tenantId: fx.tenantId, userId: fx.managerId, branchId: fx.mainBranchId },
+      });
+
+      // Another API server answering the next poll: the shared row says it is too soon.
+      await notifications().list(manager(fx), fx.mainBranchId, { status: "all", take: 10 });
+      const second = await prisma.notificationRefresh.findFirstOrThrow({
+        where: { tenantId: fx.tenantId, userId: fx.managerId, branchId: fx.mainBranchId },
+      });
+      expect(second.refreshedAt).toEqual(first.refreshedAt);
+
+      // Old enough: the next poll claims it again.
+      await prisma.notificationRefresh.update({
+        where: { userId_branchId: { userId: fx.managerId, branchId: fx.mainBranchId } },
+        data: { refreshedAt: new Date(Date.now() - 60_000) },
+      });
+      await notifications().list(manager(fx), fx.mainBranchId, { status: "all", take: 10 });
+      const third = await prisma.notificationRefresh.findFirstOrThrow({
+        where: { tenantId: fx.tenantId, userId: fx.managerId, branchId: fx.mainBranchId },
+      });
+      expect(third.refreshedAt.getTime()).toBeGreaterThan(first.refreshedAt.getTime());
+    });
+
+    it("brings a dismissed condition alert back when its condition clears and returns", async () => {
+      const fx = await setup("n1-dismissed-returns");
+      const key = `operational:${fx.mainBranchId}:inventory:low-stock`;
+      const dismissed = await prisma.notification.create({
+        data: {
+          tenantId: fx.tenantId,
+          recipientUserId: fx.managerId,
+          branchId: fx.mainBranchId,
+          category: "inventory",
+          title: "Low stock",
+          dedupeKey: key,
+          source: "operational_scan",
+          readAt: new Date(),
+          archivedAt: new Date(),
+        },
+      });
+
+      // The condition is gone (no products here): the dismissed alert resolves.
+      await open(fx);
+      const resolved = await prisma.notification.findUniqueOrThrow({ where: { id: dismissed.id } });
+      expect(resolved.resolvedAt).not.toBeNull();
+      expect(resolved.archivedAt).not.toBeNull();
+    });
+
+    it("skips an event alert for someone who turned its category off", async () => {
+      const fx = await setup("n1-preferences");
+      await prisma.notificationPreference.create({
+        data: { tenantId: fx.tenantId, userId: fx.managerId, purchasingEnabled: false },
+      });
+
+      await notifications().notifyUser(fx.tenantId, fx.managerId, "purchasing", { title: "Delivery approved" });
+      await notifications().notifyUser(fx.tenantId, fx.managerId, "transfers", {
+        title: "Kandy is sending Panadol",
+        eventKey: `stock_request:${fx.mainBranchId}:sending`,
+      });
+      await notifications().notifyUser(fx.tenantId, fx.managerId, "transfers", {
+        title: "Kandy is sending Panadol",
+        eventKey: `stock_request:${fx.mainBranchId}:sending`,
+      });
+
+      const rows = await prisma.notification.findMany({
+        where: { tenantId: fx.tenantId, recipientUserId: fx.managerId, source: "domain_event" },
+      });
+      expect(rows.map((row) => row.title)).toEqual(["Kandy is sending Panadol"]);
+    });
   });
 });

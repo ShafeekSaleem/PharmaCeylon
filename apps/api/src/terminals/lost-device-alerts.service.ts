@@ -79,6 +79,8 @@ export class LostDeviceAlerts {
           actionLabel: "Open counters",
           actionHref: "/settings/counters",
           entityId: facts.terminalId ?? enrollmentId,
+          // One revocation per enrollment: a retried report lands once.
+          eventKey: `device_lost:${enrollmentId}`,
         },
         actorUserId,
         tx,

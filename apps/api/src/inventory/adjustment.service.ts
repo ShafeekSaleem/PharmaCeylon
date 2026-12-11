@@ -276,6 +276,7 @@ export class AdjustmentService {
         actionHref: `/inventory?heldAdjustment=${row.id}`,
         entityType: "held_adjustment",
         entityId: row.id,
+        eventKey: `held_adjustment:${row.id}:requested`,
         requiresAction: true,
       },
       user.userId,
@@ -496,6 +497,7 @@ export class AdjustmentService {
     await this.notifications.notifyUser(tenantId, row.requestedBy, NotificationCategory.inventory, {
       severity: NotificationSeverity.info, title: "Write-off posted", message: "The approved write-off has been posted to inventory.",
       actionLabel: "Open request", actionHref: `/inventory?heldAdjustment=${id}`, entityType: "held_adjustment", entityId: id,
+      eventKey: `held_adjustment:${id}:posted`,
     }, { branchId });
   }
 

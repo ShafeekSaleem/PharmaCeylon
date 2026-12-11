@@ -54,9 +54,48 @@ export type AdminNotificationInput = {
   entityType?: string;
   entityId?: string;
   requiresAction?: boolean;
+  /**
+   * A stable name for the event, such as `held_delivery:<id>:approved`. The same event reaching
+   * a person twice (a retried request, a double click that slipped past the caller's own guard)
+   * then lands once. Leave it out for events that can genuinely repeat.
+   */
+  eventKey?: string;
 };
 
 type Preferences = NotificationPreference;
+
+/** The preference switch for each category: every alert, event or condition, honours it. */
+export const PREFERENCE_FIELD: Record<
+  NotificationCategory,
+  keyof Pick<
+    NotificationPreference,
+    | "inventoryEnabled"
+    | "expiryEnabled"
+    | "purchasingEnabled"
+    | "transfersEnabled"
+    | "stocktakesEnabled"
+    | "salesEnabled"
+    | "complianceEnabled"
+    | "systemEnabled"
+  >
+> = {
+  inventory: "inventoryEnabled",
+  expiry: "expiryEnabled",
+  purchasing: "purchasingEnabled",
+  transfers: "transfersEnabled",
+  stocktakes: "stocktakesEnabled",
+  sales: "salesEnabled",
+  compliance: "complianceEnabled",
+  system: "systemEnabled",
+};
+
+/** Condition alerts for one person at one branch are rebuilt at most this often. */
+export const OPERATIONAL_REFRESH_MS = 20_000;
+
+/** The stored key of an event notification: stable when the caller names the event. */
+export function eventDedupeKey(eventKey?: string): string {
+  return eventKey ? `event:${eventKey}` : randomUUID();
+}
 
 /** "Fallback ending" (W7 counter alert `fallback_changed`) is raised this long before the end. */
 const FALLBACK_ENDING_NOTICE_MS = 2 * 3_600_000;
@@ -129,8 +168,6 @@ type DesiredNotification = {
 
 @Injectable()
 export class NotificationsService {
-  private readonly lastRefreshAt = new Map<string, number>();
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly permissions: PermissionsService,
@@ -210,7 +247,7 @@ export class NotificationsService {
       create: { tenantId, userId, ...dto },
       update: dto,
     });
-    this.clearRefreshThrottle(userId);
+    await this.clearRefreshThrottle(tenantId, userId);
     return preferences;
   }
 
@@ -303,18 +340,21 @@ export class NotificationsService {
     if (!recipientIds.length) return 0;
     const db = client ?? this.prisma;
 
-    const preferenceRows = await db.notificationPreference.findMany({
-      where: { tenantId, userId: { in: recipientIds } },
-      select: { userId: true, complianceEnabled: true, systemEnabled: true },
-    });
-    const isEnabled = (userId: string) => {
-      const row = preferenceRows.find((preference) => preference.userId === userId);
-      if (!row) return true;
-      if (category === NotificationCategory.compliance) return row.complianceEnabled;
-      if (category === NotificationCategory.system) return row.systemEnabled;
-      return true;
-    };
-    const recipients = recipientIds.filter(isEnabled);
+    const field = PREFERENCE_FIELD[category];
+    const switchedOff = new Set(
+      (
+        await db.notificationPreference.findMany({
+          where: {
+            tenantId,
+            userId: { in: recipientIds },
+            ...({ [field]: false } as Prisma.NotificationPreferenceWhereInput),
+          },
+          select: { userId: true },
+        })
+      ).map((row) => row.userId),
+    );
+    // A missing preference row means every category is on (the column defaults).
+    const recipients = recipientIds.filter((userId) => !switchedOff.has(userId));
     if (!recipients.length) return 0;
 
     await db.notification.createMany({
@@ -330,9 +370,11 @@ export class NotificationsService {
         actionHref: input.actionHref ?? null,
         entityType: input.entityType ?? null,
         entityId: input.entityId ?? null,
-        dedupeKey: randomUUID(),
+        dedupeKey: eventDedupeKey(input.eventKey),
         requiresAction: input.requiresAction ?? false,
       })),
+      // A named event already delivered to this person stays as it is.
+      skipDuplicates: true,
     });
     return recipients.length;
   }
@@ -348,31 +390,7 @@ export class NotificationsService {
     input: AdminNotificationInput,
     opts: { branchId?: string } = {},
   ): Promise<void> {
-    const preference = await this.prisma.notificationPreference.findFirst({
-      where: { tenantId, userId: recipientUserId },
-      select: { complianceEnabled: true, systemEnabled: true },
-    });
-    if (preference) {
-      if (category === NotificationCategory.compliance && !preference.complianceEnabled) return;
-      if (category === NotificationCategory.system && !preference.systemEnabled) return;
-    }
-    await this.prisma.notification.create({
-      data: {
-        tenantId,
-        recipientUserId,
-        branchId: opts.branchId ?? null,
-        category,
-        severity: input.severity ?? NotificationSeverity.info,
-        title: input.title,
-        message: input.message ?? null,
-        actionLabel: input.actionLabel ?? null,
-        actionHref: input.actionHref ?? null,
-        entityType: input.entityType ?? null,
-        entityId: input.entityId ?? null,
-        dedupeKey: randomUUID(),
-        requiresAction: input.requiresAction ?? false,
-      },
-    });
+    await this.deliver(tenantId, [recipientUserId], category, input, opts.branchId);
   }
 
   private async resolveRecipientsByPermission(
@@ -476,15 +494,36 @@ export class NotificationsService {
     };
   }
 
-  private clearRefreshThrottle(userId: string) {
-    for (const key of this.lastRefreshAt.keys()) {
-      if (key.startsWith(`${userId}:`)) this.lastRefreshAt.delete(key);
-    }
+  /** Lets the next look rebuild this person's condition alerts at once (their settings changed). */
+  private async clearRefreshThrottle(tenantId: string, userId: string) {
+    await this.prisma.notificationRefresh.deleteMany({
+      where: { tenantId, userId },
+    });
+  }
+
+  /**
+   * Claims this person's condition-alert refresh at this branch, at most once per
+   * `OPERATIONAL_REFRESH_MS`, across every API server: one row per person and branch, moved
+   * forward only when it is old enough, in a single statement. False means someone else's
+   * request (or this one a moment ago) already refreshed it.
+   */
+  private async claimRefresh(
+    tenantId: string,
+    userId: string,
+    branchId: string,
+  ): Promise<boolean> {
+    const claimed = await this.prisma.$executeRaw`
+      INSERT INTO notification_refresh (tenant_id, user_id, branch_id, refreshed_at)
+      VALUES (${tenantId}::uuid, ${userId}::uuid, ${branchId}::uuid, now())
+      ON CONFLICT (user_id, branch_id) DO UPDATE SET refreshed_at = now()
+      WHERE notification_refresh.refreshed_at < now() - ${OPERATIONAL_REFRESH_MS} * interval '1 millisecond'`;
+    return claimed > 0;
   }
 
   /**
    * Keeps durable operational alerts in sync without requiring a separate scheduler in v1.
-   * Header/page polling invokes this at most once per user+branch every 20 seconds. Dedupe
+   * Header/page polling invokes this at most once per user+branch every 20 seconds, counted in
+   * the database so several API servers share the limit (`claimRefresh`). Dedupe
    * keys update an existing condition; conditions that disappear are resolved automatically.
    */
   private async refreshOperationalNotifications(
@@ -492,10 +531,7 @@ export class NotificationsService {
     branchId?: string,
   ) {
     if (!branchId) return;
-    const throttleKey = `${user.userId}:${branchId}`;
-    const now = Date.now();
-    if (now - (this.lastRefreshAt.get(throttleKey) ?? 0) < 20_000) return;
-    this.lastRefreshAt.set(throttleKey, now);
+    if (!(await this.claimRefresh(user.tenantId, user.userId, branchId))) return;
 
     const [granted, preferences] = await Promise.all([
       this.grantedPermissions(user, branchId),
@@ -514,7 +550,8 @@ export class NotificationsService {
         recipientUserId: user.userId,
         branchId,
         source: OPERATIONAL_SOURCE,
-        archivedAt: null,
+        // Dismissed ones too: a dismissed alert must still resolve when its condition clears,
+        // so that it comes back (unread, undismissed) if the condition returns.
       },
       select: { id: true, dedupeKey: true, resolvedAt: true },
     });
