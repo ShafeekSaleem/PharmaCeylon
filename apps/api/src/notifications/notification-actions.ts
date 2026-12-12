@@ -24,6 +24,13 @@ export type NotificationAction =
       /** The document the module's approve / reject call takes. */
       entityId: string;
       branchId: string;
+    }
+  | {
+      /** N1 review: hand the task to someone at the branch (owners and managers only). */
+      type: "assign";
+      /** The Daily work task (`/dashboard/work/:itemId`). */
+      itemId: string;
+      branchId: string;
     };
 
 type ActionSource = {
@@ -37,7 +44,10 @@ type ActionSource = {
 };
 
 /** What the person can do from this notification, in the order the buttons show. */
-export function notificationActions(row: ActionSource): NotificationAction[] {
+export function notificationActions(
+  row: ActionSource,
+  opts: { canAssign?: (branchId: string) => boolean } = {},
+): NotificationAction[] {
   const actions: NotificationAction[] = [];
   const kind = workKind(row.metadata);
   if (
@@ -52,6 +62,10 @@ export function notificationActions(row: ActionSource): NotificationAction[] {
       actions.push({ type, kind, entityId: row.entityId, branchId: row.branchId });
     }
   }
+  const itemId = workTaskId(row.metadata);
+  if (itemId && row.branchId && !row.resolvedAt && opts.canAssign?.(row.branchId)) {
+    actions.push({ type: "assign", itemId, branchId: row.branchId });
+  }
   if (row.actionHref) {
     actions.push({ type: "open", label: row.actionLabel ?? "Open", href: row.actionHref });
   }
@@ -63,6 +77,13 @@ export function workKind(metadata: unknown): DailyWorkKind | null {
   if (!metadata || typeof metadata !== "object") return null;
   const kind = (metadata as { kind?: unknown }).kind;
   return typeof kind === "string" ? (kind as DailyWorkKind) : null;
+}
+
+/** The Daily work task id a task notification was built from, if it was. */
+export function workTaskId(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object") return null;
+  const itemId = (metadata as { itemId?: unknown }).itemId;
+  return typeof itemId === "string" && itemId ? itemId : null;
 }
 
 /**

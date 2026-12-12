@@ -1,4 +1,4 @@
-import type { LoyaltyReport, ReportSyncFreshness } from "@pharmaceylon/shared";
+import type { LoyaltyReport, ReceivablesAgeingReport, ReportSyncFreshness } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
 import type {
   BranchMarginResponse,
@@ -637,4 +637,9 @@ export function fetchOfflineSyncFreshness(days: number, scope: "tenant" | "branc
 export function fetchLoyaltyReport(days: number, now = new Date()) {
   const from = new Date(now.getTime() - days * 86_400_000).toISOString();
   return apiJson<LoyaltyReport>(`/loyalty/report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(now.toISOString())}`);
+}
+
+/** Reports › Customers › Owed on credit: what customers owe, by age, for the whole pharmacy now. */
+export function fetchReceivablesAgeing() {
+  return apiJson<ReceivablesAgeingReport>("/customers/receivables/ageing");
 }

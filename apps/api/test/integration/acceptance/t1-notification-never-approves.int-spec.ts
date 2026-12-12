@@ -45,6 +45,7 @@ const stock = new StockService();
 const approvals = new ManagementApprovalsService(access, audit);
 const notifications = {
   notifyByPermission: jest.fn().mockResolvedValue(1),
+  refreshApprovers: jest.fn().mockResolvedValue(1),
   notifyUser: jest.fn().mockResolvedValue(undefined),
 };
 const adjustments = new AdjustmentService(
@@ -178,10 +179,12 @@ describe("T1 / N1: notification changes never approve, and Approve goes through 
     const item = listed.items.find(
       (row: { id: string }) => row.id === notice!.id,
     ) as { actions: Array<{ type: string; entityId?: string }> } | undefined;
-    // The buttons only name the document; deciding is the module's call.
+    // The buttons only name the document; deciding is the module's call. (An owner may also
+    // hand the task to someone; assigning grants nobody approval rights.)
     expect(item?.actions.filter((a) => a.type !== "open")).toEqual([
       expect.objectContaining({ type: "approve", entityId: c.id }),
       expect.objectContaining({ type: "reject", entityId: c.id }),
+      expect.objectContaining({ type: "assign", itemId: c.itemId }),
     ]);
 
     const id = notice!.id;

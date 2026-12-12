@@ -16,6 +16,7 @@ import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
+import { ApprovePurchaseOrderDto } from "./dto/approve-purchase-order.dto";
 import { CreatePurchaseOrderDto } from "./dto/create-purchase-order.dto";
 import { ReceiveGoodsDto } from "./dto/receive-goods.dto";
 import { UpdatePurchaseOrderDto } from "./dto/update-purchase-order.dto";
@@ -186,9 +187,12 @@ export class PurchasingController {
     @CurrentUser() user: RequestUser,
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: ApprovePurchaseOrderDto = {},
   ) {
     const access = await this.access.resolve(user, branchId);
-    const po = await this.purchasing.approvePurchaseOrder(user.tenantId, branchId, access, id);
+    const po = await this.purchasing.approvePurchaseOrder(user.tenantId, branchId, access, id, {
+      expectedUpdatedAt: dto?.expectedUpdatedAt,
+    });
     await this.tellRaiser(user, branchId, po, true);
     return po;
   }

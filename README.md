@@ -60,11 +60,10 @@ packages/
    npm run prisma:generate -w api
    ```
 
-5. Align Expo native dependency versions (recommended after install):
+5. Check the mobile app's Expo dependency versions (they are pinned to the SDK already):
 
    ```bash
-   cd apps/mobile
-   npx expo install
+   npm run check:deps -w mobile
    ```
 
 For database seeding, API/web URLs, CORS, and signing in locally with the Next app, see **[docs/LOCAL_DEV.md](docs/LOCAL_DEV.md)**.

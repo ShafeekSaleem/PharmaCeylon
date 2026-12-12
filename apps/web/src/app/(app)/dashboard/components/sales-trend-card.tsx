@@ -204,6 +204,14 @@ export function SalesTrendCard({
   const ceiling =
     ([2, 4, 6, 8, 10].find((step) => step * magnitude >= max) ?? 10) *
     magnitude;
+  const floor = Math.min(
+    0,
+    ...shown.map((point) =>
+      Math.min(point.value, hasComparison ? point.previousValue! : 0),
+    ),
+  );
+  const scale = (value: number) => ((value - floor) / (ceiling - floor)) * 100;
+  const zero = scale(0);
   const quiet = branches ? null : quietSince(shown, days);
   const showValues = days === 7;
   const labelEvery = days === 30 ? 5 : days === 14 ? 2 : 1;
@@ -211,8 +219,9 @@ export function SalesTrendCard({
     shown
       .map(
         (point, index) =>
-          `${((index + 0.5) / shown.length) * 1000},${100 - ((point[key] ?? 0) / ceiling) * 100}`,
+          `${((index + 0.5) / shown.length) * 1000},${100 - scale(point[key] ?? 0)}`,
       )
+      .slice(0, key === "previousValue" ? -1 : undefined)
       .join(" ");
   const reportHref = branches
     ? null
@@ -230,7 +239,7 @@ export function SalesTrendCard({
           <h2 id={titleId}>
             {branches ? "Sales trend" : `Sales, last ${days} days`}
           </h2>
-          {branches ? <p>Recorded sales · today’s total is partial</p> : null}
+          {branches ? <p>Net sales · today’s total is partial</p> : null}
           {quiet ? <p>{quiet}</p> : null}
         </div>
         <div className={css.trendControls}>
@@ -326,8 +335,8 @@ export function SalesTrendCard({
             <span className={css.currency}>LKR</span>
             <div className={css.axis} aria-hidden="true">
               <span>{formatCompactAxis(ceiling)}</span>
-              <span>{formatCompactAxis(ceiling / 2)}</span>
-              <span>0</span>
+              <span>{formatCompactAxis((ceiling + floor) / 2)}</span>
+              <span>{formatCompactAxis(floor)}</span>
             </div>
             <div className={css.gridlines} aria-hidden="true" />
             {chartMode === "line" || hasComparison ? (
@@ -365,14 +374,14 @@ export function SalesTrendCard({
                     (!branches || Boolean(selection) || branches.length === 1),
                   days,
                 );
-                const pct = (p.value / ceiling) * 100;
+                const pct = scale(p.value);
                 const showLabel =
                   last || (shown.length - 1 - i) % labelEvery === 0;
                 return (
                   <li
                     key={p.date ?? `${p.label}-${i}`}
                     className={css.day}
-                    aria-label={`${label}: ${formatMoney(p.value)}${hasComparison ? `, previous period: ${formatMoney(p.previousValue!)}` : ""}`}
+                    aria-label={`${label}: ${formatMoney(p.value)}${hasComparison && !last ? `, previous period: ${formatMoney(p.previousValue!)}` : ""}`}
                   >
                     <span className={css.plot}>
                       {showValues ? (
@@ -386,10 +395,15 @@ export function SalesTrendCard({
                       ) : null}
                       {chartMode === "bar" ? (
                         <span
-                          className={p.value > 0 ? css.bar : css.barZero}
-                          style={
-                            p.value > 0 ? { height: `${pct}%` } : undefined
-                          }
+                          data-sales-bar={p.value !== 0 ? true : undefined}
+                          className={p.value !== 0 ? css.bar : css.barZero}
+                          style={{
+                            position: "absolute",
+                            bottom: `${Math.min(pct, zero)}%`,
+                            ...(p.value !== 0
+                              ? { height: `${Math.abs(pct - zero)}%` }
+                              : {}),
+                          }}
                           aria-hidden
                         />
                       ) : null}
@@ -403,7 +417,10 @@ export function SalesTrendCard({
             </ol>
           </div>
           {hasComparison ? (
-            <p className={css.comparisonLegend}>
+            <p
+              className={css.comparisonLegend}
+              title="The dotted line stops before today because today’s sales are partial"
+            >
               <span aria-hidden="true" />
               Previous {days} days
             </p>

@@ -131,7 +131,9 @@ export class NotificationCounterService {
             break;
           case "snooze":
             if (!op.preset) throw new BadRequestException("Choose how long to snooze for");
-            await this.inbox.snooze(user, op.id, { preset: op.preset });
+            await this.inbox.snooze(user, op.id, { preset: op.preset }, {
+              from: op.at ? new Date(op.at) : undefined,
+            });
             break;
         }
         done.push(op.id);

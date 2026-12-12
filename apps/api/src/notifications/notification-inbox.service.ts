@@ -14,6 +14,7 @@ import {
   notificationActions,
   snoozeUntil,
   workItemId,
+  workTaskId,
   type BranchClock,
 } from "./notification-actions";
 import { NotificationsService } from "./notifications.service";
@@ -38,10 +39,24 @@ export class NotificationInboxService {
    * notification snoozes its Daily work task instead, under the task's own rules (never blocked,
    * overdue or recovery work), so the dashboard and the bell stay in step.
    */
-  async snooze(user: RequestUser, id: string, dto: SnoozeNotificationDto) {
+  async snooze(
+    user: RequestUser,
+    id: string,
+    dto: SnoozeNotificationDto,
+    /** When the snooze was pressed, for one kept through a counter outage (N1 review). */
+    opts: { from?: Date } = {},
+  ) {
     const row = await this.findOwned(user, id);
-    const until = dto.until ? new Date(dto.until) : snoozeUntil(dto.preset!, await this.clock(user, row));
     const now = Date.now();
+    const from =
+      opts.from && !Number.isNaN(opts.from.getTime()) && opts.from.getTime() < now
+        ? opts.from
+        : new Date(now);
+    const until = dto.until
+      ? new Date(dto.until)
+      : snoozeUntil(dto.preset!, await this.clock(user, row), from);
+    // A snooze pressed offline that has already run its course: nothing left to hide.
+    if (opts.from && !dto.until && until.getTime() <= now) return this.present(row);
     if (Number.isNaN(until.getTime()) || until.getTime() <= now) {
       throw new BadRequestException("until must be in the future");
     }
@@ -78,6 +93,21 @@ export class NotificationInboxService {
         data: { snoozedUntil: null },
       }),
     );
+  }
+
+  /**
+   * N1 review: the Daily work task behind a notification, fresh, so the web can offer "Assign
+   * to" (assignee, version and whether this person may assign). Gone or finished: 404.
+   */
+  async task(user: RequestUser, id: string) {
+    const row = await this.findOwned(user, id);
+    const itemId = workTaskId(row.metadata);
+    if (!itemId || !row.branchId || row.resolvedAt) {
+      throw new NotFoundException("This notification has no open task");
+    }
+    const item = await this.notifications.findTask(this.at(user, row.branchId), row.branchId, itemId);
+    if (!item) throw new NotFoundException("This task is done or no longer waiting");
+    return item;
   }
 
   /** Undo a dismiss. */

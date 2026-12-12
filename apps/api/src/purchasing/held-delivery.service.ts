@@ -35,11 +35,6 @@ import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutove
 /** How long a resend of the same delivery is treated as the same request. */
 const REPEAT_WINDOW_MS = 10 * 60_000;
 
-const WHAT: Record<string, string> = {
-  over_delivery: "more arrived than was ordered",
-  price_variance: "it is billed above the price the order agreed",
-};
-
 const RECEIVABLE: PoStatus[] = [
   PoStatus.issued,
   PoStatus.partially_received,
@@ -196,28 +191,14 @@ export class HeldDeliveryService {
       return { held: this.map(row, true), notified: 0, alreadyAsked: true };
     }
 
-    const who = row.requester.fullName || row.requester.email || "A colleague";
-    const why = reasons.map((reason) => WHAT[reason]).join(", and ");
-    const notified = await this.notifications.notifyByPermission(
+    // The approvers' Daily work decision is built now, instead of a second "Approve a delivery"
+    // notice (N1 review S1).
+    const notified = await this.notifications.refreshApprovers(
       tenantId,
       "purchasing.approve",
-      NotificationCategory.purchasing,
-      {
-        severity: NotificationSeverity.warning,
-        title: `Approve a delivery on ${po.poNumber}`,
-        message: `${who} · ${po.supplier.name} · ${why}. ${detail}`,
-        actionLabel: "Review the delivery",
-        actionHref: `/purchasing?po=${po.id}&held=${row.id}`,
-        // Its own entity, so the request can be marked done once someone decides it.
-        entityType: "held_delivery",
-        entityId: row.id,
-        eventKey: `held_delivery:${row.id}:requested`,
-        requiresAction: true,
-      },
+      branchId,
       userId,
-      { branchId },
     );
-
     return { held: this.map(row, true), notified, alreadyAsked: false };
   }
 

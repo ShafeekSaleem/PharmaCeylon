@@ -41,7 +41,8 @@ export type RealReportKey =
   | "purchase-summary"
   | "supplier-spend"
   | "supplier-performance"
-  | "loyalty";
+  | "loyalty"
+  | "receivables-ageing";
 export type ReportKey = RealReportKey | (string & {});
 
 /** Deep-links to a report key that has since been renamed/merged resolve to its replacement
@@ -158,12 +159,14 @@ export const CATEGORIES: CategoryDef[] = [
     ],
   },
   {
-    // C1 #397 phase 6: the rewards programme, across all branches.
+    // C1 #397 phase 6: the rewards programme, and what customers owe on credit, across all branches.
+    // The key stays "loyalty" so saved links keep working.
     key: "loyalty",
-    label: "Loyalty",
+    label: "Customers",
     icon: <IconUsers size={16} />,
     reports: [
       { key: "loyalty", label: "Rewards programme", periodLabel: "Range", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
+      { key: "receivables-ageing", label: "Owed on credit" },
     ],
   },
 ];

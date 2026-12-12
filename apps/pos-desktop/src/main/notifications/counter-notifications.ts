@@ -13,7 +13,13 @@ type ServerList = {
   asOf: string;
 };
 
-type Op = { id: number; notificationId: string; action: CounterNotificationAction; preset: string | null };
+type Op = {
+  id: number;
+  notificationId: string;
+  action: CounterNotificationAction;
+  preset: string | null;
+  createdAt: string;
+};
 
 /** Whoever is at this counter now, online or during an outage. */
 export type CounterPerson = { staffUserId: string; branchId: string; online: boolean };
@@ -106,7 +112,7 @@ export class CounterNotificationsService {
           ops: ops.map((op) => ({
             id: op.notificationId,
             action: op.action,
-            ...(op.preset ? { preset: op.preset } : {}),
+            ...(op.preset ? { preset: op.preset, at: op.createdAt } : {}),
           })),
         },
       });
@@ -122,7 +128,7 @@ export class CounterNotificationsService {
   private pending(person: CounterPerson): Op[] {
     return this.deps.db
       .prepare(
-        `SELECT id, notification_id AS notificationId, action, preset
+        `SELECT id, notification_id AS notificationId, action, preset, created_at AS createdAt
          FROM notification_outbox WHERE staff_user_id = ? AND branch_id = ? ORDER BY id`,
       )
       .all(person.staffUserId, person.branchId) as Op[];

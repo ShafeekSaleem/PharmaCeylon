@@ -5,8 +5,10 @@ import { AuditService } from "../../src/audit/audit.service";
 import { DailyWorkAssignmentService } from "../../src/dashboard/daily-work-assignment.service";
 import { DailyWorkService } from "../../src/dashboard/daily-work.service";
 import { NotificationInboxService } from "../../src/notifications/notification-inbox.service";
+import { NotificationRetentionService } from "../../src/notifications/notification-retention.service";
 import { NotificationScanService } from "../../src/notifications/notification-scan.service";
-import { NotificationsService } from "../../src/notifications/notifications.service";
+import { TenantTransactionContext } from "../../src/prisma/tenant-transaction-context.service";
+import { escalationEventKey, NotificationsService } from "../../src/notifications/notifications.service";
 import { AccessService } from "../../src/security/access.service";
 import type { RequestUser } from "../../src/security/interfaces/authenticated-request.interface";
 import { PermissionsService } from "../../src/security/permissions.service";
@@ -277,6 +279,8 @@ describe("Notifications follow Daily work", () => {
       expect(before.items.find((item) => item.id === row!.id)?.actions.map((a) => a.type)).toEqual([
         "approve",
         "reject",
+        // N1 review: a manager of the branch may hand the task to someone.
+        "assign",
         "open",
       ]);
 
@@ -317,6 +321,122 @@ describe("Notifications follow Daily work", () => {
       const result = await inbox().bulk(manager(fx), { ids: [notice.id], action: "restore" });
       expect(result).toEqual({ done: [notice.id], failed: [] });
       expect((await listed(fx, "all")).items.map((item) => item.id)).toContain(notice.id);
+    });
+  });
+
+  describe("N1 review", () => {
+    const scanner = (tenantTx?: TenantTransactionContext) =>
+      new NotificationScanService(
+        prisma as never,
+        notifications(),
+        { get: () => undefined } as never,
+        tenantTx,
+      );
+
+    it("scans each pharmacy inside its own tenant transaction", async () => {
+      const fx = await setup("n1r-tenant-tx");
+      const order = await po(fx, "pending_approval", fx.clerkId);
+      await scanner(new TenantTransactionContext(prisma as never)).scan({ tenantId: fx.tenantId });
+      const rows = await prisma.notification.findMany({
+        where: { tenantId: fx.tenantId, recipientUserId: fx.managerId, resolvedAt: null },
+      });
+      expect(rows.map((r) => r.dedupeKey)).toContain(
+        `operational:${fx.mainBranchId}:work:po:${order.id}:purchase_order.approve`,
+      );
+    });
+
+    it("skips people whose membership was deactivated, though their branch roles stay", async () => {
+      const fx = await setup("n1r-deactivated");
+      await prisma.tenantMembership.updateMany({
+        where: { tenantId: fx.tenantId, userId: fx.managerId },
+        data: { isActive: false },
+      });
+      const targets = await scanner().targets({ tenantId: fx.tenantId });
+      expect(targets.map((t) => t.user.userId)).not.toContain(fx.managerId);
+    });
+
+    it("builds an approver's decision notice at once when a request is raised (no second notice)", async () => {
+      const fx = await setup("n1r-approvers");
+      const order = await po(fx, "pending_approval", fx.clerkId);
+      const refreshed = await notifications().refreshApprovers(
+        fx.tenantId,
+        "purchasing.approve",
+        fx.mainBranchId,
+        fx.clerkId,
+      );
+      expect(refreshed).toBeGreaterThan(0);
+      const rows = await prisma.notification.findMany({
+        where: { tenantId: fx.tenantId, recipientUserId: fx.managerId, entityId: order.id, resolvedAt: null },
+      });
+      expect(rows.map((r) => r.source)).toEqual(["operational_scan"]);
+    });
+
+    it("closes notices at a branch the person no longer works at, and keeps them out of All branches", async () => {
+      const fx = await setup("n1r-lost-branch");
+      const stale = await prisma.notification.create({
+        data: {
+          tenantId: fx.tenantId,
+          recipientUserId: fx.managerId,
+          branchId: fx.otherBranchId,
+          category: "sales",
+          title: "Refund RF-1 waiting",
+          dedupeKey: `t:${randomUUID()}`,
+          requiresAction: true,
+        },
+      });
+      const listed = await notifications().list(manager(fx), undefined, { status: "all", take: 100 });
+      expect(listed.items.map((item) => item.id)).not.toContain(stale.id);
+
+      await scanner().scan({ tenantId: fx.tenantId });
+      expect((await prisma.notification.findUniqueOrThrow({ where: { id: stale.id } })).resolvedAt).not.toBeNull();
+    });
+
+    it("closes an escalation notice once its task is done", async () => {
+      const fx = await setup("n1r-escalation");
+      const notice = await prisma.notification.create({
+        data: {
+          tenantId: fx.tenantId,
+          recipientUserId: fx.managerId,
+          branchId: fx.mainBranchId,
+          category: "purchasing",
+          title: "Escalated: Approve purchase order PO-1",
+          dedupeKey: `event:${escalationEventKey("purchase_order.approve", `po:${randomUUID()}`)}`,
+          requiresAction: true,
+        },
+      });
+      await open(fx);
+      expect((await prisma.notification.findUniqueOrThrow({ where: { id: notice.id } })).resolvedAt).not.toBeNull();
+    });
+
+    it("keeps a dismissed alert whose condition still holds through the clean-up", async () => {
+      const fx = await setup("n1r-retention");
+      const old = new Date(Date.now() - 120 * 24 * 60 * 60_000);
+      const live = await prisma.notification.create({
+        data: {
+          tenantId: fx.tenantId,
+          recipientUserId: fx.managerId,
+          branchId: fx.mainBranchId,
+          category: "inventory",
+          title: "Low stock",
+          dedupeKey: `operational:${fx.mainBranchId}:inventory:low-stock`,
+          source: "operational_scan",
+          readAt: old,
+          archivedAt: old,
+        },
+      });
+      const unreadInfo = await prisma.notification.create({
+        data: {
+          tenantId: fx.tenantId,
+          recipientUserId: fx.managerId,
+          category: "system",
+          title: "Settings were updated",
+          dedupeKey: `t:${randomUUID()}`,
+          createdAt: new Date(Date.now() - 200 * 24 * 60 * 60_000),
+        },
+      });
+      await new NotificationRetentionService(prisma as never).sweep();
+      expect(await prisma.notification.findUnique({ where: { id: live.id } })).not.toBeNull();
+      expect(await prisma.notification.findUnique({ where: { id: unreadInfo.id } })).toBeNull();
     });
   });
 });

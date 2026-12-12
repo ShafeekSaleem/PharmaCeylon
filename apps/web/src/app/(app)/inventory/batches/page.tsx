@@ -153,6 +153,7 @@ function BatchesContent() {
     quarantined: holdFilter === "quarantined" ? true : null,
     includeZero,
     controlled,
+    nearExpiryDays: expiryFilter === "near" ? nearExpiryDays : null,
     q: debouncedQ,
   });
 
@@ -165,11 +166,11 @@ function BatchesContent() {
     // The placeholder date makes these look "healthy" to every expiry bucket, so the filters
     // below would quietly drop them from their own view.
     if (needsExpiryReview) return scopedRows;
-    if (expiryFilter === "near") return scopedRows.filter((b) => b.nearExpiry && !b.expired);
+    if (expiryFilter === "near") return scopedRows.filter((b) => (nearExpiryDays !== null || b.nearExpiry) && !b.expired);
     if (expiryFilter === "expired") return scopedRows.filter((b) => b.expired);
     if (expiryFilter === "ok") return scopedRows.filter((b) => !b.expired && !b.nearExpiry);
     return scopedRows;
-  }, [scopedRows, expiryFilter, needsExpiryReview]);
+  }, [scopedRows, expiryFilter, needsExpiryReview, nearExpiryDays]);
 
   // What the list is narrowed to right now, named the way every other list page names it.
   const filteredProductName = productId

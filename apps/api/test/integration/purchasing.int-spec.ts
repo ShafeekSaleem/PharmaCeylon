@@ -859,7 +859,7 @@ describe("Purchasing against PostgreSQL", () => {
 
   describe("deliveries held for approval", () => {
     const notifications = {
-      notifyByPermission: jest.fn().mockResolvedValue(1),
+      notifyByPermission: jest.fn().mockResolvedValue(1), refreshApprovers: jest.fn().mockResolvedValue(1),
       notifyUser: jest.fn().mockResolvedValue(undefined),
     };
     const held = () =>

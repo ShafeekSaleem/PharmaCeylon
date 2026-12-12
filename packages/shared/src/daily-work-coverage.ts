@@ -8,7 +8,8 @@ import { DAILY_WORK_KINDS, type DailyWorkKind } from "./dashboard";
  * - `available`: the surface lists the task and can take the next step (or open the screen that does).
  * - `count_only`: the desktop counter shows only "N tasks need you on the web" (decision 7 Dec 2026);
  *   no titles, and the step is done on the web.
- * - `planned`: not on this surface yet. Native mobile is after v1 (P8 #104).
+ * - `planned`: not on this surface yet. The native owner and manager app is built under M2 #398;
+ *   its column flips to `available` per kind as its Daily work and approval screens land.
  */
 export type DailyWorkSurfaceSupport = "available" | "count_only" | "planned";
 

@@ -91,6 +91,16 @@ export class CustomersController {
     return this.payments.account(user.tenantId, id);
   }
 
+  @ApiOperation({
+    summary: "Aged receivables: what each customer owes on credit, by how long it has gone unpaid",
+    description: "The whole pharmacy, most owed first. Bands of 0 to 30, 31 to 60, 61 to 90 and over 90 days by sale date.",
+  })
+  @RequirePermission("reports.view", "customers.view")
+  @Get("receivables/ageing")
+  receivablesAgeing(@CurrentUser() user: RequestUser) {
+    return this.payments.ageing(user.tenantId);
+  }
+
   @ApiOperation({ summary: "Payments a customer made against credit, newest first" })
   @RequirePermission("customers.view")
   @Get(":id/payments")

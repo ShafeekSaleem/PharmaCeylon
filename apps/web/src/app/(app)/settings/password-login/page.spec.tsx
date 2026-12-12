@@ -37,6 +37,8 @@ const counter: UserSession = {
   counter: { label: "Counter 1", branchName: "Kandy", signedInAt: "2026-12-07T10:00:00.000Z" },
 };
 
+const phone: UserSession = { ...browser, id: "s-3", userAgent: "okhttp/4.12.0", kind: "phone" };
+
 beforeEach(() => {
   keys = ["tenant.management"];
   (apiJson as jest.Mock).mockResolvedValue([browser, counter]);
@@ -49,6 +51,11 @@ it("labels browser and counter sign-ins in words", () => {
   expect(sessionLabel(counter)).toBe("Counter 1 at Kandy");
   expect(sessionHint(browser)).toMatch(/^Last active .* · 10\.0\.0\.4$/);
   expect(sessionHint(counter)).toMatch(/· PharmaCeylon POS$/);
+});
+
+it("labels a phone app sign-in as a phone", () => {
+  expect(sessionLabel(phone)).toBe("Phone");
+  expect(sessionHint(phone)).toMatch(/^Last active .* · PharmaCeylon app$/);
 });
 
 it("lists each sign-in with its own Sign out", async () => {

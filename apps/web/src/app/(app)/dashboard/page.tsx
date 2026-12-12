@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/use-auth";
 import { useBranchRollout } from "@/lib/branch-rollout";
 import { DailyWorkQueue } from "./components/daily-work-queue";
 import { isV6DashboardRole } from "./components/dashboard-fixed-grid";
+import { usePermissions } from "@/lib/permissions";
 import { useRoleAccess } from "@/lib/use-role-access";
 import { AddWidgetDrawer } from "./components/add-widget-drawer";
 import { DashboardHeader } from "./components/dashboard-header";
@@ -51,6 +52,7 @@ export default function DashboardPage() {
 
 function DashboardWorkspace() {
   const { userRoles } = useRoleAccess();
+  const { permissionKeys } = usePermissions();
   const data = useDashboardData({ followBranch: true });
   const viewRole = useMemo(
     () => resolvePrimaryDashboardRole(userRoles),
@@ -246,7 +248,13 @@ function DashboardWorkspace() {
       <AddWidgetDrawer
         open={addWidgetOpen}
         onClose={() => setAddWidgetOpen(false)}
-        catalog={catalog}
+        catalog={catalog.filter(({ key }) => {
+          if (key === "owner.loyalty") {
+            return permissionKeys.includes("reports.view") || permissionKeys.includes("loyalty.configure");
+          }
+          if (key === "owner.supplier-payments-due") return permissionKeys.includes("reports.view");
+          return !["owner.pending-approvals", "manager.pending-approvals", "owner.business-overview", "manager.business-overview"].includes(key);
+        })}
         activeKeys={activeKeys}
         onAdd={(key) => {
           layout.addWidget(key);

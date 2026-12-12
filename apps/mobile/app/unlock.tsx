@@ -1,0 +1,129 @@
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { authStore, useAuth } from "../src/auth";
+import { checkWithPhone, openScreenLockSettings } from "../src/auth/phone-lock";
+import { colors, palette } from "../src/theme";
+import { Button } from "../src/ui/Button";
+import { Logo } from "../src/ui/Logo";
+
+/**
+ * "PharmaCeylon is locked": shown at launch and after a minute in the background (D2). The phone
+ * draws its own fingerprint, face or PIN prompt; the app only learns whether it passed.
+ */
+export default function UnlockScreen() {
+  const { firstName } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ message: string; noScreenLock: boolean } | null>(null);
+  const asked = useRef(false);
+
+  async function unlock() {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    const result = await checkWithPhone("Unlock PharmaCeylon");
+    setBusy(false);
+    if (result.ok) {
+      authStore.unlock();
+    } else if (result.reason !== "cancelled") {
+      setProblem({ message: result.message, noScreenLock: result.reason === "noScreenLock" });
+    }
+  }
+
+  // Ask once on arrival, so a returning person only has to touch the sensor.
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    void unlock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <View style={styles.top}>
+        <Logo size={64} showName={false} />
+        <Text style={styles.title} accessibilityRole="header">
+          {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
+        </Text>
+        <Text style={styles.subtitle}>PharmaCeylon is locked</Text>
+      </View>
+
+      <View style={styles.middle}>
+        <Pressable
+          style={styles.sensor}
+          accessibilityRole="button"
+          accessibilityLabel="Unlock with fingerprint or face"
+          onPress={() => void unlock()}
+          disabled={busy}
+        >
+          <MaterialCommunityIcons name="fingerprint" size={56} color={colors.accent} />
+        </Pressable>
+        <Text style={styles.touch}>Touch to unlock</Text>
+        <Text style={styles.hint}>Fingerprint or face</Text>
+
+        {problem ? (
+          <View style={styles.error} accessibilityLiveRegion="polite">
+            <Text style={styles.errorText}>{problem.message}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.actions}>
+          {problem?.noScreenLock ? (
+            <Button
+              label="Open phone settings"
+              variant="outline"
+              onPress={() => void openScreenLockSettings()}
+            />
+          ) : (
+            <Button label="Use phone PIN" variant="outline" onPress={() => void unlock()} />
+          )}
+        </View>
+      </View>
+
+      <Pressable
+        style={styles.switch}
+        accessibilityRole="button"
+        onPress={() => void authStore.signOut()}
+      >
+        <Text style={styles.switchText}>
+          {firstName ? `Not ${firstName}? ` : ""}
+          <Text style={styles.link}>Sign in as someone else</Text>
+        </Text>
+      </Pressable>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.surface, paddingHorizontal: 24 },
+  top: { alignItems: "center", marginTop: 56, gap: 8 },
+  title: { fontSize: 24, fontWeight: "700", color: colors.text, marginTop: 16 },
+  subtitle: { fontSize: 16, color: colors.textMuted },
+  middle: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6 },
+  sensor: {
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    backgroundColor: palette.accentSoft,
+    borderWidth: 2,
+    borderColor: colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  touch: { fontSize: 17, fontWeight: "600", color: colors.text },
+  hint: { fontSize: 14, color: colors.textMuted },
+  error: {
+    backgroundColor: palette.dangerSoft,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 16,
+    alignSelf: "stretch",
+  },
+  errorText: { color: palette.danger, fontSize: 14, lineHeight: 20, textAlign: "center" },
+  actions: { alignSelf: "stretch", marginTop: 24 },
+  switch: { alignItems: "center", paddingVertical: 20 },
+  switchText: { fontSize: 15, color: colors.textMuted },
+  link: { color: colors.accent, fontWeight: "600" },
+});

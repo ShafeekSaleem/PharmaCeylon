@@ -151,7 +151,7 @@ export default function PasswordLoginPage() {
 
         <SettingsSection
           title="Where you are signed in"
-          description="Signing out a counter locks it until someone signs in there again; its shift and cash stay as they are."
+          description="Signing out a counter locks it until someone signs in there again; its shift and cash stay as they are. Signing out a phone stops the PharmaCeylon app there until someone signs in again."
           action={
             <ActionButton
               variant="secondary"

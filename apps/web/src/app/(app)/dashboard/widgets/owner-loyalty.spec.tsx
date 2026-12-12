@@ -4,6 +4,10 @@ import { fetchLoyaltyReport } from "../../reports/lib/fetchers";
 import { loyaltyReport } from "../../reports/sections/loyalty-report-fixture";
 import { OwnerLoyaltyWidget } from "./owner-loyalty";
 
+jest.mock("@/lib/permissions", () => ({
+  usePermissions: () => ({ permissionKeys: ["reports.view"] }),
+}));
+
 jest.mock("../../reports/lib/fetchers", () => ({ fetchLoyaltyReport: jest.fn() }));
 jest.mock("../components/dashboard-panel", () => ({
   DashboardPanel: ({

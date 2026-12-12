@@ -18,7 +18,7 @@ const stock = new StockService();
 const read = new StockReadService(prisma as never);
 const access = new AccessService(prisma as never, {} as never);
 const approvals = new ManagementApprovalsService(access, audit);
-const notifications = { notifyByPermission: jest.fn().mockResolvedValue(1), notifyUser: jest.fn().mockResolvedValue(undefined) };
+const notifications = { notifyByPermission: jest.fn().mockResolvedValue(1), refreshApprovers: jest.fn().mockResolvedValue(1), notifyUser: jest.fn().mockResolvedValue(undefined) };
 const adjustments = new AdjustmentService(prisma as never,
   new InventoryService(prisma as never, audit, stock, read), notifications as never, audit, access, approvals);
 const deliveries = new HeldDeliveryService(prisma as never,
