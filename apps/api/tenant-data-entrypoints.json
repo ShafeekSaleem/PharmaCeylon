@@ -389,9 +389,14 @@
       "reason": "Transaction-scoped advisory lock on the tenant + seller + checkout idempotency key only, taken by checkout and by resolving that key from another sign-in at the same counter, so overlapping attempts serialize and a 'never landed' answer can't overtake a running original; no data is read or written by raw SQL."
     },
     {
-      "path": "src/customers/customers.service.ts",
+      "path": "src/customers/receivables.ts",
       "mode": "tenant-filtered-read-model",
-      "reason": "Customers directory's Owes figure (#365) sums credit sale_payment rows joined to their sale, WHERE sale_payment.tenant_id = the caller's tenant and the join also matches sale.tenant_id; grouped by customer. Read only; the ids then narrow a Prisma customer query that is itself tenant-scoped."
+      "reason": "Customer payments: what is unpaid on each credit sale. Sums credit sale_payment rows joined to their sale WHERE sale.tenant_id = the caller's tenant (the join also matches sale_payment.tenant_id), less customer_payment_allocation rows joined to a standing customer_payment WHERE allocation.tenant_id = the caller's tenant (the join also matches customer_payment.tenant_id). Read only. Also SELECT ... FOR UPDATE on the caller's customer row by tenant_id and id, inside checkout's transaction, to serialise credit-limit checks."
+    },
+    {
+      "path": "src/customers/customer-payments.service.ts",
+      "mode": "scoped-domain-lock",
+      "reason": "Customer payments: row locks only. SELECT ... FOR UPDATE on one customer row and on that customer's credit sale rows, each WHERE tenant_id = the caller's tenant and id = the given ids, so a payment, a refund to credit and a void of the same sale are serialised. Reads nothing back from these statements; every write goes through tenant-scoped Prisma calls."
     },
     {
       "path": "src/sales/sale-read.service.ts",

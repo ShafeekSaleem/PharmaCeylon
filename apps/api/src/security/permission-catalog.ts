@@ -204,6 +204,34 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
       "Correct customer details and deactivate records. Separate from adding, so counter staff can register a walk-in without being able to rewrite an existing profile.",
     defaultRoles: [owner, manager, pharmacist],
   },
+  {
+    key: "customers.collect_payment",
+    module: "customers",
+    label: "Take customer payments",
+    description:
+      "Record a customer paying back what they owe on credit, by cash, card or mobile wallet.",
+    defaultRoles: [owner, manager, pharmacist, cashier],
+    dependencies: ["customers.view"],
+  },
+  {
+    key: "customers.void_payment",
+    module: "customers",
+    label: "Reverse customer payments",
+    description:
+      "Reverse a customer payment taken by mistake, with a reason. What it paid goes back on what the customer owes.",
+    defaultRoles: [owner, manager],
+    riskLevel: "elevated",
+    dependencies: ["customers.view"],
+  },
+  {
+    key: "customers.manage_credit",
+    module: "customers",
+    label: "Set customer credit",
+    description: "Allow a customer to buy on credit and set the most they may owe.",
+    defaultRoles: [owner, manager],
+    riskLevel: "elevated",
+    dependencies: ["customers.view"],
+  },
 
   // ── Customer loyalty (C1 #397) ──
   {

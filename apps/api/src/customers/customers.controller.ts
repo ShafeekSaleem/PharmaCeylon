@@ -2,25 +2,38 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
+import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
+import { CustomerPaymentsService } from "./customer-payments.service";
 import { CustomersService } from "./customers.service";
+import {
+  RecordCustomerPaymentDto,
+  UpdateCustomerCreditDto,
+  VoidCustomerPaymentDto,
+} from "./dto/customer-payment.dto";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
 
 @ApiTags("customers")
 @Controller("customers")
 export class CustomersController {
-  constructor(private readonly customers: CustomersService) {}
+  constructor(
+    private readonly customers: CustomersService,
+    private readonly payments: CustomerPaymentsService,
+  ) {}
 
   @ApiOperation({ summary: "Search customers by name, phone, or email" })
   @RequirePermission("customers.view")
@@ -68,6 +81,56 @@ export class CustomersController {
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     return this.customers.getProfile(user.tenantId, id);
+  }
+
+  @ApiOperation({ summary: "Payments a customer made against credit, newest first" })
+  @RequirePermission("customers.view")
+  @Get(":id/payments")
+  listPayments(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
+    return this.payments.list(user.tenantId, id);
+  }
+
+  @ApiOperation({
+    summary: "Record a customer paying back credit",
+    description:
+      "Cash, card or mobile wallet. Pays the oldest unpaid credit sales first unless `allocations` names the sales. " +
+      "Never more than the customer owes.",
+  })
+  @RequirePermission("customers.collect_payment")
+  @Post(":id/payments")
+  recordPayment(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: RecordCustomerPaymentDto,
+  ) {
+    return this.payments.record(user.tenantId, branchId, user.userId, id, dto);
+  }
+
+  @ApiOperation({ summary: "Reverse a customer payment taken by mistake, with a reason" })
+  @RequirePermission("customers.void_payment")
+  @HttpCode(HttpStatus.OK)
+  @Post(":id/payments/:paymentId/void")
+  voidPayment(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("paymentId", ParseUUIDPipe) paymentId: string,
+    @Body() dto: VoidCustomerPaymentDto,
+  ) {
+    return this.payments.void(user.tenantId, branchId, user.userId, id, paymentId, dto);
+  }
+
+  @ApiOperation({ summary: "Allow or stop credit for a customer, and set the most they may owe" })
+  @RequirePermission("customers.manage_credit")
+  @Put(":id/credit")
+  updateCredit(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCustomerCreditDto,
+  ) {
+    return this.payments.updateCredit(user.tenantId, branchId, user.userId, id, dto);
   }
 
   @RequirePermission("customers.view")

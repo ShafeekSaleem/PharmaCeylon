@@ -8,6 +8,7 @@ import {
   SupplierInvoiceStatus,
 } from "@prisma/client";
 import { resolveStockStatus } from "../products/stock-qty.util";
+import { creditSaleBalances, sumUnpaid } from "../customers/receivables";
 import { PrismaService } from "../prisma/prisma.service";
 import { StockReadService } from "../inventory/stock/stock-read.service";
 import { addDays, businessDateKey, businessToday, safeTimeZone, startOfBusinessDay } from "../common/business-date.util";
@@ -669,32 +670,16 @@ export class AnalyticsService {
     return row;
   }
 
-  /** Credit-on-account + supplier AP for cash panel (no full AR settlement yet). */
+  /** What customers owe on credit, less their payments, and supplier AP, for the cash panel. */
   async financialSnapshot(tenantId: string, branchId?: string | null) {
     const scopedBranchId = await this.resolveOptionalBranch(tenantId, branchId);
-    const saleScope: Prisma.SaleWhereInput = {
-      tenantId,
-      ...(scopedBranchId ? { branchId: scopedBranchId } : {}),
-      status: { in: [SaleStatus.posted, SaleStatus.partially_refunded] },
-    };
 
-    const [creditAgg, creditCustomers, openInvoices] = await Promise.all([
-      this.prisma.salePayment.aggregate({
-        where: {
-          tenantId,
-          method: PaymentMethod.credit,
-          sale: saleScope,
-        },
-        _sum: { amount: true },
-      }),
-      this.prisma.sale.findMany({
-        where: {
-          ...saleScope,
-          payments: { some: { method: PaymentMethod.credit } },
-          customerId: { not: null },
-        },
-        select: { customerId: true },
-        distinct: ["customerId"],
+    const [credit, openInvoices] = await Promise.all([
+      // The same rule as the customer list and profile (receivables.ts). Scoped to the branch
+      // that made the sale, wherever the customer later paid.
+      creditSaleBalances(this.prisma, tenantId, {
+        ...(scopedBranchId ? { branchId: scopedBranchId } : {}),
+        onlyUnpaid: true,
       }),
       this.prisma.supplierInvoice.findMany({
         where: {
@@ -712,7 +697,8 @@ export class AnalyticsService {
       }),
     ]);
 
-    const receivables = Number(creditAgg._sum.amount ?? 0);
+    const receivables = Number(sumUnpaid(credit));
+    const creditCustomers = [...new Set(credit.map((sale) => sale.customerId))];
     const payables = openInvoices.reduce(
       (s, inv) => s + Math.max(0, Number(inv.totalAmount) - Number(inv.paidAmount)),
       0,
@@ -723,7 +709,7 @@ export class AnalyticsService {
       receivablesOutstanding: receivables,
       receivablesCustomerCount: creditCustomers.length,
       receivablesNote:
-        "Credit sales on account (settlement ledger not implemented yet).",
+        "Credit sales on account, less customer payments.",
       payablesOutstanding: payables,
       payablesSupplierCount: supplierIds.size,
       scope: scopedBranchId ? "branch" : "tenant",

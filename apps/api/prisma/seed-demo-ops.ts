@@ -976,6 +976,24 @@ export async function seedDemoOps(
     paymentRows,
     "ops payments",
   );
+  // Customer payments: credit is per customer, so the customers given credit sales above are
+  // allowed credit (no limit), as the migration does for customers who bought on credit before.
+  const creditSaleIds = new Set(
+    paymentRows.filter((row) => row.method === PaymentMethod.credit).map((row) => row.saleId),
+  );
+  const creditCustomerIds = [
+    ...new Set(
+      saleRows
+        .filter((row) => creditSaleIds.has(row.id as string) && row.customerId)
+        .map((row) => row.customerId as string),
+    ),
+  ];
+  if (creditCustomerIds.length > 0) {
+    await prisma.customer.updateMany({
+      where: { tenantId, id: { in: creditCustomerIds } },
+      data: { creditAllowed: true },
+    });
+  }
   await createManyBatched(
     (chunk) => prisma.stockLedger.createMany({ data: chunk }),
     saleLedgerRows,
