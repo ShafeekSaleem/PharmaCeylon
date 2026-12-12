@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { LoyaltyMemberStatus, PaymentMethod, Prisma, SaleStatus } from "@prisma/client";
+import { LoyaltyMemberStatus, Prisma } from "@prisma/client";
 import {
   LOYALTY_CLOSE_SHARE,
   LOYALTY_CLOSE_VISITS,
@@ -16,6 +16,7 @@ import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
 import { PRESCRIPTION_PEOPLE_SELECT, withPrescriptionPeople } from "./prescriptions.service";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
+import { creditSaleBalances, owedByCustomer, sumUnpaid } from "./receivables";
 
 const CUSTOMER_SELECT = {
   id: true,
@@ -132,22 +133,12 @@ export class CustomersService {
 
   /**
    * What each customer owes on account (#365), by customer id, for customers who owe more than
-   * nothing. There is no settlement ledger yet, so this is the credit tendered on their posted
-   * and part-refunded sales, net of any refund placed back on credit: the same rule as the
-   * dashboard's receivables figure (analytics financialSnapshot), so the two always agree.
+   * nothing: credit on their sales, net of refunds to credit, less customer payments that still
+   * stand (receivables.ts, the same rule as the dashboard's receivables figure).
    */
   async owedByCustomer(tenantId: string): Promise<Map<string, string>> {
-    const rows = await this.prisma.$queryRaw<{ customerId: string; owes: string }[]>`
-      SELECT s.customer_id AS "customerId", SUM(p.amount)::numeric(14, 2)::text AS owes
-      FROM sale_payment p
-      JOIN sale s ON s.id = p.sale_id AND s.tenant_id = p.tenant_id
-      WHERE p.tenant_id = ${tenantId}::uuid
-        AND p.method = 'credit'
-        AND s.status IN ('posted', 'partially_refunded')
-        AND s.customer_id IS NOT NULL
-      GROUP BY s.customer_id
-      HAVING SUM(p.amount) > 0`;
-    return new Map(rows.map((r) => [r.customerId, r.owes]));
+    const owed = await owedByCustomer(this.prisma, tenantId);
+    return new Map([...owed].map(([customerId, owes]) => [customerId, owes.toFixed(2)]));
   }
 
   /**
@@ -257,35 +248,26 @@ export class CustomersService {
         _sum: { grandTotal: true },
         _count: true,
       }),
-      // C1 #397, the Account tab: sales put on credit, with the credit share net of any refund
-      // placed back on credit. The same rule as owedByCustomer, so the two figures agree.
-      this.prisma.sale.findMany({
-        where: {
-          tenantId,
-          customerId: id,
-          status: { in: [SaleStatus.posted, SaleStatus.partially_refunded] },
-          payments: { some: { method: PaymentMethod.credit } },
-        },
-        select: {
-          id: true,
-          invoiceNo: true,
-          status: true,
-          soldAt: true,
-          grandTotal: true,
-          branch: { select: { name: true } },
-          payments: { where: { method: PaymentMethod.credit }, select: { amount: true } },
-        },
-        orderBy: { soldAt: "desc" },
-      }),
+      // The Account tab: every sale put on credit, with what has been paid on it and what is left.
+      // The same rule as the customer list and the dashboard (receivables.ts), so the figures agree.
+      creditSaleBalances(this.prisma, tenantId, { customerId: id }),
     ]);
 
-    const onCredit = creditSales
-      .map(({ payments, ...sale }) => ({
-        ...sale,
-        creditAmount: payments.reduce((sum, p) => sum.add(p.amount), new Prisma.Decimal(0)),
-      }))
-      .filter((sale) => sale.creditAmount.gt(0));
-    const owes = onCredit.reduce((sum, sale) => sum.add(sale.creditAmount), new Prisma.Decimal(0));
+    const onCredit = creditSales.filter((sale) => sale.credit.gt(0)).reverse();
+    const shown = onCredit.slice(0, 20);
+    const saleDetails = new Map(
+      (
+        await this.prisma.sale.findMany({
+          where: { tenantId, id: { in: shown.map((sale) => sale.saleId) } },
+          select: { id: true, status: true, grandTotal: true, branch: { select: { name: true } } },
+        })
+      ).map((sale) => [sale.id, sale]),
+    );
+    const owes = sumUnpaid(onCredit);
+    const credit = await this.prisma.customer.findFirst({
+      where: { id, tenantId },
+      select: { creditAllowed: true, creditLimit: true },
+    });
 
     return {
       customer,
@@ -293,7 +275,22 @@ export class CustomersService {
       prescriptions: prescriptions.map(withPrescriptionPeople),
       account: {
         owes: owes.toFixed(2),
-        creditSales: onCredit.slice(0, 20).map((sale) => ({ ...sale, creditAmount: sale.creditAmount.toFixed(2) })),
+        creditAllowed: credit?.creditAllowed ?? false,
+        creditLimit: credit?.creditLimit?.toFixed(2) ?? null,
+        creditSales: shown.map((sale) => {
+          const detail = saleDetails.get(sale.saleId);
+          return {
+            id: sale.saleId,
+            invoiceNo: sale.invoiceNo,
+            status: detail?.status,
+            soldAt: sale.soldAt,
+            grandTotal: detail?.grandTotal,
+            branch: { name: detail?.branch.name ?? "" },
+            creditAmount: sale.credit.toFixed(2),
+            paidAmount: sale.paid.toFixed(2),
+            unpaidAmount: sale.unpaid.toFixed(2),
+          };
+        }),
         creditSaleCount: onCredit.length,
       },
       stats: {

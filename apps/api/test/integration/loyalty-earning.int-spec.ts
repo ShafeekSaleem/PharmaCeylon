@@ -179,6 +179,7 @@ describe("with the programme on", () => {
 
   it("earns on the share paid now and leaves the credit share for when it is paid", async () => {
     const { customerId, memberId } = await newMember("credit");
+    await prisma.customer.update({ where: { id: customerId }, data: { creditAllowed: true } });
     await sell(customerId, [{ batchId, qty: 3 }], {
       payments: [
         { method: PaymentMethod.cash, amount: "1000.00" },

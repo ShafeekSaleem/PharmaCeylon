@@ -88,6 +88,15 @@ describe("P1 server action classification", () => {
     expect(() => classifyProfile("supplier_payment", { paymentKind: "other" as never })).toThrow();
   });
 
+  it("treats a customer's cash payment as branch cash and card or wallet as a remote record", () => {
+    for (const path of ["customers/:id/payments", "customers/:id/payments/:paymentId/void"]) {
+      expect(() => route(path)).toThrow("payment kind");
+      expect(classifyMutation("POST", `/api/v1/${path}`, { paymentKind: "bank" })).toMatchObject({ effects: ["management_record"], requiresLocalTerminal: false });
+      expect(classifyMutation("POST", `/api/v1/${path}`, { paymentKind: "cash" })).toMatchObject({ effects: ["branch_cash"], requiresLocalTerminal: true });
+    }
+    expect(classifyMutation("PUT", "/api/v1/customers/:id/credit")).toMatchObject({ effects: ["management_record"], requiresLocalTerminal: false });
+  });
+
   it("requires product-derived clinical facts without requiring a pharmacist for ordinary sales", () => {
     expect(() => route("sales/checkout")).toThrow("clinical");
     expect(classifyProfile("checkout", { clinicalSale: false, cashMovement: false }).effects).not.toContain("clinical_dispensing");

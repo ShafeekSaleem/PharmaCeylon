@@ -1,6 +1,16 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { CustomersService } from "./customers.service";
 
+function balance(row: { saleId: string; customerId?: string; invoiceNo?: string; credit: string; paid: string; soldAt?: Date }) {
+  return {
+    customerId: "cust-1",
+    branchId: "b1",
+    invoiceNo: row.saleId.toUpperCase(),
+    soldAt: new Date("2026-12-01"),
+    ...row,
+  };
+}
+
 describe("CustomersService", () => {
   let prisma: any;
   let service: CustomersService;
@@ -117,7 +127,12 @@ describe("CustomersService", () => {
         { ...customer, _count: { sales: 3, prescriptions: 0 } },
         { ...customer, id: "cust-2", _count: { sales: 1, prescriptions: 0 } },
       ]);
-      prisma.$queryRaw.mockResolvedValue([{ customerId: "cust-1", owes: "1850.00" }]);
+      prisma.$queryRaw.mockResolvedValue([
+        balance({ saleId: "s1", customerId: "cust-1", credit: "1000.00", paid: "0.00" }),
+        balance({ saleId: "s2", customerId: "cust-1", credit: "1500.00", paid: "650.00" }),
+        // Paid in full: owes nothing on it.
+        balance({ saleId: "s3", customerId: "cust-2", credit: "400.00", paid: "400.00" }),
+      ]);
 
       const res = await service.list("t1", {});
 
@@ -131,8 +146,9 @@ describe("CustomersService", () => {
 
     it("filters to customers who owe money", async () => {
       prisma.$queryRaw.mockResolvedValue([
-        { customerId: "cust-1", owes: "1850.00" },
-        { customerId: "cust-9", owes: "20.00" },
+        balance({ saleId: "s1", customerId: "cust-1", credit: "1850.00", paid: "0.00" }),
+        balance({ saleId: "s9", customerId: "cust-9", credit: "20.00", paid: "0.00" }),
+        balance({ saleId: "s5", customerId: "cust-5", credit: "300.00", paid: "300.00" }),
       ]);
 
       await service.list("t1", { status: "owes" });
@@ -181,24 +197,35 @@ describe("CustomersService", () => {
       expect(result.stats.lastPurchaseAt).toBeNull();
     });
 
-    it("adds the Account tab's credit sales, net of credit refunds, and what they add up to (C1 #397)", async () => {
+    it("adds the Account tab's credit sales with what was paid on each, newest first, and what is left", async () => {
       const { Prisma } = await import("@prisma/client");
-      prisma.sale.findMany
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          { id: "s2", invoiceNo: "INV-2", payments: [{ amount: new Prisma.Decimal("5000.00") }, { amount: new Prisma.Decimal("-1500.00") }] },
-          { id: "s1", invoiceNo: "INV-1", payments: [{ amount: new Prisma.Decimal("2000.00") }, { amount: new Prisma.Decimal("-2000.00") }] },
-        ]);
+      prisma.$queryRaw.mockResolvedValue([
+        balance({ saleId: "s1", invoiceNo: "INV-1", credit: "2000.00", paid: "2000.00", soldAt: new Date("2026-11-01") }),
+        balance({ saleId: "s2", invoiceNo: "INV-2", credit: "3500.00", paid: "1000.00", soldAt: new Date("2026-12-01") }),
+        // Refunded back to credit in full: nothing was ever owed on it.
+        balance({ saleId: "s3", invoiceNo: "INV-3", credit: "0.00", paid: "0.00", soldAt: new Date("2026-12-02") }),
+      ]);
+      prisma.sale.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        { id: "s2", status: "posted", grandTotal: new Prisma.Decimal("5000.00"), branch: { name: "Matale" } },
+        { id: "s1", status: "posted", grandTotal: new Prisma.Decimal("2000.00"), branch: { name: "Matale" } },
+      ]);
+      prisma.customer.findFirst
+        .mockResolvedValueOnce(customer)
+        .mockResolvedValueOnce({ creditAllowed: true, creditLimit: new Prisma.Decimal("10000.00") });
 
       const result = await service.getProfile("t1", "cust-1");
 
-      const where = prisma.sale.findMany.mock.calls[1][0].where;
-      expect(where).toMatchObject({ tenantId: "t1", customerId: "cust-1", payments: { some: { method: "credit" } } });
-      expect(where.status.in).toEqual(["posted", "partially_refunded"]);
-      expect(result.account).toEqual({
-        owes: "3500.00",
-        creditSaleCount: 1,
-        creditSales: [{ id: "s2", invoiceNo: "INV-2", creditAmount: "3500.00" }],
+      // Tenant-scoped raw query: the tenant and customer ids are bound parameters.
+      expect(prisma.$queryRaw.mock.calls[0].slice(1)).toEqual(expect.arrayContaining(["t1"]));
+      expect(result.account).toMatchObject({
+        owes: "2500.00",
+        creditAllowed: true,
+        creditLimit: "10000.00",
+        creditSaleCount: 2,
+        creditSales: [
+          { id: "s2", invoiceNo: "INV-2", creditAmount: "3500.00", paidAmount: "1000.00", unpaidAmount: "2500.00", branch: { name: "Matale" } },
+          { id: "s1", invoiceNo: "INV-1", creditAmount: "2000.00", paidAmount: "2000.00", unpaidAmount: "0.00" },
+        ],
       });
     });
 

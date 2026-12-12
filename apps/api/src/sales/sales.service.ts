@@ -38,6 +38,7 @@ import {
   type RefundDisposition,
 } from "./dto/refund-sale.dto";
 import { allocateRefund } from "./refund-allocation";
+import { assertCreditSaleAllowed } from "../customers/receivables";
 import { meetsApprovalThreshold } from "../common/approval-threshold.util";
 import type { ActorAccess } from "../security/access.service";
 import { PharmacistApprovalService } from "./pharmacist-approval.service";
@@ -166,6 +167,9 @@ export const REFUND_SALE_INCLUDE = {
   },
   customer: { select: { fullName: true } },
   payments: { select: { method: true, amount: true } },
+  // Customer payments that still stand against the sale's credit: that part is paid, so it can
+  // no longer be "refunded to credit".
+  customerPaymentAllocations: { where: { payment: { voidedAt: null } }, select: { amount: true } },
 } as const;
 export type RefundSale = Prisma.SaleGetPayload<{ include: typeof REFUND_SALE_INCLUDE }>;
 export type PlannedRefundLine = {
@@ -911,6 +915,15 @@ export class SalesService {
           new Prisma.Decimal(0),
         );
         const tender = this.resolvePayments(dto, grandTotal);
+        // Customer payments: credit needs a named customer allowed credit, within their limit.
+        await assertCreditSaleAllowed(
+          tx,
+          tenantId,
+          dto.customerId,
+          tender.payments
+            .filter((p) => p.method === PaymentMethod.credit)
+            .reduce((sum, p) => sum.add(p.amount), new Prisma.Decimal(0)),
+        );
 
         let invoiceNo = await nextInvoiceNo(tx, tenantId, branchId);
         for (let attempt = 0; attempt < 5; attempt++) {
@@ -1188,6 +1201,17 @@ export class SalesService {
         );
       }
       assertStockPosted(sale);
+      // Customer payments: money the customer paid against this sale's credit stays recorded, so
+      // the payment is reversed first and the sale voided after.
+      const paidAgainst = await tx.customerPaymentAllocation.count({
+        where: { tenantId, saleId, payment: { voidedAt: null } },
+      });
+      if (paidAgainst > 0) {
+        throw new BadRequestException({
+          code: "SALE_HAS_CUSTOMER_PAYMENTS",
+          message: "The customer has paid towards this sale's credit. Reverse that payment before voiding the sale.",
+        });
+      }
 
       const { lines } = await getSaleReturnableByLine(
         tx,
@@ -1435,10 +1459,35 @@ export class SalesService {
   }
 
   /** How the money goes back: one chosen method, or the way the sale was paid. */
-  refundSplit(sale: Pick<RefundSale, "payments" | "changeDue">, total: Prisma.Decimal, method: PaymentMethod | null) {
+  refundSplit(
+    sale: Pick<RefundSale, "payments" | "changeDue"> & Partial<Pick<RefundSale, "customerPaymentAllocations">>,
+    total: Prisma.Decimal,
+    method: PaymentMethod | null,
+  ) {
+    // Customer payments: only the unpaid part of the sale's credit can go back on credit. What
+    // the customer already paid comes back as money, so it is left to the other methods (and to
+    // cash last) by taking it off what credit can give back.
+    const creditPaid = (sale.customerPaymentAllocations ?? []).reduce(
+      (sum, a) => sum.add(a.amount),
+      new Prisma.Decimal(0),
+    );
+    const payments = creditPaid.gt(0)
+      ? [...sale.payments, { method: PaymentMethod.credit, amount: creditPaid.neg() }]
+      : sale.payments;
+    if (method === PaymentMethod.credit) {
+      const creditLeft = payments
+        .filter((payment) => payment.method === PaymentMethod.credit)
+        .reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0));
+      if (total.gt(Prisma.Decimal.max(0, creditLeft))) {
+        throw new BadRequestException({
+          code: "REFUND_CREDIT_PAID",
+          message: `Only ${Prisma.Decimal.max(0, creditLeft).toFixed(2)} of this sale's credit is still unpaid, so refund the rest by cash, card or mobile wallet.`,
+        });
+      }
+    }
     // Card and wallet first, cash last. Every refund used to be booked as cash, which put card
     // refunds in the drawer count.
-    if (!method) return allocateRefund(sale.payments, sale.changeDue, total);
+    if (!method) return allocateRefund(payments, sale.changeDue, total);
     // C1 #397: points are never chosen as a refund method, and what points paid goes back as
     // points before the chosen method, so a refund can't turn points into cash.
     if (method === PaymentMethod.loyalty_points) {

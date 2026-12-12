@@ -138,6 +138,17 @@ The Inventory page is visible to every role holding `inventory.view` (all five b
 - **Money is separate from stock.** Recording what a supplier billed and what was paid moved out of `suppliers.manage` (which the clerk holds) into `purchasing.invoice` and `suppliers.pay`. The clerk who books a delivery in never sees payables; the Invoices tab only appears for someone holding either key. Custom roles that already had `suppliers.manage` kept both.
 - **Agreeing what a supplier charges is its own permission.** `suppliers.manage` (which the inventory clerk holds) covers the supplier record; the price list — reading it included — needs `suppliers.manage_prices`, granted to owners and managers. A clerk raising an order still gets lines priced from the list; they just cannot change what the pharmacy has agreed to pay. Custom roles that already held `suppliers.manage` keep the new key, because that was a deliberate choice someone made.
 
+## Customer payments (built-in defaults)
+
+| Action | Permission | owner | manager | pharmacist | cashier | inventory_clerk |
+| --- | --- | --- | --- | --- | --- | --- |
+| Take a customer's payment against credit (cash, card or mobile wallet) | `customers.collect_payment` | yes | yes | yes | yes | — |
+| Reverse a customer payment, with a reason | `customers.void_payment` | yes | yes | — | — | — |
+| Allow a customer credit and set their limit | `customers.manage_credit` | yes | yes | — | — | — |
+
+- **Credit is off for each customer until an owner or manager allows it.** Customers who had bought on credit before payments existed were allowed credit with no limit, so nothing they did changed.
+- **Owed is tenant-wide.** A customer may buy on credit at one branch and pay at another; the payment records the branch that took it.
+
 ## Customer loyalty (C1 #397, built-in defaults)
 
 | Action | Permission | owner | manager | pharmacist | cashier | inventory_clerk |
