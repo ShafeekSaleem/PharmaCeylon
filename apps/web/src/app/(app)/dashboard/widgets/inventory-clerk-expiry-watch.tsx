@@ -23,7 +23,7 @@ export function InventoryClerkExpiryWatchWidget({
   data: DashboardData;
 }) {
   const router = useRouter();
-  const { nearExpiryItems, nearExpiryCount } = data;
+  const { nearExpiryItems, nearExpiryReviewCount } = data;
   const [page, setPage] = useState(0);
   const pageCount = Math.max(
     1,
@@ -35,7 +35,7 @@ export function InventoryClerkExpiryWatchWidget({
       title="Expiry Watch"
       footerHref="/inventory/batches?nearExpiryDays=30"
       footerLabel="Open batches →"
-      footerMeta={`${nearExpiryCount} near expiry`}
+      footerMeta={`${nearExpiryReviewCount ?? nearExpiryItems.length} near expiry`}
     >
       {nearExpiryItems.length === 0 ? (
         <p className={css.emptyState}>

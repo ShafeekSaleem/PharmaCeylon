@@ -6,6 +6,7 @@ import { CustomerBreakdownPanel } from "../components/customer-breakdown-panel";
 import { FootfallPanel } from "../components/footfall-panel";
 import { StockMovementTrendPanel } from "../components/stock-movement-trend-panel";
 import { OwnerPendingApprovalsWidget } from "./owner-pending-approvals";
+import { SupplierPaymentsDueWidget } from "./supplier-payments-due";
 import { OwnerLoyaltyWidget } from "./owner-loyalty";
 import { OwnerBranchRevenueContributionWidget } from "./owner-branch-revenue-contribution";
 import { OwnerPaymentMixWidget } from "./owner-payment-mix";
@@ -118,7 +119,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "owner.branch-sales-trend",
-    title: "Branch Sales Trend",
+    title: "Compare branches",
     roles: ["owner"],
     category: "Overview",
     width: "wide",
@@ -149,9 +150,18 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     component: OwnerPendingApprovalsWidget,
   },
   {
+    key: "owner.supplier-payments-due",
+    title: "Supplier payments due",
+    roles: ["owner"],
+    category: "Purchasing",
+    width: "narrow",
+    rows: 12,
+    component: SupplierPaymentsDueWidget,
+  },
+  {
     key: "owner.loyalty",
     title: "Rewards Programme",
-    roles: ["owner", "manager"],
+    roles: ["owner"],
     category: "Customers",
     width: "narrow",
     rows: 16,
@@ -259,8 +269,8 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "manager.transfer-po-pipeline",
-    title: "Transfer & PO Pipeline",
-    roles: ["manager"],
+    title: "Receiving & transfers",
+    roles: ["manager", "inventory_clerk"],
     category: "Operations",
     width: "narrow",
     rows: 18,
@@ -334,7 +344,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   {
     key: "pharmacist.controlled-drug-activity",
     title: "Controlled Drug Activity",
-    roles: ["pharmacist"],
+    roles: ["pharmacist", "inventory_clerk"],
     category: "Clinical",
     width: "narrow",
     rows: 12,

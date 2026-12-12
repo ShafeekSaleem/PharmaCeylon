@@ -25,12 +25,15 @@ it.each([7, 14, 30])(
         },
         sale: {
           findMany,
-          aggregate: jest
+          aggregate: jest.fn().mockResolvedValue({
+            _sum: { grandTotal: 40 },
+            _count: { _all: 1 },
+          }),
+        },
+        goodsReturn: {
+          findMany: jest
             .fn()
-            .mockResolvedValue({
-              _sum: { grandTotal: 40 },
-              _count: { _all: 1 },
-            }),
+            .mockResolvedValue([{ createdAt: date(0), amount: 5 }]),
         },
         salePayment: { findMany: jest.fn().mockResolvedValue([]) },
       };
@@ -61,7 +64,7 @@ it.each([7, 14, 30])(
       });
       expect(compared.salesTrend.at(-1)).toMatchObject({
         date: key(0),
-        value: 40,
+        value: 35,
       });
       expect(compared.previousSalesTrend).toHaveLength(days);
       expect(compared.previousSalesTrend?.[0]).toEqual({
@@ -80,7 +83,10 @@ it.each([7, 14, 30])(
         "branch",
       );
       expect(regular).not.toHaveProperty("previousSalesTrend");
-      expect(regular.salesTrend).toEqual(compared.salesTrend);
+      expect(regular.salesTrend.at(-1)).toMatchObject({
+        date: key(0),
+        value: 40,
+      });
     } finally {
       jest.useRealTimers();
     }

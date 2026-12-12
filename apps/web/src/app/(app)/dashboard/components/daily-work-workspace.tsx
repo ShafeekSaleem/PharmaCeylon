@@ -138,7 +138,7 @@ export function DailyWorkWorkspace({
   branchId: string | null;
   refreshKey: string | null;
   overview?: boolean;
-  initialFilter?: "overdue";
+  initialFilter?: "overdue" | "approvals";
   onOverviewChange?: (next: boolean) => void;
   embedded?: boolean;
 }) {

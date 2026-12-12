@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 import { Suspense, useEffect, useMemo, useState } from "react";
+import { branchDateKey } from "@/lib/branch-date";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
 import {
@@ -207,10 +208,13 @@ function PurchasingContent() {
   const lateSupplier = useMemo(() => worstLateSupplier(orders.rows), [orders.rows]);
   const activeStage = stageForFilter(statusFilter);
 
+  const expectedToday = searchParams.get("expected") === "today";
+  const branchToday = branchDateKey(branches.find(({ id }) => id === branchId)?.timezone);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return orders.rows.filter((row) => {
       if (!matchesStageFilter(row, statusFilter, inPeriod)) return false;
+      if (expectedToday && row.expectedOn?.slice(0, 10) !== branchToday) return false;
       if (supplierFilter !== "all" && row.supplier.id !== supplierFilter) return false;
       if (productId && !row.items.some((i) => i.productId === productId)) return false;
       if (!q) return true;
@@ -226,7 +230,7 @@ function PurchasingContent() {
         )
       );
     });
-  }, [orders.rows, search, statusFilter, supplierFilter, productId, inPeriod]);
+  }, [orders.rows, search, statusFilter, supplierFilter, productId, inPeriod, expectedToday, branchToday]);
 
   const paged = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
@@ -247,17 +251,18 @@ function PurchasingContent() {
     setStatusFilter("all");
     setSupplierFilter("all");
     setPage(1);
-    if (productId || action === "create-po" || searchParams.get("status")) {
+    if (productId || action === "create-po" || searchParams.get("status") || expectedToday) {
       const next = new URLSearchParams(searchParams.toString());
       next.delete("productId");
       next.delete("action");
       next.delete("status");
+      next.delete("expected");
       const qs = next.toString();
       router.replace(qs ? `/purchasing?${qs}` : "/purchasing");
     }
   }
 
-  const filtersActive =
+  const filtersActive = expectedToday ||
     search.trim().length > 0 || statusFilter !== "all" || supplierFilter !== "all" || !!productId;
 
   function exportCsv() {
@@ -555,7 +560,7 @@ function PurchasingContent() {
               />
               <div className={css.toolbarSpacer} />
               <span className={css.showing} aria-live="polite">
-                Showing: {showingLabel(statusFilter)} · {filtered.length} order
+                Showing: {showingLabel(statusFilter)}{expectedToday ? " · Due today" : ""} · {filtered.length} order
                 {filtered.length === 1 ? "" : "s"}
               </span>
               {filtersActive ? (

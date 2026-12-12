@@ -609,7 +609,7 @@ try {
           .locator("li[aria-label]")
           .evaluateAll(
             (rows) =>
-              rows.filter((row) => row.querySelector('span[style^="height:"]'))
+              rows.filter((row) => row.querySelector('[data-sales-bar]'))
                 .length,
           ),
         7,

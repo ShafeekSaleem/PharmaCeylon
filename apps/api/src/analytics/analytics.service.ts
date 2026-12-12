@@ -414,7 +414,7 @@ export class AnalyticsService {
       soldAt: mix.end ? { gte: mix.start, lt: mix.end } : { gte: mix.start },
     };
 
-    const [todayAgg, yesterdayAgg, rangeSales, mixPayments, mixSalesAgg] =
+    const [todayAgg, yesterdayAgg, rangeSales, mixPayments, mixSalesAgg, returns] =
       await Promise.all([
         this.prisma.sale.aggregate({
           where: { ...posted, soldAt: { gte: todayStart, lt: tomorrowStart } },
@@ -429,7 +429,11 @@ export class AnalyticsService {
           _sum: { grandTotal: true },
         }),
         this.prisma.sale.findMany({
-          where: { ...posted, soldAt: { gte: rangeStart, lt: tomorrowStart } },
+          where: {
+            ...posted,
+            ...(comparePrevious ? { status: { in: [SaleStatus.posted, SaleStatus.partially_refunded, SaleStatus.refunded] } } : {}),
+            soldAt: { gte: rangeStart, lt: tomorrowStart },
+          },
           select: { soldAt: true, grandTotal: true },
         }),
         this.prisma.salePayment.findMany({
@@ -445,6 +449,18 @@ export class AnalyticsService {
           where: paymentSaleWhere,
           _sum: { grandTotal: true },
         }),
+        comparePrevious
+          ? this.prisma.goodsReturn.findMany({
+              where: {
+                tenantId,
+                ...(scopedBranchId ? { branchId: scopedBranchId } : {}),
+                type: "customer",
+                status: "completed",
+                createdAt: { gte: rangeStart, lt: tomorrowStart },
+              },
+              select: { createdAt: true, amount: true },
+            })
+          : [],
       ]);
 
     const byDay = new Map<string, number>();
@@ -456,6 +472,11 @@ export class AnalyticsService {
       const key = businessDateKey(timezone, new Date(s.soldAt));
       if (!byDay.has(key)) continue;
       byDay.set(key, (byDay.get(key) ?? 0) + Number(s.grandTotal));
+    }
+
+    for (const refund of returns) {
+      const date = businessDateKey(timezone, refund.createdAt);
+      if (byDay.has(date)) byDay.set(date, byDay.get(date)! - Number(refund.amount));
     }
 
     const dailyEntries = [...byDay.entries()];
@@ -708,6 +729,7 @@ export class AnalyticsService {
           totalAmount: true,
           paidAmount: true,
           supplierId: true,
+          dueDate: true,
         },
       }),
     ]);
@@ -719,7 +741,21 @@ export class AnalyticsService {
     );
     const supplierIds = new Set(openInvoices.map((i) => i.supplierId));
 
+    const today = businessToday(safeTimeZone((await this.prisma.tenant.findUnique({
+      where: { id: tenantId }, select: { timezone: true },
+    }))?.timezone));
+    const end = addDays(today, 7);
+    const payablesDue = { overdue: 0, nextSevenDays: 0, later: 0 };
+    for (const invoice of openInvoices) {
+      const balance = Math.max(0, Number(invoice.totalAmount) - Number(invoice.paidAmount));
+      const bucket = invoice.dueDate < today
+        ? "overdue"
+        : invoice.dueDate < end ? "nextSevenDays" : "later";
+      payablesDue[bucket] += balance;
+    }
+
     return {
+      payablesDue,
       receivablesOutstanding: receivables,
       receivablesCustomerCount: creditCustomers.length,
       receivablesNote:
