@@ -212,7 +212,13 @@ export class RefundRequestsService {
    * refund that has not been executed. Both are read live; neither moves stock or money, and
    * declining never needs `sales.refund`, so approving/declining and executing stay separate.
    */
-  async cancel(user: RequestUser, branchId: string, id: string) {
+  async cancel(
+    user: RequestUser,
+    branchId: string,
+    id: string,
+    /** M2 #398 Phase 3: why, when an approver declining from the phone gave a reason. */
+    reason: string | null = null,
+  ) {
     await this.prisma.$transaction(async (tx) => {
       const row = await this.lock(tx, user.tenantId, branchId, id);
       if (!OPEN.includes(row.status)) throw new BadRequestException("Only a refund still waiting can be cancelled");
@@ -229,7 +235,7 @@ export class RefundRequestsService {
         tenantId: user.tenantId, branchId, actorUserId: user.userId, eventName: "sale.refund_cancelled",
         entityName: "sale_refund_request", entityId: id,
         payload: { saleId: row.saleId, status: row.status, requestedByUserId: row.requestedBy,
-          cancelledAs: asApprover ? "approver" : "requester" },
+          cancelledAs: asApprover ? "approver" : "requester", ...(reason ? { reason } : {}) },
       }, tx);
     });
     return this.getOne(user.tenantId, branchId, id);

@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
 } from "@nestjs/common";
+import { CounterWork } from "../security/decorators/counter-work.decorator";
 import { AccessService } from "../security/access.service";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
@@ -260,6 +261,7 @@ export class StocktakesController {
   }
 
   @RequirePermission("stocktakes.review")
+  @CounterWork()
   @Post(":id/post")
   async post(
     @CurrentUser() user: RequestUser,

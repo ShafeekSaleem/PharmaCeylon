@@ -927,6 +927,7 @@ export class AuthService {
         tokenVersion: args.user.tokenVersion,
         type: "access",
         ...(counterSessionId ? { counterSessionId } : {}),
+        ...(client === "phone" ? { client: "phone" as const } : {}),
       };
       const accessToken = await this.jwtService.signAsync(accessPayload, {
         secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET"),

@@ -49,6 +49,10 @@ import {
 } from "./pack-math";
 import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 
+/** Said when an approver's copy of an order is older than the order. */
+export const PO_CHANGED_MESSAGE =
+  "This order changed since you opened it — review it again before approving";
+
 function decimal(value: string | number): Prisma.Decimal {
   return new Prisma.Decimal(value);
 }
@@ -114,15 +118,34 @@ export class PurchasingService {
     from: PoStatus[],
     to: PoStatus,
     conflictMessage: string,
+    /**
+     * M2 #398 Phase 3: the order as the approver saw it. When given, the write lands only if the
+     * order has not been edited since, so an edit between reading and approving cannot slip
+     * through between the check and the update.
+     */
+    expectedUpdatedAt?: Date,
   ) {
     // Going to the supplier stamps when it went (the order list's "Issued 6 Nov").
     const mutation = await this.prisma.purchaseOrder.updateMany({
-      where: { id, tenantId, branchId, status: { in: from } },
+      where: {
+        id,
+        tenantId,
+        branchId,
+        status: { in: from },
+        ...(expectedUpdatedAt ? { updatedAt: expectedUpdatedAt } : {}),
+      },
       data: to === PoStatus.issued ? { status: to, issuedAt: new Date() } : { status: to },
     });
     if (mutation.count !== 1) {
       const exists = await this.prisma.purchaseOrder.count({ where: { id, tenantId, branchId } });
       if (exists === 0) assertOneScopedMutation(mutation, "Purchase order");
+      if (expectedUpdatedAt) {
+        // Still waiting, so the status was not what stopped the write: it was edited meanwhile.
+        const stillWaiting = await this.prisma.purchaseOrder.count({
+          where: { id, tenantId, branchId, status: { in: from } },
+        });
+        if (stillWaiting > 0) throw new ConflictException(PO_CHANGED_MESSAGE);
+      }
       throw new BadRequestException(conflictMessage);
     }
   }
@@ -1737,11 +1760,12 @@ export class PurchasingService {
     if (po.status !== PoStatus.pending_approval) {
       throw new BadRequestException("Only pending approval POs can be approved");
     }
-    if (
-      opts.expectedUpdatedAt &&
-      new Date(opts.expectedUpdatedAt).getTime() !== po.updatedAt.getTime()
-    ) {
-      throw new ConflictException("This order changed since you opened it — review it again before approving");
+    const expected = opts.expectedUpdatedAt ? new Date(opts.expectedUpdatedAt) : undefined;
+    if (expected && Number.isNaN(expected.getTime())) {
+      throw new BadRequestException("expectedUpdatedAt is not a valid time");
+    }
+    if (expected && expected.getTime() !== po.updatedAt.getTime()) {
+      throw new ConflictException(PO_CHANGED_MESSAGE);
     }
     assertMayApprove(access, [po.createdBy], "purchase order");
     await this.transition(
@@ -1751,6 +1775,7 @@ export class PurchasingService {
       [PoStatus.pending_approval],
       PoStatus.issued,
       "This purchase order is no longer waiting for approval — refresh to see its status",
+      expected,
     );
     await this.audit.log({
       tenantId,
@@ -1765,7 +1790,14 @@ export class PurchasingService {
   }
 
   /** Reject a pending_approval PO → cancelled. Requires `purchasing.approve` (controller). */
-  async rejectPurchaseOrder(tenantId: string, branchId: string, userId: string, id: string) {
+  async rejectPurchaseOrder(
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    id: string,
+    /** M2 #398 Phase 3: why, when the approver gave a reason. */
+    reason: string | null = null,
+  ) {
     const po = await this.getPurchaseOrder(tenantId, branchId, id);
     if (po.status !== PoStatus.pending_approval) {
       throw new BadRequestException("Only pending approval POs can be rejected");
@@ -1785,6 +1817,7 @@ export class PurchasingService {
       eventName: "purchase_order.rejected",
       entityName: "purchase_order",
       entityId: id,
+      ...(reason ? { payload: { reason } } : {}),
     });
     return { ...po, status: PoStatus.cancelled };
   }

@@ -26,6 +26,17 @@ export type DailyWorkSurfaceCoverage = Readonly<{
 
 const COUNTER_EXECUTED: readonly DailyWorkKind[] = Object.values(COUNTER_WORK_DAILY_KIND);
 
+/**
+ * M2 #398 Phase 3: the decisions the phone app takes on its Approvals screen. Counter jobs never
+ * join this list (D6); the server refuses them from a phone session (`@CounterWork()`).
+ */
+export const MOBILE_NATIVE_DECISION_KINDS: readonly DailyWorkKind[] = [
+  "sale_refund.approve",
+  "purchase_order.approve",
+  "transfer.approve",
+  "held_adjustment.approve",
+];
+
 export const DAILY_WORK_SURFACE_COVERAGE: Readonly<Record<DailyWorkKind, DailyWorkSurfaceCoverage>> =
   Object.fromEntries(
     DAILY_WORK_KINDS.map((kind) => [
@@ -34,7 +45,7 @@ export const DAILY_WORK_SURFACE_COVERAGE: Readonly<Record<DailyWorkKind, DailyWo
         web: "available",
         mobileWeb: "available",
         desktop: COUNTER_EXECUTED.includes(kind) ? "available" : "count_only",
-        mobileNative: "planned",
+        mobileNative: MOBILE_NATIVE_DECISION_KINDS.includes(kind) ? "available" : "planned",
       },
     ]),
   ) as Record<DailyWorkKind, DailyWorkSurfaceCoverage>;

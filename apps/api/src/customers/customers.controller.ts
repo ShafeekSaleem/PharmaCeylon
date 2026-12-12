@@ -11,6 +11,7 @@ import {
   Put,
   Query,
 } from "@nestjs/common";
+import { CounterWork } from "../security/decorators/counter-work.decorator";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
@@ -116,6 +117,7 @@ export class CustomersController {
   })
   @RequirePermission("customers.collect_payment")
   @CounterRoute()
+  @CounterWork()
   @Post(":id/payments")
   recordPayment(
     @CurrentUser() user: RequestUser,
@@ -130,6 +132,7 @@ export class CustomersController {
   @RequirePermission("customers.void_payment")
   @CounterRoute()
   @HttpCode(HttpStatus.OK)
+  @CounterWork()
   @Post(":id/payments/:paymentId/void")
   voidPayment(
     @CurrentUser() user: RequestUser,

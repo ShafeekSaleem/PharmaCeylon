@@ -261,6 +261,11 @@ describe("AuthService", () => {
       expect(prisma.session.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ client: "phone" }) }),
       );
+      // M2 #398 Phase 3: the access token says it is the phone, so counter jobs can refuse it.
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "access", client: "phone" }),
+        expect.anything(),
+      );
     });
 
     it("leaves browser logins unmarked with the usual two weeks", async () => {
@@ -272,6 +277,10 @@ describe("AuthService", () => {
       expect(result.refreshTtlSeconds).toBe(1209600);
       expect(prisma.session.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ client: null }) }),
+      );
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.not.objectContaining({ client: expect.anything() }),
+        expect.anything(),
       );
     });
 

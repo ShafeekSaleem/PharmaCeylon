@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
 } from "@nestjs/common";
+import { CounterWork } from "../security/decorators/counter-work.decorator";
 import { AccessService } from "../security/access.service";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
@@ -122,6 +123,7 @@ export class ReturnsController {
 
   /** The physical dispatch, pinned to the approval the operator saw. */
   @RequirePermission("returns.process")
+  @CounterWork()
   @Post(":id/complete")
   complete(
     @CurrentUser() user: RequestUser,

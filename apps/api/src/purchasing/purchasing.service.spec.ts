@@ -1,8 +1,8 @@
-import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { PoStatus } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import type { ActorAccess } from "../security/access.service";
-import { PurchasingService } from "./purchasing.service";
+import { PO_CHANGED_MESSAGE, PurchasingService } from "./purchasing.service";
 
 function approver(userId: string, canSelfApprove = false): ActorAccess {
   return {
@@ -268,6 +268,71 @@ describe("PurchasingService", () => {
         service.approvePurchaseOrder("t1", "b1", approver("u2"), "po-1"),
       ).rejects.toThrow(/no longer waiting for approval/);
       expect(audit.log as jest.Mock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("an approver's copy of the order (M2 #398 Phase 3)", () => {
+    const seenAt = new Date("2026-12-12T08:00:00.000Z");
+    const pending = {
+      id: "po-1",
+      tenantId: "t1",
+      branchId: "b1",
+      status: PoStatus.pending_approval,
+      createdBy: "u1",
+      updatedAt: seenAt,
+      items: [],
+      supplier: {},
+      goodsReceipts: [],
+    };
+    const po = () =>
+      prisma.purchaseOrder as { findFirst: jest.Mock; updateMany: jest.Mock; count: jest.Mock };
+
+    it("issues only the order the approver saw: the edit time is part of the write", async () => {
+      po().findFirst.mockResolvedValue(pending);
+      await service.approvePurchaseOrder("t1", "b1", approver("u2"), "po-1", {
+        expectedUpdatedAt: seenAt.toISOString(),
+      });
+      expect(po().updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            status: { in: [PoStatus.pending_approval] },
+            updatedAt: seenAt,
+          }),
+        }),
+      );
+    });
+
+    it("says the order changed when it is edited between reading and the write", async () => {
+      po().findFirst.mockResolvedValue(pending);
+      po().updateMany.mockResolvedValue({ count: 0 });
+      po().count.mockResolvedValue(1);
+      await expect(
+        service.approvePurchaseOrder("t1", "b1", approver("u2"), "po-1", {
+          expectedUpdatedAt: seenAt.toISOString(),
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(audit.log as jest.Mock).not.toHaveBeenCalled();
+    });
+
+    it("says the order changed when the copy is already older than the order", async () => {
+      po().findFirst.mockResolvedValue({ ...pending, updatedAt: new Date("2026-12-12T09:00:00Z") });
+      await expect(
+        service.approvePurchaseOrder("t1", "b1", approver("u2"), "po-1", {
+          expectedUpdatedAt: seenAt.toISOString(),
+        }),
+      ).rejects.toThrow(PO_CHANGED_MESSAGE);
+      expect(po().updateMany).not.toHaveBeenCalled();
+    });
+
+    it("records the reason when an approver rejects with one", async () => {
+      po().findFirst.mockResolvedValue(pending);
+      await service.rejectPurchaseOrder("t1", "b1", "u2", "po-1", "Amount is wrong");
+      expect(audit.log as jest.Mock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: "purchase_order.rejected",
+          payload: { reason: "Amount is wrong" },
+        }),
+      );
     });
   });
 
