@@ -42,14 +42,17 @@ import {
 } from "../loyalty/loyalty-display";
 import { TierBadge } from "../loyalty/tier-badge";
 import { TierOverrideDialog } from "../loyalty/tier-override-dialog";
+import type { CustomerProfile } from "../types";
 import { formatDate, formatMoney } from "../utils";
 import customersCss from "../customers.module.css";
 import css from "./profile.module.css";
 
-type Tab = "purchases" | "prescriptions" | "points" | "tiers" | "details";
+type Tab = "overview" | "purchases" | "prescriptions" | "points" | "tiers" | "account" | "details";
 type Dialog = "edit" | "enrol" | "adjust" | "tier" | null;
 
 const LEDGER_PAGE_SIZE = 25;
+/** How many recent purchases the Overview tab lists; the Purchases tab has the rest. */
+const OVERVIEW_PURCHASES = 5;
 
 /**
  * C1 #397: a customer's own page, which replaced the detail modal on the directory. It keeps the
@@ -79,7 +82,7 @@ export default function CustomerProfilePage() {
   const [loyalty, setLoyalty] = useState<CustomerLoyaltyResponse | null>(null);
   const [loyaltyError, setLoyaltyError] = useState<string | null>(null);
   const [tiers, setTiers] = useState<LoyaltyTierView[]>([]);
-  const [tab, setTab] = useState<Tab>("purchases");
+  const [tab, setTab] = useState<Tab>("overview");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -145,12 +148,14 @@ export default function CustomerProfilePage() {
   }
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
+    { id: "overview", label: "Overview" },
     { id: "purchases", label: "Purchases", count: profile.sales.length },
     { id: "prescriptions", label: "Prescriptions", count: profile.prescriptions.length },
     ...(member ? [{ id: "points" as const, label: "Points" }, { id: "tiers" as const, label: "Tier history" }] : []),
+    ...(profile.account ? [{ id: "account" as const, label: "Account" }] : []),
     { id: "details", label: "Details" },
   ];
-  const shownTab = tabs.some((t) => t.id === tab) ? tab : "purchases";
+  const shownTab = tabs.some((t) => t.id === tab) ? tab : "overview";
 
   return (
     <div className={css.page}>
@@ -224,10 +229,14 @@ export default function CustomerProfilePage() {
       <section className={css.panel}>
         <SegmentedTabs ariaLabel="Customer record" items={tabs} active={shownTab} onChange={setTab} />
         <div className={css.tabBody}>
+          {shownTab === "overview" ? <Overview sales={profile.sales} total={profile.stats.postedSaleCount} member={activeMember} /> : null}
           {shownTab === "purchases" ? <PurchasesList sales={profile.sales} /> : null}
           {shownTab === "prescriptions" ? <PrescriptionsList prescriptions={profile.prescriptions} /> : null}
           {shownTab === "points" && member ? <PointsLedger customerId={customer.id} /> : null}
           {shownTab === "tiers" && member ? <TierHistory customerId={customer.id} /> : null}
+          {shownTab === "account" && profile.account ? (
+            <Account account={profile.account} creditEarnsWhenPaid={loyalty?.creditEarnsWhenPaid ?? null} member={activeMember} />
+          ) : null}
           {shownTab === "details" ? (
             <>
               <ContactDetails customer={customer} />
@@ -528,6 +537,92 @@ function TierHistory({ customerId }: { customerId: string }) {
 }
 
 /** What the customer agreed to when they joined, kept as it was. Read only. */
+/** The first tab: the latest purchases, and points about to expire that staff can mention. */
+function Overview({
+  sales,
+  total,
+  member,
+}: {
+  sales: CustomerProfile["sales"];
+  total: number;
+  member: LoyaltyMemberSummary | null;
+}) {
+  const recent = sales.slice(0, OVERVIEW_PURCHASES);
+  return (
+    <div className={css.overview}>
+      {member?.expiringSoon ? (
+        <p className={css.overviewNote}>
+          {formatPoints(member.expiringSoon.points)} expire from {formatDate(member.expiringSoon.firstOn)}. Staff can
+          mention it at the next visit.
+        </p>
+      ) : null}
+      <h3 className={css.subhead}>Recent purchases</h3>
+      {recent.length > 0 ? (
+        <p className={css.cellSub}>
+          The last {recent.length} of {total} {total === 1 ? "purchase" : "purchases"}. The Purchases tab has the rest.
+        </p>
+      ) : null}
+      <PurchasesList sales={recent} />
+    </div>
+  );
+}
+
+/**
+ * C1 #397: what the customer owes on account, the sales behind it, and how credit sales earn
+ * points. There is no way to record a customer's payment yet, so "owed" is the credit tendered
+ * on their sales net of refunds placed back on credit, as on the directory.
+ */
+function Account({
+  account,
+  creditEarnsWhenPaid,
+  member,
+}: {
+  account: NonNullable<CustomerProfile["account"]>;
+  creditEarnsWhenPaid: boolean | null;
+  member: LoyaltyMemberSummary | null;
+}) {
+  const owes = Number(account.owes) > 0;
+  const columns: Column<NonNullable<CustomerProfile["account"]>["creditSales"][number]>[] = [
+    { key: "soldAt", header: "Date", width: "8rem", render: (s) => formatDate(s.soldAt) },
+    {
+      key: "invoiceNo",
+      header: "Invoice",
+      render: (s) => (
+        <span className={css.cellStack}>
+          <span>{s.invoiceNo}</span>
+          <span className={css.cellSub}>{s.branch.name}</span>
+        </span>
+      ),
+    },
+    { key: "grandTotal", header: "Sale total", width: "9rem", align: "right", render: (s) => formatMoney(s.grandTotal) },
+    { key: "creditAmount", header: "On credit", width: "9rem", align: "right", render: (s) => formatMoney(s.creditAmount) },
+  ];
+  return (
+    <div className={css.overview}>
+      <div className={customersCss.statRow}>
+        <Stat label="Owed on credit" value={formatMoney(account.owes)} sub={owes ? undefined : "Nothing owed now"} />
+        <Stat
+          label="Sales on credit"
+          value={String(account.creditSaleCount)}
+          sub={account.creditSales[0] ? `Last on ${formatDate(account.creditSales[0].soldAt)}` : undefined}
+        />
+      </div>
+      {member && creditEarnsWhenPaid !== null ? (
+        <p className={css.overviewNote}>
+          {creditEarnsWhenPaid
+            ? "Points on credit sales: the part of a sale put on credit earns points once it is paid. Payments against credit can't be recorded in PharmaCeylon yet, so those points haven't been added."
+            : "Points on credit sales: credit sales earn points when they are made, like any other sale."}
+        </p>
+      ) : null}
+      {account.creditSales.length > 0 ? (
+        <DataTable columns={columns} data={account.creditSales} rowKey={(s) => s.id} fixedLayout />
+      ) : (
+        <p className={css.cellSub}>No sales on credit.</p>
+      )}
+    </div>
+  );
+}
+
 function ConsentRecord({ member }: { member: LoyaltyMemberSummary }) {
   if (!member.consent) return null;
   return (

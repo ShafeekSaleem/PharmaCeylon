@@ -58,10 +58,23 @@ export type CustomerPrescription = PrescriptionPeople & {
   branch: { name: string };
 };
 
+/** C1 #397: a sale put on credit, for the customer page's Account tab. */
+export type CustomerCreditSale = {
+  id: string;
+  invoiceNo: string;
+  status: string;
+  soldAt: string;
+  grandTotal: string;
+  branch: { name: string };
+  /** The credit share still owed on this sale, net of refunds placed back on credit. */
+  creditAmount: string;
+};
+
 export type CustomerProfile = {
   customer: Customer;
   sales: CustomerSale[];
   prescriptions: CustomerPrescription[];
+  account?: { owes: string; creditSales: CustomerCreditSale[]; creditSaleCount: number };
   stats: {
     postedSaleCount: number;
     lifetimeValue: string;

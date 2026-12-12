@@ -73,9 +73,9 @@ function member(overrides: Partial<LoyaltyMemberSummary> = {}): LoyaltyMemberSum
   };
 }
 
-function serve(loyalty: CustomerLoyaltyResponse) {
+function serve(loyalty: CustomerLoyaltyResponse, profile: CustomerProfile = PROFILE) {
   apiJson.mockImplementation((url: string) => {
-    if (url === "/customers/c1/profile") return Promise.resolve(PROFILE);
+    if (url === "/customers/c1/profile") return Promise.resolve(profile);
     if (url === "/customers/c1/loyalty") return Promise.resolve(loyalty);
     if (url.startsWith("/customers/c1/loyalty/ledger")) {
       return Promise.resolve({
@@ -172,3 +172,62 @@ it("doesn't ask for loyalty without access to it", async () => {
   expect(await screen.findByText("Lifetime value")).toBeInTheDocument();
   await waitFor(() => expect(apiJson.mock.calls.every(([u]) => !String(u).includes("loyalty"))).toBe(true));
 });
+
+function sale(n: number) {
+  return {
+    id: `s${n}`,
+    invoiceNo: `INV-2612-00010${n}`,
+    status: "posted",
+    soldAt: `2026-12-0${n}T04:00:00Z`,
+    grandTotal: "1000.00",
+    branch: { name: "Kandy" },
+    prescription: null,
+    _count: { items: 1 },
+  };
+}
+
+it("opens on the overview: the latest purchases and points about to expire", async () => {
+  const sales = [1, 2, 3, 4, 5, 6, 7].map(sale);
+  serve({ programEnabled: true, consentText: "x", hasMobile: true, member: member() }, { ...PROFILE, sales });
+  render(<CustomerProfilePage />);
+  expect(await screen.findByText(/300 pts expire from/)).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: /Overview/ })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByText(/The last 5 of 43 purchases/)).toBeInTheDocument();
+  expect(screen.getByText("INV-2612-000105")).toBeInTheDocument();
+  expect(screen.queryByText("INV-2612-000106")).toBeNull();
+});
+
+it("shows what the customer owes on account and how credit sales earn points", async () => {
+  const account = {
+    owes: "9850.00",
+    creditSaleCount: 1,
+    creditSales: [
+      { id: "s9", invoiceNo: "INV-2612-000109", status: "posted", soldAt: "2026-11-18T04:00:00Z", grandTotal: "12850.00", branch: { name: "Kandy" }, creditAmount: "9850.00" },
+    ],
+  };
+  serve(
+    { programEnabled: true, consentText: "x", hasMobile: true, member: member(), creditEarnsWhenPaid: true },
+    { ...PROFILE, account },
+  );
+  render(<CustomerProfilePage />);
+  await screen.findByText("Gold");
+  fireEvent.click(screen.getByRole("tab", { name: /Account/ }));
+  expect(await screen.findByText("Owed on credit")).toBeInTheDocument();
+  expect(screen.getAllByText("LKR 9,850.00").length).toBeGreaterThan(0);
+  expect(screen.getByText("INV-2612-000109")).toBeInTheDocument();
+  expect(screen.getByText(/earns points once it is paid/)).toBeInTheDocument();
+});
+
+it("says nothing is owed when no sale was put on credit", async () => {
+  serve(
+    { programEnabled: true, consentText: "x", hasMobile: true, member: member(), creditEarnsWhenPaid: false },
+    { ...PROFILE, account: { owes: "0.00", creditSaleCount: 0, creditSales: [] } },
+  );
+  render(<CustomerProfilePage />);
+  await screen.findByText("Gold");
+  fireEvent.click(screen.getByRole("tab", { name: /Account/ }));
+  expect(await screen.findByText("Nothing owed now")).toBeInTheDocument();
+  expect(screen.getByText("No sales on credit.")).toBeInTheDocument();
+  expect(screen.getByText(/earn points when they are made/)).toBeInTheDocument();
+});
+

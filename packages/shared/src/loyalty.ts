@@ -116,6 +116,8 @@ export type CustomerLoyaltyResponse = {
   consentText: string;
   hasMobile: boolean;
   member: LoyaltyMemberSummary | null;
+  /** True when the credit share of a sale earns points only once it is paid (the customer page's Account tab). */
+  creditEarnsWhenPaid?: boolean;
   /** The rules the counter needs to offer points as payment. */
   program?: LoyaltyCounterRules;
 };

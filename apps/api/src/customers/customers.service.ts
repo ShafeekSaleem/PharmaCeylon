@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { LoyaltyMemberStatus, Prisma } from "@prisma/client";
+import { LoyaltyMemberStatus, PaymentMethod, Prisma, SaleStatus } from "@prisma/client";
 import {
   LOYALTY_CLOSE_SHARE,
   LOYALTY_CLOSE_VISITS,
@@ -219,7 +219,7 @@ export class CustomersService {
   async getProfile(tenantId: string, id: string, historyLimit = 20) {
     const customer = await this.getOne(tenantId, id);
 
-    const [sales, prescriptions, totals] = await Promise.all([
+    const [sales, prescriptions, totals, creditSales] = await Promise.all([
       this.prisma.sale.findMany({
         where: { tenantId, customerId: id },
         select: {
@@ -257,12 +257,45 @@ export class CustomersService {
         _sum: { grandTotal: true },
         _count: true,
       }),
+      // C1 #397, the Account tab: sales put on credit, with the credit share net of any refund
+      // placed back on credit. The same rule as owedByCustomer, so the two figures agree.
+      this.prisma.sale.findMany({
+        where: {
+          tenantId,
+          customerId: id,
+          status: { in: [SaleStatus.posted, SaleStatus.partially_refunded] },
+          payments: { some: { method: PaymentMethod.credit } },
+        },
+        select: {
+          id: true,
+          invoiceNo: true,
+          status: true,
+          soldAt: true,
+          grandTotal: true,
+          branch: { select: { name: true } },
+          payments: { where: { method: PaymentMethod.credit }, select: { amount: true } },
+        },
+        orderBy: { soldAt: "desc" },
+      }),
     ]);
+
+    const onCredit = creditSales
+      .map(({ payments, ...sale }) => ({
+        ...sale,
+        creditAmount: payments.reduce((sum, p) => sum.add(p.amount), new Prisma.Decimal(0)),
+      }))
+      .filter((sale) => sale.creditAmount.gt(0));
+    const owes = onCredit.reduce((sum, sale) => sum.add(sale.creditAmount), new Prisma.Decimal(0));
 
     return {
       customer,
       sales,
       prescriptions: prescriptions.map(withPrescriptionPeople),
+      account: {
+        owes: owes.toFixed(2),
+        creditSales: onCredit.slice(0, 20).map((sale) => ({ ...sale, creditAmount: sale.creditAmount.toFixed(2) })),
+        creditSaleCount: onCredit.length,
+      },
       stats: {
         postedSaleCount: totals._count,
         lifetimeValue: totals._sum.grandTotal?.toFixed(2) ?? "0.00",

@@ -98,6 +98,7 @@ export class LoyaltyMembersService {
       consentText: LOYALTY_CONSENT_TEXT,
       hasMobile: Boolean(customer.phone?.trim()),
       member: member ? await this.summary(tenantId, member, now) : null,
+      creditEarnsWhenPaid: program.creditEarnsWhenPaid,
       program: {
         pointValue: new Prisma.Decimal(program.pointValue).toFixed(2),
         minRedeemPoints: program.minRedeemPoints,

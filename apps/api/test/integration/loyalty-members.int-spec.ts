@@ -356,8 +356,10 @@ describe("points and tiers by hand", () => {
   });
 
   it("keeps the consent record: the wording, who took it and where", async () => {
-    const { member } = await members.forCustomer(fx.tenantId, customerId);
+    const { member, creditEarnsWhenPaid } = await members.forCustomer(fx.tenantId, customerId);
     expect(member?.consent).toMatchObject({ text: LOYALTY_CONSENT_TEXT, takenBy: { id: fx.managerId } });
+    // The customer page's Account tab says how credit sales earn from this.
+    expect(typeof creditEarnsWhenPaid).toBe("boolean");
   });
 
   it("ends points and tier on leaving, and lets them join again from zero", async () => {

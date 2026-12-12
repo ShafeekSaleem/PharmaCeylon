@@ -181,6 +181,27 @@ describe("CustomersService", () => {
       expect(result.stats.lastPurchaseAt).toBeNull();
     });
 
+    it("adds the Account tab's credit sales, net of credit refunds, and what they add up to (C1 #397)", async () => {
+      const { Prisma } = await import("@prisma/client");
+      prisma.sale.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          { id: "s2", invoiceNo: "INV-2", payments: [{ amount: new Prisma.Decimal("5000.00") }, { amount: new Prisma.Decimal("-1500.00") }] },
+          { id: "s1", invoiceNo: "INV-1", payments: [{ amount: new Prisma.Decimal("2000.00") }, { amount: new Prisma.Decimal("-2000.00") }] },
+        ]);
+
+      const result = await service.getProfile("t1", "cust-1");
+
+      const where = prisma.sale.findMany.mock.calls[1][0].where;
+      expect(where).toMatchObject({ tenantId: "t1", customerId: "cust-1", payments: { some: { method: "credit" } } });
+      expect(where.status.in).toEqual(["posted", "partially_refunded"]);
+      expect(result.account).toEqual({
+        owes: "3500.00",
+        creditSaleCount: 1,
+        creditSales: [{ id: "s2", invoiceNo: "INV-2", creditAmount: "3500.00" }],
+      });
+    });
+
     it("404s for a customer in another tenant", async () => {
       prisma.customer.findFirst.mockResolvedValue(null);
 
