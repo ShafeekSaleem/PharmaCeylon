@@ -11,3 +11,15 @@ export const colors = {
   canvas: "#f5f7f9",
   line: "#e3e8ee",
 } as const;
+
+/** Extra tokens from the approved mockups. */
+export const palette = {
+  accentSoft: "#e6f4f2",
+  field: "#cbd5e1",
+  info: "#eef2f6",
+  danger: "#b91c1c",
+  dangerSoft: "#fef2f2",
+  backdrop: "rgba(15,23,42,0.32)",
+  gradientStart: "#0d9488",
+  gradientEnd: "#0891b2",
+} as const;

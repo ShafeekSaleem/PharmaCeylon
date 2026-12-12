@@ -130,6 +130,58 @@ describe("createApiClient", () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
+  it("refreshes once on a 401 and sends the call again with the new token", async () => {
+    let token = "old";
+    const refreshAccessToken = jest.fn(async () => {
+      token = "new";
+      return true;
+    });
+    const onUnauthorized = jest.fn();
+    const { client, calls } = setup(
+      [new Response("", { status: 401 }), jsonResponse(200, { ok: true })],
+      { getAccessToken: () => token, refreshAccessToken, onUnauthorized },
+    );
+    await expect(client.get("/auth/me")).resolves.toEqual({ ok: true });
+    expect(refreshAccessToken).toHaveBeenCalledTimes(1);
+    expect(headersOf(calls[0]).Authorization).toBe("Bearer old");
+    expect(headersOf(calls[1]).Authorization).toBe("Bearer new");
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("gives up after one refresh when the call is still refused", async () => {
+    const refreshAccessToken = jest.fn(async () => true);
+    const onUnauthorized = jest.fn();
+    const { client, calls } = setup(
+      [new Response("", { status: 401 }), new Response("", { status: 401 })],
+      { getAccessToken: () => "t", refreshAccessToken, onUnauthorized },
+    );
+    await expect(client.get("/auth/me")).rejects.toMatchObject({ status: 401 });
+    expect(calls).toHaveLength(2);
+    expect(refreshAccessToken).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws the 401 when the refresh fails, without sending the call again", async () => {
+    const refreshAccessToken = jest.fn(async () => false);
+    const onUnauthorized = jest.fn();
+    const { client, calls } = setup([new Response("", { status: 401 })], {
+      refreshAccessToken,
+      onUnauthorized,
+    });
+    await expect(client.get("/auth/me")).rejects.toMatchObject({ status: 401 });
+    expect(calls).toHaveLength(1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refresh on a 403", async () => {
+    const refreshAccessToken = jest.fn(async () => true);
+    const { client } = setup([jsonResponse(403, { message: "No access to requested branch" })], {
+      refreshAccessToken,
+    });
+    await expect(client.get("/tenant/my-permissions")).rejects.toMatchObject({ status: 403 });
+    expect(refreshAccessToken).not.toHaveBeenCalled();
+  });
+
   it("turns a failed connection into a network ApiError", async () => {
     const { client } = setup([new TypeError("Network request failed")]);
     const error = await client.get("/dashboard/sales-metrics").catch((e: unknown) => e);

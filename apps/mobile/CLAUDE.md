@@ -5,19 +5,26 @@ This file provides guidance to Claude Code when working in `apps/mobile`.
 ## Status
 
 The owner and manager app from epic M2 #398 (Android first; iPhone later from the same code).
-Phase 0 (foundations) is in: Expo SDK 58, Expo Router, a typed API client with TanStack Query,
-and secure storage for the refresh token. The only screen is a placeholder (`app/index.tsx`);
-sign in and the tab bar come in Phase 1. The approved mockups and owner decisions are linked from
+Phase 0 (foundations) and Phase 1 (sign in, phone lock, branch picker, tabs) are in. The tabs
+show placeholders until their own phases (Today, Daily work, Approvals, Alerts). The approved mockups and owner decisions are linked from
 the epic. Owners and managers only, and no counter jobs on the phone (no selling, dispensing,
 receiving or stock moves): revised D10 in `docs/POS_V1_CONTRACT.md` stays as it is.
 
 ## Layout
 
 ```
-app/               Expo Router screens (file-based routes); _layout.tsx holds the providers
-src/api/           client.ts (bearer fetch client), query-client.ts, permissions.ts, idempotency.ts
-src/auth/          session.ts (access token + branch, memory only), secure-store.ts (refresh token)
-src/theme.ts       the web back office's colour tokens
+app/_layout.tsx    providers, launch, lock after time away, and which screens exist (Stack.Protected)
+app/sign-in.tsx    sign in, then the "Lock the app with your phone" sheet
+app/unlock.tsx     "PharmaCeylon is locked"
+app/(tabs)/        Today, Daily work, Approvals, Alerts; _layout.tsx holds ScopeProvider
+src/api/           client.ts (bearer fetch client, one refresh then retry on 401), query-client.ts,
+                   permissions.ts (me, branches, my-permissions queries), idempotency.ts
+src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
+                   + branch, memory only), secure-store.ts, phone-lock.ts, app-lock.ts
+src/scope/         the branch picked at the top of each tab ("All branches" sends no x-branch-id)
+src/navigation/    which tabs show, from /tenant/my-permissions
+src/ui/            Button, BottomSheet, Logo, ScreenHeader
+src/theme.ts       the web back office's colour tokens and the mockups' extra ones
 ```
 
 ## Commands
@@ -42,7 +49,19 @@ EAS project itself is linked with `eas init` by someone signed in to the Expo ac
 
 - Calls go through `src/api/client.ts`: bearer token, `x-branch-id` (none means all branches),
   `Idempotency-Key` on decisions, and the shared `ApiError` from `@pharmaceylon/shared`.
-- The access token stays in memory; only the refresh token is stored, in `expo-secure-store`.
+- The access token stays in memory; only the refresh token is stored, in `expo-secure-store`
+  (with the phone-lock flag, the first name for "Welcome back" and the picked branch). Sign-out
+  revokes the session on the server where it can and always wipes all four.
+- Logins send `client: "phone"`. The API refuses anyone who isn't an owner or manager, lists the
+  session as "Phone" on the web's sessions page, and keeps it for 7 days without use
+  (`JWT_PHONE_REFRESH_TTL_SECONDS`).
+- Refresh through `authStore.refreshAccessToken()` only. It runs one refresh at a time and saves
+  the rotated token before anything else: the API treats a refresh token used twice as stolen and
+  signs the whole family out.
+- The app opens on the unlock screen whenever a sign-in is kept, and locks again after a minute
+  in the background (`LOCK_AFTER_BACKGROUND_MS`). Approvals will ask the phone again (D2).
+- Tabs follow `/tenant/my-permissions` for the picked scope; the API still checks every call.
+  Set `EXPO_PUBLIC_WEB_URL` to show "Forgot password?" (it opens the web's reset page).
 - Decisions (approve, reject) are never retried automatically; reads retry only on no
   connection, timeouts and server errors.
 - API error copy, idempotency keys and permission checks come from `@pharmaceylon/shared`, the

@@ -32,7 +32,13 @@ export type ApiClientOptions = {
   getAccessToken?: () => string | null | undefined;
   /** The branch the person picked; `null` or nothing means all their branches. */
   getBranchId?: () => string | null | undefined;
-  /** Called on a 401 before it is thrown. Sign-in (Phase 1) refreshes or signs out here. */
+  /**
+   * Called once when a call is refused with 401 (the access token expired or is missing). Resolve
+   * `true` once a new access token is in place and the call is sent again, once; resolve `false`
+   * to give up and throw the 401.
+   */
+  refreshAccessToken?: () => Promise<boolean>;
+  /** Called on a 401 that refreshing didn't fix, before it is thrown. */
   onUnauthorized?: (error: ApiError) => void;
   fetch?: typeof fetch;
 };
@@ -102,6 +108,26 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
 
   async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
+    try {
+      return await send<T>(path, init);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      if (options.refreshAccessToken && (await options.refreshAccessToken())) {
+        try {
+          return await send<T>(path, init);
+        } catch (retryError) {
+          if (retryError instanceof ApiError && retryError.status === 401) {
+            options.onUnauthorized?.(retryError);
+          }
+          throw retryError;
+        }
+      }
+      options.onUnauthorized?.(error);
+      throw error;
+    }
+  }
+
+  async function send<T>(path: string, init: RequestOptions): Promise<T> {
     const method = init.method ?? "GET";
     const headers: Record<string, string> = {
       Accept: "application/json",
@@ -142,7 +168,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         response.status,
         parseApiErrorBody(text),
       );
-      if (response.status === 401) options.onUnauthorized?.(error);
       throw error;
     }
 

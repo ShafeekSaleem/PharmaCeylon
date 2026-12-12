@@ -79,7 +79,7 @@ Controllers are annotated incrementally; sales routes include the richest operat
 
 ## Auth and branch context
 
-- **`POST /api/v1/auth/login`**: JSON body `{ "email", "password" }` only. `AppUser.email` is **globally unique**; the server loads the user by email and derives `tenantId` from that row (subdomain-based routing can be added later without changing this contract).
+- **`POST /api/v1/auth/login`**: JSON body `{ "email", "password" }`, plus `"client": "phone"` from the owner and manager phone app (M2 #398). A phone login is refused with 403 unless the person is an owner or manager, is listed as `kind: "phone"` in `GET /auth/me/sessions`, keeps that mark when it rotates, refreshes for up to `JWT_PHONE_REFRESH_TTL_SECONDS` (default 7 days) without use, and its refresh is refused once the person is no longer an owner or manager. `AppUser.email` is **globally unique**; the server loads the user by email and derives `tenantId` from that row (subdomain-based routing can be added later without changing this contract).
 - Browser flow uses **httpOnly cookies** and **CSRF** (`X-CSRF-Token` echoing the `pc_csrf` cookie). See existing web `auth-client` / API security modules.
 - Branch scoping uses **`x-branch-id`** on requests that require a branch (same as today).
 
