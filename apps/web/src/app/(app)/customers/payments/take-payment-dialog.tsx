@@ -171,7 +171,7 @@ export function TakePaymentDialog({
         <FormField as="textarea" label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} />
         {!ready && typed ? <p className={css.note}>{plan.problem}</p> : null}
         {method === "cash" ? (
-          <p className={css.note}>Cash taken here isn't added to a counter drawer. At a branch on PharmaCeylon POS, take cash at the counter.</p>
+          <p className={css.note}>Cash taken here isn&apos;t added to a counter drawer. At a branch on PharmaCeylon POS, take cash at the counter.</p>
         ) : null}
       </div>
     </Modal>

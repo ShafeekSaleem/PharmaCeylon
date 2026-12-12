@@ -95,7 +95,7 @@ export function CreditSettingsDialog({
             onChange={(e) => setLimit(e.target.value)}
           />
         ) : (
-          <p className={css.note}>New sales can't go on credit for this customer. What they owe now stays owed.</p>
+          <p className={css.note}>New sales can&apos;t go on credit for this customer. What they owe now stays owed.</p>
         )}
         {"problem" in plan ? <p className={css.note}>{plan.problem}</p> : null}
         {overLimit ? (
