@@ -9,6 +9,8 @@ export type ActionProfile =
   | "management" | "identity" | "personalization" | "attachment"
   | "reservation" | "stock" | "mixed_stock" | "local_record"
   | "checkout" | "refund" | "clinical" | "supplier_payment" | "readiness_confirmation"
+  /** A customer paying back credit (or its reversal): cash is branch cash, card or wallet is a record. */
+  | "customer_payment"
   | "product_import"
   /** D-W3: an attributed draft entry (a stock count line) — no stock effect, any client. */
   | "count_entry";
@@ -55,6 +57,9 @@ export function classifyProfile(profile: ActionProfile, facts: ResolvedActionFac
     case "supplier_payment":
       if (facts.paymentKind !== "bank" && facts.paymentKind !== "cash") throw new Error("Resolved payment kind is required");
       effects = [facts.paymentKind === "bank" ? "bank_payment_record" : "branch_cash"]; break;
+    case "customer_payment":
+      if (facts.paymentKind !== "bank" && facts.paymentKind !== "cash") throw new Error("Resolved payment kind is required");
+      effects = [facts.paymentKind === "cash" ? "branch_cash" : "management_record"]; break;
     case "product_import":
       if (typeof facts.legacyStockPosting !== "boolean") throw new Error("Resolved import stock posting is required");
       effects = facts.legacyStockPosting ? ["management_record", "physical_stock"] : ["management_record"];

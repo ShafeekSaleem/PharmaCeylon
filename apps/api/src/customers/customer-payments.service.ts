@@ -4,6 +4,7 @@ import { AuditService } from "../audit/audit.service";
 import { nextTenantDocumentNumber } from "../common/document-sequence.util";
 import { assertOneScopedMutation } from "../common/scoped-mutation.util";
 import { PrismaService } from "../prisma/prisma.service";
+import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 import {
   RecordCustomerPaymentDto,
   UpdateCustomerCreditDto,
@@ -99,6 +100,9 @@ export class CustomerPaymentsService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // Cash at a branch live on PharmaCeylon POS goes into a counter drawer, so this browser
+        // route refuses it there (TERMINAL_REQUIRED). Card and mobile wallet carry no drawer cash.
+        if (dto.method === "cash") await assertBrowserMayPostPhysical(tx, tenantId, branchId);
         const customer = await this.lockCustomer(tx, tenantId, customerId);
         const unpaid = await this.lockUnpaidSales(tx, tenantId, customerId);
 
@@ -195,12 +199,16 @@ export class CustomerPaymentsService {
           id: true,
           paymentNo: true,
           amount: true,
+          method: true,
+          branchId: true,
           createdAt: true,
           voidedAt: true,
           allocations: { select: { saleId: true } },
         },
       });
       if (!payment) throw new NotFoundException("Payment not found");
+      // Reversing cash at a live branch hands drawer cash back, which is counter work there.
+      if (payment.method === "cash") await assertBrowserMayPostPhysical(tx, tenantId, payment.branchId);
       if (payment.voidedAt) {
         throw new ConflictException({ code: "CUSTOMER_PAYMENT_VOIDED", message: `${payment.paymentNo} is already reversed.` });
       }

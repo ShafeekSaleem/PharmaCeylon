@@ -197,6 +197,29 @@ describe("taking a payment", () => {
     });
   });
 
+  it("refuses cash on the web at a branch live on PharmaCeylon POS, but takes card", async () => {
+    const customer = await newCustomer("live branch");
+    await onCredit(customer.id, "1000.00");
+    const card = await pay(customer.id, "200.00", { method: "card" });
+    const cash = await pay(customer.id, "100.00");
+    await prisma.branch.update({
+      where: { id: fx.mainBranchId },
+      data: { desktopPosRollout: "live", desktopPosLiveAt: new Date(), posFallbackStartedAt: null, posFallbackEndsAt: null },
+    });
+    try {
+      await expect(pay(customer.id, "100.00")).rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      await expect(pay(customer.id, "100.00", { method: "mobile_wallet" })).resolves.toMatchObject({ replayed: false });
+      await expect(
+        payments.void(fx.tenantId, fx.mainBranchId, fx.ownerId, customer.id, cash.payment.id, { reason: "Wrong customer" }),
+      ).rejects.toMatchObject({ response: { code: "TERMINAL_REQUIRED" } });
+      await expect(
+        payments.void(fx.tenantId, fx.mainBranchId, fx.ownerId, customer.id, card.payment.id, { reason: "Wrong customer" }),
+      ).resolves.toBeTruthy();
+    } finally {
+      await prisma.branch.update({ where: { id: fx.mainBranchId }, data: { desktopPosRollout: "not_live", desktopPosLiveAt: null } });
+    }
+  });
+
   it("lists the customer's payments, newest first", async () => {
     const customer = await newCustomer("history");
     await onCredit(customer.id, "900.00");
