@@ -27,6 +27,7 @@ beforeEach(() => {
     receiptShowLogo: false,
     receiptShowVatBreakdown: true,
     receiptShowStaffName: true,
+    receiptShowLoyaltyPoints: false,
   });
 });
 
@@ -47,4 +48,23 @@ it("previews the receipt as the form stands, before it is saved", async () => {
   expect(within(preview).queryByText("Cashier: Sachini R.")).not.toBeInTheDocument();
   expect(within(preview).getByText("Preview · 58 mm")).toBeInTheDocument();
   expect(screen.getByText("3 unsaved changes: bottom line, cashier name, paper")).toBeInTheDocument();
+});
+
+it("previews and saves the loyalty points box (C1 #397)", async () => {
+  const { saveReceiptSettings } = jest.requireMock("../lib/tenant-settings") as { saveReceiptSettings: jest.Mock };
+  saveReceiptSettings.mockImplementation(async (dto: object) => ({
+    ...(await (fetchTenantSettings as jest.Mock)()),
+    ...dto,
+  }));
+  render(<ReceiptCard />);
+  const preview = await screen.findByRole("figure", { name: "Receipt preview" });
+  expect(within(preview).queryByLabelText("Loyalty points box")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("switch", { name: "Show loyalty points" }));
+  expect(within(preview).getByLabelText("Loyalty points box")).toBeInTheDocument();
+  expect(screen.getByText("1 unsaved change: loyalty points")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /save/i }));
+  await screen.findByText("Receipt settings saved.");
+  expect(saveReceiptSettings).toHaveBeenCalledWith(expect.objectContaining({ receiptShowLoyaltyPoints: true }));
 });

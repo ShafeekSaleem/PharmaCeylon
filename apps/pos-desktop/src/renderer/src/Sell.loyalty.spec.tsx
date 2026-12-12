@@ -1,0 +1,298 @@
+/** @jest-environment jsdom */
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import type { CatalogProduct, CounterLoyalty, PointsCode } from "../../shared/ipc-contract";
+import { press, renderWithKeys, stubPos } from "../test/harness";
+import { KeyScope } from "./keymap";
+import { Sell } from "./Sell";
+
+const panadol: CatalogProduct = {
+  productId: "00000000-0000-4000-8000-00000000a001",
+  name: "Panadol 500mg Tablets",
+  sku: "PAN500",
+  barcode: "4791234567890",
+  strength: null,
+  unit: "strip",
+  unitPrice: "500.00",
+  available: 40,
+  needsPharmacist: false,
+  requiresPrescription: false,
+  isControlled: false,
+};
+const customer = {
+  customerId: "00000000-0000-4000-8000-00000000c001",
+  fullName: "Kamala Silva",
+  phone: "0771234567",
+};
+const codeId = "00000000-0000-4000-8000-00000000d001";
+
+const membership: CounterLoyalty = {
+  programEnabled: true,
+  consentText: "I agree to join the PharmaCeylon rewards programme.",
+  hasMobile: true,
+  member: {
+    status: "active",
+    tier: { id: "00000000-0000-4000-8000-00000000e001", name: "Gold", rank: 2 },
+    pointsBalance: 1240,
+    pointsValue: "1240.00",
+    expiringSoon: null,
+    perks: { memberDiscountPercent: "0.00", freeDelivery: true, priority: true },
+  },
+  program: { pointValue: "1.00", minRedeemPoints: 100, maxRedeemPercent: 50, smsReady: true },
+};
+const sent: PointsCode = {
+  codeId,
+  points: 400,
+  value: "400.00",
+  sentTo: "••• 4567",
+  expiresAt: "2026-12-11T10:05:00.000Z",
+  verified: false,
+  attemptsLeft: 3,
+  useBy: null,
+};
+
+let pos: Record<string, jest.Mock>;
+let loyaltyReply: CounterLoyalty;
+/** The points the last code was asked for. */
+let asked = 0;
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  loyaltyReply = membership;
+  pos = stubPos({
+    catalog: async () => ({
+      ok: true,
+      value: { products: [panadol], vatRatePercent: 0, maxDiscountPercent: 10 },
+    }),
+    listHolds: async () => ({ ok: true, value: [] }),
+    pendingCheckouts: async () => [],
+    searchCustomers: async () => ({ ok: true, value: [customer] }),
+    customerLoyalty: async () => ({ ok: true, value: loyaltyReply }),
+    requestPointsCode: async ({ points }: { points: number }) => {
+      asked = points;
+      return { ok: true, value: { ...sent, points, value: `${points}.00` } };
+    },
+    verifyPointsCode: async () => ({
+      ok: true,
+      value: { ...sent, points: asked, verified: true, useBy: "2026-12-11T10:15:00.000Z" },
+    }),
+  });
+});
+afterEach(() => {
+  cleanup();
+  jest.useRealTimers();
+});
+
+async function renderSell() {
+  renderWithKeys(
+    <KeyScope active>
+      <Sell />
+    </KeyScope>,
+  );
+  await act(async () => undefined);
+}
+
+const search = () => screen.getByLabelText("Scan or search") as HTMLInputElement;
+
+async function scan(code: string) {
+  fireEvent.change(search(), { target: { value: code } });
+  fireEvent.submit(search().closest("form")!);
+  await act(async () => undefined);
+}
+
+async function addCustomer() {
+  press("F7");
+  fireEvent.change(screen.getByLabelText("Find a customer"), { target: { value: "Kamala" } });
+  fireEvent.submit(screen.getByLabelText("Find a customer").closest("form")!);
+  await act(async () => undefined);
+  fireEvent.click(screen.getByRole("button", { name: /Kamala Silva/ }));
+  await act(async () => undefined);
+  await act(async () => undefined);
+}
+
+describe("rewards at the counter (C1 #397)", () => {
+  it("shows the member's tier and points on the customer strip", async () => {
+    await renderSell();
+    await addCustomer();
+    expect(pos.customerLoyalty).toHaveBeenCalledWith({ customerId: customer.customerId });
+    expect(screen.getByText("Gold")).toBeTruthy();
+    expect(screen.getByText("1,240 pts")).toBeTruthy();
+    expect(screen.getByText(/Free delivery · refill priority/)).toBeTruthy();
+  });
+
+  it("pays part of the bill with points once the customer reads back the code", async () => {
+    pos.submitCheckout!.mockImplementation(() => new Promise(() => undefined));
+    await renderSell();
+    await addCustomer();
+    // Two strips: Rs 1,000.00, so up to 500 points.
+    await scan(panadol.barcode!);
+    await scan(panadol.barcode!);
+    press("F4");
+    await act(async () => undefined);
+    const dialog = screen.getByRole("dialog", { name: "Kamala Silva" });
+    const amount = screen.getByLabelText(/Points to spend/) as HTMLInputElement;
+    expect(amount.value).toBe("500");
+    fireEvent.change(amount, { target: { value: "400" } });
+    fireEvent.click(screen.getByRole("button", { name: /Text the code/ }));
+    await act(async () => undefined);
+    expect(pos.requestPointsCode).toHaveBeenCalledWith({ customerId: customer.customerId, points: 400 });
+    expect(dialog.textContent).toContain("Code sent to ••• 4567");
+
+    fireEvent.change(screen.getByLabelText("Code the customer reads out"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check code" }));
+    await act(async () => undefined);
+    expect(pos.verifyPointsCode).toHaveBeenCalledWith({ customerId: customer.customerId, codeId, code: "123456" });
+    fireEvent.click(screen.getByRole("button", { name: /Use Rs 400.00/ }));
+    await act(async () => undefined);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Left to pay")).toBeTruthy();
+
+    // The quick "Exact" cash is what's left after the points.
+    fireEvent.click(screen.getByRole("button", { name: "Exact" }));
+    press("F12");
+    expect(pos.submitCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tender: { cashAmount: "600.00", loyalty: { codeId, amount: "400.00" } },
+        dispensing: { customerId: customer.customerId },
+      }),
+    );
+  });
+
+  it("takes the points off when the code can't pay the sale any more", async () => {
+    pos.submitCheckout!.mockImplementation(async () => ({
+      ok: false,
+      error: { code: "LOYALTY_CODE_EXPIRED", message: "This code has expired. Send a new one." },
+    }));
+    await renderSell();
+    await addCustomer();
+    await scan(panadol.barcode!);
+    await scan(panadol.barcode!);
+    press("F4");
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: /Text the code/ }));
+    await act(async () => undefined);
+    fireEvent.change(screen.getByLabelText("Code the customer reads out"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check code" }));
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: /Use Rs/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Exact" }));
+    press("F12");
+    await act(async () => undefined);
+    expect(screen.getByText("This code has expired. Send a new one.")).toBeTruthy();
+    expect(screen.queryByText("Left to pay")).toBeNull();
+  });
+
+  it("signs a customer up with the wording read to them (F3)", async () => {
+    loyaltyReply = { ...membership, member: null };
+    pos.enrolLoyalty!.mockImplementation(async () => ({ ok: true, value: membership }));
+    await renderSell();
+    await addCustomer();
+    expect(screen.getByText("Not a rewards member")).toBeTruthy();
+    press("F3");
+    await act(async () => undefined);
+    const sheet = screen.getByRole("dialog", { name: "Kamala Silva" });
+    const signUp = within(sheet).getByRole("button", { name: /^Sign up/ }) as HTMLButtonElement;
+    expect(signUp.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("The customer heard this and agreed to join"));
+    fireEvent.click(signUp);
+    await act(async () => undefined);
+    await act(async () => undefined);
+    expect(pos.enrolLoyalty).toHaveBeenCalledWith({
+      customerId: customer.customerId,
+      consentText: membership.consentText,
+    });
+    expect(screen.getByText("Kamala Silva is now a rewards member.")).toBeTruthy();
+    expect(screen.getByText("Gold")).toBeTruthy();
+  });
+
+  it("leaves points off while the counter is offline", async () => {
+    renderWithKeys(
+      <KeyScope active>
+        <Sell online={false} />
+      </KeyScope>,
+    );
+    await act(async () => undefined);
+    await addCustomer();
+    expect(pos.customerLoyalty).not.toHaveBeenCalled();
+    await scan(panadol.barcode!);
+    press("F4");
+    await act(async () => undefined);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  describe("the member discount on retail items (phase 5c)", () => {
+    const vitamins: CatalogProduct = {
+      ...panadol,
+      productId: "00000000-0000-4000-8000-00000000a002",
+      name: "Vitamin C 1000mg",
+      barcode: "4790000000001",
+      unitPrice: "1050.00",
+      loyaltyClass: "retail",
+    };
+    beforeEach(() => {
+      loyaltyReply = {
+        ...membership,
+        member: {
+          ...membership.member!,
+          perks: { memberDiscountPercent: "5.00", freeDelivery: true, priority: true },
+        },
+      };
+      pos.catalog!.mockImplementation(async () => ({
+        ok: true,
+        value: {
+          products: [{ ...panadol, loyaltyClass: "otc" }, vitamins],
+          vatRatePercent: 0,
+          maxDiscountPercent: 10,
+        },
+      }));
+      pos.holdCart = jest.fn(async () => ({ ok: true, value: { holdRef: "H-0001" } })) as never;
+    });
+
+    it("marks a member's retail line, shows it in the totals and sends it with the sale", async () => {
+      pos.submitCheckout!.mockImplementation(() => new Promise(() => undefined));
+      await renderSell();
+      await addCustomer();
+      await scan(vitamins.barcode!);
+      await scan(vitamins.barcode!);
+      await scan(panadol.barcode!);
+      expect(screen.getByText(/Member discount −5%/)).toBeTruthy();
+      expect(screen.getAllByText(/Member discount −/)).toHaveLength(1); // not on the OTC line
+      expect(screen.getByText("Member discount (Gold)")).toBeTruthy();
+      expect(screen.getByText("−105.00")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Exact" }));
+      press("F12");
+      expect(pos.submitCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lines: [
+            { productId: vitamins.productId, qty: 2, memberDiscountMinor: 10_500 },
+            { productId: panadol.productId, qty: 1 },
+          ],
+          tender: { cashAmount: "2495.00" },
+        }),
+      );
+    });
+
+    it("leaves the member discount off a held sale", async () => {
+      await renderSell();
+      await addCustomer();
+      await scan(vitamins.barcode!);
+      press("F8");
+      await act(async () => undefined);
+      expect(pos.holdCart).toHaveBeenCalledWith(
+        expect.objectContaining({ lines: [{ productId: vitamins.productId, qty: 1 }] }),
+      );
+    });
+
+    it("gives no member discount while offline", async () => {
+      renderWithKeys(
+        <KeyScope active>
+          <Sell online={false} />
+        </KeyScope>,
+      );
+      await act(async () => undefined);
+      await addCustomer();
+      await scan(vitamins.barcode!);
+      expect(screen.queryByText(/Member discount/)).toBeNull();
+    });
+  });
+});

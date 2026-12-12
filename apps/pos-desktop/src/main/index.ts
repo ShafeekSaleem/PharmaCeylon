@@ -43,6 +43,7 @@ import { printTestReceipt } from "./printing/test-receipt";
 import { printHtml } from "./printing/print-html";
 import { printCopies } from "./printing/print-copies";
 import {
+  onlineReceiptSale,
   renderSaleReceiptHtml,
   renderSupplierCashPayoutReceiptHtml,
   renderSupplierReturnNoteHtml,
@@ -56,6 +57,7 @@ import {
 } from "./shifts/shift-posting-from-execute";
 import { CheckoutService } from "./checkout/checkout-service";
 import { DispensingService } from "./checkout/dispensing";
+import { CounterLoyaltyService } from "./checkout/loyalty";
 import { CounterWorkService } from "./terminal/counter-work";
 import { ReturnsService } from "./returns/returns-service";
 import { journalSyncForRenderer } from "./journal-sync-renderer";
@@ -99,6 +101,7 @@ import { SignedCommandService } from "./terminal/signed-commands";
 import { ShiftService } from "./shifts/shift-service";
 import { OfflineSupportService } from "./terminal/offline-support-service";
 import { StockLookupService } from "./terminal/stock-lookup";
+import { CounterNotificationsService } from "./notifications/counter-notifications";
 import type { CompletedSale } from "../shared/ipc-contract";
 import {
   buildReadinessReport,
@@ -271,10 +274,12 @@ let appUpdates: UpdateService | null = null;
 let terminal: TerminalService | null = null;
 let checkout: CheckoutService | null = null;
 let dispensing: DispensingService | null = null;
+let loyalty: CounterLoyaltyService | null = null;
 let commands: SignedCommandService | null = null;
 let counterWork: CounterWorkService | null = null;
 let shifts: ShiftService | null = null;
 let stock: StockLookupService | null = null;
+let notifications: CounterNotificationsService | null = null;
 let offlineSupport: OfflineSupportService | null = null;
 let returns: ReturnsService | null = null;
 let authorityRefresh: OfflineAuthorityRefresh | null = null;
@@ -342,6 +347,12 @@ function requireShifts(): ShiftService {
   if (!shifts)
     throw new ActionFailure("NOT_READY", "The counter is still starting.");
   return shifts;
+}
+
+function requireLoyalty(): CounterLoyaltyService {
+  if (!loyalty)
+    throw new ActionFailure("NOT_READY", "The counter is still starting.");
+  return loyalty;
 }
 
 function requireOfflineSupport(): OfflineSupportService {
@@ -759,6 +770,20 @@ function registerIpc(
             );
           return dispensing.customers(q);
         }),
+      customerLoyalty: ({ customerId }) =>
+        act(logger, "customerLoyalty", () => requireLoyalty().customer(customerId)),
+      enrolLoyalty: ({ customerId, consentText }) =>
+        act(logger, "enrolLoyalty", () =>
+          requireLoyalty().enrol(customerId, consentText),
+        ),
+      requestPointsCode: ({ customerId, points }) =>
+        act(logger, "requestPointsCode", () =>
+          requireLoyalty().requestCode(customerId, points),
+        ),
+      verifyPointsCode: ({ customerId, codeId, code }) =>
+        act(logger, "verifyPointsCode", () =>
+          requireLoyalty().verifyCode(customerId, codeId, code),
+        ),
       searchPrescriptions: (filter) =>
         act(logger, "searchPrescriptions", () => {
           if (!dispensing)
@@ -797,7 +822,7 @@ function registerIpc(
         return printHtml(
           printerName,
           renderSaleReceiptHtml(
-            sale,
+            onlineReceiptSale(sale),
             {
               branchName: device.branchName,
               counterLabel: device.counterLabel,
@@ -1066,6 +1091,18 @@ function registerIpc(
               "The counter is still starting.",
             );
           return stock.permissions();
+        }),
+      counterNotifications: () =>
+        act(logger, "counterNotifications", () => {
+          if (!notifications)
+            throw new ActionFailure("NOT_READY", "The counter is still starting.");
+          return notifications.list();
+        }),
+      counterNotificationAct: (input) =>
+        act(logger, "counterNotificationAct", () => {
+          if (!notifications)
+            throw new ActionFailure("NOT_READY", "The counter is still starting.");
+          return notifications.act(input);
         }),
       counterWebTaskCount: () =>
         act(logger, "counterWebTaskCount", () => {
@@ -1628,6 +1665,7 @@ async function start(): Promise<void> {
     logger,
   });
   dispensing = new DispensingService({ api: terminalApi, terminal, commands });
+  loyalty = new CounterLoyaltyService({ api: terminalApi, terminal });
   counterWork = new CounterWorkService({
     api: terminalApi,
     terminal,
@@ -1646,6 +1684,29 @@ async function start(): Promise<void> {
     journal: offlineJournalWriter,
   });
   stock = new StockLookupService({ api: terminalApi, terminal, commands });
+  // N1 #391: whoever is at the counter, online (a PIN session) or signed in during an outage.
+  const signedInTerminal = terminal;
+  notifications = new CounterNotificationsService({
+    db: store.db,
+    api: terminalApi,
+    person: () => {
+      const online = signedInTerminal.current();
+      if (online)
+        return {
+          staffUserId: online.staff.staffUserId,
+          branchId: online.identity.branchId,
+          online: true,
+        };
+      const offline = offlineCounter?.state().signedIn;
+      const device = deviceStore.read();
+      if (!offline || !device) return null;
+      return {
+        staffUserId: offline.staffUserId,
+        branchId: device.identity.branchId,
+        online: false,
+      };
+    },
+  });
   returns = new ReturnsService({ api: terminalApi, terminal, commands });
   registerIpc(store.schemaVersion, logger);
   counterTheme.apply();

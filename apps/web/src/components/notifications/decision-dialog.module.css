@@ -1,0 +1,75 @@
+.muted {
+  margin: 0 0 0.6rem;
+  color: var(--pc-muted-fg);
+  font-size: 0.78rem;
+}
+
+.facts {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+}
+.facts div {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr;
+  gap: 0.6rem;
+  font-size: 0.8rem;
+}
+.facts dt {
+  color: var(--pc-muted-fg);
+}
+.facts dd {
+  margin: 0;
+  color: var(--pc-foreground);
+  overflow-wrap: anywhere;
+}
+
+.reason {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  color: var(--pc-muted-fg);
+}
+.reason textarea {
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--pc-border);
+  border-radius: 8px;
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.8rem;
+  resize: vertical;
+}
+.reason textarea:focus {
+  outline: 0;
+  border-color: var(--pc-primary);
+  box-shadow: 0 0 0 3px var(--pc-focus-ring);
+}
+
+.footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.fullReview {
+  margin-right: auto;
+  white-space: nowrap;
+  align-self: center;
+  color: var(--pc-primary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.fullReview:hover {
+  text-decoration: underline;
+}
+
+.footerButtons {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}

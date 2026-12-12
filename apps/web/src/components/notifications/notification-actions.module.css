@@ -1,0 +1,47 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.row button {
+  height: 30px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--pc-border);
+  border-radius: 8px;
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.small button {
+  height: 26px;
+  padding: 0 0.55rem;
+  font-size: 0.68rem;
+}
+
+.row .approve {
+  color: var(--pc-btn-primary-text);
+  background: var(--pc-primary);
+  border-color: var(--pc-primary);
+}
+.row .approve:hover {
+  filter: brightness(0.94);
+}
+.row .reject:hover {
+  color: var(--pc-alert-error-text);
+  border-color: var(--pc-alert-error-border);
+  background: var(--pc-alert-error-bg);
+}
+.row .open {
+  border-color: transparent;
+  background: transparent;
+  color: var(--pc-primary);
+}
+.row .open:hover {
+  background: color-mix(in srgb, var(--pc-primary) 9%, transparent);
+}

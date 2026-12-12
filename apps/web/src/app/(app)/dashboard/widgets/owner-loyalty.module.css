@@ -1,0 +1,42 @@
+.list {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+}
+
+.list > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--pc-border);
+}
+
+.list > div:last-child {
+  border-bottom: 0;
+}
+
+.list dt {
+  color: var(--pc-muted-fg);
+  font-size: 0.8rem;
+}
+
+.list dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--pc-foreground);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sub {
+  display: block;
+  font-weight: 400;
+  font-size: 0.72rem;
+  color: var(--pc-muted-fg);
+}
+
+.warn {
+  color: var(--pc-tone-danger);
+}

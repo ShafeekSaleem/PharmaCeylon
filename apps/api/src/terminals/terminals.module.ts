@@ -36,9 +36,10 @@ import { TerminalEnrollmentService } from "./terminal-enrollment.service";
 import { TerminalTrustService } from "./terminal-trust.service";
 import { TillShiftsController } from "./shifts/till-shifts.controller";
 import { TillShiftsService } from "./shifts/till-shifts.service";
+import { LoyaltyModule } from "../loyalty/loyalty.module";
 
 @Module({
-  imports: [AuthModule, NotificationsModule, PricingModule],
+  imports: [AuthModule, NotificationsModule, PricingModule, LoyaltyModule],
   controllers: [
     OfflineAssignmentController,
     OfflineAuthorityController,

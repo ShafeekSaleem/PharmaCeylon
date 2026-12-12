@@ -13,6 +13,7 @@ import type {
   CatalogProduct,
   CheckoutDraftView,
   CompletedSale,
+  CounterLoyalty,
   CustomerView,
   HeldCart,
   JournalSync,
@@ -29,6 +30,15 @@ import {
   type LineDiscount,
 } from "./Discount";
 import { PrescriptionSheet, type RxLine } from "./Dispensing";
+import { EnrolSheet, MemberLine, PointsSheet } from "./Loyalty";
+import l from "./Loyalty.module.css";
+import {
+  memberDiscountLabel,
+  memberDiscountMinor,
+  pointsOffer,
+  pointsPaymentText,
+  type PointsPayment,
+} from "./loyalty-model";
 import { time } from "./format";
 import { Icon } from "./Icon";
 import { invoke, moneyInput } from "./invoke";
@@ -236,6 +246,10 @@ function CustomerStrip({
   onSearching,
   inputRef,
   onOpen,
+  loyalty = null,
+  loyaltyError = null,
+  canEnrol = false,
+  onEnrol,
 }: {
   customer: CustomerView | null;
   onChange: (customer: CustomerView | null) => void;
@@ -243,6 +257,11 @@ function CustomerStrip({
   onSearching: (searching: boolean) => void;
   inputRef: RefObject<HTMLInputElement>;
   onOpen: () => void;
+  /** C1 #397: the customer's rewards membership, read when they're put on the sale. */
+  loyalty?: CounterLoyalty | null;
+  loyaltyError?: string | null;
+  canEnrol?: boolean;
+  onEnrol?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<CustomerView[]>([]);
@@ -336,6 +355,14 @@ function CustomerStrip({
             ? (customer.phone ?? "No phone on file")
             : "Add a customer to find their prescriptions"}
         </small>
+        {customer && onEnrol && (
+          <MemberLine
+            loyalty={loyalty}
+            error={loyaltyError}
+            canEnrol={canEnrol}
+            onEnrol={onEnrol}
+          />
+        )}
       </div>
       <span className={ui.grow} />
       {customer && (
@@ -363,8 +390,8 @@ function CustomerStrip({
  * Sell (screen=sell): find, the ticket and pay. Online checkout at this counter: prices and totals
  * are the server's; this only collects choices. Prescriptions are taken in the sheet over it.
  *
- * Keys (keymap.ts; the page's `<KeyScope>` is in App): F6 search, F7 customer, F8 hold, F10 the
- * prescription sheet, F12 or Ctrl+Enter complete, Esc closes what's open, ↑/↓ move through the
+ * Keys (keymap.ts; the page's `<KeyScope>` is in App): F3 signs the customer up for rewards, F4 pays
+ * with points, F6 search, F7 customer, F8 hold, F10 the prescription sheet, F12 or Ctrl+Enter complete, Esc closes what's open, ↑/↓ move through the
  * results, + / − / Del change the selected line, and number keys type into cash received. Focus
  * stays in the search field, so a barcode scan always lands there.
  */
@@ -378,6 +405,7 @@ export function Sell({
   shift = null,
   onCloseShift,
   onStartReturn,
+  onSaleOpenChange,
 }: {
   onActivity?: () => void;
   onCommandSent?: () => void;
@@ -398,6 +426,8 @@ export function Sell({
   onCloseShift?: () => void;
   /** Opens Returns, from the empty sale. */
   onStartReturn?: () => void;
+  /** N1 #391 (D2): a sale is open, so the critical banner waits until it is finished. */
+  onSaleOpenChange?: (open: boolean) => void;
 } = {}) {
   const [catalog, setCatalog] = useState<CatalogProduct[] | null>(null);
   const [vatRatePercent, setVatRatePercent] = useState(0);
@@ -424,6 +454,14 @@ export function Sell({
   const [notice, setNotice] = useState<string | null>(null);
   const [customer, setCustomer] = useState<CustomerView | null>(null);
   const [customerSearching, setCustomerSearching] = useState(false);
+  // C1 #397: the customer's rewards membership, the sign-up sheet (F3) and points as payment (F4).
+  const [loyalty, setLoyalty] = useState<CounterLoyalty | null>(null);
+  const [loyaltyError, setLoyaltyError] = useState<string | null>(null);
+  const [enrolOpen, setEnrolOpen] = useState(false);
+  const [pointsOpen, setPointsOpen] = useState(false);
+  const [pointsPayment, setPointsPayment] = useState<PointsPayment | null>(
+    null,
+  );
   const [prescription, setPrescription] = useState<PrescriptionView | null>(
     null,
   );
@@ -493,6 +531,9 @@ export function Sell({
     setDiscountApprover(null);
     setDiscountPin("");
     setDiscountRefusal(null);
+    setPointsPayment(null);
+    setPointsOpen(false);
+    setEnrolOpen(false);
   }
 
   const loadHolds = useCallback(() => {
@@ -536,11 +577,22 @@ export function Sell({
   );
   useEffect(() => setResultIndex(0), [query, filter]);
 
+  // C1 #397 phase 5c: a member's tier discount on retail lines, online only, apart from the
+  // cashier's own discount and outside its limit.
+  const memberMinorOf = (l: Line) =>
+    memberDiscountMinor(
+      loyalty,
+      l.product,
+      minor(l.product.unitPrice) * l.qty,
+      discountMinorOf(l),
+      online,
+    );
+  const memberTotalMinor = lines.reduce((sum, l) => sum + memberMinorOf(l), 0);
   const totals = saleTotalMinor(
     lines.map((l) => ({
       unitPriceMinor: minor(l.product.unitPrice),
       qty: l.qty,
-      discountMinor: discountMinorOf(l),
+      discountMinor: discountMinorOf(l) + memberMinorOf(l),
     })),
     vatRatePercent,
   );
@@ -556,15 +608,61 @@ export function Sell({
     overLimit.length === 0 ||
     discountApprover?.kind === "self" ||
     (discountApprover?.kind === "manager" && discountPin.length >= 4);
+  // Points pay first; cash and card cover what is left.
+  const pointsMinor = pointsPayment?.amountMinor ?? 0;
+  const dueMinor = Math.max(0, totals.totalMinor - pointsMinor);
   const cashMinor = method !== "card" && cash ? minor(cash) : 0;
   const cardMinor =
     method === "card"
-      ? totals.totalMinor
+      ? dueMinor
       : method === "split" && card
         ? minor(card)
         : 0;
-  const tenderedMinor = cashMinor + cardMinor;
+  const tenderedMinor = cashMinor + cardMinor + pointsMinor;
   const tenderShort = tenderedMinor < totals.totalMinor;
+  const offer = pointsOffer(loyalty, totals.totalMinor, online);
+  const canUsePoints =
+    offer.on && lines.length > 0 && !busy && !awaiting && !sale;
+  const canEnrol =
+    online &&
+    !busy &&
+    !sale &&
+    customer !== null &&
+    loyalty !== null &&
+    loyalty.programEnabled &&
+    loyalty.member?.status !== "active";
+
+  // C1 #397: read the customer's membership when they're put on the sale. A different customer
+  // takes any points payment off: its code was texted to the one before.
+  const loyaltyCustomerId = customer?.customerId ?? null;
+  useEffect(() => {
+    setPointsPayment(null);
+    setLoyalty(null);
+    setLoyaltyError(null);
+    if (!loyaltyCustomerId || !online) return;
+    let live = true;
+    void invoke(() =>
+      window.pos.customerLoyalty({ customerId: loyaltyCustomerId }),
+    ).then((result) => {
+      if (!live) return;
+      if (result.ok) setLoyalty(result.value);
+      // A role without rewards access just doesn't see it.
+      else if (result.error.code !== "PERMISSION_DENIED")
+        setLoyaltyError(result.error.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, [loyaltyCustomerId, online]);
+
+  // The bill shrank below the points on it: take them off rather than send a sale the server
+  // refuses. The checked code still works for fewer points through F4.
+  useEffect(() => {
+    if (pointsPayment && pointsPayment.amountMinor > totals.totalMinor) {
+      setPointsPayment(null);
+      setNotice("The bill changed, so the points came off. Press F4 to add them again.");
+    }
+  }, [pointsPayment, totals.totalMinor]);
   const units = lines.reduce((sum, l) => sum + l.qty, 0);
 
   /** Closes the finished sale's receipt and refreshes stock, as "New sale" always has. */
@@ -732,14 +830,17 @@ export function Sell({
     if (!online) setDiscountFor(null);
   }, [online]);
 
-  /** The lines as the counter sends them: ids, quantities and each line's discount in cents. */
-  const saleLines = () =>
+  /** The lines as the counter sends them: ids, quantities and each line's discount in cents.
+   *  A sale also sends the member discount; a hold doesn't, since it's worked out again on recall. */
+  const saleLines = (withMember = false) =>
     lines.map((l) => {
       const discountMinor = discountMinorOf(l);
+      const member = withMember ? memberMinorOf(l) : 0;
       return {
         productId: l.product.productId,
         qty: l.qty,
         ...(discountMinor > 0 ? { discountMinor } : {}),
+        ...(member > 0 ? { memberDiscountMinor: member } : {}),
       };
     });
 
@@ -809,14 +910,25 @@ export function Sell({
   }
 
   function tender(): Tender {
+    const points = pointsPayment
+      ? {
+          loyalty: {
+            codeId: pointsPayment.code.codeId,
+            amount: plainMoney(pointsPayment.amountMinor),
+          },
+        }
+      : {};
     if (method === "card")
-      return { cardAmount: plainMoney(totals.totalMinor), cardReference };
+      return dueMinor > 0
+        ? { cardAmount: plainMoney(dueMinor), cardReference, ...points }
+        : points;
     if (method === "split")
       return {
         ...(cash ? { cashAmount: cash } : {}),
         ...(card ? { cardAmount: card, cardReference } : {}),
+        ...points,
       };
-    return cash ? { cashAmount: cash } : {};
+    return { ...(cash ? { cashAmount: cash } : {}), ...points };
   }
 
   async function complete() {
@@ -843,7 +955,7 @@ export function Sell({
     try {
       const result = await invoke(() =>
         window.pos.submitCheckout({
-          lines: saleLines(),
+          lines: saleLines(true),
           tender: tender(),
           dispensing,
           ...(hasControlled && approverId
@@ -890,6 +1002,8 @@ export function Sell({
       } else {
         setError(result.error.message);
         if (result.error.code === "CHECKOUT_UNCERTAIN") setAwaiting(true);
+        // A code that can't pay this sale any more comes off; the cashier sends a new one (F4).
+        if (POINTS_CODE_GONE.has(result.error.code)) setPointsPayment(null);
       }
     } finally {
       setBusy(false);
@@ -961,6 +1075,8 @@ export function Sell({
   );
   const canHold = !busy && !awaiting && lines.length > 0;
   const canComplete = canHold && !tenderShort;
+  useKeyBinding("F3", () => setEnrolOpen(true), { enabled: canEnrol });
+  useKeyBinding("F4", () => setPointsOpen(true), { enabled: canUsePoints });
   useKeyBinding("F6", () => focusSearch());
   useKeyBinding("F7", () => openCustomer());
   useKeyBinding("F8", () => void hold(), { enabled: canHold });
@@ -1084,9 +1200,13 @@ export function Sell({
       };
   }
 
-  const quick = quickTenders(totals.totalMinor);
+  const quick = quickTenders(dueMinor);
   const recent = recentProducts(catalog ?? [], recentIds);
   const empty = lines.length === 0;
+  const saleOpen = !empty || awaiting;
+  useEffect(() => {
+    onSaleOpenChange?.(saleOpen);
+  }, [onSaleOpenChange, saleOpen]);
   // The same scroll pane also holds the empty-ticket actions. Start them at the top
   // after checkout or clearing the cart, even if the previous line list was scrolled.
   useLayoutEffect(() => {
@@ -1116,7 +1236,7 @@ export function Sell({
       </div>
       {method === "cash" && quick.length > 0 && (
         <div className={s.tender}>
-          {[totals.totalMinor, ...quick].map((amount, i) => (
+          {[dueMinor, ...quick].map((amount, i) => (
             <button
               key={amount}
               type="button"
@@ -1449,6 +1569,10 @@ export function Sell({
             onSearching={setCustomerSearching}
             inputRef={customerRef}
             onOpen={openCustomer}
+            loyalty={loyalty}
+            loyaltyError={loyaltyError}
+            canEnrol={canEnrol}
+            onEnrol={() => setEnrolOpen(true)}
           />
           <div className={s.thead} aria-hidden="true" hidden={empty}>
             <span>#</span>
@@ -1552,6 +1676,7 @@ export function Sell({
               const linked = prescription && !prescription.expired;
               const grossMinor = minor(p.unitPrice) * l.qty;
               const lineDiscount = discountMinorOf(l);
+              const lineMember = memberMinorOf(l);
               const needsManager = overDiscountLimit(
                 lineDiscount,
                 grossMinor,
@@ -1613,6 +1738,15 @@ export function Sell({
                           {needsManager ? " · manager" : ""}
                         </button>
                       )}
+                      {lineMember > 0 && (
+                        <span
+                          className={cx(ui.pill, ui.ok, s.linePill)}
+                          aria-label={`Member discount, ${money(lineMember)} off`}
+                        >
+                          Member discount −
+                          {percentText(discountPercent(lineMember, grossMinor))}
+                        </span>
+                      )}
                       <span>
                         {[
                           p.unit ? `per ${p.unit}` : null,
@@ -1664,10 +1798,10 @@ export function Sell({
                     {money(minor(p.unitPrice))}
                   </span>
                   <span className={cx(s.am, s.r)}>
-                    {lineDiscount > 0 && (
+                    {lineDiscount + lineMember > 0 && (
                       <span className={s.was}>{money(grossMinor)}</span>
                     )}
-                    {money(grossMinor - lineDiscount)}
+                    {money(grossMinor - lineDiscount - lineMember)}
                   </span>
                 </div>
               );
@@ -1839,16 +1973,51 @@ export function Sell({
                 <dl className={s.brk}>
                   <dt>Subtotal</dt>
                   <dd>{money(totals.subtotalMinor)}</dd>
-                  {totals.discountMinor > 0 && (
+                  {totals.discountMinor - memberTotalMinor > 0 && (
                     <>
                       <dt>Discount</dt>
-                      <dd className={s.neg}>−{money(totals.discountMinor)}</dd>
+                      <dd className={s.neg}>
+                        −{money(totals.discountMinor - memberTotalMinor)}
+                      </dd>
+                    </>
+                  )}
+                  {memberTotalMinor > 0 && (
+                    <>
+                      <dt>{memberDiscountLabel(loyalty)}</dt>
+                      <dd className={s.neg}>−{money(memberTotalMinor)}</dd>
                     </>
                   )}
                   <dt>VAT{vatRatePercent ? ` (${vatRatePercent}%)` : ""}</dt>
                   <dd>{money(totals.taxMinor)}</dd>
+                  {pointsPayment && (
+                    <>
+                      <dt>Paid with points</dt>
+                      <dd className={s.neg}>−{money(pointsMinor)}</dd>
+                      <dt>Left to pay</dt>
+                      <dd>{money(dueMinor)}</dd>
+                    </>
+                  )}
                 </dl>
               </div>
+              {pointsPayment && customer && (
+                <button
+                  type="button"
+                  className={l.payLine}
+                  onClick={() => setPointsOpen(true)}
+                  disabled={!canUsePoints}
+                >
+                  <Icon name="gift" />
+                  <div>
+                    <b>Points: {pointsPaymentText(pointsPayment)}</b>
+                    <small>
+                      Code checked with {customer.fullName}. Points are taken
+                      when the sale completes.
+                    </small>
+                  </div>
+                  <span className={ui.grow} />
+                  <KeyHint keys="F4" small />
+                </button>
+              )}
               {rxBox && (
                 <button
                   type="button"
@@ -1918,9 +2087,9 @@ export function Sell({
                   <span className={s.fldL}>Card amount</span>
                   <div className={cx(s.moneyIn, s.readOnly)}>
                     <small>Rs</small>
-                    <b>{money(totals.totalMinor)}</b>
+                    <b>{money(dueMinor)}</b>
                   </div>
-                  {referenceBox}
+                  {dueMinor > 0 && referenceBox}
                 </div>
               )}
               {method === "split" && (
@@ -1990,6 +2159,18 @@ export function Sell({
                   <Icon name="tag" />
                   Discount <KeyHint keys="F9" small />
                 </button>
+                {loyalty?.member?.status === "active" && (
+                  <button
+                    type="button"
+                    className={cx(ui.btn, ui.ghost)}
+                    onClick={() => setPointsOpen(true)}
+                    disabled={!canUsePoints}
+                    title={offer.on ? undefined : offer.reason}
+                  >
+                    <Icon name="gift" />
+                    Points <KeyHint keys="F4" small />
+                  </button>
+                )}
                 {lastSale && (
                   <button
                     type="button"
@@ -2083,6 +2264,37 @@ export function Sell({
             </KeyScope>
           );
         })()}
+      {enrolOpen && customer && loyalty && (
+        <KeyScope layer>
+          <EnrolSheet
+            customerId={customer.customerId}
+            customerName={customer.fullName}
+            loyalty={loyalty}
+            onDone={(next) => {
+              setLoyalty(next);
+              setEnrolOpen(false);
+              setNotice(`${customer.fullName} is now a rewards member.`);
+            }}
+            onClose={() => setEnrolOpen(false)}
+          />
+        </KeyScope>
+      )}
+      {pointsOpen && customer && offer.on && loyalty?.member && (
+        <KeyScope layer>
+          <PointsSheet
+            customerId={customer.customerId}
+            customerName={customer.fullName}
+            balance={loyalty.member.pointsBalance}
+            offer={offer}
+            current={pointsPayment}
+            onApply={(payment) => {
+              setPointsPayment(payment);
+              setPointsOpen(false);
+            }}
+            onClose={() => setPointsOpen(false)}
+          />
+        </KeyScope>
+      )}
       {sheetOpen && needsPrescription && (
         <KeyScope layer>
           <PrescriptionSheet
@@ -2120,7 +2332,20 @@ export function Sell({
   );
 }
 
-const METHOD_NAMES: Record<string, string> = { cash: "Cash", card: "Card" };
+const METHOD_NAMES: Record<string, string> = {
+  cash: "Cash",
+  card: "Card",
+  loyalty_points: "Points",
+};
+
+/** Checkout refusals after which the points code can't pay this sale; it comes off the bill. */
+const POINTS_CODE_GONE = new Set([
+  "LOYALTY_CODE_EXPIRED",
+  "LOYALTY_CODE_USED",
+  "LOYALTY_CODE_OTHER_CUSTOMER",
+  "LOYALTY_CODE_OTHER_COUNTER",
+  "LOYALTY_CODE_NOT_VERIFIED",
+]);
 
 function SalePayment({ method, amount }: { method: string; amount: string }) {
   return (

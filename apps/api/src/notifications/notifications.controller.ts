@@ -8,13 +8,17 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
+import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
+import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import {
   AuthenticatedRequest,
   RequestUser,
 } from "../security/interfaces/authenticated-request.interface";
 import { ListNotificationsDto } from "./dto/list-notifications.dto";
 import { BulkNotificationsDto, SnoozeNotificationDto } from "./dto/notification-actions.dto";
+import { CounterNotificationsSyncDto } from "./dto/counter-notifications.dto";
+import { NotificationCounterService } from "./notification-counter.service";
 import { NotificationInboxService } from "./notification-inbox.service";
 import { UpdateNotificationPreferencesDto } from "./dto/update-notification-preferences.dto";
 import { NotificationsService } from "./notifications.service";
@@ -24,7 +28,29 @@ export class NotificationsController {
   constructor(
     private readonly notifications: NotificationsService,
     private readonly inbox: NotificationInboxService,
+    private readonly counter: NotificationCounterService,
   ) {}
+
+  /**
+   * N1 #391 PR 5: the desktop counter's drawer and critical banner. Only notices about this
+   * counter's own work; management tasks stay a count (`GET /dashboard/work/web-count`).
+   */
+  @CounterRoute()
+  @Get("counter")
+  counterList(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
+    return this.counter.list(user, branchId);
+  }
+
+  /** Read, dismiss and snooze from the counter, including those kept through an outage. */
+  @CounterRoute()
+  @Patch("counter/sync")
+  counterSync(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Body() dto: CounterNotificationsSyncDto,
+  ) {
+    return this.counter.sync(user, branchId, dto);
+  }
 
   @Get()
   list(
@@ -44,20 +70,22 @@ export class NotificationsController {
   }
 
   @Get("preferences")
-  preferences(@CurrentUser() user: RequestUser) {
-    return this.notifications.getPreferences(user.tenantId, user.userId);
+  async preferences(@CurrentUser() user: RequestUser) {
+    const preferences = await this.notifications.getPreferences(user.tenantId, user.userId);
+    return this.notifications.preferencesView(user, preferences);
   }
 
   @Patch("preferences")
-  updatePreferences(
+  async updatePreferences(
     @CurrentUser() user: RequestUser,
     @Body() dto: UpdateNotificationPreferencesDto,
   ) {
-    return this.notifications.updatePreferences(
+    const preferences = await this.notifications.updatePreferences(
       user.tenantId,
       user.userId,
       dto,
     );
+    return this.notifications.preferencesView(user, preferences);
   }
 
   @Patch("read-all")

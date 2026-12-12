@@ -34,9 +34,16 @@ type RawCatalogProduct = {
   unit: string | null;
   isControlled: boolean;
   requiresPrescription: boolean;
+  /** C1 #397: absent from an older server. */
+  loyaltyClass?: string;
   qtyOnHand: number;
   batches: { sellingPrice: string; qtyOnHand: number }[];
 };
+
+const LOYALTY_CLASSES = ["retail", "otc", "prescription_only", "controlled"] as const;
+function isLoyaltyClass(value: unknown): value is (typeof LOYALTY_CLASSES)[number] {
+  return (LOYALTY_CLASSES as readonly unknown[]).includes(value);
+}
 
 type RawSale = {
   id: string;
@@ -52,6 +59,8 @@ type RawSale = {
     qty: number;
     unitPrice: string;
     discountAmount?: string;
+    /** C1 #397: the member's tier discount within `discountAmount`. */
+    memberDiscountAmount?: string;
     lineTotal: string;
     product: { name: string; id?: string };
     batch?: { id: string };
@@ -59,13 +68,30 @@ type RawSale = {
   payments: { method: string; amount: string; reference: string | null }[];
   seller: { fullName: string } | null;
   discountApprover?: { fullName: string } | null;
+  /** C1 #397: the rewards box, only when the pharmacy prints points and the customer is a member. */
+  loyaltyReceipt?: {
+    tierName: string | null;
+    pointsUsed: number;
+    pointsEarned: number;
+    balance: number;
+    mobile: string | null;
+  };
 };
 
 type CheckoutRequest = {
-  items: { productId: string; qty: number; unitPrice: string; discountAmount?: string }[];
-  payments: { method: "cash" | "card"; amount: string; reference?: string }[];
+  items: {
+    productId: string;
+    qty: number;
+    unitPrice: string;
+    discountAmount?: string;
+    /** C1 #397: the member's tier discount, apart from the cashier's own. */
+    memberDiscountAmount?: string;
+  }[];
+  payments: { method: "cash" | "card" | "loyalty_points"; amount: string; reference?: string }[];
   customerId?: string;
   prescriptionId?: string;
+  /** C1 #397: the code the member read back, with one `loyalty_points` payment. */
+  loyaltyRedemption?: { codeId: string };
 };
 
 /** What a recalled hold brings back: the lines plus the customer and prescription it was held with. */
@@ -109,6 +135,9 @@ const toSale = (sale: RawSale): CompletedSale => ({
     qty: i.qty,
     unitPrice: i.unitPrice,
     discountAmount: i.discountAmount ?? "0.00",
+    ...(i.memberDiscountAmount && Number(i.memberDiscountAmount) > 0
+      ? { memberDiscountAmount: i.memberDiscountAmount }
+      : {}),
     lineTotal: i.lineTotal,
     ...(i.product.id && i.batch?.id ? { productId: i.product.id, batchId: i.batch.id } : {}),
   })),
@@ -117,6 +146,17 @@ const toSale = (sale: RawSale): CompletedSale => ({
     amount: p.amount,
     reference: p.reference,
   })),
+  ...(sale.loyaltyReceipt
+    ? {
+        loyalty: {
+          tierName: sale.loyaltyReceipt.tierName,
+          pointsUsed: sale.loyaltyReceipt.pointsUsed,
+          pointsEarned: sale.loyaltyReceipt.pointsEarned,
+          balance: sale.loyaltyReceipt.balance,
+          mobile: sale.loyaltyReceipt.mobile,
+        },
+      }
+    : {}),
 });
 
 /**
@@ -189,6 +229,7 @@ export class CheckoutService {
         needsPharmacist: p.isControlled || p.requiresPrescription,
         requiresPrescription: p.requiresPrescription,
         isControlled: p.isControlled,
+        ...(isLoyaltyClass(p.loyaltyClass) ? { loyaltyClass: p.loyaltyClass } : {}),
       }));
     this.catalogCache = new Map(products.map((p) => [p.productId, p]));
     this.vatRatePercent =
@@ -237,7 +278,18 @@ export class CheckoutService {
       // A line discount is an amount off the line, never more than the line (the server refuses
       // that too). Whether it needs a manager is the server's call, against the limit it reads.
       const discountMinor = line.discountMinor ?? 0;
-      if (discountMinor > toMinor(product.unitPrice) * line.qty)
+      // C1 #397: a member's tier discount, on a retail item of a sale with a customer. The server
+      // checks the amount against the member's tier.
+      const memberDiscountMinor = line.memberDiscountMinor ?? 0;
+      if (
+        memberDiscountMinor > 0 &&
+        (product.loyaltyClass !== "retail" || !dispensing.customerId)
+      )
+        throw new ActionFailure(
+          "MEMBER_DISCOUNT",
+          `${product.name} doesn't take the member discount.`,
+        );
+      if (discountMinor + memberDiscountMinor > toMinor(product.unitPrice) * line.qty)
         throw new ActionFailure(
           "DISCOUNT_TOO_LARGE",
           `The discount on ${product.name} is more than the line.`,
@@ -247,6 +299,9 @@ export class CheckoutService {
         qty: line.qty,
         unitPrice: product.unitPrice,
         ...(discountMinor > 0 ? { discountAmount: fromMinor(discountMinor) } : {}),
+        ...(memberDiscountMinor > 0
+          ? { memberDiscountAmount: fromMinor(memberDiscountMinor) }
+          : {}),
       };
     });
     // The total the cashier reviewed, VAT included, as the server will compute it.
@@ -254,23 +309,39 @@ export class CheckoutService {
       items.map((i) => ({
         unitPriceMinor: toMinor(i.unitPrice),
         qty: i.qty,
-        discountMinor: i.discountAmount ? toMinor(i.discountAmount) : 0,
+        discountMinor:
+          (i.discountAmount ? toMinor(i.discountAmount) : 0) +
+          (i.memberDiscountAmount ? toMinor(i.memberDiscountAmount) : 0),
       })),
       this.vatRatePercent,
     );
     const payments: CheckoutRequest["payments"] = [];
     const cash = tender.cashAmount ? toMinor(tender.cashAmount) : 0;
     const card = tender.cardAmount ? toMinor(tender.cardAmount) : 0;
+    const points = tender.loyalty ? toMinor(tender.loyalty.amount) : 0;
+    if (tender.loyalty) {
+      // Points pay part of a member's bill; the server checks the code and the programme's limits.
+      if (!dispensing.customerId)
+        throw new ActionFailure(
+          "LOYALTY_CUSTOMER_REQUIRED",
+          "Choose the member before paying with points.",
+        );
+      if (points <= 0 || points > totalMinor)
+        throw new ActionFailure(
+          "LOYALTY_POINTS_AMOUNT",
+          `Points can pay at most the bill, ${fromMinor(totalMinor)}.`,
+        );
+    }
     // An empty tender would be booked by the server as exact cash nobody counted.
-    if (cash + card <= 0)
+    if (cash + card + points <= 0)
       throw new ActionFailure(
         "TENDER_REQUIRED",
         `Enter what the customer paid. The total is ${fromMinor(totalMinor)}.`,
       );
-    if (cash + card < totalMinor)
+    if (cash + card + points < totalMinor)
       throw new ActionFailure(
         "TENDER_SHORT",
-        `The customer has paid ${fromMinor(cash + card)} of ${fromMinor(totalMinor)}.`,
+        `The customer has paid ${fromMinor(cash + card + points)} of ${fromMinor(totalMinor)}.`,
       );
     if (card > 0) {
       if (!tender.cardReference?.trim())
@@ -285,10 +356,15 @@ export class CheckoutService {
       });
     }
     if (cash > 0) payments.push({ method: "cash", amount: fromMinor(cash) });
+    if (tender.loyalty)
+      payments.push({ method: "loyalty_points", amount: fromMinor(points) });
     return {
       request: {
         items,
         payments,
+        ...(tender.loyalty
+          ? { loyaltyRedemption: { codeId: tender.loyalty.codeId } }
+          : {}),
         ...(dispensing.customerId ? { customerId: dispensing.customerId } : {}),
         ...(dispensing.prescriptionId
           ? { prescriptionId: dispensing.prescriptionId }

@@ -50,6 +50,18 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/counter-work/mismatches": "management",
   "POST /api/v1/counter-work/mismatches/:id/dismiss": "management",
   "POST /api/v1/customers": "management",
+  // C1 #397: membership, points corrections and the owner's hand-set tier. Points spent as a
+  // payment are part of checkout, not these routes.
+  "POST /api/v1/customers/:customerId/loyalty/adjustments": "management",
+  "POST /api/v1/customers/:customerId/loyalty/enrol": "management",
+  "POST /api/v1/customers/:customerId/loyalty/leave": "management",
+  "PUT /api/v1/customers/:customerId/loyalty/tier-override": "management",
+  "DELETE /api/v1/customers/:customerId/loyalty/tier-override": "management",
+  // C1 #397 phase 3b: the member's SMS code for spending points, sent and checked at an enrolled
+  // counter only. Records only: the points leave with the checkout that uses the code.
+  "POST /api/v1/customers/:customerId/loyalty/redemption-codes": "local_record",
+  "POST /api/v1/customers/:customerId/loyalty/redemption-codes/:codeId/verify": "local_record",
+  "PUT /api/v1/loyalty/settings": "management",
   "PATCH /api/v1/customers/:id": "management",
   "DELETE /api/v1/dashboard/layout": "personalization",
   "PUT /api/v1/dashboard/layout": "personalization",
@@ -89,6 +101,7 @@ export const MUTATION_ACTIONS = Object.freeze({
   "PATCH /api/v1/notifications/:id/unread": "personalization",
   "PATCH /api/v1/notifications/:id/unsnooze": "personalization",
   "PATCH /api/v1/notifications/bulk": "personalization",
+  "PATCH /api/v1/notifications/counter/sync": "personalization",
   "PATCH /api/v1/notifications/preferences": "personalization",
   "PATCH /api/v1/notifications/read-all": "personalization",
   "PUT /api/v1/onboarding": "management",

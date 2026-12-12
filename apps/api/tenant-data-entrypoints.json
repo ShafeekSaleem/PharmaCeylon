@@ -124,6 +124,11 @@
       "path": "scripts/reconcile-stock.mjs",
       "mode": "controlled-admin",
       "reason": "Read-only reconciliation of batch_stock against stock_ledger and stock_reservation, optionally filtered by a bound tenant id."
+    },
+    {
+      "path": "scripts/reconcile-loyalty.mjs",
+      "mode": "controlled-admin",
+      "reason": "C1 #397: read-only reconciliation of customer_loyalty balances against loyalty_ledger_entry and loyalty_point_allocation, optionally filtered by a bound tenant id."
     }
   ],
   "backgroundWorkers": [],
@@ -282,6 +287,26 @@
       "path": "src/inventory/stock/stock.service.ts",
       "mode": "scoped-domain-lock",
       "reason": "Locks batch rows by tenant_id and a bound id array (FOR UPDATE, id order) before every stock change."
+    },
+    {
+      "path": "src/loyalty/loyalty.service.ts",
+      "mode": "scoped-domain-lock",
+      "reason": "C1 #397: locks one customer_loyalty row by bound tenant_id and id (FOR UPDATE) before every ledger change, and reads that member's outstanding take-backs by bound tenant_id and member_id; every write goes through Prisma."
+    },
+    {
+      "path": "src/loyalty/loyalty-earning.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "C1 #397 phase 5b: an offline sale's typed member mobile reads customer ids JOIN customer_loyalty WHERE both tenant_id = the sale's tenant, the member is active and the phone's digits end with the typed number's digits (regexp_replace in SQL, since phones are free text). Read only, LIMIT 5; the one exact match is kept in code and every write goes through Prisma."
+    },
+    {
+      "path": "src/loyalty/loyalty-members.service.ts",
+      "mode": "tenant-filtered-aggregate",
+      "reason": "C1 #397 phase 6: the loyalty report's average basket by tier (sale JOIN loyalty_sale JOIN customer_loyalty, each on tenant_id, WHERE sale.tenant_id is bound) and lapsing members by branch (customer_loyalty WHERE tenant_id is bound, with a LATERAL read of that member's newest loyalty_sale on the same tenant_id). Read only, grouped counts and sums."
+    },
+    {
+      "path": "src/loyalty/loyalty-redemption.service.ts",
+      "mode": "scoped-domain-lock",
+      "reason": "C1 #397 phase 3b: locks one loyalty_redemption_code row by bound tenant_id and id (FOR UPDATE) so two checks or two checkouts of the same code queue; every write goes through Prisma."
     },
     {
       "path": "src/inventory/stock/stock-read.service.ts",

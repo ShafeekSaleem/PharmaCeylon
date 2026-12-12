@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   offlineReceiptNumber,
   offlineReceiptSequence,
+  OFFLINE_LOYALTY_MOBILE_PATTERN,
   offlineSalePolicyError,
   type BranchStockSnapshot,
   type ExternalCardAttemptRecord,
@@ -125,7 +126,15 @@ export type OfflineReceipt = {
   totalMinor: number;
   payments: OfflinePayment[];
   changeMinor: number;
+  /** C1 #397: the member's mobile, masked ("077***4521"), when one was taken for points at sync. */
+  loyaltyMobile?: string;
 };
+
+/** C1 #397: a member mobile as the receipt prints it: first three and last four digits. */
+export function maskedLoyaltyMobile(mobile: string): string {
+  const digits = mobile.replace(/\D/g, "");
+  return digits.length < 8 ? "***" : `${digits.slice(0, 3)}***${digits.slice(-4)}`;
+}
 
 export type OfflineCardOutcome =
   | { kind: "not_sure" }
@@ -634,9 +643,17 @@ export class OfflineSaleService {
     checkoutDraftId: string;
     items: OfflineSaleItem[];
     cashTenderedMinor?: number;
+    loyaltyMobile?: string;
   }): OfflineReceipt {
     const done = this.receiptFor(input.checkoutDraftId);
     if (done) return done;
+    // C1 #397: points are added at sync for the member with this number, if there is one.
+    const loyaltyMobile = input.loyaltyMobile?.replace(/[\s().-]/g, "") || undefined;
+    if (loyaltyMobile !== undefined && !OFFLINE_LOYALTY_MOBILE_PATTERN.test(loyaltyMobile))
+      throw new ActionFailure(
+        "INVALID_MOBILE",
+        "That doesn't look like a mobile number. Check it, or clear it to sell without points.",
+      );
     const context = this.deps.counter.saleContext();
     const { ready, signIn } = context;
     const enrollmentId = ready.enrollmentId;
@@ -724,6 +741,7 @@ export class OfflineSaleService {
       })),
       payments,
       totalMinor: quote.totalMinor,
+      ...(loyaltyMobile ? { loyaltyMobile } : {}),
     };
     const error = offlineSalePolicyError(
       ready.grant,
@@ -763,6 +781,7 @@ export class OfflineSaleService {
       totalMinor: quote.totalMinor,
       payments,
       changeMinor,
+      ...(loyaltyMobile ? { loyaltyMobile: maskedLoyaltyMobile(loyaltyMobile) } : {}),
     };
     const at = new Date(ready.trustedNow).toISOString();
     const workSessionId = context.openShift.session.workSessionId;
@@ -966,5 +985,7 @@ export function offlineReceiptForPrinting(
             reference: p.providerReference,
           },
     ),
+    // C1 #397: no balance offline; the server adds the points when the sale syncs.
+    loyalty: receipt.loyaltyMobile ? { kind: "offline", mobile: receipt.loyaltyMobile } : null,
   };
 }

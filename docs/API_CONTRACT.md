@@ -1267,6 +1267,23 @@ Within the limit `discountApproval` is ignored and not verified. Over it the sal
 `sale.discount_approved` audit with the approver as actor and `{ soldByUserId, approvedByUserId,
 coSigned, limitPercent, maxLinePercent, discountTotal, workSessionId }`.
 
+**Member discount (C1 #397 phase 5c).** Each catalog product carries `loyaltyClass`
+(`retail`, `otc`, `prescription_only` or `controlled`). A checkout line for a member may add
+`memberDiscountAmount` (a money string) beside its own `discountAmount`. It is allowed only on a
+`retail` line of a sale with a `customerId` whose membership is active while the programme is on,
+and must equal the member's tier `memberDiscountPercent` of `unitPrice × qty`, rounded to the
+cent and never more than the line's own discount leaves. Otherwise **400** `code:
+"LOYALTY_MEMBER_DISCOUNT"`. The two are stored together as the line's `discountAmount`, but only
+the cashier's own part counts toward `posMaxDiscountPercent`. A sale that takes one writes a
+`sale.member_discount` audit `{ invoiceNo, customerId, tierName, percent, memberDiscountTotal }`.
+
+**Receipt rewards box (C1 #397 phase 6).** Each sale item now also carries `memberDiscountAmount`,
+the member's part of its `discountAmount` (`"0.00"` for lines sold before, or with none). When the
+pharmacy has `receiptShowLoyaltyPoints` on (Settings › Receipts), the programme is on and the
+sale's customer is a member, the checkout response adds `loyaltyReceipt`:
+`{ tierName, pointsUsed, pointsEarned, balance, mobile }`, where `mobile` is masked
+(`"077***4521"`) and `balance` is after the sale. Otherwise the key is absent.
+
 **Refunds** (`POST /sales/refund-requests/:id/approve`). The route now accepts `sales.refund` as
 well as `returns.approve`, and the body takes an optional `coSign` beside the review pin:
 
@@ -1595,6 +1612,44 @@ Two read paths per entity, deliberately different, because a counter picker and 
 - `validity=valid` includes prescriptions with `validUntil: null`, which never lapse. The cutoff is midnight UTC, so one expiring today still reads as valid.
 - Deactivating a customer (`isActive: false`) hides them from the counter picker and keeps all history; there is no delete.
 - `customers.manage` is separate from `customers.create` so counter staff can register a walk-in without being able to rewrite an existing profile. Defaults to owner, manager and pharmacist.
+
+## Customer loyalty (C1 #397)
+
+Points and tiers for enrolled customers. Types are in `@pharmaceylon/shared` (`loyalty.ts`). Money is a two-decimal string, points a whole number. Points belong to the pharmacy, so every route is tenant-scoped, not branch-scoped.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /customers/:customerId/loyalty` | `CustomerLoyaltyResponse`: `programEnabled`, the consent wording, `hasMobile` and `member` (null if they never joined). The member summary carries the tier in force (`tier`: the owner's hand-set tier while it lasts, else `reachedTier`), `override`, `perks`, `pointsBalance` and its LKR `pointsValue`, `expiringSoon` (points expiring in the next 30 days and the first date), the 12-month `qualifyingSpend`, `qualifyingVisits` and `averageBasket`, and `nextTier` with `spendLeft` and `visitsLeft`, and the `consent` record (the wording agreed to, who took it and at which branch). `program` gives the counter the redemption rules: `pointValue`, `minRedeemPoints`, `maxRedeemPercent` and `smsReady` (false until an SMS provider is set up). `loyalty.view`; counter route. |
+| `GET /customers/:customerId/loyalty/ledger` | Points history, newest first: `page`, `pageSize` (max 100); each row has `kind`, signed `points`, `remainingPoints` and `expiresAt` for a lot, the sale's invoice, branch, who did it and the reason. `loyalty.view`. |
+| `GET /customers/:customerId/loyalty/tier-history` | `{ items: LoyaltyTierChangeItem[] }`, newest first, at most 50: `from` and `to` tier (null before joining or after leaving), `reason` (`enrolled`, `upgrade`, `downgrade`, `refund_undo`, `override`, `override_ended`, `left`), `note`, the sale that caused it and who did it. `loyalty.view`. |
+| `POST /customers/:customerId/loyalty/enrol` | `{ consentText, branchId? }`. `consentText` must be exactly the current wording (400 `LOYALTY_CONSENT_MISMATCH`); the customer needs a mobile number (400 `LOYALTY_MOBILE_REQUIRED`) and an active record (409 `CUSTOMER_INACTIVE`); the programme must be on (409 `LOYALTY_PROGRAM_OFF`); 409 `LOYALTY_ALREADY_MEMBER`. Posted, part-refunded sales from the last 12 months count toward the starting tier and visits, net of their refunds, and earn no points. A customer who left may join again, from zero points. A counter login records its own branch. Audit `loyalty.member.enrolled` / `rejoined`. `loyalty.enrol`; counter route. |
+| `POST /customers/:customerId/loyalty/leave` | `{ reason? }`. The remaining points are ended with an `adjust` row, the tier and any hand-set tier end (`left` in tier history); purchase history stays. Audit `loyalty.member.left`. `loyalty.enrol`. |
+| `POST /customers/:customerId/loyalty/adjustments` | `{ points, reason, requestId }`, or the key in an `Idempotency-Key` header instead of `requestId` (400 `LOYALTY_REQUEST_ID_REQUIRED` with neither, 400 `LOYALTY_REQUEST_ID_INVALID` when both are sent and differ): signed whole points, at most 1,000,000 either way; a removal can't take the balance below zero (409 `LOYALTY_ADJUST_BELOW_ZERO` with `available`). Added points expire like earned ones. The same key posts once and returns `replayed: true`; the same key with other points or another reason is refused (409 `LOYALTY_REQUEST_REUSED`). Audit `loyalty.points.adjusted`. `loyalty.adjust`. |
+| `PUT /customers/:customerId/loyalty/tier-override` | `{ tierId, reason, until }`, `until` in the future and within 24 months. Owner only (403 `LOYALTY_OWNER_ONLY` for anyone else, even with the key). Audit `loyalty.tier.overridden`. `loyalty.configure`. |
+| `DELETE /customers/:customerId/loyalty/tier-override` | Owner only: end the hand-set tier early. Audit `loyalty.tier.override_ended`. `loyalty.configure`. |
+| `GET /loyalty/settings` | `LoyaltySettings`: the programme and its tiers, the starting values before anyone saves (`updatedAt: null`). `loyalty.view`. |
+| `PUT /loyalty/settings` | `LoyaltySettingsInput`, saved whole, money as numbers. One to six tiers in rank order: the first needs no spend or visits, each tier above needs more spend and no fewer visits (400 `LOYALTY_TIERS_INVALID`). Tiers are matched by rank; one can be removed from the top only if nobody holds it and no tier history names it (409 `LOYALTY_TIER_IN_USE`). The SMS provider is not set here. New thresholds apply as members' sales post and at the nightly review. Audit `loyalty.settings.updated` with before and after. `loyalty.configure`. |
+| `GET /loyalty/members?customerIds=` | Tier badge and balance for up to 100 customers (comma-separated), for the customer directory. Customers who never joined are left out. `loyalty.view`. |
+| `GET /customers/directory?loyalty=` | The directory's membership filter: `members` lists customers enrolled now; a tier id lists members whose tier in force is that one (the owner's hand-set tier while it lasts, else the tier reached). Other values filter nothing. `customers.view`. |
+| `GET /loyalty/report?from=&to=` | `LoyaltyReport` for a period (default the last 30 days, at most a year; 400 `LOYALTY_REPORT_RANGE`): members active now, joined and left; members per tier now; points earned, redeemed (net of refunds), expired, taken back and adjusted; points outstanding and their value; member sales that earned and their eligible spend net of refunds. Phase 6 adds: points earned, used and expired by month (the six calendar months in the pharmacy's time zone ending with `to`); tier moves in the period (up and down counts, joining and leaving excluded, the 20 newest); members' share of non-voided sales; the average sale for walk-ins and by each member's tier now; points earned and used by branch; active members enrolled over 90 days ago with no sale in 90 days, by the branch of their last sale (or where they joined); and members with points expiring within 30 days. `reports.view` or `loyalty.configure`. |
+
+### Spending points (phase 3b)
+
+Points are spent only at an enrolled online counter, after the member reads back a one-time code texted to their mobile. The code is bound to the counter staff session that asked for it (the PIN sign-in's own session, or the one named in `x-terminal-session`); a request from anywhere else is 403 `LOYALTY_COUNTER_ONLY`. Only a SHA-256 of the code is stored, and no response contains it.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /customers/:customerId/loyalty/redemption-codes` | `{ points }`: the most the customer wants to spend. Texts the code through the programme's SMS provider and returns `LoyaltyRedemptionCodeView` (`codeId`, `points`, LKR `value`, `sentTo` like `••• 4567`, `expiresAt`, `attemptsLeft`). 409 `LOYALTY_SMS_NOT_SET_UP` while no provider is set up (there is none until the pharmacy chooses one), `LOYALTY_PROGRAM_OFF`, `LOYALTY_MEMBER_LEFT` or `LOYALTY_INSUFFICIENT_POINTS`; 400 `LOYALTY_BELOW_MINIMUM` or `LOYALTY_MOBILE_REQUIRED`; 429 `LOYALTY_CODE_RATE_LIMIT` with `retryAfterSeconds` (one a minute, three per 15 minutes per member); 502 `LOYALTY_SMS_FAILED` when the provider refuses, and the code is withdrawn. A new code replaces any unused one. Audit `loyalty.redemption_code.sent`. `loyalty.redeem`; counter route. |
+| `POST /customers/:customerId/loyalty/redemption-codes/:codeId/verify` | `{ code }`: the digits read back (spaces ignored). 200 with `verified: true` and `useBy`, 15 minutes on. A wrong code is 400 `LOYALTY_CODE_WRONG` with `attemptsLeft`, and the try is kept; at the programme's limit (3 by default) it is `LOYALTY_CODE_LOCKED`, even for the right code. 404 `LOYALTY_CODE_NOT_FOUND` for a code sent from another session or for another customer; 409 `LOYALTY_CODE_EXPIRED` or `LOYALTY_CODE_USED`. Audit `loyalty.redemption_code.verified`. `loyalty.redeem`; counter route. |
+
+**At checkout** the bill takes one `loyalty_points` payment line with `loyaltyRedemption: { codeId }` (400 `LOYALTY_POINTS_TENDER` otherwise), from the same counter session (`x-terminal-session`), for the member the code was sent to. In the sale's transaction, after its stock moves, the points leave the ledger (`redeem`, oldest expiry first) and the code is used up; any refusal posts nothing:
+
+- 400 `LOYALTY_CODE_NOT_VERIFIED`, `LOYALTY_CODE_OTHER_CUSTOMER`, `LOYALTY_CODE_OTHER_COUNTER`, `LOYALTY_POINTS_AMOUNT` (not whole points at the code's point value) or `LOYALTY_POINTS_OVER_CODE`;
+- 409 `LOYALTY_CODE_USED`, `LOYALTY_CODE_EXPIRED` or `LOYALTY_REDEEM_LIMIT` with `min` and `max`: at least the programme's minimum, and at most the balance, `maxRedeemPercent` of the bill and the value of the lines that earn points.
+
+The points share of a bill earns no points. Audit `loyalty.points_redeemed`.
+
+**Voids and refunds** give spent points back as points, never money. A refund puts what points paid back on points before anything else (`loyalty_points` first in the as-paid order; with a chosen `refundMethod`, the points share first and the rest to that method), and `refundMethod: "loyalty_points"` is refused (400). Points come back as `redeem_reversal` lots, one per lot they were taken from, with that lot's expiry date, or 30 days on if it has passed. A void gives back everything the sale spent.
 
 ## Dashboard / Daily work
 
@@ -2100,6 +2155,19 @@ A batch counted after the sale was made (a posted stocktake line, or another cas
 never posted into (`counted_after_sale`): that count already took the sale's units off. The ack carries
 `stockPosting` and `reconciliationCaseId`; a retry returns the same, case included. The shared
 `OfflineStockDiscrepancy` is one line of a case (case ID + batch).
+
+**Loyalty (C1 #397 phase 5b).** An `ordinary_sale` may carry `loyaltyMobile`, the member's
+mobile number the cashier typed (`OFFLINE_LOYALTY_MOBILE_PATTERN`: digits with an optional
+leading `+`, 9 to 15 digits; any other value, or the key on another kind, is 400
+`INVALID_COMMAND`). When the loyalty programme is on and exactly one active member's
+`customer.phone` matches it (compared on its significant digits, so `0771234521`,
+`077 123 4521` and `+94771234521` are the same number), the sale's `customerId` is that customer
+and the member earns through `LoyaltyEarningService.earnForSale` in the same transaction, as an
+online sale would, whether the stock posted or waits on a case. No match, several matches, a
+member who left or the programme off: the sale posts as a walk-in sale and earns nothing. It
+never creates a customer or a member. The `sale.offline_committed` audit records
+`loyaltyMobileGiven` and `loyaltyCustomerId`, never the number. A manager's recorded settlement
+of a refused entry ([slice 4](#refused-offline-journal-entries-p5-51-slice-4)) does the same.
 
 While a block is open: central checkout refuses that batch by name with 409
 `BATCH_STOCK_REVIEW` and FEFO skips it (other batches, including the same product's, keep

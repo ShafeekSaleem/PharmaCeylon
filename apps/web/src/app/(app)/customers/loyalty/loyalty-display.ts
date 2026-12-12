@@ -1,0 +1,83 @@
+import { DISPLAY_LOCALE, type LoyaltyLedgerKindName, type LoyaltyReport, type LoyaltyTierChangeReasonName } from "@pharmaceylon/shared";
+
+/**
+ * C1 #397: words and numbers for loyalty on the web. Tiers are named by the pharmacy, so a badge
+ * takes its colour from the tier's rank: the first tier is grey, then silver, gold, and every
+ * tier from the fourth up is platinum.
+ */
+export type TierTone = 1 | 2 | 3 | 4;
+
+export function tierTone(rank: number): TierTone {
+  return Math.min(Math.max(Math.trunc(rank), 0), 3) + 1 as TierTone;
+}
+
+export function formatPoints(points: number): string {
+  return `${points.toLocaleString(DISPLAY_LOCALE)} pts`;
+}
+
+/** Members' share of sales in a loyalty report, as a whole percent; null with no sales. */
+export function memberSharePercent(share: LoyaltyReport["salesShare"]): number | null {
+  const all = Number(share.allSales);
+  if (!(all > 0)) return null;
+  return Math.round((Number(share.memberSales) / all) * 100);
+}
+
+/** A plain count of members or sales: "1,234". */
+export function formatCount(count: number): string {
+  return count.toLocaleString(DISPLAY_LOCALE);
+}
+
+/** "+87" or "−1,500" for a ledger row; the minus is a real minus sign. */
+export function signedPoints(points: number): string {
+  const n = Math.abs(points).toLocaleString(DISPLAY_LOCALE);
+  return points < 0 ? `−${n}` : `+${n}`;
+}
+
+export const LEDGER_KIND_LABELS: Record<LoyaltyLedgerKindName, string> = {
+  earn: "Earn",
+  redeem: "Redeem",
+  earn_reversal: "Reversal",
+  redeem_reversal: "Given back",
+  expire: "Expire",
+  adjust: "Adjust",
+};
+
+export const TIER_CHANGE_LABELS: Record<LoyaltyTierChangeReasonName, string> = {
+  enrolled: "Joined",
+  upgrade: "Moved up",
+  downgrade: "Moved down",
+  refund_undo: "Undone by a refund",
+  override: "Set by the owner",
+  override_ended: "Owner's tier ended",
+  left: "Left the programme",
+};
+
+/** How far a member is to the next tier by spend, 0 to 100. */
+export function progressPercent(spend: string, spendLeft: string): number {
+  const done = Number(spend);
+  const left = Number(spendLeft);
+  if (!(done >= 0) || !(left >= 0)) return 0;
+  if (left === 0) return 100;
+  return Math.max(0, Math.min(100, Math.floor((done / (done + left)) * 100)));
+}
+
+/** The perks line under a member's name: "Free delivery · 5% off retail items · Priority". */
+export function perksLine(perks: {
+  earnMultiplier: string;
+  memberDiscountPercent: string;
+  freeDelivery: boolean;
+  priority: boolean;
+}): string[] {
+  const out: string[] = [];
+  if (perks.freeDelivery) out.push("Free delivery");
+  const discount = Number(perks.memberDiscountPercent);
+  if (discount > 0) out.push(`${trimNumber(discount)}% off retail items`);
+  if (perks.priority) out.push("Priority at the counter");
+  const rate = Number(perks.earnMultiplier);
+  if (rate !== 1) out.push(`Earns ${trimNumber(rate)}x points`);
+  return out;
+}
+
+function trimNumber(n: number): string {
+  return String(Number(n.toFixed(2)));
+}

@@ -594,6 +594,9 @@ export const catalogProductSchema = z.object({
   needsPharmacist: z.boolean(),
   requiresPrescription: z.boolean(),
   isControlled: z.boolean(),
+  /** C1 #397: which loyalty rules the item follows. Only `retail` takes the member discount.
+   *  Missing from an older server, which then gives none. */
+  loyaltyClass: z.enum(["retail", "otc", "prescription_only", "controlled"]).optional(),
 });
 export type CatalogProduct = z.infer<typeof catalogProductSchema>;
 
@@ -681,10 +684,72 @@ export const dispensingSchema = z.object({
 export type Dispensing = z.infer<typeof dispensingSchema>;
 
 const money = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/);
+
+/**
+ * C1 #397: the customer's membership as the counter shows it, from `GET /customers/:id/loyalty`.
+ * Points are spent only at an online counter, after the member reads back a texted code.
+ */
+const loyaltyTierRefSchema = z.object({
+  id: uuid,
+  name: z.string(),
+  rank: z.number().int(),
+});
+export const counterLoyaltySchema = z.object({
+  programEnabled: z.boolean(),
+  /** The wording read to the customer at sign-up; sent back exactly when they agree. */
+  consentText: z.string(),
+  hasMobile: z.boolean(),
+  member: z
+    .object({
+      status: z.enum(["active", "left"]),
+      tier: loyaltyTierRefSchema.nullable(),
+      pointsBalance: z.number().int(),
+      /** What the balance is worth when spent, LKR. */
+      pointsValue: z.string(),
+      expiringSoon: z
+        .object({ points: z.number().int(), firstOn: z.string() })
+        .nullable(),
+      perks: z
+        .object({
+          memberDiscountPercent: z.string(),
+          freeDelivery: z.boolean(),
+          priority: z.boolean(),
+        })
+        .nullable(),
+    })
+    .nullable(),
+  /** Null from a server older than the counter's points payment; points are then not offered. */
+  program: z
+    .object({
+      pointValue: z.string(),
+      minRedeemPoints: z.number().int(),
+      maxRedeemPercent: z.number(),
+      smsReady: z.boolean(),
+    })
+    .nullable(),
+});
+export type CounterLoyalty = z.infer<typeof counterLoyaltySchema>;
+
+/** A code texted to the member for spending points, as the counter tracks it. */
+export const pointsCodeSchema = z.object({
+  codeId: uuid,
+  points: z.number().int(),
+  value: z.string(),
+  /** The last digits of the number it went to, e.g. "••• 4567". */
+  sentTo: z.string(),
+  expiresAt: z.string(),
+  verified: z.boolean(),
+  attemptsLeft: z.number().int(),
+  useBy: z.string().nullable(),
+});
+export type PointsCode = z.infer<typeof pointsCodeSchema>;
+
 export const tenderSchema = z.object({
   cashAmount: money.optional(),
   cardAmount: money.optional(),
   cardReference: z.string().trim().max(128).optional(),
+  /** C1 #397: part of the bill paid with points, with the code the member read back here. */
+  loyalty: z.object({ codeId: uuid, amount: money }).optional(),
 });
 export type Tender = z.infer<typeof tenderSchema>;
 
@@ -693,6 +758,9 @@ export const saleLineSchema = z.object({
   productId: uuid,
   qty: z.number().int().min(1).max(9999),
   discountMinor: z.number().int().min(0).max(99_999_999_999).optional(),
+  /** C1 #397: the member's tier discount on a retail line, in cents, apart from the cashier's
+   *  own. The server checks it against the member's tier; holds never carry it. */
+  memberDiscountMinor: z.number().int().min(0).max(99_999_999_999).optional(),
 });
 export type SaleLine = z.infer<typeof saleLineSchema>;
 
@@ -715,6 +783,8 @@ export const completedSaleSchema = z.object({
       qty: z.number().int(),
       unitPrice: z.string(),
       discountAmount: z.string(),
+      /** C1 #397: the member's tier discount within `discountAmount`; omitted when none. */
+      memberDiscountAmount: z.string().optional(),
       lineTotal: z.string(),
       /** Filled by checkout for local offline consumption (P4); omitted in older responses. */
       productId: uuid.optional(),
@@ -728,6 +798,17 @@ export const completedSaleSchema = z.object({
       reference: z.string().nullable(),
     }),
   ),
+  /** C1 #397: the rewards box for the receipt, when the pharmacy prints points for members. */
+  loyalty: z
+    .object({
+      tierName: z.string().nullable(),
+      pointsUsed: z.number().int(),
+      pointsEarned: z.number().int(),
+      balance: z.number().int(),
+      mobile: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type CompletedSale = z.infer<typeof completedSaleSchema>;
 
@@ -1520,6 +1601,41 @@ export const counterBrandSchema = z.object({
 });
 export type CounterBrand = z.infer<typeof counterBrandSchema>;
 
+/**
+ * N1 #391 PR 5: the counter's notifications. Only notices about this counter's own work, counter
+ * alerts and stock conditions reach it (management tasks stay a count, W11). `offline` means the
+ * list is the one kept from `asOf`; read, dismiss and snooze made meanwhile are kept and sent on
+ * reconnect, and are already applied to this view.
+ */
+export const counterNotificationSchema = z.object({
+  id: z.string(),
+  category: z.string(),
+  severity: z.enum(["info", "warning", "critical"]),
+  title: z.string(),
+  message: z.string().nullable(),
+  requiresAction: z.boolean(),
+  readAt: z.string().nullable(),
+  createdAt: z.string(),
+  /** Which counter screen opens it. */
+  target: z.enum(["work", "counter", "stock"]),
+});
+export type CounterNotification = z.infer<typeof counterNotificationSchema>;
+
+export const counterNotificationsViewSchema = z.object({
+  items: z.array(counterNotificationSchema),
+  unread: z.number().int().min(0),
+  /** The person's "critical banner on the counter" choice (Settings › Notifications). */
+  bannerEnabled: z.boolean(),
+  asOf: z.string(),
+  offline: z.boolean(),
+  /** Actions made here that the server hasn't confirmed yet. */
+  pending: z.number().int().min(0),
+});
+export type CounterNotificationsView = z.infer<typeof counterNotificationsViewSchema>;
+
+export const counterNotificationActionSchema = z.enum(["read", "archive", "snooze"]);
+export type CounterNotificationAction = z.infer<typeof counterNotificationActionSchema>;
+
 export const ipcContract = {
   getCounterTheme: {
     channel: "pos:theme:get",
@@ -1703,6 +1819,40 @@ export const ipcContract = {
     channel: "pos:dispensing:customers",
     input: z.object({ q: z.string().trim().min(1).max(120) }),
     output: result(z.array(customerSchema)),
+  },
+  /** C1 #397: the customer's tier, points and perks, and the programme's rules for spending. */
+  customerLoyalty: {
+    channel: "pos:loyalty:customer",
+    input: z.object({ customerId: uuid }),
+    output: result(counterLoyaltySchema),
+  },
+  /** Signs the customer up at this branch once they agree to the wording read to them. */
+  enrolLoyalty: {
+    channel: "pos:loyalty:enrol",
+    input: z.object({
+      customerId: uuid,
+      consentText: z.string().min(1).max(1000),
+    }),
+    output: result(counterLoyaltySchema),
+  },
+  /** Texts the member a code to spend up to `points` at this counter. Online only. */
+  requestPointsCode: {
+    channel: "pos:loyalty:request-code",
+    input: z.object({
+      customerId: uuid,
+      points: z.number().int().min(1).max(1_000_000),
+    }),
+    output: result(pointsCodeSchema),
+  },
+  /** Checks the code the member reads out; wrong tries count toward the lock. */
+  verifyPointsCode: {
+    channel: "pos:loyalty:verify-code",
+    input: z.object({
+      customerId: uuid,
+      codeId: uuid,
+      code: z.string().trim().regex(/^\d[\d\s]{2,14}$/),
+    }),
+    output: result(pointsCodeSchema),
   },
   searchPrescriptions: {
     channel: "pos:dispensing:prescriptions",
@@ -2117,6 +2267,8 @@ export const ipcContract = {
       checkoutDraftId: uuid,
       items: z.array(offlineSaleItemSchema).min(1).max(200),
       cashTenderedMinor: z.number().int().min(0).optional(),
+      /** C1 #397: the member's mobile number, kept with the sale so it earns at sync. */
+      loyaltyMobile: z.string().trim().min(1).max(32).optional(),
     }),
     output: result(offlineReceiptSchema),
   },
@@ -2238,6 +2390,22 @@ export const ipcContract = {
     channel: "pos:work:web-task-count",
     input: noInput,
     output: result(z.object({ count: z.number().int().min(0), asOf: z.string() }).nullable()),
+  },
+  /** N1 #391: the drawer, the bell's count and the critical banner (null: nobody signed in). */
+  counterNotifications: {
+    channel: "pos:notifications:list",
+    input: noInput,
+    output: result(counterNotificationsViewSchema.nullable()),
+  },
+  /** Read, dismiss or snooze; kept here and sent when the counter is online. */
+  counterNotificationAct: {
+    channel: "pos:notifications:act",
+    input: z.object({
+      ids: z.array(z.string().min(1)).min(1).max(100),
+      action: counterNotificationActionSchema,
+      preset: z.enum(["1h", "tomorrow", "3d"]).optional(),
+    }),
+    output: result(counterNotificationsViewSchema.nullable()),
   },
   /** Held write-offs for the counter frame (approved + read-only when the API supplies them). */
   heldWriteOffsAtCounter: {

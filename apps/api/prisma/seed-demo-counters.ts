@@ -560,8 +560,12 @@ async function main() {
         orderBy: { soldAt: "asc" },
       });
       const isOutageCounter = counter === offline && day === outage.day;
-      if (sales.length === 0 && !isOutageCounter) continue;
+      // A quiet counter keeps today's shift open even before its seller's first sale of the day,
+      // so "quiet with an open shift" doesn't depend on which hours the demo sales landed in.
+      const keepsQuietShift = day === today && counter.plan.quietHours !== undefined;
+      if (sales.length === 0 && !isOutageCounter && !keepsQuietShift) continue;
       const times = sales.map((s) => s.soldAt.getTime());
+      if (times.length === 0 && keepsQuietShift) times.push(now.getTime());
       if (isOutageCounter)
         times.push(outageStart.getTime(), outageStart.getTime() + 45 * 60_000);
       // Today's demo receipts can be scheduled later than the seed run. An

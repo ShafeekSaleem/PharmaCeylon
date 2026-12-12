@@ -25,6 +25,9 @@ import {
 import { PrismaService } from "../prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
+import { LoyaltyEarningService } from "../loyalty/loyalty-earning.service";
+import { classifyLoyaltyItem, memberDiscountCents, toCents } from "../loyalty/loyalty-math";
+import { LoyaltyRedemptionService } from "../loyalty/loyalty-redemption.service";
 import { StockService } from "../inventory/stock/stock.service";
 import { blockedBatchIds } from "../inventory/stock/sale-blocks";
 import { TaxService } from "../pricing/tax.service";
@@ -212,6 +215,10 @@ export class SalesService {
     private readonly registrations?: PharmacistRegistrationService,
     private readonly coSign?: ApproverCoSignService,
     private readonly shifts?: TillShiftsService,
+    /** C1 #397: points for member sales, taken back on voids and refunds. */
+    private readonly loyaltyEarning?: LoyaltyEarningService,
+    /** C1 #397: points spent at the counter with the member's SMS code, given back on refunds. */
+    private readonly loyaltyRedemption?: LoyaltyRedemptionService,
   ) {}
 
   private branchEffectiveRoles(
@@ -462,6 +469,23 @@ export class SalesService {
     /** P2: the seller's own open staff session on an enrolled counter, for attribution only. */
     counter?: { user: RequestUser; workSessionId: string },
   ) {
+    const sale = await this.postCheckout(tenantId, branchId, userId, branchRoles, dto, idempotencyKeyRaw, counter);
+    // C1 #397 phase 6: a member's sale comes back with its rewards box for the receipt, when the
+    // pharmacy prints points. Read after the sale committed; left off when there is nothing to show.
+    if (!sale || !this.loyaltyEarning) return sale;
+    const loyaltyReceipt = await this.loyaltyEarning.receiptFor(this.prisma, tenantId, sale.id);
+    return loyaltyReceipt ? { ...sale, loyaltyReceipt } : sale;
+  }
+
+  private async postCheckout(
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    branchRoles: BranchRoleEntry[],
+    dto: CheckoutDto,
+    idempotencyKeyRaw: string | undefined,
+    counter?: { user: RequestUser; workSessionId: string },
+  ) {
     await this.setupReadiness.assertCanSell(tenantId, branchId);
     const idempotencyKey = normalizeIdempotencyKey(idempotencyKeyRaw);
     if (idempotencyKey) {
@@ -485,6 +509,22 @@ export class SalesService {
           "Idempotency-Key is already recorded but the sale could not be replayed",
         );
       }
+    }
+
+    // C1 #397: points pay as one tender line, with the code the customer read back at this counter.
+    const pointsTenders = (dto.payments ?? []).filter((p) => p.method === PaymentMethod.loyalty_points);
+    if (pointsTenders.length > 0 || dto.loyaltyRedemption) {
+      if (pointsTenders.length !== 1 || !dto.loyaltyRedemption) {
+        throw new BadRequestException({
+          code: "LOYALTY_POINTS_TENDER",
+          message: "Points pay as one payment line, with the customer's checked code.",
+        });
+      }
+      if (!counter) {
+        throw new ForbiddenException({ code: "LOYALTY_COUNTER_ONLY", message: "Points can only be spent at an online counter." });
+      }
+      if (!dto.customerId) throw new BadRequestException("Select the member before paying with points");
+      if (!this.loyaltyRedemption) throw new Error("Paying with points needs the loyalty redemption service");
     }
 
     const checkoutPolicy = await this.prisma.tenantSettings.findUnique({
@@ -514,10 +554,29 @@ export class SalesService {
         name: true,
         isControlled: true,
         requiresPrescription: true,
+        registrationNo: true,
+        nmraReferenceId: true,
+        schedule: true,
       },
     });
     if (products.length !== productIds.length) {
       throw new BadRequestException("One or more products are invalid");
+    }
+
+    // C1 #397: a member discount the counter put on a line. Only on retail items, only for the
+    // customer on the sale; its amount is checked against their tier inside the transaction.
+    const claimsMemberDiscount = dto.items.some((i) => i.memberDiscountAmount && d(i.memberDiscountAmount).gt(0));
+    if (claimsMemberDiscount) {
+      const refuse = (message: string) =>
+        new BadRequestException({ code: "LOYALTY_MEMBER_DISCOUNT", message });
+      if (!dto.customerId) throw refuse("Choose the member before giving the member discount.");
+      if (!this.loyaltyEarning) throw new Error("The member discount needs the loyalty earning service");
+      for (const item of dto.items) {
+        if (!item.memberDiscountAmount || d(item.memberDiscountAmount).isZero()) continue;
+        const product = products.find((p) => p.id === item.productId)!;
+        if (classifyLoyaltyItem(product) !== "retail")
+          throw refuse(`${product.name} isn't a retail item, so it gets no member discount.`);
+      }
     }
 
     let customerName: string | null = null;
@@ -657,6 +716,8 @@ export class SalesService {
           qty: number;
           unitPrice: Prisma.Decimal;
           discountAmount: Prisma.Decimal;
+          /** C1 #397: the member's tier discount within `discountAmount`. */
+          memberDiscountAmount: Prisma.Decimal;
           taxAmount: Prisma.Decimal;
           lineTotal: Prisma.Decimal;
         }> = [];
@@ -668,6 +729,19 @@ export class SalesService {
           select: { timezone: true },
         });
         const todayUtc = businessToday(safeTimeZone(tenant?.timezone));
+
+        // C1 #397: the member's discount as their tier gives it now, read in this transaction.
+        const memberDiscount =
+          claimsMemberDiscount && dto.customerId
+            ? await this.loyaltyEarning!.memberDiscountFor(tx, tenantId, dto.customerId)
+            : null;
+        if (claimsMemberDiscount && !memberDiscount) {
+          throw new BadRequestException({
+            code: "LOYALTY_MEMBER_DISCOUNT",
+            message: "This customer gets no member discount now. Refresh the customer and try again.",
+          });
+        }
+        let memberDiscountTotal = new Prisma.Decimal(0);
 
         // Resolved once per checkout, not per line — TenantSettings.vatRatePercent overrides
         // the env-configured PRICING_VAT_RATE_PERCENT default when a tenant has set one.
@@ -774,7 +848,26 @@ export class SalesService {
           allocated.set(batch.id, (allocated.get(batch.id) ?? 0) + item.qty);
 
           const unitPrice = d(item.unitPrice);
-          const discountAmount = d(item.discountAmount ?? "0");
+          // The cashier's discount and, on a member's retail line, the member discount together.
+          let discountAmount = d(item.discountAmount ?? "0");
+          let memberLine = new Prisma.Decimal(0);
+          if (memberDiscount && item.memberDiscountAmount && d(item.memberDiscountAmount).gt(0)) {
+            const expected = memberDiscountCents(
+              toCents(unitPrice.mul(item.qty)),
+              memberDiscount.percent,
+              toCents(discountAmount),
+            );
+            if (toCents(item.memberDiscountAmount) !== expected) {
+              throw new BadRequestException({
+                code: "LOYALTY_MEMBER_DISCOUNT",
+                message: "The member discount changed. Refresh the customer and try again.",
+              });
+            }
+            const given = d(item.memberDiscountAmount);
+            memberDiscountTotal = memberDiscountTotal.add(given);
+            discountAmount = discountAmount.add(given);
+            memberLine = given;
+          }
           const taxAmount =
             item.taxAmount !== undefined &&
             item.taxAmount !== null &&
@@ -795,6 +888,7 @@ export class SalesService {
             qty: item.qty,
             unitPrice,
             discountAmount,
+            memberDiscountAmount: memberLine,
             taxAmount,
             lineTotal,
           });
@@ -852,6 +946,7 @@ export class SalesService {
                     qty: l.qty,
                     unitPrice: l.unitPrice,
                     discountAmount: l.discountAmount,
+                    memberDiscountAmount: l.memberDiscountAmount,
                     taxAmount: l.taxAmount,
                     lineTotal: l.lineTotal,
                   })),
@@ -886,6 +981,45 @@ export class SalesService {
                 from: "sellable" as const,
               })),
             );
+
+            // C1 #397: points spent on the bill leave the ledger with the sale, before it earns.
+            if (dto.loyaltyRedemption && attribution) {
+              const pointsPaid = tender.payments.find((p) => p.method === PaymentMethod.loyalty_points)!;
+              await this.loyaltyRedemption!.redeemAtCheckout(tx, {
+                tenantId,
+                branchId,
+                saleId: sale.id,
+                customerId: sale.customerId,
+                workSessionId: attribution.workSessionId,
+                codeId: dto.loyaltyRedemption.codeId,
+                amount: pointsPaid.amount,
+                grandTotal,
+                soldAt: sale.soldAt,
+                actorUserId: userId,
+              });
+            }
+            // C1 #397: a member earns on the sale in the same transaction, so both stand or fall.
+            await this.loyaltyEarning?.earnForSale(tx, { tenantId, saleId: sale.id, actorUserId: userId });
+            if (memberDiscount && memberDiscountTotal.gt(0)) {
+              await this.audit.log(
+                {
+                  tenantId,
+                  branchId,
+                  actorUserId: userId,
+                  eventName: "sale.member_discount",
+                  entityName: "sale",
+                  entityId: sale.id,
+                  payload: {
+                    invoiceNo: sale.invoiceNo,
+                    customerId: sale.customerId,
+                    tierName: memberDiscount.tierName,
+                    percent: memberDiscount.percent.toFixed(2),
+                    memberDiscountTotal: memberDiscountTotal.toFixed(2),
+                  },
+                },
+                tx,
+              );
+            }
 
             if (discountAuthority) {
               // Seller and approver, recorded separately (revised D10), with the sale.
@@ -1086,6 +1220,9 @@ export class SalesService {
         where: { id: saleId, tenantId, branchId },
         data: { status: SaleStatus.voided },
       });
+      // C1 #397: a void takes back every point the sale earned and gives back every point it spent.
+      await this.loyaltyEarning?.takeBackForVoid(tx, { tenantId, saleId, actorUserId: userId });
+      await this.loyaltyRedemption?.giveBackForVoid(tx, { tenantId, saleId, actorUserId: userId });
     });
 
     await this.audit.log({
@@ -1301,7 +1438,23 @@ export class SalesService {
   refundSplit(sale: Pick<RefundSale, "payments" | "changeDue">, total: Prisma.Decimal, method: PaymentMethod | null) {
     // Card and wallet first, cash last. Every refund used to be booked as cash, which put card
     // refunds in the drawer count.
-    return method ? [{ method, amount: total }] : allocateRefund(sale.payments, sale.changeDue, total);
+    if (!method) return allocateRefund(sale.payments, sale.changeDue, total);
+    // C1 #397: points are never chosen as a refund method, and what points paid goes back as
+    // points before the chosen method, so a refund can't turn points into cash.
+    if (method === PaymentMethod.loyalty_points) {
+      throw new BadRequestException({
+        code: "LOYALTY_REFUND_METHOD",
+        message: "Points go back as points by themselves. Choose how the rest is refunded.",
+      });
+    }
+    const pointsLeft = sale.payments
+      .filter((payment) => payment.method === PaymentMethod.loyalty_points)
+      .reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0));
+    const toPoints = Prisma.Decimal.max(0, Prisma.Decimal.min(pointsLeft, total));
+    return [
+      { method: PaymentMethod.loyalty_points, amount: toPoints },
+      { method, amount: total.sub(toPoints) },
+    ].filter((part) => part.amount.gt(0));
   }
 
   /**
@@ -1420,6 +1573,24 @@ export class SalesService {
     await tx.sale.update({
       where: { id: sale.id, tenantId, branchId },
       data: { status: nextStatus },
+    });
+    // C1 #397: money refunded onto points comes back to the member as points.
+    if (refundSplit.some((part) => part.method === PaymentMethod.loyalty_points)) {
+      await this.loyaltyRedemption?.giveBackForRefund(tx, {
+        tenantId,
+        saleId: sale.id,
+        goodsReturnId: created.id,
+        actorUserId: userId,
+      });
+    }
+    // C1 #397: points go back in proportion to the eligible value refunded, as the money does.
+    await this.loyaltyEarning?.takeBackForRefund(tx, {
+      tenantId,
+      saleId: sale.id,
+      goodsReturnId: created.id,
+      lines: plan.requested,
+      wholeSaleReturned: nextStatus === SaleStatus.refunded,
+      actorUserId: userId,
     });
 
     await this.audit.log(

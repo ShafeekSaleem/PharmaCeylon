@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { formatDisplayDateTime, type CounterWorkReturnDetail } from "@pharmaceylon/shared";
 import {
+  onlineReceiptSale,
   renderSaleReceiptHtml,
   renderSupplierCashPayoutReceiptHtml,
   renderSupplierReturnNoteHtml,
@@ -35,6 +36,21 @@ describe("sale receipt", () => {
     const html = renderSaleReceiptHtml(sale, place);
     expect(html).toContain("19 Nov 2026, 09:41");
     expect(html).not.toContain("11/19/2026");
+  });
+
+  it("names a points payment, never printing it as cash (C1 #397)", () => {
+    const html = renderSaleReceiptHtml(
+      {
+        ...sale,
+        payments: [
+          { method: "loyalty_points", amount: "30.00", reference: null },
+          { method: "cash", amount: "70.00", reference: null },
+        ],
+      },
+      place,
+    );
+    expect(html).toContain("<td>Points</td><td>30.00</td>");
+    expect(html).toContain("<td>Cash</td><td>70.00</td>");
   });
 
   it("prints the original with no reprint mark", () => {
@@ -128,5 +144,56 @@ describe("supplier return note", () => {
     const html = renderSupplierReturnNoteHtml({ ...detail, amount: null }, place, { copy: "Branch copy", printedAt });
     expect(html).toContain("BRANCH COPY");
     expect(html).not.toContain("Value at cost");
+  });
+});
+
+describe("sale receipt rewards box (C1 #397 phase 6)", () => {
+  const member = onlineReceiptSale({
+    ...sale,
+    subtotal: "6000.00",
+    discountTotal: "500.00",
+    grandTotal: "5500.00",
+    amountPaid: "5500.00",
+    changeDue: "0.00",
+    lines: [
+      { name: "Cetaphil Cleanser", qty: 1, unitPrice: "4000.00", discountAmount: "400.00", memberDiscountAmount: "200.00", lineTotal: "3600.00" },
+      { name: "Vaseline Lotion", qty: 1, unitPrice: "2000.00", discountAmount: "100.00", memberDiscountAmount: "100.00", lineTotal: "1900.00" },
+    ],
+    payments: [
+      { method: "loyalty_points", amount: "2000.00", reference: null },
+      { method: "cash", amount: "3500.00", reference: null },
+    ],
+    loyalty: { tierName: "Gold", pointsUsed: 2000, pointsEarned: 73, balance: 2933, mobile: "077***4521" },
+  });
+
+  it("names the member discount on its own row, under the cashier's own discount", () => {
+    const html = renderSaleReceiptHtml(member, place);
+    expect(html).toContain("<td>  Discount -200.00</td><td></td>");
+    expect(html).toContain("<td>  Member discount -200.00</td><td>3600.00</td>");
+    expect(html).toContain("<td>  Member discount -100.00</td><td>1900.00</td>");
+    expect(html).not.toContain("<td>  Discount -100.00</td>");
+  });
+
+  it("prints the tier, points used and earned, the new balance and the masked mobile", () => {
+    const html = renderSaleReceiptHtml(member, place);
+    expect(html).toContain("<td>Points (2,000 pts)</td><td>2000.00</td>");
+    expect(html).toContain('<div class="rewards">');
+    expect(html).toContain("<td>Tier</td><td>Gold</td>");
+    expect(html).toContain("<td>Points used</td><td>-2,000</td>");
+    expect(html).toContain("<td>Points earned</td><td>+73</td>");
+    expect(html).toContain("<td>New balance</td><td>2,933</td>");
+    expect(html).toContain("<td>Member</td><td>077***4521</td>");
+  });
+
+  it("leaves the box off when the sale came back without one", () => {
+    const html = renderSaleReceiptHtml(onlineReceiptSale({ ...sale, loyalty: null }), place);
+    expect(html).not.toContain('<div class="rewards">');
+  });
+
+  it("offline: only the masked mobile and that points come at sync, never a balance", () => {
+    const html = renderSaleReceiptHtml({ ...sale, loyalty: { kind: "offline", mobile: "077***4521" } }, place);
+    expect(html).toContain("<td>Member</td><td>077***4521</td>");
+    expect(html).toContain("Points will be added at sync.");
+    expect(html).not.toContain("balance");
   });
 });

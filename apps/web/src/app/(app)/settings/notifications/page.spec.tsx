@@ -22,12 +22,19 @@ const prefs = {
   salesEnabled: true,
   complianceEnabled: true,
   systemEnabled: true,
+  desktopBannerEnabled: true,
+  emailCategories: ["expiry"],
+  emailCategoriesDefault: true,
+  emailDigestEnabled: false,
+  emailDigestTime: "20:00",
 };
+const { emailCategoriesDefault: _default, ...input } = prefs;
+void _default;
 
 beforeEach(() => {
   keys = ["inventory.view", "purchasing.view"];
   (fetchNotificationPreferences as jest.Mock).mockResolvedValue(prefs);
-  (saveNotificationPreferences as jest.Mock).mockImplementation(async (p) => p);
+  (saveNotificationPreferences as jest.Mock).mockImplementation(async (p) => ({ ...prefs, ...p }));
 });
 
 it("groups only the alerts your role can act on, each saying On or Off", async () => {
@@ -37,8 +44,10 @@ it("groups only the alerts your role can act on, each saying On or Off", async (
   expect(screen.queryByRole("region", { name: "People and settings" })).not.toBeInTheDocument();
   expect(screen.queryByText("Transfers")).not.toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Purchase orders alerts" })).toHaveAttribute("aria-checked", "false");
-  expect(screen.getAllByText("On")).toHaveLength(2);
-  expect(screen.getByText("Off")).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Expiry by email" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("switch", { name: "Low stock by email" })).toHaveAttribute("aria-checked", "false");
+  // Email follows In app: with purchase orders off in the app, its email switch is off and locked.
+  expect(screen.getByRole("switch", { name: "Purchase orders by email" })).toBeDisabled();
 });
 
 it("names what changed and saves it", async () => {
@@ -46,8 +55,32 @@ it("names what changed and saves it", async () => {
   fireEvent.click(await screen.findByRole("switch", { name: "Expiry alerts" }));
   expect(screen.getByText("1 unsaved change: expiry")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  // Untouched email choices stay on the role default.
+  const { emailCategories: _categories, ...rest } = input;
+  void _categories;
   await waitFor(() =>
-    expect(saveNotificationPreferences).toHaveBeenCalledWith({ ...prefs, expiryEnabled: false }),
+    expect(saveNotificationPreferences).toHaveBeenCalledWith({ ...rest, expiryEnabled: false }),
   );
   expect(await screen.findByText("Notification choices saved.")).toBeInTheDocument();
+});
+
+it("saves email, the daily summary and the counter banner", async () => {
+  render(<NotificationPreferencesPage />);
+  fireEvent.click(await screen.findByRole("switch", { name: "Low stock by email" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Daily summary" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Summary time" }), { target: { value: "07:00" } });
+  fireEvent.click(screen.getByRole("switch", { name: "Counter banner" }));
+  expect(
+    screen.getByText("4 unsaved changes: low stock email, daily summary, summary time, counter banner"),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(saveNotificationPreferences).toHaveBeenCalledWith({
+      ...input,
+      emailCategories: ["expiry", "inventory"],
+      emailDigestEnabled: true,
+      emailDigestTime: "07:00",
+      desktopBannerEnabled: false,
+    }),
+  );
 });

@@ -1,0 +1,207 @@
+/* C1 #397: loyalty at the counter. The member line on the customer strip, and the sign-up (F3) and
+   pay-with-points (F4) sheets, whose chrome is the prescription sheet's (Dispensing.module.css).
+   Tier colours are the web's --ui-tier-* tokens; the rest is tokens.css. */
+
+.sheet {
+  width: 520px;
+}
+
+.kind {
+  color: var(--pos-t-amber);
+  background: color-mix(in srgb, var(--pos-t-amber) 13%, transparent);
+}
+
+/* ---------- member line on the customer strip ---------- */
+.member {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 3px;
+}
+
+.member small {
+  display: inline;
+}
+
+.points {
+  display: inline;
+  font-size: 12.5px;
+}
+
+.memberErr {
+  color: var(--pos-bad-ink);
+}
+
+.enrolBtn {
+  height: 24px;
+  padding: 0 8px;
+}
+
+.tier {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tier1 {
+  color: var(--ui-tier-1-ink);
+  background: var(--ui-tier-1-bg);
+  border-color: var(--ui-tier-1-line);
+}
+
+.tier2 {
+  color: var(--ui-tier-2-ink);
+  background: var(--ui-tier-2-bg);
+  border-color: var(--ui-tier-2-line);
+}
+
+.tier3 {
+  color: var(--ui-tier-3-ink);
+  background: var(--ui-tier-3-bg);
+  border-color: var(--ui-tier-3-line);
+}
+
+.tier4 {
+  color: var(--ui-tier-4-ink);
+  background: var(--ui-tier-4-bg);
+  border-color: var(--ui-tier-4-line);
+}
+
+/* ---------- sign-up ---------- */
+.consent {
+  margin: 4px 0 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border-left: 3px solid var(--pos-t-amber);
+  background: var(--pos-surface-2);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--pos-text);
+}
+
+.agree {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agree input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--pos-primary);
+}
+
+/* ---------- pay with points ---------- */
+.amount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  margin-top: 4px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1.5px solid var(--pos-line-strong);
+  background: var(--pos-surface);
+}
+
+.amount:focus-within {
+  border-color: var(--pos-primary);
+  box-shadow: var(--pos-focus);
+}
+
+.amountBad,
+.amountBad:focus-within {
+  border-color: var(--pos-bad);
+}
+
+.amount input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--pos-text);
+  font: 700 22px/1 var(--pos-font-display);
+  user-select: text;
+}
+
+.amount small {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pos-text-3);
+}
+
+.amount b {
+  margin-left: 8px;
+  font-size: 15px;
+  color: var(--pos-text-2);
+  white-space: nowrap;
+}
+
+.code {
+  display: grid;
+  gap: 6px;
+}
+
+.codeRow {
+  display: flex;
+  gap: 8px;
+}
+
+.codeIn {
+  flex: 1;
+  height: 44px;
+  font: 700 20px/1 var(--pos-font-display);
+  letter-spacing: 0.2em;
+}
+
+.checked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.checked :global(.pos-ic) {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- the points line in the pay panel ---------- */
+.payLine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--pos-line);
+  background: var(--pos-surface-2);
+  font-size: 13px;
+}
+
+.payLine > :global(.pos-ic) {
+  width: 17px;
+  height: 17px;
+  color: var(--pos-t-amber);
+}
+
+.payLine b {
+  display: block;
+  font-size: 13px;
+}
+
+.payLine small {
+  display: block;
+  font-size: 12px;
+  color: var(--pos-text-3);
+}

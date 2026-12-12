@@ -1,5 +1,7 @@
 import { AuthController } from "../auth/auth.controller";
 import { CustomersController } from "../customers/customers.controller";
+import { CustomerLoyaltyController } from "../loyalty/customer-loyalty.controller";
+import { LoyaltyController } from "../loyalty/loyalty.controller";
 import { InventoryController } from "../inventory/inventory.controller";
 import { PrescriptionsController } from "../customers/prescriptions.controller";
 import { RefundRequestsController } from "../sales/refund-requests.controller";
@@ -7,6 +9,7 @@ import { SalesController } from "../sales/sales.controller";
 import { StockCasesController } from "../stock-cases/stock-cases.controller";
 import { StocktakesController } from "../stocktakes/stocktakes.controller";
 import { DashboardController } from "../dashboard/dashboard.controller";
+import { NotificationsController } from "../notifications/notifications.controller";
 import { CounterWorkController } from "../terminal-commands/counter-work.controller";
 import { TenantController } from "../tenant/tenant.controller";
 import { TenantAppearanceController } from "../tenant/tenant-appearance.controller";
@@ -59,11 +62,17 @@ describe("routes a PIN-opened counter login may call", () => {
     // `approve` takes the approver co-sign on the counter (P2b #103); `prepare` is the Returns page.
     [RefundRequestsController, ["list", "prepare", "approve"]],
     [CustomersController, ["search", "getOne"]],
+    // C1 #397: the counter reads a member's points and tier and signs customers up. Adjusting,
+    // the owner's hand-set tier, leaving and the settings stay on the web.
+    [CustomerLoyaltyController, ["get", "enrol", "requestCode", "verifyCode"]],
+    [LoyaltyController, []],
     [PrescriptionsController, ["search", "getOne"]],
     [TerminalCommandsController, ["prepare", "execute", "cosign"]],
     // P6 #52: `report` is "Something doesn't match"; answering it (`dismiss`) and reading it stay on the web.
     [CounterWorkController, ["list", "imports", "detail", "report"]],
     [DashboardController, ["getCounterAttention", "getCounterWebTaskCount"]],
+    // N1 #391: the counter's drawer and banner (counter notices only) and read / dismiss / snooze.
+    [NotificationsController, ["counterList", "counterSync"]],
     [TenantController, ["myPermissions"]],
     // UI1 #205: the pharmacy brand (accent, counter theme default and lock). Reading only.
     [TenantAppearanceController, ["get"]],

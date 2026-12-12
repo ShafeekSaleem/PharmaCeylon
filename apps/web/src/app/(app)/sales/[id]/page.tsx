@@ -251,7 +251,7 @@ export default function SaleDetailPage() {
                 <dt>Customer</dt>
                 <dd>
                   {sale.customer ? (
-                    <Link href={`/customers?open=${sale.customer.id}`}>{sale.customer.fullName}</Link>
+                    <Link href={`/customers/${sale.customer.id}`}>{sale.customer.fullName}</Link>
                   ) : (
                     <span className={css.muted}>Walk-in customer</span>
                   )}

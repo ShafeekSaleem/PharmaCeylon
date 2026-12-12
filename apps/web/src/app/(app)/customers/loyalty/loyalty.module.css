@@ -1,0 +1,130 @@
+/* C1 #397: tier badges and the loyalty dialogs. Colours come from the --ui-tier-* tokens. */
+
+.tier {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.large {
+  padding: 0.2rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.tone1 {
+  background: var(--ui-tier-1-bg);
+  color: var(--ui-tier-1-ink);
+  border-color: var(--ui-tier-1-line);
+}
+
+.tone2 {
+  background: var(--ui-tier-2-bg);
+  color: var(--ui-tier-2-ink);
+  border-color: var(--ui-tier-2-line);
+}
+
+.tone3 {
+  background: var(--ui-tier-3-bg);
+  color: var(--ui-tier-3-ink);
+  border-color: var(--ui-tier-3-line);
+}
+
+.tone4 {
+  background: var(--ui-tier-4-bg);
+  color: var(--ui-tier-4-ink);
+  border-color: var(--ui-tier-4-line);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.consent {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: var(--pc-radius-sm);
+  background: var(--ui-surface-raised);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.consent input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.1rem;
+  flex: none;
+  accent-color: var(--ui-accent);
+}
+
+.consentTitle {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+}
+
+.segment {
+  display: inline-flex;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: var(--pc-radius-sm);
+  overflow: hidden;
+}
+
+.segment button {
+  padding: 0.45rem 0.9rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  border: 0;
+  background: var(--ui-surface);
+  color: var(--ui-text-2);
+  cursor: pointer;
+}
+
+.segment button + button {
+  border-left: 1px solid var(--ui-line-strong);
+}
+
+.segment button[aria-pressed="true"] {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.readValue {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--ui-text-2);
+}
+
+.readValue b {
+  font-size: 1.05rem;
+  color: var(--ui-text);
+}
+
+.note {
+  font-size: 0.8rem;
+  color: var(--ui-text-muted);
+  margin: 0;
+}

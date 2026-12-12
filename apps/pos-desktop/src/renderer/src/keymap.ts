@@ -93,7 +93,7 @@ export type KeyBindingOptions = {
 export const SCAN_GAP_MS = 30;
 
 /** Never left to Chromium or Windows. F11 stays free for full screen in development. */
-const RESERVED = new Set(["F5", "F6", "F7", "F8", "F9", "F10", "F12"]);
+const RESERVED = new Set(["F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F12"]);
 
 type Combo = {
   key: string;

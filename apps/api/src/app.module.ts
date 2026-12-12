@@ -10,6 +10,7 @@ import { AuthModule } from "./auth/auth.module";
 import { CatalogModule } from "./catalog/catalog.module";
 import { CatalogTaskModule } from "./catalog-tasks/catalog-task.module";
 import { CustomersModule } from "./customers/customers.module";
+import { LoyaltyModule } from "./loyalty/loyalty.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { DailyWorkEscalationModule } from "./dashboard/daily-work-escalation.module";
 import { HealthController } from "./health/health.controller";
@@ -67,6 +68,7 @@ import { ClinicalModule } from "./clinical/clinical.module";
     InventoryModule,
     NotificationsModule,
     CustomersModule,
+    LoyaltyModule,
     DashboardModule,
     DailyWorkEscalationModule,
     SalesModule,

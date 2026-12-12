@@ -1,0 +1,105 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.trigger,
+.iconTrigger {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 0.55rem;
+  border: 1px solid var(--pc-border);
+  border-radius: 8px;
+  background: var(--pc-card-bg);
+  color: var(--pc-muted-fg);
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.iconTrigger {
+  min-width: 32px;
+  justify-content: center;
+  padding: 0;
+}
+.trigger:hover,
+.iconTrigger:hover {
+  color: var(--pc-primary);
+  border-color: color-mix(in srgb, var(--pc-primary) 45%, var(--pc-border));
+}
+.trigger:disabled,
+.iconTrigger:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Opens beside the trigger rather than under it, so it never sits on top of the next
+   row's buttons. */
+.menu {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  right: calc(100% + 10px);
+  width: 280px;
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.5rem;
+  background: var(--pc-card-bg);
+  border: 1px solid var(--pc-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+.menuLeft {
+  top: calc(100% + 8px);
+  right: auto;
+  left: 0;
+}
+.heading {
+  padding: 0.35rem 0.55rem 0.4rem;
+  color: var(--pc-muted-fg);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.wrap .menu .option {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 38px;
+  padding: 0.55rem 0.7rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+}
+.wrap .menu .option:hover {
+  background: var(--pc-muted-bg);
+}
+.menu small {
+  color: var(--pc-muted-fg);
+  font-size: 0.66rem;
+  white-space: nowrap;
+}
+.note {
+  margin: 0.35rem 0 0;
+  padding: 0.6rem 0.7rem 0.3rem;
+  border-top: 1px solid var(--pc-border);
+  color: var(--pc-muted-fg);
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+.problem {
+  margin: 0.5rem 0 0;
+  color: var(--pc-alert-error-text);
+  font-size: 0.74rem;
+}

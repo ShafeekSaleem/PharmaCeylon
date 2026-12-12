@@ -41,6 +41,6 @@ describe("blockedInPackagedBuild", () => {
   });
 
   it("lists every F-key the renderer's map reserves", () => {
-    for (const k of ["F6", "F7", "F8", "F9", "F10", "F12"]) expect(COUNTER_KEYS.has(k)).toBe(true);
+    for (const k of ["F3", "F4", "F6", "F7", "F8", "F9", "F10", "F12"]) expect(COUNTER_KEYS.has(k)).toBe(true);
   });
 });

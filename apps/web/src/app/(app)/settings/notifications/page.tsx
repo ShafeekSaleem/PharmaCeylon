@@ -7,17 +7,49 @@ import { usePermissions } from "@/lib/permissions";
 import {
   fetchNotificationPreferences,
   saveNotificationPreferences,
+  type DigestTime,
+  type NotificationCategory,
   type NotificationPreferences,
+  type NotificationPreferencesInput,
 } from "@/lib/notifications-client";
 import css from "../settings.module.css";
 import sf from "../settings-form.module.css";
 import { SaveBar, SettingsRow, SettingsSection, SettingsToggle } from "../settings-form";
 import { NOTIFICATION_GROUPS, NOTIFICATION_PREFERENCE_ROWS } from "./preference-rows";
+import nc from "./notifications.module.css";
+
+const DIGEST_TIMES: { value: DigestTime; label: string }[] = [
+  { value: "20:00", label: "at 20:00 that day" },
+  { value: "07:00", label: "at 07:00 next morning" },
+];
+
+function sameCategories(a: readonly NotificationCategory[], b: readonly NotificationCategory[]) {
+  return a.length === b.length && a.every((category) => b.includes(category));
+}
+
+/** The fields this page saves, never the stored row's ids or dates. */
+function toInput(prefs: NotificationPreferences): NotificationPreferencesInput {
+  return {
+    inventoryEnabled: prefs.inventoryEnabled,
+    expiryEnabled: prefs.expiryEnabled,
+    purchasingEnabled: prefs.purchasingEnabled,
+    transfersEnabled: prefs.transfersEnabled,
+    stocktakesEnabled: prefs.stocktakesEnabled,
+    salesEnabled: prefs.salesEnabled,
+    complianceEnabled: prefs.complianceEnabled,
+    systemEnabled: prefs.systemEnabled,
+    desktopBannerEnabled: prefs.desktopBannerEnabled,
+    emailCategories: prefs.emailCategories,
+    emailDigestEnabled: prefs.emailDigestEnabled,
+    emailDigestTime: prefs.emailDigestTime,
+  };
+}
 
 /**
- * Settings › Notifications (UI1 Phase 5, #205). Only your account. One switch per kind of
- * alert, grouped like the dashboard's work queue; you only see the kinds your role can act on.
- * Alerts arrive in the bell in the top bar.
+ * Settings › Notifications (UI1 Phase 5, #205; channels from N1 #391). Only your account. Each
+ * kind of alert has an In app switch and an Email switch (email goes out at once, for critical
+ * alerts only), grouped like the dashboard's work queue; you only see the kinds your role can
+ * act on. Then the daily summary email and the banner on the desktop counter.
  */
 export default function NotificationPreferencesPage() {
   const { permissionKeys, loading: permissionsLoading } = usePermissions();
@@ -50,23 +82,48 @@ export default function NotificationPreferencesPage() {
   }, []);
 
   const rows = NOTIFICATION_PREFERENCE_ROWS.filter((row) => permissionKeys.includes(row.permission));
-  const changes = useMemo(
-    () =>
-      saved && draft
-        ? rows.filter((row) => saved[row.key] !== draft[row.key]).map((row) => row.label.toLowerCase())
-        : [],
+  const changes = useMemo(() => {
+    if (!saved || !draft) return [];
+    const list: string[] = [];
+    for (const row of rows) {
+      const label = row.label.toLowerCase();
+      if (saved[row.key] !== draft[row.key]) list.push(label);
+      if (saved.emailCategories.includes(row.category) !== draft.emailCategories.includes(row.category)) {
+        list.push(`${label} email`);
+      }
+    }
+    if (saved.emailDigestEnabled !== draft.emailDigestEnabled) list.push("daily summary");
+    if (saved.emailDigestTime !== draft.emailDigestTime) list.push("summary time");
+    if (saved.desktopBannerEnabled !== draft.desktopBannerEnabled) list.push("counter banner");
+    return list;
     // rows is derived from permissionKeys
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [saved, draft, permissionKeys],
-  );
+  }, [saved, draft, permissionKeys]);
+
+  function update(next: Partial<NotificationPreferences>) {
+    if (!draft) return;
+    setJustSaved(false);
+    setDraft({ ...draft, ...next });
+  }
+
+  function setEmail(category: NotificationCategory, on: boolean) {
+    if (!draft) return;
+    const rest = draft.emailCategories.filter((item) => item !== category);
+    update({ emailCategories: on ? [...rest, category] : rest });
+  }
 
   async function handleSave() {
-    if (!draft) return;
+    if (!draft || !saved) return;
     setError(null);
     setSaving(true);
     setJustSaved(false);
     try {
-      const next = await saveNotificationPreferences(draft);
+      const input = toInput(draft);
+      // Untouched email choices stay on the role default instead of being pinned.
+      if (saved.emailCategoriesDefault && sameCategories(saved.emailCategories, draft.emailCategories)) {
+        delete (input as Partial<NotificationPreferencesInput>).emailCategories;
+      }
+      const next = await saveNotificationPreferences(input);
       setSaved(next);
       setDraft(next);
       setJustSaved(true);
@@ -81,7 +138,7 @@ export default function NotificationPreferencesPage() {
     <div className={css.page}>
       <PageHeader
         title="Notifications"
-        description="Only your account. Alerts arrive in the bell in the top bar. You only see the kinds your role lets you act on, at the branches you work at."
+        description="Only your account. You only hear about what your role lets you act on, at the branches you work at."
       />
       <div className={css.panel}>
         {error ? <Alert variant="error">{error}</Alert> : null}
@@ -89,30 +146,95 @@ export default function NotificationPreferencesPage() {
 
         {loading || permissionsLoading || !draft || !saved ? (
           <p className={sf.muted}>Loading…</p>
-        ) : rows.length === 0 ? (
-          <p className={sf.muted}>Your role has no alerts to choose from yet.</p>
         ) : (
           <>
-            {NOTIFICATION_GROUPS.map((group) => {
+            {rows.length === 0 ? <p className={sf.muted}>Your role has no alerts to choose from yet.</p> : null}
+            {NOTIFICATION_GROUPS.filter((group) => rows.some((row) => row.group === group.key)).map((group, index) => {
               const inGroup = rows.filter((row) => row.group === group.key);
-              if (inGroup.length === 0) return null;
               return (
-                <SettingsSection key={group.key} title={group.title}>
-                  {inGroup.map((row) => (
-                    <SettingsRow key={row.key} label={row.label} hint={row.hint}>
-                      <SettingsToggle
-                        checked={draft[row.key]}
-                        label={`${row.label} alerts`}
-                        onChange={(checked) => {
-                          setJustSaved(false);
-                          setDraft({ ...draft, [row.key]: checked });
-                        }}
-                      />
-                    </SettingsRow>
-                  ))}
+                <SettingsSection
+                  key={group.key}
+                  title={group.title}
+                  description={
+                    index === 0
+                      ? "In app: the bell and the notifications page. Email: sent at once, for critical alerts only."
+                      : undefined
+                  }
+                >
+                  <div className={nc.channelHead} aria-hidden="true">
+                    <span />
+                    <span>In app</span>
+                    <span>Email</span>
+                  </div>
+                  {inGroup.map((row) => {
+                    const inApp = draft[row.key];
+                    return (
+                      <div key={row.key} className={nc.channelRow}>
+                        <div className={nc.channelText}>
+                          <div className={nc.channelLabel}>{row.label}</div>
+                          <div className={nc.channelHint}>
+                            {inApp ? row.hint : "Turn on In app to get these by email too"}
+                          </div>
+                        </div>
+                        <SettingsToggle
+                          checked={inApp}
+                          label={`${row.label} alerts`}
+                          onChange={(checked) => update({ [row.key]: checked })}
+                        />
+                        <SettingsToggle
+                          checked={inApp && draft.emailCategories.includes(row.category)}
+                          disabled={!inApp}
+                          label={`${row.label} by email`}
+                          onChange={(checked) => setEmail(row.category, checked)}
+                        />
+                      </div>
+                    );
+                  })}
                 </SettingsSection>
               );
             })}
+
+            <SettingsSection title="Daily summary">
+              <SettingsRow
+                label="Email me a summary of the day"
+                hint="Sales and refunds at branches whose reports you can see, and what is waiting for you"
+              >
+                <span className={nc.controls}>
+                  <SettingsToggle
+                    checked={draft.emailDigestEnabled}
+                    label="Daily summary"
+                    onChange={(checked) => update({ emailDigestEnabled: checked })}
+                  />
+                  <select
+                    aria-label="Summary time"
+                    className={`${sf.input} ${nc.timeSelect}`}
+                    value={draft.emailDigestTime}
+                    disabled={!draft.emailDigestEnabled}
+                    onChange={(event) => update({ emailDigestTime: event.target.value as DigestTime })}
+                  >
+                    {DIGEST_TIMES.map((time) => (
+                      <option key={time.value} value={time.value}>
+                        {time.label}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </SettingsRow>
+            </SettingsSection>
+
+            <SettingsSection title="At the counter">
+              <SettingsRow
+                label="Banner for critical alerts"
+                hint="When you are signed in on PharmaCeylon POS. It waits while a sale is open."
+              >
+                <SettingsToggle
+                  checked={draft.desktopBannerEnabled}
+                  label="Counter banner"
+                  onChange={(checked) => update({ desktopBannerEnabled: checked })}
+                />
+              </SettingsRow>
+            </SettingsSection>
+
             <SaveBar changes={changes} saving={saving} onSave={handleSave} onDiscard={() => setDraft(saved)} />
           </>
         )}

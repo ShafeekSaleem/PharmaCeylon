@@ -12,12 +12,17 @@ import { PAPER_SIZES, receiptChanges, toReceiptUpdate } from "./receipt-model";
 import { ReceiptPreview } from "./receipt-preview";
 import rc from "./receipts.module.css";
 
-type Toggle = "receiptShowLogo" | "receiptShowStaffName" | "receiptShowVatBreakdown";
+type Toggle = "receiptShowLogo" | "receiptShowStaffName" | "receiptShowVatBreakdown" | "receiptShowLoyaltyPoints";
 
 const SHOWN: { key: Toggle; label: string; hint: string }[] = [
   { key: "receiptShowLogo", label: "Logo", hint: "The pharmacy logo from Pharmacy profile" },
   { key: "receiptShowStaffName", label: "Cashier name", hint: "Who rang up the sale" },
   { key: "receiptShowVatBreakdown", label: "VAT line", hint: "The VAT included in the total" },
+  {
+    key: "receiptShowLoyaltyPoints",
+    label: "Loyalty points",
+    hint: "For members: tier, points used and earned, and the new balance. Offline receipts say points come at sync.",
+  },
 ];
 
 /** What the printed receipt says and how it prints, beside a preview that follows the form. */

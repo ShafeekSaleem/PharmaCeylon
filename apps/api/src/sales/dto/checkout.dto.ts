@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   Min,
   ValidateNested,
@@ -40,6 +41,15 @@ export class CheckoutLineDto {
   @IsOptional()
   @IsString()
   taxAmount?: string;
+
+  /**
+   * C1 #397: the member discount on a retail line, apart from `discountAmount` (the cashier's own,
+   * which the discount limit applies to). Checked against the member's tier at checkout; the
+   * line's stored discount is the two together.
+   */
+  @IsOptional()
+  @Matches(/^\d{1,9}(\.\d{1,2})?$/)
+  memberDiscountAmount?: string;
 }
 
 export class CheckoutPaymentDto {
@@ -54,6 +64,12 @@ export class CheckoutPaymentDto {
   @IsString()
   @MaxLength(128)
   reference?: string;
+}
+
+/** C1 #397: the checked SMS code that lets a `loyalty_points` tender spend the member's points. */
+export class CheckoutLoyaltyRedemptionDto {
+  @IsUUID()
+  codeId!: string;
 }
 
 export class CheckoutDto {
@@ -112,4 +128,13 @@ export class CheckoutDto {
   @ValidateNested()
   @Type(() => ApproverCoSignDto)
   discountApproval?: ApproverCoSignDto;
+
+  /**
+   * C1 #397: with one `loyalty_points` payment, the code the customer read back at this counter
+   * (`POST /customers/:id/loyalty/redemption-codes/:codeId/verify`). Online counters only.
+   */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CheckoutLoyaltyRedemptionDto)
+  loyaltyRedemption?: CheckoutLoyaltyRedemptionDto;
 }

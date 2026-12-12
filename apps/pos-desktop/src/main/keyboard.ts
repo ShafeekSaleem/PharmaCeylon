@@ -2,7 +2,7 @@
  * Keys Chromium or Electron would act on before the counter's own key map (renderer keymap.ts)
  * sees them.
  *
- * The counter's keys (F6–F10, F12, Esc, Ctrl+Enter, digits) are all handled in the renderer, which
+ * The counter's keys (F3, F4, F6–F10, F12, Esc, Ctrl+Enter, digits) are all handled in the renderer, which
  * prevents their defaults there, so Windows never puts the window into menu mode on F10. Nothing
  * here may block one of them: `before-input-event`'s preventDefault would stop the renderer from
  * seeing the key at all.
@@ -23,7 +23,7 @@ export type KeyInput = {
 };
 
 /** Keys that belong to the counter's key map; never blocked here. */
-export const COUNTER_KEYS = new Set(["F6", "F7", "F8", "F9", "F10", "F12", "Escape", "Enter"]);
+export const COUNTER_KEYS = new Set(["F3", "F4", "F6", "F7", "F8", "F9", "F10", "F12", "Escape", "Enter"]);
 
 export function blockedInPackagedBuild(input: KeyInput): boolean {
   if (input.type !== "keyDown" || COUNTER_KEYS.has(input.key)) return false;

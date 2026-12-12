@@ -41,4 +41,16 @@ describe("allocateRefund", () => {
       ["cash", "100.00"],
     ]);
   });
+
+  it("puts what points paid back on points before any money (C1 #397)", () => {
+    const payments = [
+      { method: PaymentMethod.cash, amount: d("1000") },
+      { method: PaymentMethod.loyalty_points, amount: d("300") },
+    ];
+    expect(show(allocateRefund(payments, d("0"), d("200")))).toEqual([["loyalty_points", "200.00"]]);
+    expect(show(allocateRefund(payments, d("0"), d("500")))).toEqual([
+      ["loyalty_points", "300.00"],
+      ["cash", "200.00"],
+    ]);
+  });
 });

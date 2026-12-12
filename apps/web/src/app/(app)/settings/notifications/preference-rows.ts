@@ -1,4 +1,4 @@
-import type { NotificationPreferences } from "@/lib/notifications-client";
+import type { NotificationCategory, NotificationPreferences } from "@/lib/notifications-client";
 
 /** One row per category the backend can actually generate alerts for (see
  *  `NotificationsService.collectOperationalNotifications` for the branch-scoped operational
@@ -16,8 +16,21 @@ export const NOTIFICATION_GROUPS: { key: NotificationGroup; title: string }[] = 
   { key: "people", title: "People and settings" },
 ];
 
+/** The in-app switch each category has on the preferences record. */
+export type InAppKey =
+  | "inventoryEnabled"
+  | "expiryEnabled"
+  | "purchasingEnabled"
+  | "transfersEnabled"
+  | "stocktakesEnabled"
+  | "salesEnabled"
+  | "complianceEnabled"
+  | "systemEnabled";
+
 export const NOTIFICATION_PREFERENCE_ROWS: Array<{
-  key: keyof NotificationPreferences;
+  key: InAppKey & keyof NotificationPreferences;
+  /** The category the Email switch on this row turns on or off. */
+  category: NotificationCategory;
   label: string;
   hint: string;
   permission: string;
@@ -26,6 +39,7 @@ export const NOTIFICATION_PREFERENCE_ROWS: Array<{
 }> = [
   {
     key: "inventoryEnabled",
+    category: "inventory",
     label: "Low stock",
     hint: "Products below their reorder point and other stock-health warnings",
     permission: "inventory.view",
@@ -33,6 +47,7 @@ export const NOTIFICATION_PREFERENCE_ROWS: Array<{
   },
   {
     key: "expiryEnabled",
+    category: "expiry",
     label: "Expiry",
     hint: "Batches close to expiry, and expired batches still on the shelf",
     permission: "inventory.view",
@@ -40,6 +55,7 @@ export const NOTIFICATION_PREFERENCE_ROWS: Array<{
   },
   {
     key: "purchasingEnabled",
+    category: "purchasing",
     label: "Purchase orders",
     hint: "Orders to approve, orders the supplier is late with, and deliveries to book in",
     permission: "purchasing.view",
@@ -47,6 +63,7 @@ export const NOTIFICATION_PREFERENCE_ROWS: Array<{
   },
   {
     key: "transfersEnabled",
+    category: "transfers",
     label: "Transfers",
     hint: "Transfers to approve and stock on its way to you",
     permission: "transfers.view",
@@ -54,6 +71,7 @@ export const NOTIFICATION_PREFERENCE_ROWS: Array<{
   },
   {
     key: "stocktakesEnabled",
+    category: "stocktakes",
     label: "Stocktakes",
     hint: "Counts to review, approve or post",
     permission: "stocktakes.use",
@@ -61,6 +79,7 @@ export const NOTIFICATION_PREFERENCE_ROWS: Array<{
   },
   {
     key: "complianceEnabled",
+    category: "compliance",
     label: "Staff and roles",
     hint: "Someone added, removed, or given a different role or permission",
     permission: "users.view",
@@ -68,6 +87,7 @@ export const NOTIFICATION_PREFERENCE_ROWS: Array<{
   },
   {
     key: "systemEnabled",
+    category: "system",
     label: "Branch and pharmacy settings",
     hint: "A branch or a pharmacy-wide setting changed",
     permission: "tenant.management",
@@ -78,7 +98,7 @@ export const NOTIFICATION_PREFERENCE_ROWS: Array<{
 /** The preference keys a person with these permissions sees a toggle for. */
 export function notificationKeysFor(
   permissionKeys: readonly string[],
-): (keyof NotificationPreferences)[] {
+): InAppKey[] {
   return NOTIFICATION_PREFERENCE_ROWS.filter((row) => permissionKeys.includes(row.permission)).map(
     (row) => row.key,
   );

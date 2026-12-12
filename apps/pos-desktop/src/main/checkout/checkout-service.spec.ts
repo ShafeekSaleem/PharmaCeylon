@@ -11,6 +11,12 @@ import type { TerminalService } from "../terminal/terminal-service";
 import { CheckoutService } from "./checkout-service";
 import { fromMinor, toMinor } from "./money";
 
+/** Random ids can hold a short PIN by chance ("…-dab62468b874" holds "2468"), so a "never stored" check strips them first. */
+const withoutRandomIds = (text: string) =>
+  text
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>")
+    .replace(/\b[0-9a-f]{16,}\b/gi, "<hex>");
+
 const protector: SecretProtector = {
   isAvailable: () => true,
   protect: (plain) => Buffer.from(plain, "utf8"),
@@ -49,6 +55,7 @@ const catalogResponse = {
       unit: "tab",
       isControlled: false,
       requiresPrescription: false,
+      loyaltyClass: "retail",
       qtyOnHand: 10,
       batches: [{ sellingPrice: "2.50", qtyOnHand: 10 }],
     },
@@ -61,6 +68,7 @@ const catalogResponse = {
       unit: null,
       isControlled: true,
       requiresPrescription: true,
+      loyaltyClass: "controlled",
       qtyOnHand: 5,
       batches: [{ sellingPrice: "40.00", qtyOnHand: 5 }],
     },
@@ -295,7 +303,7 @@ describe("CheckoutService", () => {
       .prepare("SELECT request_json, co_signer_id FROM checkout_draft")
       .get() as { request_json: string; co_signer_id: string };
     expect(row.co_signer_id).toBe(pharmacistId);
-    expect(row.request_json).not.toContain("4321");
+    expect(withoutRandomIds(row.request_json)).not.toContain("4321");
     expect(JSON.parse(row.request_json)).not.toHaveProperty(
       "pharmacistApproval",
     );
@@ -481,6 +489,128 @@ describe("checkout safety", () => {
   });
 });
 
+describe("paying with points (C1 #397)", () => {
+  const codeId = randomUUID();
+
+  it("sends points as one loyalty_points payment with the member's checked code", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    // 4 x 2.50 = 10.00: 3.00 in points, the rest in cash.
+    await checkout.submit(
+      [{ productId: paracetamol, qty: 4 }],
+      { cashAmount: "7", loyalty: { codeId, amount: "3" } },
+      { customerId },
+    );
+    const sent = calls.find((c) => c.path === "/sales/checkout")!;
+    expect(sent.opts.body).toEqual({
+      items: [{ productId: paracetamol, qty: 4, unitPrice: "2.50" }],
+      payments: [
+        { method: "cash", amount: "7.00" },
+        { method: "loyalty_points", amount: "3.00" },
+      ],
+      customerId,
+      loyaltyRedemption: { codeId },
+    });
+  });
+
+  it("counts points toward what was paid, and refuses them without a member or over the bill", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    const lines = [{ productId: paracetamol, qty: 4 }];
+    await expect(
+      checkout.submit(lines, { loyalty: { codeId, amount: "3" } }, {}),
+    ).rejects.toMatchObject({ code: "LOYALTY_CUSTOMER_REQUIRED" });
+    await expect(
+      checkout.submit(lines, { loyalty: { codeId, amount: "10.50" } }, { customerId }),
+    ).rejects.toMatchObject({ code: "LOYALTY_POINTS_AMOUNT" });
+    await expect(
+      checkout.submit(lines, { cashAmount: "6", loyalty: { codeId, amount: "3" } }, { customerId }),
+    ).rejects.toMatchObject({ code: "TENDER_SHORT" });
+    expect(calls.some((c) => c.path === "/sales/checkout")).toBe(false);
+    // Points covering the whole bill need no other tender.
+    await checkout.submit(lines, { loyalty: { codeId, amount: "10" } }, { customerId });
+    expect(calls.find((c) => c.path === "/sales/checkout")!.opts.body).toMatchObject({
+      payments: [{ method: "loyalty_points", amount: "10.00" }],
+    });
+  });
+});
+
+describe("the member discount (C1 #397 phase 5c)", () => {
+  it("passes on each item's loyalty class, and none an older server didn't send", async () => {
+    const checkout = service();
+    const view = await checkout.catalog();
+    expect(view.products.map((p) => p.loyaltyClass)).toEqual(["retail", "controlled"]);
+  });
+
+  it("sends the member discount apart from the cashier's own, and counts both off the total", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    // 4 x 2.50 = 10.00, less 0.50 member discount and 1.00 off: 8.50.
+    await checkout.submit(
+      [{ productId: paracetamol, qty: 4, discountMinor: 100, memberDiscountMinor: 50 }],
+      { cashAmount: "8.50" },
+      { customerId },
+    );
+    expect(calls.find((c) => c.path === "/sales/checkout")!.opts.body).toMatchObject({
+      items: [
+        { productId: paracetamol, qty: 4, unitPrice: "2.50", discountAmount: "1.00", memberDiscountAmount: "0.50" },
+      ],
+      payments: [{ method: "cash", amount: "8.50" }],
+    });
+  });
+
+  it("brings back each line's member discount and the receipt's rewards box (phase 6)", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    const base = saleResponse();
+    checkoutReply = () => ({
+      ...base,
+      discountTotal: "0.50",
+      items: [{ ...base.items[0], discountAmount: "0.50", memberDiscountAmount: "0.50", lineTotal: "4.50" }],
+      loyaltyReceipt: { tierName: "Gold", pointsUsed: 0, pointsEarned: 4, balance: 120, mobile: "077***4521" },
+    });
+    const sale = await checkout.submit(
+      [{ productId: paracetamol, qty: 2, memberDiscountMinor: 50 }],
+      { cashAmount: "10" },
+      { customerId },
+    );
+    expect(sale.lines[0]).toMatchObject({ discountAmount: "0.50", memberDiscountAmount: "0.50" });
+    expect(sale.loyalty).toEqual({ tierName: "Gold", pointsUsed: 0, pointsEarned: 4, balance: 120, mobile: "077***4521" });
+  });
+
+  it("leaves both off when the server sends none", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    checkoutReply = () => saleResponse();
+    const sale = await checkout.submit([{ productId: paracetamol, qty: 2 }], { cashAmount: "10" });
+    expect("memberDiscountAmount" in sale.lines[0]!).toBe(false);
+    expect("loyalty" in sale).toBe(false);
+  });
+
+  it("refuses it off a retail item, without a customer, or past the line", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    await expect(
+      checkout.submit([{ productId: paracetamol, qty: 4, memberDiscountMinor: 50 }], { cashAmount: "10" }, {}),
+    ).rejects.toMatchObject({ code: "MEMBER_DISCOUNT" });
+    await expect(
+      checkout.submit(
+        [{ productId: morphine, qty: 1, memberDiscountMinor: 50 }],
+        { cashAmount: "40" },
+        { customerId, prescriptionId: randomUUID() },
+      ),
+    ).rejects.toMatchObject({ code: "MEMBER_DISCOUNT" });
+    await expect(
+      checkout.submit(
+        [{ productId: paracetamol, qty: 4, discountMinor: 900, memberDiscountMinor: 200 }],
+        { cashAmount: "10" },
+        { customerId },
+      ),
+    ).rejects.toMatchObject({ code: "DISCOUNT_TOO_LARGE" });
+    expect(calls.some((c) => c.path === "/sales/checkout")).toBe(false);
+  });
+});
+
 describe("confirming someone else's unconfirmed sale", () => {
   async function leaveUnconfirmed(coSign?: { approverUserId: string; pin: string }) {
     const checkout = service();
@@ -536,7 +666,7 @@ describe("confirming someone else's unconfirmed sale", () => {
     resolveReply = () => ({ outcome: "landed", sale: saleResponse() });
     await checkout.retry(draftId, { approverUserId: pharmacistId, pin: "4321" });
     const lookup = calls.find((c) => c.path === "/sales/checkout/resolve")!;
-    expect(JSON.stringify(lookup.opts)).not.toContain("4321");
+    expect(withoutRandomIds(JSON.stringify(lookup.opts))).not.toContain("4321");
   });
 
   it("keeps the sale pending when the lookup gets no answer or is refused", async () => {
@@ -645,7 +775,7 @@ describe("line discounts and the manager co-sign (P2b #103)", () => {
       .prepare("SELECT request_json, co_signer_id, discount_co_signer_id FROM checkout_draft")
       .get() as { request_json: string; co_signer_id: string | null; discount_co_signer_id: string };
     expect(row).toMatchObject({ co_signer_id: null, discount_co_signer_id: managerId });
-    expect(row.request_json).not.toContain("8642");
+    expect(withoutRandomIds(row.request_json)).not.toContain("8642");
   });
 
   it("confirms an unanswered discounted sale with the same manager's PIN only", async () => {

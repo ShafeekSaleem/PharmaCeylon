@@ -192,6 +192,7 @@ const PAGES = [
   "/settings/quick-keys",
   "/settings/receipts",
   "/settings/payments",
+  "/settings/loyalty",
   "/settings/offline-selling",
   "/settings/counter-alerts",
   "/settings/approval-rules",
@@ -376,9 +377,14 @@ try {
       await open(page, "/pos");
       await banner.waitFor();
       await page
-        .getByRole("heading", { name: "Checkout has moved to PharmaCeylon POS" })
+        .getByRole("heading", {
+          name: "Checkout has moved to PharmaCeylon POS",
+        })
         .waitFor();
-      assert.equal(await page.getByRole("button", { name: /Complete sale/ }).count(), 0);
+      assert.equal(
+        await page.getByRole("button", { name: /Complete sale/ }).count(),
+        0,
+      );
       await shot(page, "w2-fallback-no-web-till");
 
       // Only Main: Kandy, live too, shows no fallback banner.
@@ -441,14 +447,27 @@ try {
       await status.waitFor();
       const labels = [];
       for (let i = 0; i < 2; i++) {
-        labels.push(...await status.getByRole("listitem").allTextContents());
-        if (i === 0) await counterPanel.getByRole("button", { name: "Next page" }).click();
+        labels.push(...(await status.getByRole("listitem").allTextContents()));
+        if (i === 0)
+          await counterPanel.getByRole("button", { name: "Next page" }).click();
       }
-      for (const name of ["Counter 1", "Counter 2", "Counter 3", "Dispensary"]) {
-        assert.equal(labels.filter((label) => label.includes(name)).length, 1, `${name} on the Counters card`);
+      for (const name of [
+        "Counter 1",
+        "Counter 2",
+        "Counter 3",
+        "Dispensary",
+      ]) {
+        assert.equal(
+          labels.filter((label) => label.includes(name)).length,
+          1,
+          `${name} on the Counters card`,
+        );
       }
       assert.ok(
-        labels.some((label) => label.includes("Counter 3") && label.includes("Check-in delayed")),
+        labels.some(
+          (label) =>
+            label.includes("Counter 3") && label.includes("Check-in delayed"),
+        ),
         `Counter 3 displays Check-in delayed. ${await counter3Quiet()}`,
       );
       await page
@@ -1268,6 +1287,192 @@ try {
           offered.some((t) => t.startsWith(b)),
           `branch ${b} offered: ${offered.join(" | ")}`,
         );
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
+  // N1 #391: the bell and the notifications page. Snooze, dismiss with Undo, and Approve from a
+  // notification, which goes through the module's own approval.
+  await journey(
+    "N1: bell and notifications page: snooze, dismiss, undo and approve a write-off",
+    async () => {
+      // A write-off the manager asks for at Main, for the owner to decide.
+      const manager = await signedIn(MANAGER, MAIN);
+      const [batch] = await prisma.$queryRaw`
+        SELECT bs.batch_id AS "batchId", b.product_id AS "productId"
+        FROM batch_stock bs JOIN batch b ON b.id = bs.batch_id
+        WHERE bs.tenant_id = ${tenant.id}::uuid AND bs.branch_id = ${MAIN}::uuid
+          AND bs.on_hand_qty - bs.quarantined_qty - bs.reserved_qty > 5
+          AND b.expiry_date > now() + interval '60 days'
+        ORDER BY bs.on_hand_qty DESC LIMIT 1`;
+      assert.ok(batch, "a stocked batch at Main");
+      const token = (await manager.context.cookies()).find(
+        (c) => c.name === "pc_csrf",
+      )?.value;
+      const requested = await manager.page.evaluate(
+        async ({ body, token, branch }) => {
+          const r = await fetch("/api/v1/inventory/adjustment-requests", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-branch-id": branch,
+              "X-CSRF-Token": token,
+            },
+            body: JSON.stringify(body),
+          });
+          return { status: r.status, body: await r.json().catch(() => null) };
+        },
+        {
+          body: {
+            productId: batch.productId,
+            batchId: batch.batchId,
+            qty: 1,
+            kind: "lost",
+            reason: "N1 journey",
+          },
+          token,
+          branch: MAIN,
+        },
+      );
+      assert.equal(requested.status, 201, JSON.stringify(requested.body));
+      const heldId = requested.body?.heldAdjustment?.id;
+      assert.ok(heldId, "the write-off is held for approval");
+      await manager.context.close();
+
+      const { page, context, errors } = await signedIn(OWNER, MAIN, {
+        width: 1366,
+        height: 900,
+      });
+      // Rebuild the owner's alerts now rather than waiting for the 20-second limit.
+      await prisma.notificationRefresh.deleteMany({
+        where: { tenantId: tenant.id },
+      });
+      await open(page, "/dashboard");
+      await page.getByRole("button", { name: /^Notifications/ }).click();
+      await page
+        .getByRole("link", { name: "View all notifications" })
+        .waitFor();
+      await shot(page, "n1-bell");
+
+      await open(page, "/notifications");
+      const rows = page.locator("article");
+      await rows.first().waitFor();
+      await shot(page, "n1-page");
+      const tab = (name) =>
+        page.getByRole("tab", { name: new RegExp(`^${name}`) });
+      const selectTab = async (name) => {
+        await tab(name).click();
+        await page.waitForFunction(
+          (n) =>
+            [
+              ...document.querySelectorAll(
+                '[role="tab"][aria-selected="true"]',
+              ),
+            ].some((t) => t.textContent.startsWith(n)),
+          name,
+        );
+        await page.waitForTimeout(800);
+      };
+      const count = async (name) =>
+        Number((await tab(name).locator("span").textContent())?.trim() || 0);
+
+      // Snooze a notification that is not the write-off: it leaves the list and waits under Snoozed.
+      const other = rows
+        .filter({ hasNot: page.getByRole("button", { name: "Approve" }) })
+        .first();
+      const otherTitle = (
+        await other.locator("strong").first().textContent()
+      )?.trim();
+      const snoozedBefore = await count("Snoozed");
+      await other.getByRole("button", { name: /Snooze/ }).click();
+      await page.getByRole("menuitem", { name: /For 1 hour/ }).click();
+      await page
+        .getByRole("status")
+        .filter({ hasText: /Snoozed/ })
+        .waitFor();
+      await page.waitForTimeout(500);
+      assert.equal(
+        await count("Snoozed"),
+        snoozedBefore + 1,
+        "Snoozed count goes up",
+      );
+      await selectTab("Snoozed");
+      await page.locator("article", { hasText: otherTitle }).first().waitFor();
+      await selectTab("All");
+      await rows.first().waitFor();
+
+      // Dismiss one and take it back with Undo.
+      const victim = rows
+        .filter({ hasNot: page.getByRole("button", { name: "Approve" }) })
+        .first();
+      const victimTitle = (
+        await victim.locator("strong").first().textContent()
+      )?.trim();
+      const archivedBefore = await count("Archived");
+      await victim
+        .getByRole("button", { name: "Dismiss", exact: true })
+        .click();
+      const toast = page.getByRole("status").filter({ hasText: /Dismissed/ });
+      await toast.waitFor();
+      await toast.getByRole("button", { name: "Undo" }).click();
+      await page.waitForTimeout(800);
+      assert.equal(
+        await count("Archived"),
+        archivedBefore,
+        "Undo brings it back",
+      );
+      await page.locator("article", { hasText: victimTitle }).first().waitFor();
+
+      // Approve a write-off from its notification: the dialog calls the module's approval.
+      const awaitingBefore = await prisma.heldAdjustment.count({
+        where: {
+          tenantId: tenant.id,
+          branchId: MAIN,
+          status: "awaiting_approval",
+        },
+      });
+      const decision = rows
+        .filter({ hasText: "Review write-off request" })
+        .first();
+      await decision.getByRole("button", { name: "Approve" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog
+        .getByText(/Write-off of/)
+        .first()
+        .waitFor();
+      await shot(page, "n1-approve");
+      await dialog
+        .getByRole("button", { name: "Approve", exact: true })
+        .click();
+      await dialog.waitFor({ state: "hidden" });
+      const approved = await prisma.heldAdjustment.findMany({
+        where: {
+          tenantId: tenant.id,
+          branchId: MAIN,
+          status: "approved",
+          decidedAt: { gte: new Date(Date.now() - 120_000) },
+        },
+        select: { id: true, decidedBy: true },
+      });
+      const owner = await prisma.appUser.findFirstOrThrow({
+        where: { email: OWNER.email },
+        select: { id: true },
+      });
+      assert.ok(
+        approved.some((row) => row.decidedBy === owner.id),
+        "approved under the owner's name",
+      );
+      assert.equal(
+        await prisma.heldAdjustment.count({
+          where: {
+            tenantId: tenant.id,
+            branchId: MAIN,
+            status: "awaiting_approval",
+          },
+        }),
+        awaitingBefore - 1,
+      );
+      assert.ok(heldId);
       assert.deepEqual(errors, []);
       await context.close();
     },

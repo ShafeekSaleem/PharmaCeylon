@@ -20,6 +20,12 @@ import {
 } from "./shift-posting-from-execute";
 import { ShiftService } from "./shift-service";
 
+/** Random ids can hold a short PIN by chance ("…-dab62468b874" holds "2468"), so a "never stored" check strips them first. */
+const withoutRandomIds = (text: string) =>
+  text
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>")
+    .replace(/\b[0-9a-f]{16,}\b/gi, "<hex>");
+
 const protector: SecretProtector = {
   isAvailable: () => true,
   protect: (plain) => Buffer.from(plain, "utf8"),
@@ -190,7 +196,7 @@ describe("opening a shift", () => {
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.body).toMatchObject({ shiftId: state.current!.workSessionId, pin: PIN, openingCount: FIVE_THOUSAND });
-    expect(JSON.stringify(rows())).not.toContain(PIN);
+    expect(withoutRandomIds(JSON.stringify(rows()))).not.toContain(PIN);
   });
 
   it("keeps nothing when the server refuses, and refuses a second open locally", async () => {
@@ -524,7 +530,7 @@ describe("closing a shift", () => {
       shifts.close({ totalMinor: 500_000, lines: [] }, { assistance: { pin: PIN, reason: "Went home ill" } }),
     ).rejects.toMatchObject({ code: "SHIFT_CLOSE_UNCERTAIN" });
     expect(shifts.state().current).toMatchObject({ status: "closing", needsManagerPin: true, assistanceReason: "Went home ill" });
-    expect(JSON.stringify(rows())).not.toContain(PIN);
+    expect(withoutRandomIds(JSON.stringify(rows()))).not.toContain(PIN);
 
     // A refresh can't resend it without the PIN, so it leaves it alone.
     handler = server.handle;

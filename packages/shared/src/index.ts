@@ -33,3 +33,4 @@ export * from "./sales-recovery-queues";
 export * from "./setup-readiness";
 export * from "./purchase-order-delivery";
 export * from "./stock-request";
+export * from "./loyalty";

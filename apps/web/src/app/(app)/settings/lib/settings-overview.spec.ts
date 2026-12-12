@@ -62,6 +62,10 @@ describe("settings home values (UI1 #205)", () => {
       salesEnabled: false,
       complianceEnabled: true,
       systemEnabled: false,
+      desktopBannerEnabled: true,
+      emailCategories: [],
+      emailDigestEnabled: false,
+      emailDigestTime: "20:00" as const,
     };
     expect(
       settingsValues({

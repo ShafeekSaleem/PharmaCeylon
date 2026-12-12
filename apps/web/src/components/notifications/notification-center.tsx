@@ -18,9 +18,20 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   relativeNotificationTime,
+  type DecisionAction,
   type NotificationItem,
 } from "@/lib/notifications-client";
+import { formatDisplayTime } from "@pharmaceylon/shared";
+import { DecisionDialog } from "./decision-dialog";
+import { NotificationActionButtons } from "./notification-actions";
 import css from "./notifications.module.css";
+
+type BellTab = "all" | "action_required" | "snoozed";
+const BELL_TABS: Array<{ value: BellTab; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "action_required", label: "Needs action" },
+  { value: "snoozed", label: "Snoozed" },
+];
 
 function categoryIcon(item: NotificationItem) {
   const props = { size: 16 };
@@ -48,22 +59,44 @@ export function NotificationCenter() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
+  const [counts, setCounts] = useState<Record<BellTab, number>>({
+    all: 0,
+    action_required: 0,
+    snoozed: 0,
+  });
+  const [tab, setTab] = useState<BellTab>("all");
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [deciding, setDeciding] = useState<{
+    action: DecisionAction;
+    title: string;
+    id: string;
+  } | null>(null);
+  // Hidden until the background scan resolves it, so a decision can't be pressed twice.
+  const [decided, setDecided] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const load = useCallback(async (showSpinner = false) => {
-    if (showSpinner) setLoading(true);
-    try {
-      const response = await fetchNotifications("take=6");
-      setItems(response.items);
-      setUnread(response.unread);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (showSpinner = false) => {
+      if (showSpinner) setLoading(true);
+      try {
+        const response = await fetchNotifications(`take=6&status=${tab}`);
+        setItems(response.items);
+        setUnread(response.unread);
+        setCounts({
+          all: response.total,
+          action_required: response.actionRequired,
+          snoozed: response.snoozed ?? 0,
+        });
+        setFailed(false);
+      } catch {
+        setFailed(true);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [tab],
+  );
 
   useEffect(() => {
     void load(true);
@@ -110,6 +143,14 @@ export function NotificationCenter() {
     if (item.actionHref) router.push(item.actionHref);
   }
 
+  function onDecided(message: string) {
+    const id = deciding?.id;
+    if (id) setDecided((current) => new Set(current).add(id));
+    setDeciding(null);
+    setNotice(message);
+    void load();
+  }
+
   async function markAllRead() {
     if (unread === 0) return;
     const now = new Date().toISOString();
@@ -150,12 +191,39 @@ export function NotificationCenter() {
               <strong>Notifications</strong>
               <span>
                 {unread ? `${unread} unread` : "You’re all caught up"}
+                {counts.action_required
+                  ? ` · ${counts.action_required} need${counts.action_required === 1 ? "s" : ""} your decision`
+                  : ""}
               </span>
             </div>
             <button type="button" onClick={markAllRead} disabled={!unread}>
               <IconCheck size={14} /> Mark all read
             </button>
           </header>
+
+          <div className={css.tabs} role="tablist" aria-label="Show">
+            {BELL_TABS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="tab"
+                aria-selected={tab === option.value}
+                className={tab === option.value ? css.tabActive : undefined}
+                onClick={() => setTab(option.value)}
+              >
+                {option.label}
+                <span>{counts[option.value]}</span>
+              </button>
+            ))}
+          </div>
+          {notice ? (
+            <div className={css.notice} role="status">
+              {notice}
+              <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>
+                ×
+              </button>
+            </div>
+          ) : null}
 
           <div className={css.menuBody}>
             {loading ? (
@@ -174,42 +242,63 @@ export function NotificationCenter() {
                 <span>
                   <IconCheck size={20} />
                 </span>
-                <strong>No active notifications</strong>
+                <strong>
+                  {tab === "snoozed"
+                    ? "Nothing snoozed"
+                    : tab === "action_required"
+                      ? "Nothing waiting for you"
+                      : "No active notifications"}
+                </strong>
                 <small>
-                  Operational alerts will appear here when something needs
-                  attention.
+                  {tab === "snoozed"
+                    ? "Snoozed notifications come back unread at the time you chose."
+                    : "Operational alerts will appear here when something needs attention."}
                 </small>
               </div>
             ) : null}
             {!loading && !failed
-              ? items.map((item) => (
-                  <button
+              ? items.filter((item) => !decided.has(item.id)).map((item) => (
+                  <div
                     key={item.id}
-                    type="button"
                     className={`${css.menuItem}${!item.readAt ? ` ${css.menuItemUnread}` : ""}`}
-                    onClick={() => void openItem(item)}
                   >
                     <span
                       className={`${css.itemIcon} ${css[`severity_${item.severity}`]}`}
                     >
                       {categoryIcon(item)}
                     </span>
-                    <span className={css.itemCopy}>
-                      <span className={css.itemTitle}>{item.title}</span>
-                      {item.message ? (
-                        <span className={css.itemMessage}>{item.message}</span>
-                      ) : null}
+                    <div className={css.itemCopy}>
+                      <button
+                        type="button"
+                        className={css.itemOpen}
+                        onClick={() => void openItem(item)}
+                      >
+                        <span className={css.itemTitle}>{item.title}</span>
+                        {item.message ? (
+                          <span className={css.itemMessage}>{item.message}</span>
+                        ) : null}
+                      </button>
                       <span className={css.itemMeta}>
                         {item.branch?.name ? `${item.branch.name} · ` : ""}
-                        {relativeNotificationTime(item.updatedAt)}
+                        {item.snoozedUntil && tab === "snoozed"
+                          ? `Back at ${formatDisplayTime(item.snoozedUntil)}`
+                          : relativeNotificationTime(item.updatedAt)}
                       </span>
-                    </span>
+                      <NotificationActionButtons
+                        item={item}
+                        size="sm"
+                        onOpen={(row) => void openItem(row)}
+                        onDecide={(action, row) =>
+                          setDeciding({ action, title: row.title, id: row.id })
+                        }
+                      />
+                    </div>
                     {!item.readAt ? (
                       <span className={css.unreadDot}>
                         <span className="pc-sr-only">Unread</span>
                       </span>
                     ) : null}
-                  </button>
+                  </div>
                 ))
               : null}
           </div>
@@ -223,6 +312,12 @@ export function NotificationCenter() {
           </Link>
         </div>
       ) : null}
+      <DecisionDialog
+        action={deciding?.action ?? null}
+        title={deciding?.title}
+        onClose={() => setDeciding(null)}
+        onDecided={onDecided}
+      />
     </div>
   );
 }
