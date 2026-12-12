@@ -529,12 +529,12 @@ export class TillShiftsService {
        FOR UPDATE`;
     const row = rows[0];
     if (!row)
-      conflict("SHIFT_REQUIRED", "A supplier cash payout comes out of your open shift's drawer. Open a shift on this till first.");
+      conflict("SHIFT_REQUIRED", "Cash paid out comes out of your open shift's drawer. Open a shift on this till first.");
     if (row.staff_user_id !== at.userId) {
       const holder = await this.person(tx, at.tenantId, row.staff_user_id);
       conflict(
         "SHIFT_HELD_BY_OTHER",
-        `${holder?.fullName ?? "Someone else"}'s shift is open on this till. They close it before you pay suppliers from this drawer.`,
+        `${holder?.fullName ?? "Someone else"}'s shift is open on this till. They close it before you pay cash out of this drawer.`,
         { workSessionId: row.id, staffUserId: row.staff_user_id },
       );
     }
@@ -545,7 +545,7 @@ export class TillShiftsService {
     if (available < amountMinor) {
       conflict(
         "INSUFFICIENT_DRAWER_CASH",
-        "The drawer does not hold enough cash for this payout.",
+        "The drawer does not hold enough cash for this.",
         { expectedCashMinor: available, requiredMinor: amountMinor },
       );
     }

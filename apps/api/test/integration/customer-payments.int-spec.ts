@@ -25,7 +25,7 @@ const sales = new SalesService(
   { assertCanSell: async () => undefined } as never,
   stock,
 );
-const payments = new CustomerPaymentsService(prisma as never, audit);
+const payments = new CustomerPaymentsService(prisma as never, audit, {} as never);
 const customers = new CustomersService(prisma as never);
 
 let fx: TenantFixture;

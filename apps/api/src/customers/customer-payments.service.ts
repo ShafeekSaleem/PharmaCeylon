@@ -5,6 +5,9 @@ import { nextTenantDocumentNumber } from "../common/document-sequence.util";
 import { assertOneScopedMutation } from "../common/scoped-mutation.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
+import type { CommandProvenance } from "../terminals/command-provenance";
+import { TillShiftsService } from "../terminals/shifts/till-shifts.service";
+import { toMinor } from "../terminals/shifts/till-shift-math";
 import {
   RecordCustomerPaymentDto,
   UpdateCustomerCreditDto,
@@ -13,12 +16,24 @@ import {
 import { allocateCustomerPayment, creditSaleBalances, sumUnpaid } from "./receivables";
 
 type Tx = Prisma.TransactionClient;
+/** Taken at a counter: the cash goes into (or, reversing, out of) the signer's open shift drawer. */
+export type CounterCash = Readonly<{ command: CommandProvenance }>;
+type Actor = Readonly<{ tenantId: string; branchId: string; userId: string }>;
 
 function requestReused() {
   return new ConflictException({
     code: "CUSTOMER_PAYMENT_REQUEST_REUSED",
     message: "That request id was already used for a different payment. Send a new one for each payment.",
   });
+}
+
+function counterAudit(counter: CounterCash, shiftId: string | null) {
+  return {
+    shiftId,
+    commandId: counter.command.commandId,
+    terminalId: counter.command.terminalId,
+    workSessionId: counter.command.workSessionId,
+  };
 }
 
 const PAYMENT_SELECT = {
@@ -75,6 +90,7 @@ export class CustomerPaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly shifts: TillShiftsService,
   ) {}
 
   async list(tenantId: string, customerId: string) {
@@ -95,89 +111,108 @@ export class CustomerPaymentsService {
     customerId: string,
     dto: RecordCustomerPaymentDto,
   ) {
-    const amount = new Prisma.Decimal(dto.amount);
-    const chosen = dto.allocations?.map((line) => ({ saleId: line.saleId, amount: new Prisma.Decimal(line.amount) }));
-
     try {
       return await this.prisma.$transaction(async (tx) => {
         // Cash at a branch live on PharmaCeylon POS goes into a counter drawer, so this browser
         // route refuses it there (TERMINAL_REQUIRED). Card and mobile wallet carry no drawer cash.
         if (dto.method === "cash") await assertBrowserMayPostPhysical(tx, tenantId, branchId);
-        const customer = await this.lockCustomer(tx, tenantId, customerId);
-        const unpaid = await this.lockUnpaidSales(tx, tenantId, customerId);
-
-        // A retry of a payment already recorded (a double click, a dropped connection) returns it
-        // instead of taking the money twice. The customer lock above serialises retries for one customer.
-        const earlier = await tx.customerPayment.findFirst({
-          where: { tenantId, requestId: dto.requestId },
-          select: { ...PAYMENT_SELECT, customerId: true },
-        });
-        if (earlier) {
-          if (earlier.customerId !== customerId || !earlier.amount.eq(amount) || earlier.method !== dto.method) {
-            throw requestReused();
-          }
-          return { payment: paymentView(earlier), owes: sumUnpaid(unpaid).toFixed(2), settledSaleIds: [], replayed: true };
-        }
-
-        const split = allocateCustomerPayment(unpaid, amount, chosen);
-
-        const paymentNo = await nextTenantDocumentNumber(tx, tenantId, "customer_payment", "CPAY-");
-        const payment = await tx.customerPayment.create({
-          data: {
-            tenantId,
-            customerId,
-            branchId,
-            paymentNo,
-            amount,
-            method: dto.method,
-            reference: dto.reference?.trim() || null,
-            notes: dto.notes?.trim() || null,
-            createdBy: userId,
-            requestId: dto.requestId,
-            allocations: {
-              // tenantId comes from the payment: it is part of the allocation's key to it.
-              create: split.map((line) => ({ saleId: line.saleId, amount: line.amount })),
-            },
-          },
-          select: PAYMENT_SELECT,
-        });
-
-        const unpaidBySale = new Map(unpaid.map((sale) => [sale.saleId, sale.unpaid]));
-        // Sales this payment finished paying. The loyalty step earns their credit share from these.
-        const settledSaleIds = split
-          .filter((line) => line.amount.eq(unpaidBySale.get(line.saleId)!))
-          .map((line) => line.saleId);
-        const owes = sumUnpaid(unpaid).sub(amount);
-
-        await this.audit.log(
-          {
-            tenantId,
-            branchId,
-            actorUserId: userId,
-            eventName: "customer_payment.recorded",
-            entityName: "customer_payment",
-            entityId: payment.id,
-            payload: {
-              paymentNo,
-              customerId,
-              customerName: customer.fullName,
-              amount: amount.toFixed(2),
-              method: dto.method,
-              allocations: split.map((line) => ({ saleId: line.saleId, amount: line.amount.toFixed(2) })),
-              settledSaleIds,
-              owesAfter: owes.toFixed(2),
-            },
-          },
-          tx,
-        );
-
-        return { payment: paymentView(payment), owes: owes.toFixed(2), settledSaleIds, replayed: false };
+        return this.recordInTransaction(tx, { tenantId, branchId, userId }, customerId, dto, null);
       });
     } catch (err) {
       // The same key sent at the same moment for another customer: the unique key refuses the second.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw requestReused();
       throw err;
     }
+  }
+
+  /**
+   * The payment itself, in the caller's transaction: the browser route's, or a counter's signed
+   * command (`counter` set, cash only), which also puts the cash in the signer's open shift drawer.
+   */
+  async recordInTransaction(
+    tx: Tx,
+    actor: Actor,
+    customerId: string,
+    dto: RecordCustomerPaymentDto,
+    counter: CounterCash | null,
+  ) {
+    const { tenantId, branchId, userId } = actor;
+    const amount = new Prisma.Decimal(dto.amount);
+    const chosen = dto.allocations?.map((line) => ({ saleId: line.saleId, amount: new Prisma.Decimal(line.amount) }));
+    if (counter && dto.method !== "cash") throw new BadRequestException("The counter's drawer takes cash only.");
+    const customer = await this.lockCustomer(tx, tenantId, customerId);
+    const unpaid = await this.lockUnpaidSales(tx, tenantId, customerId);
+
+    // A retry of a payment already recorded (a double click, a dropped connection) returns it
+    // instead of taking the money twice. The customer lock above serialises retries for one customer.
+    const earlier = await tx.customerPayment.findFirst({
+      where: { tenantId, requestId: dto.requestId },
+      select: { ...PAYMENT_SELECT, customerId: true },
+    });
+    if (earlier) {
+      if (earlier.customerId !== customerId || !earlier.amount.eq(amount) || earlier.method !== dto.method) {
+        throw requestReused();
+      }
+      return { payment: paymentView(earlier), owes: sumUnpaid(unpaid).toFixed(2), settledSaleIds: [], replayed: true };
+    }
+
+    const split = allocateCustomerPayment(unpaid, amount, chosen);
+
+    const paymentNo = await nextTenantDocumentNumber(tx, tenantId, "customer_payment", "CPAY-");
+    const payment = await tx.customerPayment.create({
+      data: {
+        tenantId,
+        customerId,
+        branchId,
+        paymentNo,
+        amount,
+        method: dto.method,
+        reference: dto.reference?.trim() || null,
+        notes: dto.notes?.trim() || null,
+        createdBy: userId,
+        requestId: dto.requestId,
+        allocations: {
+          // tenantId comes from the payment: it is part of the allocation's key to it.
+          create: split.map((line) => ({ saleId: line.saleId, amount: line.amount })),
+        },
+      },
+      select: PAYMENT_SELECT,
+    });
+
+    // At a counter the cash goes into the signer's own open shift drawer, in this transaction.
+    const shiftId = counter ? await this.cashMovement(tx, actor, counter, "in", payment.id, amount, `Customer payment · ${paymentNo}`) : null;
+
+    const unpaidBySale = new Map(unpaid.map((sale) => [sale.saleId, sale.unpaid]));
+    // Sales this payment finished paying. The loyalty step earns their credit share from these.
+    const settledSaleIds = split
+      .filter((line) => line.amount.eq(unpaidBySale.get(line.saleId)!))
+      .map((line) => line.saleId);
+    const owes = sumUnpaid(unpaid).sub(amount);
+
+    await this.audit.log(
+      {
+        tenantId,
+        branchId,
+        actorUserId: userId,
+        eventName: "customer_payment.recorded",
+        entityName: "customer_payment",
+        entityId: payment.id,
+        payload: {
+          paymentNo,
+          customerId,
+          customerName: customer.fullName,
+          amount: amount.toFixed(2),
+          method: dto.method,
+          allocations: split.map((line) => ({ saleId: line.saleId, amount: line.amount.toFixed(2) })),
+          settledSaleIds,
+          owesAfter: owes.toFixed(2),
+          ...(counter ? counterAudit(counter, shiftId) : {}),
+        },
+      },
+      tx,
+    );
+
+    return { payment: paymentView(payment), owes: owes.toFixed(2), settledSaleIds, replayed: false };
   }
 
   async void(
@@ -188,76 +223,136 @@ export class CustomerPaymentsService {
     paymentId: string,
     dto: VoidCustomerPaymentDto,
   ) {
-    const reason = dto.reason.trim();
+    return this.prisma.$transaction((tx) =>
+      this.voidInTransaction(tx, { tenantId, branchId, userId }, customerId, paymentId, dto.reason, null),
+    );
+  }
+
+  /**
+   * Reverse a payment in the caller's transaction: the browser route's, or a counter's signed
+   * command (`counter` set, cash only), which hands the cash back out of the signer's open drawer.
+   */
+  async voidInTransaction(
+    tx: Tx,
+    actor: Actor,
+    customerId: string,
+    paymentId: string,
+    rawReason: string,
+    counter: CounterCash | null,
+  ) {
+    const { tenantId, branchId, userId } = actor;
+    const reason = rawReason.trim();
     if (reason.length < 3) throw new BadRequestException("Give a reason of at least 3 characters.");
 
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockCustomer(tx, tenantId, customerId);
-      const payment = await tx.customerPayment.findFirst({
-        where: { id: paymentId, tenantId, customerId },
-        select: {
-          id: true,
-          paymentNo: true,
-          amount: true,
-          method: true,
-          branchId: true,
-          createdAt: true,
-          voidedAt: true,
-          allocations: { select: { saleId: true } },
-        },
-      });
-      if (!payment) throw new NotFoundException("Payment not found");
-      // Reversing cash at a live branch hands drawer cash back, which is counter work there.
-      if (payment.method === "cash") await assertBrowserMayPostPhysical(tx, tenantId, payment.branchId);
-      if (payment.voidedAt) {
-        throw new ConflictException({ code: "CUSTOMER_PAYMENT_VOIDED", message: `${payment.paymentNo} is already reversed.` });
-      }
-      const saleIds = payment.allocations.map((a) => a.saleId);
-      await this.lockSales(tx, tenantId, saleIds);
-      // Once a sale it paid has been refunded, the refund already gave back the paid part as money,
-      // so putting the payment back on what's owed would charge the customer twice.
-      const refundedSince = await tx.goodsReturn.count({
-        where: { tenantId, saleId: { in: saleIds }, createdAt: { gt: payment.createdAt } },
-      });
-      if (refundedSince > 0) {
-        throw new ConflictException({
-          code: "CUSTOMER_PAYMENT_SALE_REFUNDED",
-          message: `A sale that ${payment.paymentNo} paid has been refunded since, so the payment can't be reversed.`,
-        });
-      }
-
-      const now = new Date();
-      const result = await tx.customerPayment.updateMany({
-        where: { id: paymentId, tenantId, customerId, voidedAt: null },
-        data: { voidedAt: now, voidedBy: userId, voidReason: reason },
-      });
-      assertOneScopedMutation(result, "Payment");
-
-      const owes = sumUnpaid(await creditSaleBalances(tx, tenantId, { customerId, onlyUnpaid: true }));
-      await this.audit.log(
-        {
-          tenantId,
-          branchId,
-          actorUserId: userId,
-          eventName: "customer_payment.voided",
-          entityName: "customer_payment",
-          entityId: payment.id,
-          payload: {
-            paymentNo: payment.paymentNo,
-            customerId,
-            amount: payment.amount.toFixed(2),
-            reason,
-            saleIds,
-            owesAfter: owes.toFixed(2),
-          },
-        },
-        tx,
-      );
-
-      const row = await tx.customerPayment.findFirstOrThrow({ where: { id: paymentId, tenantId }, select: PAYMENT_SELECT });
-      return { payment: paymentView(row), owes: owes.toFixed(2) };
+    await this.lockCustomer(tx, tenantId, customerId);
+    const payment = await tx.customerPayment.findFirst({
+      where: { id: paymentId, tenantId, customerId },
+      select: {
+        id: true,
+        paymentNo: true,
+        amount: true,
+        method: true,
+        branchId: true,
+        createdAt: true,
+        voidedAt: true,
+        allocations: { select: { saleId: true } },
+      },
     });
+    if (!payment) throw new NotFoundException("Payment not found");
+    if (counter) {
+      if (payment.method !== "cash") {
+        throw new BadRequestException("Only a cash payment goes back out of the drawer. Reverse card and wallet payments from the customer's account.");
+      }
+    } else if (payment.method === "cash") {
+      // Reversing cash at a live branch hands drawer cash back, which is counter work there.
+      await assertBrowserMayPostPhysical(tx, tenantId, payment.branchId);
+    }
+    if (payment.voidedAt) {
+      throw new ConflictException({ code: "CUSTOMER_PAYMENT_VOIDED", message: `${payment.paymentNo} is already reversed.` });
+    }
+    const saleIds = payment.allocations.map((a) => a.saleId);
+    await this.lockSales(tx, tenantId, saleIds);
+    // Once a sale it paid has been refunded, the refund already gave back the paid part as money,
+    // so putting the payment back on what's owed would charge the customer twice.
+    const refundedSince = await tx.goodsReturn.count({
+      where: { tenantId, saleId: { in: saleIds }, createdAt: { gt: payment.createdAt } },
+    });
+    if (refundedSince > 0) {
+      throw new ConflictException({
+        code: "CUSTOMER_PAYMENT_SALE_REFUNDED",
+        message: `A sale that ${payment.paymentNo} paid has been refunded since, so the payment can't be reversed.`,
+      });
+    }
+
+    const now = new Date();
+    const result = await tx.customerPayment.updateMany({
+      where: { id: paymentId, tenantId, customerId, voidedAt: null },
+      data: { voidedAt: now, voidedBy: userId, voidReason: reason },
+    });
+    assertOneScopedMutation(result, "Payment");
+    // At a counter the cash goes back out of the signer's open drawer, which must hold enough.
+    const shiftId = counter
+      ? await this.cashMovement(tx, actor, counter, "out", payment.id, payment.amount, `Customer payment reversed · ${payment.paymentNo}`)
+      : null;
+
+    const owes = sumUnpaid(await creditSaleBalances(tx, tenantId, { customerId, onlyUnpaid: true }));
+    await this.audit.log(
+      {
+        tenantId,
+        branchId,
+        actorUserId: userId,
+        eventName: "customer_payment.voided",
+        entityName: "customer_payment",
+        entityId: payment.id,
+        payload: {
+          paymentNo: payment.paymentNo,
+          customerId,
+          amount: payment.amount.toFixed(2),
+          reason,
+          saleIds,
+          owesAfter: owes.toFixed(2),
+          ...(counter ? counterAudit(counter, shiftId) : {}),
+        },
+      },
+      tx,
+    );
+
+    const row = await tx.customerPayment.findFirstOrThrow({ where: { id: paymentId, tenantId }, select: PAYMENT_SELECT });
+    return { payment: paymentView(row), owes: owes.toFixed(2) };
   }
+
+  /** Drawer cash for a counter payment or its reversal, on the signer's own open shift. The shift id
+   * goes on the payment when it is taken, so its drawer is the one the cash went into. */
+  private async cashMovement(
+    tx: Tx,
+    actor: Actor,
+    counter: CounterCash,
+    direction: "in" | "out",
+    paymentId: string,
+    amount: Prisma.Decimal,
+    reason: string,
+  ) {
+    const movement = await this.shifts.recordCashMovement(tx, {
+      tenantId: actor.tenantId,
+      branchId: actor.branchId,
+      tillId: counter.command.tillId,
+      userId: actor.userId,
+      direction,
+      amountMinor: toMinor(amount),
+      reason,
+      referenceType: direction === "in" ? "customer_payment" : "customer_payment_reversal",
+      referenceId: paymentId,
+    });
+    if (direction === "in") {
+      const linked = await tx.customerPayment.updateMany({
+        where: { id: paymentId, tenantId: actor.tenantId },
+        data: { shiftId: movement.shiftId },
+      });
+      assertOneScopedMutation(linked, "Payment");
+    }
+    return movement.shiftId;
+  }
+
 
   async updateCredit(tenantId: string, branchId: string | undefined, userId: string, customerId: string, dto: UpdateCustomerCreditDto) {
     const creditLimit = dto.creditLimit === undefined || dto.creditLimit === null ? null : new Prisma.Decimal(dto.creditLimit);

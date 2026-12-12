@@ -392,6 +392,8 @@ describe("SignedOperations body parsers", () => {
 
   it("lists exactly the v1 physical operations", () => {
     expect(ops.operations().sort()).toEqual([
+      "POST /api/v1/customers/:id/payments",
+      "POST /api/v1/customers/:id/payments/:paymentId/void",
       "POST /api/v1/inventory/adjustments",
       "POST /api/v1/inventory/batches/:id/confirm-expiry",
       "POST /api/v1/inventory/batches/:id/quarantine",
@@ -413,6 +415,32 @@ describe("SignedOperations body parsers", () => {
       "POST /api/v1/transfers/:id/receive",
       "POST /api/v1/transfers/:id/ship",
     ]);
+  });
+
+  describe("customer payment bodies", () => {
+    const parsePay = (body: unknown) => ops.get("POST /api/v1/customers/:id/payments").descriptor.parseBody(body);
+    const parseReverse = (body: unknown) =>
+      ops.get("POST /api/v1/customers/:id/payments/:paymentId/void").descriptor.parseBody(body);
+    const customerId = randomUUID();
+    const saleId = randomUUID();
+    const pay = { customerId, amountMinor: 50_000, allocations: [], reference: null, notes: null };
+
+    it("takes cash in whole minor units, oldest first or chosen lines that add up", () => {
+      expect(parsePay(pay)).toEqual(pay);
+      const chosen = { ...pay, allocations: [{ saleId, amountMinor: 50_000 }] };
+      expect(parsePay(chosen)).toEqual(chosen);
+      expect(() => parsePay({ ...pay, allocations: [{ saleId, amountMinor: 40_000 }] })).toThrow();
+      expect(() => parsePay({ ...pay, allocations: [{ saleId, amountMinor: 25_000 }, { saleId, amountMinor: 25_000 }] })).toThrow();
+      expect(() => parsePay({ ...pay, amountMinor: 0 })).toThrow();
+      expect(() => parsePay({ ...pay, amountMinor: 12.5 })).toThrow();
+      expect(() => parsePay({ ...pay, method: "card" })).toThrow();
+    });
+
+    it("needs a reason to reverse", () => {
+      const body = { customerId, customerPaymentId: randomUUID(), reason: "Wrong customer" };
+      expect(parseReverse(body)).toEqual(body);
+      expect(() => parseReverse({ ...body, reason: "no" })).toThrow();
+    });
   });
 
   describe("transfer receipt body", () => {
