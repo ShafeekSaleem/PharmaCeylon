@@ -19,8 +19,9 @@ export type PaymentSale = UnpaidSale & { soldAt: string };
 
 /**
  * Record a customer paying back credit, on the web. It pays the oldest unpaid sales first, or the
- * sales staff choose. Cash taken here doesn't go into a counter drawer; the counter's own Take a
- * payment does that. One request id per opening, so a double click or a retry records it once.
+ * sales staff choose. Cash taken here doesn't go into a counter drawer, and at a branch live on
+ * PharmaCeylon POS the API refuses it (TERMINAL_REQUIRED, shown as the usual counter message); the
+ * counter's own Take a payment does that. One request id per opening, so a double click or a retry records it once.
  */
 export function TakePaymentDialog({
   open,
@@ -170,7 +171,7 @@ export function TakePaymentDialog({
         <FormField as="textarea" label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} />
         {!ready && typed ? <p className={css.note}>{plan.problem}</p> : null}
         {method === "cash" ? (
-          <p className={css.note}>Cash taken here isn't added to a counter drawer. Take it at the counter to count it in a shift.</p>
+          <p className={css.note}>Cash taken here isn't added to a counter drawer. At a branch on PharmaCeylon POS, take cash at the counter.</p>
         ) : null}
       </div>
     </Modal>
