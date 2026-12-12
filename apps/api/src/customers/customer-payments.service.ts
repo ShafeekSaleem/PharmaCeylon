@@ -10,7 +10,14 @@ import {
   UpdateCustomerCreditDto,
   VoidCustomerPaymentDto,
 } from "./dto/customer-payment.dto";
-import { allocateCustomerPayment, creditSaleBalances, sumUnpaid } from "./receivables";
+import {
+  AGE_BUCKETS,
+  type AgeBucket,
+  ageReceivables,
+  allocateCustomerPayment,
+  creditSaleBalances,
+  sumUnpaid,
+} from "./receivables";
 
 type Tx = Prisma.TransactionClient;
 
@@ -86,6 +93,41 @@ export class CustomerPaymentsService {
       take: 100,
     });
     return rows.map(paymentView);
+  }
+
+  /**
+   * Aged receivables for the whole pharmacy: what each customer owes, by how long it has gone
+   * unpaid. Credit belongs to the customer, not a branch, so it is never split by branch.
+   */
+  async ageing(tenantId: string, asOf = new Date()) {
+    const balances = await creditSaleBalances(this.prisma, tenantId, { onlyUnpaid: true });
+    const aged = ageReceivables(balances, asOf);
+    const people = await this.prisma.customer.findMany({
+      where: { tenantId, id: { in: aged.customers.map((c) => c.customerId) } },
+      select: { id: true, fullName: true, phone: true, creditLimit: true },
+    });
+    const byId = new Map(people.map((p) => [p.id, p]));
+    const money = (ages: Record<AgeBucket, Prisma.Decimal>) =>
+      Object.fromEntries(AGE_BUCKETS.map((key) => [key, ages[key].toFixed(2)])) as Record<AgeBucket, string>;
+    return {
+      asOf: asOf.toISOString(),
+      total: aged.total.toFixed(2),
+      customerCount: aged.customers.length,
+      ages: money(aged.ages),
+      customers: aged.customers.map((row) => {
+        const person = byId.get(row.customerId);
+        return {
+          customerId: row.customerId,
+          fullName: person?.fullName ?? "",
+          phone: person?.phone ?? null,
+          owes: row.owes.toFixed(2),
+          creditLimit: person?.creditLimit?.toFixed(2) ?? null,
+          oldestSoldAt: row.oldestSoldAt.toISOString(),
+          unpaidSales: row.unpaidSales,
+          ages: money(row.ages),
+        };
+      }),
+    };
   }
 
   async record(

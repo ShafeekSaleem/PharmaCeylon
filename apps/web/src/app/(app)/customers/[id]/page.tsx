@@ -42,6 +42,7 @@ import {
 } from "../loyalty/loyalty-display";
 import { TierBadge } from "../loyalty/tier-badge";
 import { TierOverrideDialog } from "../loyalty/tier-override-dialog";
+import { AccountTab } from "../payments/account-tab";
 import type { CustomerProfile } from "../types";
 import { formatDate, formatMoney } from "../utils";
 import customersCss from "../customers.module.css";
@@ -77,6 +78,9 @@ export default function CustomerProfilePage() {
   const canAdjust = permissionKeys.includes("loyalty.adjust");
   const canSetTier = permissionKeys.includes("loyalty.configure") && userRoles.includes("owner");
   const seesPerformance = canAccess(["owner", "manager"]);
+  const canCollect = permissionKeys.includes("customers.collect_payment");
+  const canReverse = permissionKeys.includes("customers.void_payment");
+  const canManageCredit = permissionKeys.includes("customers.manage_credit");
 
   const { profile, loading, error, reload } = useCustomerProfile(customerId);
   const [loyalty, setLoyalty] = useState<CustomerLoyaltyResponse | null>(null);
@@ -235,7 +239,17 @@ export default function CustomerProfilePage() {
           {shownTab === "points" && member ? <PointsLedger customerId={customer.id} /> : null}
           {shownTab === "tiers" && member ? <TierHistory customerId={customer.id} /> : null}
           {shownTab === "account" && profile.account ? (
-            <Account account={profile.account} creditEarnsWhenPaid={loyalty?.creditEarnsWhenPaid ?? null} member={activeMember} />
+            <AccountTab
+              customerId={customer.id}
+              customerName={customer.fullName}
+              account={profile.account}
+              member={activeMember}
+              creditEarnsWhenPaid={loyalty?.creditEarnsWhenPaid ?? null}
+              canCollect={canCollect}
+              canReverse={canReverse}
+              canManageCredit={canManageCredit}
+              onChanged={() => void reload()}
+            />
           ) : null}
           {shownTab === "details" ? (
             <>
@@ -563,62 +577,6 @@ function Overview({
         </p>
       ) : null}
       <PurchasesList sales={recent} />
-    </div>
-  );
-}
-
-/**
- * C1 #397: what the customer owes on account, the sales behind it, and how credit sales earn
- * points. There is no way to record a customer's payment yet, so "owed" is the credit tendered
- * on their sales net of refunds placed back on credit, as on the directory.
- */
-function Account({
-  account,
-  creditEarnsWhenPaid,
-  member,
-}: {
-  account: NonNullable<CustomerProfile["account"]>;
-  creditEarnsWhenPaid: boolean | null;
-  member: LoyaltyMemberSummary | null;
-}) {
-  const owes = Number(account.owes) > 0;
-  const columns: Column<NonNullable<CustomerProfile["account"]>["creditSales"][number]>[] = [
-    { key: "soldAt", header: "Date", width: "8rem", render: (s) => formatDate(s.soldAt) },
-    {
-      key: "invoiceNo",
-      header: "Invoice",
-      render: (s) => (
-        <span className={css.cellStack}>
-          <span>{s.invoiceNo}</span>
-          <span className={css.cellSub}>{s.branch.name}</span>
-        </span>
-      ),
-    },
-    { key: "grandTotal", header: "Sale total", width: "9rem", align: "right", render: (s) => formatMoney(s.grandTotal) },
-    { key: "creditAmount", header: "On credit", width: "9rem", align: "right", render: (s) => formatMoney(s.creditAmount) },
-  ];
-  return (
-    <div className={css.overview}>
-      <div className={customersCss.statRow}>
-        <Stat label="Owed on credit" value={formatMoney(account.owes)} sub={owes ? undefined : "Nothing owed now"} />
-        <Stat
-          label="Sales on credit"
-          value={String(account.creditSaleCount)}
-          sub={account.creditSales[0] ? `Last on ${formatDate(account.creditSales[0].soldAt)}` : undefined}
-        />
-      </div>
-      {member && creditEarnsWhenPaid !== null ? (
-        <p className={css.overviewNote}>
-          {creditEarnsWhenPaid
-            ? "Points on credit sales: the part of a sale put on credit earns points once it is paid. Payments against credit can't be recorded in PharmaCeylon yet, so those points haven't been added."
-            : "Points on credit sales: credit sales earn points when they are made, like any other sale."}
-        </p>
-      ) : null}
-      {account.creditSales.length > 0 ? (
-        <DataTable columns={columns} data={account.creditSales} rowKey={(s) => s.id} fixedLayout />
-      ) : (
-        <p className={css.cellSub}>No sales on credit.</p>
-      )}
     </div>
   );
 }

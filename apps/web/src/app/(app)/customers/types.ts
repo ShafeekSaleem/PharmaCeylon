@@ -66,15 +66,25 @@ export type CustomerCreditSale = {
   soldAt: string;
   grandTotal: string;
   branch: { name: string };
-  /** The credit share still owed on this sale, net of refunds placed back on credit. */
+  /** The credit on this sale, net of refunds placed back on credit. */
   creditAmount: string;
+  /** What customer payments that still stand have paid against it; absent from an older API. */
+  paidAmount?: string;
+  unpaidAmount?: string;
 };
 
 export type CustomerProfile = {
   customer: Customer;
   sales: CustomerSale[];
   prescriptions: CustomerPrescription[];
-  account?: { owes: string; creditSales: CustomerCreditSale[]; creditSaleCount: number };
+  account?: {
+    owes: string;
+    /** Whether new sales may go on credit, and the most they may owe; absent from an older API. */
+    creditAllowed?: boolean;
+    creditLimit?: string | null;
+    creditSales: CustomerCreditSale[];
+    creditSaleCount: number;
+  };
   stats: {
     postedSaleCount: number;
     lifetimeValue: string;
