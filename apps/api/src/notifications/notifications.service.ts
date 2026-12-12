@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
   NotificationCategory,
   NotificationPreference,
@@ -18,6 +18,8 @@ import {
 import { approvedWaitingKinds } from "../dashboard/daily-work-kinds";
 import { DailyWorkService } from "../dashboard/daily-work.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { StockReadService } from "../inventory/stock/stock-read.service";
+import { businessDateKey, dateKeyToUtc, safeTimeZone } from "../common/business-date.util";
 import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import {
   counterAlertRecipients,
@@ -41,6 +43,7 @@ import { ListNotificationsDto } from "./dto/list-notifications.dto";
 import { notificationActions } from "./notification-actions";
 import { UpdateNotificationPreferencesDto } from "./dto/update-notification-preferences.dto";
 import { effectiveEmailCategories, isOwner } from "./notification-email-prefs";
+import { activeMemberIds } from "./notification-members";
 
 const OPERATIONAL_SOURCE = "operational_scan";
 const MAX_ACTION_ITEMS = 25;
@@ -100,9 +103,50 @@ export function notSnoozed(now = new Date()): Prisma.NotificationWhereInput {
 }
 
 /** The stored key of an event notification: stable when the caller names the event. */
+/**
+ * Which branches' notifications a look covers: the chosen branch (plus pharmacy-wide ones), or
+ * with no branch chosen, every branch the person still works at. Notices left at a branch they
+ * lost access to stay out of sight until the scan closes them.
+ */
+export function branchScope(
+  branchId: string | undefined,
+  branchIds?: readonly string[],
+): Prisma.NotificationWhereInput {
+  if (branchId) return { OR: [{ branchId }, { branchId: null }] };
+  if (!branchIds) return {};
+  return { OR: [{ branchId: null }, { branchId: { in: [...new Set(branchIds)] } }] };
+}
+
+const branchIdsOf = (user: Pick<RequestUser, "branchRoles">) =>
+  (user.branchRoles ?? []).map((entry) => entry.branchId);
+
 export function eventDedupeKey(eventKey?: string): string {
   return eventKey ? `event:${eventKey}` : randomUUID();
 }
+
+const ESCALATION_PREFIX = "event:escalation:";
+
+/** The event key of an escalation notice: the task's stage and id, and when it was raised. */
+export function escalationEventKey(kind: string, itemId: string, at = Date.now()): string {
+  return `escalation:${kind}:${itemId}:${at}`;
+}
+
+/** The task an escalation notice is about, from its stored key, or null for other notices. */
+export function escalationTask(dedupeKey: string): { kind: string; itemId: string } | null {
+  if (!dedupeKey.startsWith(ESCALATION_PREFIX)) return null;
+  const rest = dedupeKey.slice(ESCALATION_PREFIX.length);
+  const firstColon = rest.indexOf(":");
+  const lastColon = rest.lastIndexOf(":");
+  if (firstColon <= 0 || lastColon <= firstColon) return null;
+  return { kind: rest.slice(0, firstColon), itemId: rest.slice(firstColon + 1, lastColon) };
+}
+
+/** Branch-wide alert results shared by everyone at a branch during one scan. */
+export type BranchFactsCache = Map<string, Promise<DesiredNotification[]>>;
+/** An out-of-stock product that sold at the branch this recently makes low stock critical. */
+export const LOW_STOCK_SELLING_WINDOW_MS = 30 * 24 * 60 * 60_000;
+/** Products named in the low stock message. */
+const LOW_STOCK_NAMED = 3;
 
 /** "Fallback ending" (W7 counter alert `fallback_changed`) is raised this long before the end. */
 const FALLBACK_ENDING_NOTICE_MS = 2 * 3_600_000;
@@ -158,7 +202,7 @@ export const NOTIFIED_FOLLOW_UP_KINDS: readonly DailyWorkKind[] = [
 /** Follow-ups that notify on the web too, before the branch's counter is live. */
 const WEB_FOLLOW_UP_KINDS = new Set<DailyWorkKind>(["transfer.receive", "stocktake.post"]);
 
-type DesiredNotification = {
+export type DesiredNotification = {
   dedupeKey: string;
   branchId: string;
   category: NotificationCategory;
@@ -173,13 +217,78 @@ type DesiredNotification = {
   metadata?: Prisma.InputJsonValue;
 };
 
+/** The stored fields a refresh compares, to skip writing an alert that hasn't changed. */
+const COMPARED_FIELDS = {
+  branchId: true,
+  category: true,
+  severity: true,
+  title: true,
+  message: true,
+  actionLabel: true,
+  actionHref: true,
+  entityType: true,
+  entityId: true,
+  requiresAction: true,
+  metadata: true,
+} as const;
+
+type ComparedAlert = {
+  branchId: string | null;
+  category: NotificationCategory;
+  severity: NotificationSeverity;
+  title: string;
+  message: string | null;
+  actionLabel: string | null;
+  actionHref: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  requiresAction: boolean;
+  metadata: unknown;
+};
+
+/** True when the stored alert already says exactly what the scan would write. */
+export function sameAlert(stored: ComparedAlert, next: ComparedAlert): boolean {
+  const metadata = (value: unknown) =>
+    value === null || value === undefined || value === Prisma.JsonNull ? null : JSON.stringify(sortKeys(value));
+  return (
+    stored.branchId === next.branchId &&
+    stored.category === next.category &&
+    stored.severity === next.severity &&
+    stored.title === next.title &&
+    stored.message === next.message &&
+    stored.actionLabel === next.actionLabel &&
+    stored.actionHref === next.actionHref &&
+    stored.entityType === next.entityType &&
+    stored.entityId === next.entityId &&
+    stored.requiresAction === next.requiresAction &&
+    metadata(stored.metadata) === metadata(next.metadata)
+  );
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value as Record<string, unknown>)
+        .sort()
+        .map((key) => [key, sortKeys((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
+}
+
 @Injectable()
 export class NotificationsService {
+  private readonly stockRead: StockReadService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly permissions: PermissionsService,
     private readonly work: DailyWorkService,
-  ) {}
+    @Optional() stockRead?: StockReadService,
+  ) {
+    this.stockRead = stockRead ?? new StockReadService(prisma);
+  }
 
   async list(
     user: RequestUser,
@@ -187,8 +296,8 @@ export class NotificationsService {
     query: ListNotificationsDto,
   ) {
     await this.refreshOperationalNotifications(user, branchId);
-    const where = this.buildWhere(user.tenantId, user.userId, branchId, query);
-    const baseWhere = this.buildWhere(user.tenantId, user.userId, branchId, {
+    const where = this.buildWhere(user, branchId, query);
+    const baseWhere = this.buildWhere(user, branchId, {
       ...query,
       status: "all",
     });
@@ -196,7 +305,7 @@ export class NotificationsService {
     const skip = query.skip ?? 0;
 
     const statusWhere = (status: "snoozed" | "archived") =>
-      this.buildWhere(user.tenantId, user.userId, branchId, { ...query, status });
+      this.buildWhere(user, branchId, { ...query, status });
     const [rows, filteredTotal, total, unread, actionRequired, snoozed, archived] =
       await Promise.all([
         this.prisma.notification.findMany({
@@ -221,8 +330,16 @@ export class NotificationsService {
         this.prisma.notification.count({ where: statusWhere("snoozed") }),
         this.prisma.notification.count({ where: statusWhere("archived") }),
       ]);
-    // N1 #391: what each notification offers (open; approve / reject for D1 decisions).
-    const items = rows.map((row) => ({ ...row, actions: notificationActions(row) }));
+    // N1 #391: what each notification offers (open; approve / reject for D1 decisions; assign
+    // for owners and managers of the task's branch).
+    const assignable = await this.assignableBranches(
+      user,
+      rows.flatMap((row) => (row.branchId ? [row.branchId] : [])),
+    );
+    const items = rows.map((row) => ({
+      ...row,
+      actions: notificationActions(row, { canAssign: (id) => assignable.has(id) }),
+    }));
 
     return {
       items,
@@ -237,6 +354,27 @@ export class NotificationsService {
     };
   }
 
+  /** Branches where this person may assign Daily work (owner or manager with tenant.management),
+   *  the same rule as `canManageDailyWorkAssignment`. */
+  async assignableBranches(user: RequestUser, branchIds: readonly string[]): Promise<Set<string>> {
+    const result = new Set<string>();
+    for (const branchId of new Set(branchIds)) {
+      const leads = user.branchRoles.some(
+        (entry) =>
+          entry.branchId === branchId &&
+          (entry.role === RoleName.owner || entry.role === RoleName.manager),
+      );
+      if (!leads) continue;
+      if ((await this.grantedPermissions(user, branchId)).has("tenant.management")) result.add(branchId);
+    }
+    return result;
+  }
+
+  /** The live Daily work task a notification stands for, as this person sees it at its branch. */
+  findTask(user: RequestUser, branchId: string, itemId: string) {
+    return this.work.findItem(user, branchId, itemId);
+  }
+
   /** Cheap enough to poll: reads the stored rows, which the background scan keeps current. */
   async unreadCount(user: RequestUser, branchId?: string) {
     const unread = await this.prisma.notification.count({
@@ -247,7 +385,7 @@ export class NotificationsService {
         resolvedAt: null,
         readAt: null,
         ...notSnoozed(),
-        ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
+        ...branchScope(branchId, branchIdsOf(user)),
       },
     });
     return { unread };
@@ -324,6 +462,69 @@ export class NotificationsService {
   }
 
   /**
+   * N1 review S1: a request that waits for an approver (a write-off, a held or prepared
+   * delivery) is one Daily work decision, and the scan already turns that into a notification
+   * with Approve and Reject. Instead of a second "Approve a …" notice, this rebuilds the
+   * approvers' notifications at that branch now, so the decision reaches them within seconds
+   * rather than at the next scan. Returns how many people were refreshed. Never throws: a failed
+   * refresh is caught up by the scan.
+   */
+  async refreshApprovers(
+    tenantId: string,
+    requiredPermission: string,
+    branchId: string,
+    excludeUserId?: string,
+  ): Promise<number> {
+    const candidates = await this.resolveRecipientsByPermission(
+      tenantId,
+      requiredPermission,
+      excludeUserId,
+      branchId,
+    );
+    const members = await activeMemberIds(this.prisma, tenantId, candidates);
+    const ids = candidates.filter((userId) => members.has(userId));
+    if (!ids.length) return 0;
+    const [roles, users] = await Promise.all([
+      this.prisma.userBranchRole.findMany({
+        where: { tenantId, userId: { in: ids } },
+        select: { userId: true, branchId: true, role: true, roleId: true },
+      }),
+      this.prisma.appUser.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, email: true, fullName: true },
+      }),
+    ]);
+    let refreshed = 0;
+    for (const person of users) {
+      const branchRoles = roles
+        .filter((role) => role.userId === person.id)
+        .map((role) => ({ branchId: role.branchId, role: role.role, roleId: role.roleId }));
+      // The scan only builds notifications at branches the person works at.
+      if (!branchRoles.some((role) => role.branchId === branchId)) continue;
+      try {
+        await this.prisma.notificationRefresh.deleteMany({
+          where: { tenantId, userId: person.id, branchId },
+        });
+        await this.refreshOperationalNotifications(
+          {
+            userId: person.id,
+            tenantId,
+            email: person.email,
+            fullName: person.fullName,
+            branchRoles,
+            authMethod: "bearer",
+          },
+          branchId,
+        );
+        refreshed += 1;
+      } catch {
+        // The next scan (within 2 minutes) builds it instead.
+      }
+    }
+    return refreshed;
+  }
+
+  /**
    * A W7 counter alert (#81) to the roles its tenant setting names, for one branch. Switched-off
    * types reach nobody. Only `EMITTED_COUNTER_ALERT_TYPES` have a source today; the telemetry
    * types are delivered the same way once P2/P5 call this.
@@ -381,6 +582,10 @@ export class NotificationsService {
   ): Promise<number> {
     if (!recipientIds.length) return 0;
     const db = client ?? this.prisma;
+    // A deactivated member keeps their branch roles; they hear nothing more from this pharmacy.
+    const members = await activeMemberIds(db, tenantId, recipientIds);
+    recipientIds = recipientIds.filter((userId) => members.has(userId));
+    if (!recipientIds.length) return 0;
 
     const field = PREFERENCE_FIELD[category];
     const switchedOff = new Set(
@@ -414,6 +619,7 @@ export class NotificationsService {
         entityId: input.entityId ?? null,
         dedupeKey: eventDedupeKey(input.eventKey),
         requiresAction: input.requiresAction ?? false,
+        criticalSince: input.severity === NotificationSeverity.critical ? new Date() : null,
       })),
       // A named event already delivered to this person stays as it is.
       skipDuplicates: true,
@@ -465,6 +671,40 @@ export class NotificationsService {
     return recipients;
   }
 
+  /**
+   * Closes a person's open notifications when they can no longer act on them: deactivated or
+   * removed from the pharmacy (every branch), or no longer holding a role at one branch. Closed
+   * condition alerts come back by themselves if the person regains access and the condition holds.
+   */
+  async retireForPerson(tenantId: string, userId: string, opts: { branchId?: string } = {}) {
+    const result = await this.prisma.notification.updateMany({
+      where: {
+        tenantId,
+        recipientUserId: userId,
+        resolvedAt: null,
+        ...(opts.branchId ? { branchId: opts.branchId } : {}),
+      },
+      data: { resolvedAt: new Date() },
+    });
+    await this.clearRefreshThrottle(tenantId, userId);
+    return result.count;
+  }
+
+  /** The scan's sweep: closes a person's open notices at branches they no longer work at (a
+   *  removed role or a closed branch), which no refresh would otherwise visit again. */
+  async retireOutsideBranches(tenantId: string, userId: string, branchIds: readonly string[]) {
+    const result = await this.prisma.notification.updateMany({
+      where: {
+        tenantId,
+        recipientUserId: userId,
+        resolvedAt: null,
+        branchId: { not: null, notIn: [...branchIds] },
+      },
+      data: { resolvedAt: new Date() },
+    });
+    return result.count;
+  }
+
   async markRead(tenantId: string, userId: string, id: string) {
     const current = await this.findOwned(tenantId, userId, id);
     if (current.readAt) return current;
@@ -474,7 +714,7 @@ export class NotificationsService {
     });
   }
 
-  async markAllRead(tenantId: string, userId: string, branchId?: string) {
+  async markAllRead(tenantId: string, userId: string, branchId?: string, branchIds?: readonly string[]) {
     const result = await this.prisma.notification.updateMany({
       where: {
         tenantId,
@@ -483,7 +723,7 @@ export class NotificationsService {
         resolvedAt: null,
         readAt: null,
         ...notSnoozed(),
-        ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
+        ...branchScope(branchId, branchIds),
       },
       data: { readAt: new Date() },
     });
@@ -507,11 +747,11 @@ export class NotificationsService {
   }
 
   private buildWhere(
-    tenantId: string,
-    userId: string,
+    user: Pick<RequestUser, "tenantId" | "userId" | "branchRoles">,
     branchId: string | undefined,
     query: ListNotificationsDto,
   ): Prisma.NotificationWhereInput {
+    const { tenantId, userId } = user;
     const q = query.q?.trim();
     const now = new Date();
     // N1 #391: Snoozed and Archived are tabs of their own; every other view leaves them out.
@@ -529,7 +769,7 @@ export class NotificationsService {
       tenantId,
       recipientUserId: userId,
       ...lifecycle,
-      ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
+      ...branchScope(branchId, branchIdsOf(user)),
       ...(query.status === "unread" ? { readAt: null } : {}),
       ...(query.status === "action_required" ? { requiresAction: true } : {}),
       ...(query.category ? { category: query.category } : {}),
@@ -590,6 +830,8 @@ export class NotificationsService {
   async refreshOperationalNotifications(
     user: RequestUser,
     branchId?: string,
+    /** The scan shares branch-wide results (low stock, expiry) between people (N1 review). */
+    opts: { facts?: BranchFactsCache } = {},
   ) {
     if (!branchId) return;
     if (!(await this.claimRefresh(user.tenantId, user.userId, branchId))) return;
@@ -603,6 +845,7 @@ export class NotificationsService {
       branchId,
       granted,
       preferences,
+      opts.facts,
     );
     const desiredKeys = new Set(desired.map((item) => item.dedupeKey));
     const existing = await this.prisma.notification.findMany({
@@ -614,31 +857,46 @@ export class NotificationsService {
         // Dismissed ones too: a dismissed alert must still resolve when its condition clears,
         // so that it comes back (unread, undismissed) if the condition returns.
       },
-      select: { id: true, dedupeKey: true, resolvedAt: true },
+      select: { id: true, dedupeKey: true, resolvedAt: true, ...COMPARED_FIELDS },
     });
+    const now = new Date();
 
-    await this.prisma.$transaction([
-      ...desired.map((item) => {
-        const prior = existing.find((row) => row.dedupeKey === item.dedupeKey);
-        const data = {
-          branchId: item.branchId,
-          category: item.category,
-          severity: item.severity,
-          title: item.title,
-          message: item.message ?? null,
-          actionLabel: item.actionLabel,
-          actionHref: item.actionHref,
-          entityType: item.entityType ?? null,
-          entityId: item.entityId ?? null,
-          requiresAction: item.requiresAction,
-          metadata: item.metadata ?? Prisma.JsonNull,
-          source: OPERATIONAL_SOURCE,
-          resolvedAt: null,
-          ...(prior?.resolvedAt
-            ? { readAt: null, archivedAt: null, snoozedUntil: null, createdAt: new Date() }
-            : {}),
-        };
-        return this.prisma.notification.upsert({
+    const writes = desired.flatMap((item) => {
+      const prior = existing.find((row) => row.dedupeKey === item.dedupeKey);
+      const data = {
+        branchId: item.branchId,
+        category: item.category,
+        severity: item.severity,
+        title: item.title,
+        message: item.message ?? null,
+        actionLabel: item.actionLabel,
+        actionHref: item.actionHref,
+        entityType: item.entityType ?? null,
+        entityId: item.entityId ?? null,
+        requiresAction: item.requiresAction,
+        metadata: item.metadata ?? Prisma.JsonNull,
+        source: OPERATIONAL_SOURCE,
+        resolvedAt: null,
+      };
+      // Nothing changed: leave the row alone (most refreshes write nothing).
+      if (prior && !prior.resolvedAt && sameAlert(prior, data)) return [];
+      const reopened = Boolean(prior?.resolvedAt);
+      const critical = item.severity === NotificationSeverity.critical;
+      const becameCritical =
+        critical && (!prior || reopened || prior.severity !== NotificationSeverity.critical);
+      const update = {
+        ...data,
+        ...(reopened ? { readAt: null, archivedAt: null, snoozedUntil: null, createdAt: now } : {}),
+        // N1 review M3: the critical email follows when it became critical, so an alert that
+        // returns, or turns critical, is emailed again.
+        ...(becameCritical
+          ? { criticalSince: now, emailStatus: null, emailedAt: null, emailAttempts: 0 }
+          : critical
+            ? {}
+            : { criticalSince: null }),
+      };
+      return [
+        this.prisma.notification.upsert({
           where: {
             tenantId_recipientUserId_dedupeKey: {
               tenantId: user.tenantId,
@@ -651,25 +909,69 @@ export class NotificationsService {
             recipientUserId: user.userId,
             dedupeKey: item.dedupeKey,
             ...data,
+            criticalSince: critical ? now : null,
           },
-          update: data,
-        });
-      }),
-      ...existing
-        .filter(
-          (row) => !desiredKeys.has(row.dedupeKey) && row.resolvedAt == null,
-        )
-        .map((row) =>
-          this.prisma.notification.update({
-            where: {
-              id: row.id,
-              tenantId: user.tenantId,
-              recipientUserId: user.userId,
-            },
-            data: { resolvedAt: new Date() },
-          }),
-        ),
-    ]);
+          update,
+        }),
+      ];
+    });
+    const resolves = existing
+      .filter((row) => !desiredKeys.has(row.dedupeKey) && row.resolvedAt == null)
+      .map((row) =>
+        this.prisma.notification.update({
+          where: {
+            id: row.id,
+            tenantId: user.tenantId,
+            recipientUserId: user.userId,
+          },
+          data: { resolvedAt: now },
+        }),
+      );
+    if (writes.length || resolves.length) {
+      await this.prisma.$transaction([...writes, ...resolves]);
+    }
+    await this.resolveFinishedEscalations(user, branchId);
+  }
+
+  /** N1 review S2: an escalation notice closes once its task is done or has moved on. */
+  private async resolveFinishedEscalations(user: RequestUser, branchId: string) {
+    const open = await this.prisma.notification.findMany({
+      where: {
+        tenantId: user.tenantId,
+        recipientUserId: user.userId,
+        branchId,
+        resolvedAt: null,
+        dedupeKey: { startsWith: ESCALATION_PREFIX },
+      },
+      select: { id: true, dedupeKey: true },
+    });
+    for (const row of open) {
+      const task = escalationTask(row.dedupeKey);
+      if (!task) continue;
+      const item = await this.work.findItem(user, branchId, task.itemId);
+      if (item && item.kind === task.kind) continue;
+      await this.prisma.notification.update({
+        where: { id: row.id, tenantId: user.tenantId, recipientUserId: user.userId },
+        data: { resolvedAt: new Date() },
+      });
+    }
+  }
+
+  /**
+   * N1 review S2: closes the "please act" notices about a request once it is answered or
+   * withdrawn (the requester's own "sent" / "declined" notices stay).
+   */
+  async resolveRequestNotices(
+    tenantId: string,
+    entityType: string,
+    entityId: string,
+    client?: Prisma.TransactionClient,
+  ) {
+    const db = client ?? this.prisma;
+    await db.notification.updateMany({
+      where: { tenantId, entityType, entityId, requiresAction: true, resolvedAt: null },
+      data: { resolvedAt: new Date() },
+    });
   }
 
   private async grantedPermissions(user: RequestUser, branchId: string) {
@@ -687,14 +989,27 @@ export class NotificationsService {
     branchId: string,
     granted: Set<string>,
     preferences: Preferences,
+    facts?: BranchFactsCache,
   ): Promise<DesiredNotification[]> {
     const tenantId = user.tenantId;
     const branch = await this.prisma.branch.findFirst({
       where: { tenantId, id: branchId },
-      select: { name: true, ...POS_ROLLOUT_SELECT },
+      select: { name: true, timezone: true, ...POS_ROLLOUT_SELECT },
     });
     if (!branch) return [];
     const rollout = resolvePosRollout(branch);
+    const today = dateKeyToUtc(businessDateKey(safeTimeZone(branch.timezone)));
+    // The same for everyone at the branch: worked out once per scan when the scan shares a cache.
+    const branchFacts = (kind: string, build: () => Promise<DesiredNotification[]>) => {
+      const key = `${tenantId}:${branchId}:${kind}`;
+      if (!facts) return build();
+      let job = facts.get(key);
+      if (!job) {
+        job = build();
+        facts.set(key, job);
+      }
+      return job;
+    };
     const jobs: Array<Promise<DesiredNotification[]>> = [
       this.workNotifications(user, branchId, branch.name, preferences),
     ];
@@ -713,94 +1028,111 @@ export class NotificationsService {
       );
     if (granted.has("inventory.view")) {
       if (preferences.inventoryEnabled)
-        jobs.push(this.lowStockNotifications(tenantId, branchId));
+        jobs.push(branchFacts("low-stock", () => this.lowStockNotifications(tenantId, branchId, today)));
       if (preferences.expiryEnabled)
-        jobs.push(this.expiryNotifications(tenantId, branchId));
+        jobs.push(branchFacts("expiry", () => this.expiryNotifications(tenantId, branchId, today)));
     }
     return (await Promise.all(jobs)).flat();
   }
 
-  private async lowStockNotifications(tenantId: string, branchId: string) {
-    const settings = await this.prisma.tenantSettings.findUnique({
-      where: { tenantId },
-      select: { lowStockThresholdUnits: true },
-    });
-    const grouped = await this.prisma.stockLedger.groupBy({
-      by: ["productId"],
-      where: { tenantId, branchId },
-      _sum: { qtyDelta: true },
-    });
-    if (!grouped.length) return [];
+  /**
+   * N1 review S7: low stock from the running stock (`batch_stock`), as the Stock page counts it:
+   * on hand less quarantined and reserved, in batches that may still be sold. Critical only when
+   * a product that sold here in the last 30 days is out (owner decision, 12 Dec 2026); slow and
+   * dead lines stay a warning. The message names a few of the products.
+   */
+  private async lowStockNotifications(tenantId: string, branchId: string, today: Date) {
+    const [settings, rows] = await Promise.all([
+      this.prisma.tenantSettings.findUnique({
+        where: { tenantId },
+        select: { lowStockThresholdUnits: true },
+      }),
+      this.stockRead.productTotals({ tenantId, branchId, today, nearExpiryCutoff: today }),
+    ]);
+    if (!rows.size) return [];
     const products = await this.prisma.product.findMany({
-      where: {
-        tenantId,
-        isActive: true,
-        id: { in: grouped.map((row) => row.productId) },
-      },
-      select: { id: true, reorderLevel: true },
+      where: { tenantId, isActive: true, rangeStatus: "RANGED", id: { in: [...rows.keys()] } },
+      select: { id: true, name: true, reorderLevel: true },
     });
-    const qty = new Map(
-      grouped.map((row) => [row.productId, row._sum.qtyDelta ?? 0]),
-    );
+    const available = (id: string) => rows.get(id)?.available ?? 0;
     const fallback = settings?.lowStockThresholdUnits ?? 20;
     const affected = products.filter((product) => {
-      const threshold =
-        product.reorderLevel > 0 ? product.reorderLevel : fallback;
-      return (qty.get(product.id) ?? 0) <= threshold;
+      const threshold = product.reorderLevel > 0 ? product.reorderLevel : fallback;
+      return available(product.id) <= threshold;
     });
     if (!affected.length) return [];
-    const outCount = affected.filter(
-      (product) => (qty.get(product.id) ?? 0) <= 0,
-    ).length;
+    const out = affected.filter((product) => available(product.id) <= 0);
+    const sellingOut = out.length
+      ? new Set(
+          (
+            await this.prisma.stockLedger.findMany({
+              where: {
+                tenantId,
+                branchId,
+                movementType: "sale_out",
+                occurredAt: { gte: new Date(Date.now() - LOW_STOCK_SELLING_WINDOW_MS) },
+                productId: { in: out.map((product) => product.id) },
+              },
+              distinct: ["productId"],
+              select: { productId: true },
+            })
+          ).map((row) => row.productId),
+        )
+      : new Set<string>();
+    const urgent = out.filter((product) => sellingOut.has(product.id));
+    // Name the most pressing ones: selling and out first, then out, then lowest left.
+    const named = [...affected]
+      .sort(
+        (a, b) =>
+          Number(sellingOut.has(b.id)) - Number(sellingOut.has(a.id)) ||
+          available(a.id) - available(b.id) ||
+          a.name.localeCompare(b.name),
+      )
+      .slice(0, LOW_STOCK_NAMED)
+      .map((product) => product.name);
+    const more = affected.length - named.length;
+    const names = `${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
     return [
       {
         dedupeKey: `operational:${branchId}:inventory:low-stock`,
         branchId,
         category: NotificationCategory.inventory,
-        severity:
-          outCount > 0
-            ? NotificationSeverity.critical
-            : NotificationSeverity.warning,
+        severity: urgent.length > 0 ? NotificationSeverity.critical : NotificationSeverity.warning,
         title: `${affected.length} product${affected.length === 1 ? " is" : "s are"} low on stock`,
         message:
-          outCount > 0
-            ? `${outCount} ${outCount === 1 ? "product is" : "products are"} currently out of stock.`
-            : "Review reorder levels and create purchase orders where needed.",
+          urgent.length > 0
+            ? `${urgent.length} selling ${urgent.length === 1 ? "product is" : "products are"} out of stock. ${names}`
+            : out.length > 0
+              ? `${out.length} ${out.length === 1 ? "product is" : "products are"} out of stock. ${names}`
+              : `Review reorder levels and order where needed. ${names}`,
         actionLabel: "Review stock",
         actionHref: "/inventory?view=low",
         entityType: "inventory_alert",
         requiresAction: true,
-        metadata: { affectedCount: affected.length, outCount },
+        metadata: { affectedCount: affected.length, outCount: out.length, sellingOutCount: urgent.length },
       },
     ];
   }
 
-  private async expiryNotifications(tenantId: string, branchId: string) {
+  /** `today` is the branch's own date (N1 review: not the server's clock). */
+  private async expiryNotifications(tenantId: string, branchId: string, today: Date) {
     const settings = await this.prisma.tenantSettings.findUnique({
       where: { tenantId },
       select: { expiryWarningDays: true },
     });
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
     const horizon = new Date(today);
-    horizon.setDate(horizon.getDate() + (settings?.expiryWarningDays ?? 30));
+    horizon.setUTCDate(horizon.getUTCDate() + (settings?.expiryWarningDays ?? 30));
     const batches = await this.prisma.batch.findMany({
       where: { tenantId, branchId, expiryDate: { lte: horizon } },
       select: { id: true, expiryDate: true },
     });
     if (!batches.length) return [];
-    const grouped = await this.prisma.stockLedger.groupBy({
-      by: ["batchId"],
-      where: {
-        tenantId,
-        branchId,
-        batchId: { in: batches.map((batch) => batch.id) },
-      },
-      _sum: { qtyDelta: true },
+    // Running stock per batch (on hand includes quarantined units, which still need a decision).
+    const stock = await this.prisma.batchStock.findMany({
+      where: { tenantId, branchId, batchId: { in: batches.map((batch) => batch.id) } },
+      select: { batchId: true, onHandQty: true },
     });
-    const qty = new Map(
-      grouped.map((row) => [row.batchId, row._sum.qtyDelta ?? 0]),
-    );
+    const qty = new Map(stock.map((row) => [row.batchId, row.onHandQty]));
     const affected = batches.filter((batch) => (qty.get(batch.id) ?? 0) > 0);
     if (!affected.length) return [];
     const expiredCount = affected.filter(

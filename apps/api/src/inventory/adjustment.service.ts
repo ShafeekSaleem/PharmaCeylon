@@ -264,23 +264,13 @@ export class AdjustmentService {
     const { row, actor } = created;
 
     // After commit: the approvers learn there is something to decide.
-    const notified = await this.notifications.notifyByPermission(
+    // After commit: the approvers' Daily work decision (with Approve and Reject) is built now,
+    // instead of a second "Approve a write-off" notice (N1 review S1).
+    const notified = await this.notifications.refreshApprovers(
       user.tenantId,
       "inventory.write_off",
-      NotificationCategory.inventory,
-      {
-        severity: NotificationSeverity.warning,
-        title: `Approve a write-off · ${row.product.name}`,
-        message: `${row.requester.fullName || "A colleague"} · ${ADJUSTMENT_KIND_LABELS[kind]} · ${dto.qty} unit${dto.qty === 1 ? "" : "s"} of batch ${row.batch.batchNo}${row.note ? ` · ${row.note}` : ""}`,
-        actionLabel: "Review the write-off",
-        actionHref: `/inventory?heldAdjustment=${row.id}`,
-        entityType: "held_adjustment",
-        entityId: row.id,
-        eventKey: `held_adjustment:${row.id}:requested`,
-        requiresAction: true,
-      },
+      branchId,
       user.userId,
-      { branchId },
     );
     return { held: true as const, heldAdjustment: this.map(row, actor.has("costs.view")), notified };
   }

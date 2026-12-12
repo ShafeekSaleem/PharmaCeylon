@@ -2,7 +2,13 @@ import { NotFoundException } from "@nestjs/common";
 import { DesktopPosRollout, NotificationCategory, RoleName } from "@prisma/client";
 import { SALES_RECOVERY_DAILY_WORK_KINDS, type DailyWorkItem } from "@pharmaceylon/shared";
 import { stubDailyWorkItem } from "../dashboard/daily-work-test-item";
-import { SALES_RECOVERY_NOTIFICATION_CAP } from "./notifications.service";
+import {
+  SALES_RECOVERY_NOTIFICATION_CAP,
+  branchScope,
+  escalationEventKey,
+  escalationTask,
+  sameAlert,
+} from "./notifications.service";
 import { NotificationsService } from "./notifications.service";
 
 describe("NotificationsService", () => {
@@ -33,6 +39,12 @@ describe("NotificationsService", () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       userBranchRole: { findMany: jest.fn().mockResolvedValue([]) },
+      // Everyone asked about has an active membership unless a test says otherwise.
+      tenantMembership: {
+        findMany: jest.fn(({ where }: { where: { userId: { in: string[] } } }) =>
+          Promise.resolve(where.userId.in.map((userId) => ({ userId }))),
+        ),
+      },
       branch: {
         findFirst: jest.fn().mockResolvedValue({
           name: "Colombo 03",
@@ -733,6 +745,98 @@ describe("NotificationsService", () => {
       await service.list(user, "branch-1", {});
 
       expect(prisma.terminalEnrollment.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("N1 review", () => {
+    const alert = {
+      dedupeKey: "operational:branch-1:inventory:low-stock",
+      branchId: "branch-1",
+      category: NotificationCategory.inventory,
+      severity: "critical" as const,
+      title: "3 products are low on stock",
+      message: "1 selling product is out of stock. A, B, C.",
+      actionLabel: "Review stock",
+      actionHref: "/inventory?view=low",
+      entityType: "inventory_alert",
+      entityId: undefined,
+      requiresAction: true,
+      metadata: { affectedCount: 3, outCount: 1, sellingOutCount: 1 },
+    };
+    const stored = (overrides: Record<string, unknown> = {}) => ({
+      id: "n-1",
+      dedupeKey: alert.dedupeKey,
+      resolvedAt: null,
+      branchId: "branch-1",
+      category: NotificationCategory.inventory,
+      severity: "warning",
+      title: alert.title,
+      message: alert.message,
+      actionLabel: alert.actionLabel,
+      actionHref: alert.actionHref,
+      entityType: alert.entityType,
+      entityId: null,
+      requiresAction: true,
+      metadata: { outCount: 1, affectedCount: 3, sellingOutCount: 1 },
+      ...overrides,
+    });
+    const refreshWith = async (existing: unknown[]) => {
+      const ctx = setup();
+      ctx.prisma.notification.findMany.mockResolvedValue(existing);
+      jest
+        .spyOn(ctx.service as never, "collectOperationalNotifications" as never)
+        .mockResolvedValue([alert] as never);
+      await ctx.service.refreshOperationalNotifications(ctx.user, "branch-1");
+      return ctx;
+    };
+
+    it("emails an alert again when it turns critical: fresh critical time, email state cleared", async () => {
+      const { prisma } = await refreshWith([stored()]);
+      const update = prisma.notification.upsert.mock.calls[0]![0].update;
+      expect(update.criticalSince).toEqual(expect.any(Date));
+      expect(update).toMatchObject({ emailStatus: null, emailedAt: null, emailAttempts: 0 });
+    });
+
+    it("emails an alert again when it comes back after clearing", async () => {
+      const { prisma } = await refreshWith([
+        stored({ severity: "critical", resolvedAt: new Date("2026-12-01T00:00:00Z") }),
+      ]);
+      const update = prisma.notification.upsert.mock.calls[0]![0].update;
+      expect(update).toMatchObject({ readAt: null, archivedAt: null, emailStatus: null, resolvedAt: null });
+    });
+
+    it("writes nothing when the alert hasn't changed", async () => {
+      const { prisma } = await refreshWith([stored({ severity: "critical" })]);
+      expect(prisma.notification.upsert).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("compares alerts field by field, metadata in any key order", () => {
+      const base = stored({ severity: "critical" }) as never;
+      expect(sameAlert(base, { ...(base as object), metadata: { sellingOutCount: 1, affectedCount: 3, outCount: 1 } } as never)).toBe(true);
+      expect(sameAlert(base, { ...(base as object), title: "4 products are low on stock" } as never)).toBe(false);
+    });
+
+    it("reads the task and stage back from an escalation notice's key", () => {
+      const key = `event:${escalationEventKey("purchase_order.approve", "purchase_order:p-1", 1700)}`;
+      expect(escalationTask(key)).toEqual({ kind: "purchase_order.approve", itemId: "purchase_order:p-1" });
+      expect(escalationTask("event:held_adjustment:x:requested")).toBeNull();
+    });
+
+    it("with no branch chosen, shows only the branches the person still works at", () => {
+      expect(branchScope("b-1")).toEqual({ OR: [{ branchId: "b-1" }, { branchId: null }] });
+      expect(branchScope(undefined, ["b-1", "b-2", "b-1"])).toEqual({
+        OR: [{ branchId: null }, { branchId: { in: ["b-1", "b-2"] } }],
+      });
+    });
+
+    it("leaves out deactivated members when delivering an event", async () => {
+      const { prisma, service } = setup();
+      prisma.tenantMembership.findMany.mockResolvedValue([{ userId: "kept" }]);
+      await expect(
+        service.notifyUser("tenant-1", "gone", NotificationCategory.system, { title: "x" }),
+      ).resolves.toBeUndefined();
+      expect(prisma.notification.createMany).not.toHaveBeenCalled();
     });
   });
 });

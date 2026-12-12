@@ -156,17 +156,9 @@ export class PreparedReceiptService {
       throw error;
     });
 
-    await this.notifications.notifyByPermission(user.tenantId, "purchasing.approve", NotificationCategory.purchasing, {
-      severity: NotificationSeverity.info,
-      title: `Approve a prepared delivery on ${row.purchaseOrder.poNumber}`,
-      message: `${row.preparer.fullName || "A colleague"} · ${row.purchaseOrder.supplier.name}. Approving it does not change stock; the counter posts it when the goods arrive.`,
-      actionLabel: "Review the delivery",
-      actionHref: `/purchasing?po=${purchaseOrderId}`,
-      entityType: "prepared_receipt",
-      entityId: row.id,
-      eventKey: `prepared_receipt:${row.id}:requested`,
-      requiresAction: true,
-    }, user.userId, { branchId });
+    // The approvers' Daily work decision is built now, instead of a second "Approve a prepared
+    // delivery" notice (N1 review S1).
+    await this.notifications.refreshApprovers(user.tenantId, "purchasing.approve", branchId, user.userId);
     return (await this.mapAll(user.tenantId, [row], actor.has("costs.view")))[0]!;
   }
 

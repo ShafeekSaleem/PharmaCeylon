@@ -94,6 +94,17 @@ export async function claimStockRequestForTransfer(
   if (claimed.count !== 1) {
     throw new ConflictException("That stock request was already answered or cancelled — refresh to see it");
   }
+  // N1 review S2: the sending branch's "asked for" notices close with the answer.
+  await tx.notification.updateMany({
+    where: {
+      tenantId: input.tenantId,
+      entityType: "stock_request",
+      entityId: input.stockRequestId,
+      requiresAction: true,
+      resolvedAt: null,
+    },
+    data: { resolvedAt: new Date() },
+  });
   return { requestedBy: request.requestedBy, productName: request.product.name };
 }
 
@@ -300,6 +311,8 @@ export class StockRequestsService {
       if (changed.count !== 1) {
         throw new ConflictException("That stock request was already answered or cancelled — refresh to see it");
       }
+      // N1 review S2: declined or withdrawn, nobody needs to act on it any more.
+      await this.notifications.resolveRequestNotices(tenantId, "stock_request", id, tx);
       await this.audit.log(
         {
           tenantId,

@@ -1748,6 +1748,11 @@ model Notification {
   /// "sending", "sent", "skipped" (the person doesn't want it) or "failed".
   emailStatus     String?              @map("email_status") @db.VarChar(16)
   emailedAt       DateTime?            @map("emailed_at")
+  /// N1 review: when this notification last became critical (null while it isn't). The
+  /// critical email follows this, so an alert that returns or worsens is emailed again.
+  criticalSince   DateTime?            @map("critical_since")
+  /// Critical email sends tried; failed ones are retried up to 3 times.
+  emailAttempts   Int                  @default(0) @map("email_attempts")
   createdAt       DateTime             @default(now()) @map("created_at")
   updatedAt       DateTime             @updatedAt @map("updated_at")
 
@@ -1759,6 +1764,7 @@ model Notification {
   @@index([tenantId, recipientUserId, archivedAt, resolvedAt, createdAt(sort: Desc)])
   @@index([tenantId, recipientUserId, readAt])
   @@index([tenantId, branchId, category])
+  @@index([tenantId, entityType, entityId])
   @@map("notification")
 }
 
@@ -1784,6 +1790,8 @@ model NotificationPreference {
   emailDigestEnabled   Boolean  @default(false) @map("email_digest_enabled")
   /// "20:00" (that evening) or "07:00" (the next morning), pharmacy time.
   emailDigestTime      String   @default("20:00") @map("email_digest_time") @db.VarChar(5)
+  /// N1 review: "daily" (at emailDigestTime) or "weekly" (Mondays 07:00, the week before).
+  emailDigestFrequency String   @default("daily") @map("email_digest_frequency") @db.VarChar(8)
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
@@ -1801,7 +1809,7 @@ model NotificationDigest {
   tenantId   String   @map("tenant_id") @db.Uuid
   userId     String   @map("user_id") @db.Uuid
   /// The pharmacy day the summary covers, YYYY-MM-DD.
-  digestDate String   @map("digest_date") @db.VarChar(10)
+  digestDate String   @map("digest_date") @db.VarChar(12)
   status     String   @default("sending") @db.VarChar(16)
   createdAt  DateTime @default(now()) @map("created_at")
 

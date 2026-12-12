@@ -15,6 +15,7 @@ import {
 import { useAuth } from "@/lib/use-auth";
 import {
   fetchNotifications,
+  fetchUnreadCount,
   markAllNotificationsRead,
   markNotificationRead,
   relativeNotificationTime,
@@ -25,6 +26,9 @@ import { formatDisplayTime } from "@pharmaceylon/shared";
 import { DecisionDialog } from "./decision-dialog";
 import { NotificationActionButtons } from "./notification-actions";
 import css from "./notifications.module.css";
+
+/** How often the bell looks for news. */
+const BELL_POLL_MS = 30_000;
 
 type BellTab = "all" | "action_required" | "snoozed";
 const BELL_TABS: Array<{ value: BellTab; label: string }> = [
@@ -98,16 +102,40 @@ export function NotificationCenter() {
     [tab],
   );
 
+  // N1 review S8: while the bell is closed only the unread count is polled (one cheap query),
+  // and not at all while the tab is hidden; the list itself loads when the bell opens.
+  const refreshCount = useCallback(async () => {
+    if (typeof document !== "undefined" && document.hidden) return;
+    try {
+      const response = await fetchUnreadCount();
+      setUnread(response.unread);
+    } catch {
+      // The next poll tries again; the badge keeps its last value.
+    }
+  }, []);
+
   useEffect(() => {
-    void load(true);
-    const interval = window.setInterval(() => void load(), 30_000);
-    const onFocus = () => void load();
+    if (open) return;
+    void refreshCount();
+    const interval = window.setInterval(() => void refreshCount(), BELL_POLL_MS);
+    const onFocus = () => void refreshCount();
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [load, branchId]);
+  }, [open, refreshCount, branchId]);
+
+  useEffect(() => {
+    if (!open) return;
+    void load(true);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, BELL_POLL_MS);
+    return () => window.clearInterval(interval);
+  }, [open, load, branchId]);
 
   useEffect(() => {
     function onOutside(event: MouseEvent) {

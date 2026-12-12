@@ -30,6 +30,7 @@ const approvals = new ManagementApprovalsService(access, audit);
 const notifications = {
   notifyByPermission: jest.fn().mockResolvedValue(1),
   notifyUser: jest.fn().mockResolvedValue(undefined),
+  refreshApprovers: jest.fn().mockResolvedValue(undefined),
 };
 const adjustments = new AdjustmentService(
   prisma as never,

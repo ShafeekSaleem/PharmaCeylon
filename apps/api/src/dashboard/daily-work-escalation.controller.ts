@@ -2,6 +2,7 @@ import { Body, Controller, Param, Post } from "@nestjs/common";
 import { NotificationSeverity } from "@prisma/client";
 import type { DailyWorkItem } from "@pharmaceylon/shared";
 import {
+  escalationEventKey,
   NotificationsService,
   workNotificationCategory,
 } from "../notifications/notifications.service";
@@ -49,6 +50,9 @@ export class DailyWorkEscalationController {
           entityType: item.kind.slice(0, item.kind.indexOf(".")),
           entityId: itemId.slice(itemId.indexOf(":") + 1),
           requiresAction: true,
+          // N1 review S2: names the task and its stage, so the scan closes this notice once the
+          // task is done or moves on (`escalationTask`). The time keeps a later escalation new.
+          eventKey: escalationEventKey(item.kind, itemId),
         },
         user.userId,
         { branchId },

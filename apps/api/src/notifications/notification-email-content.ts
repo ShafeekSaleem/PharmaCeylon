@@ -79,6 +79,7 @@ export function criticalEmail(input: {
     text,
     html,
     label: "Notification",
+    headers: { "List-Unsubscribe": `<${settingsUrl}>` },
     consoleLine: `Critical notification email for ${input.to}: ${items.map((item) => item.title).join("; ")}`,
   };
 }
@@ -112,8 +113,11 @@ export function digestEmail(input: {
   waiting: DigestWaiting[];
   topItems: EmailItem[];
   webUrl: string;
+  /** A Monday-to-Sunday summary rather than one day. */
+  weekly?: boolean;
 }): OutgoingEmail {
   const { webUrl } = input;
+  const kind = input.weekly ? "weekly" : "daily";
   const waitingTotal = input.waiting.reduce((sum, row) => sum + row.count, 0);
   const subject = `${input.pharmacyName} summary for ${input.dayLabel}`;
   const figureText = input.figures
@@ -171,13 +175,14 @@ export function digestEmail(input: {
     figureHtml +
     waitingHtml +
     `<p><a href="${webUrl}/notifications" style="${BUTTON}">Open notifications</a></p>` +
-    `<p style="color:#56617a;font-size:13px">You asked for a daily summary. <a href="${webUrl}/settings/notifications">Turn it off or change the time</a>.</p>`;
+    `<p style="color:#56617a;font-size:13px">You asked for a ${kind} summary. <a href="${webUrl}/settings/notifications">Turn it off or change the time</a>.</p>`;
   return {
     to: input.to,
     subject,
     text,
     html,
-    label: "Daily summary",
-    consoleLine: `Daily summary for ${input.to} (${input.dayLabel}): ${waitingTotal} waiting`,
+    label: input.weekly ? "Weekly summary" : "Daily summary",
+    headers: { "List-Unsubscribe": `<${webUrl}/settings/notifications>` },
+    consoleLine: `${input.weekly ? "Weekly" : "Daily"} summary for ${input.to} (${input.dayLabel}): ${waitingTotal} waiting`,
   };
 }

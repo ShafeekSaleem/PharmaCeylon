@@ -21,7 +21,7 @@ const audit = new AuditService(prisma as never);
 const stock = new StockService();
 const access = new AccessService(prisma as never, {} as never);
 const notifications = {
-  notifyByPermission: jest.fn().mockResolvedValue(1),
+  notifyByPermission: jest.fn().mockResolvedValue(1), refreshApprovers: jest.fn().mockResolvedValue(1),
   notifyUser: jest.fn(),
 };
 const adjustments = new AdjustmentService(
@@ -82,7 +82,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.$disconnect();
 });
-beforeEach(() => notifications.notifyByPermission.mockClear());
+beforeEach(() => notifications.refreshApprovers.mockClear());
 
 describe("held write-off requests with an Idempotency-Key", () => {
   it("holds one write-off for two identical requests sent at once, and replays it later", async () => {
@@ -103,7 +103,7 @@ describe("held write-off requests with an Idempotency-Key", () => {
     const held = await heldFor(batchId);
     expect(held.map((row) => row.id)).toEqual([first.heldAdjustment.id]);
     expect(await heldAudits([first.heldAdjustment.id])).toBe(1);
-    expect(notifications.notifyByPermission).toHaveBeenCalledTimes(1);
+    expect(notifications.refreshApprovers).toHaveBeenCalledTimes(1);
     expect([first.notified, second.notified].sort()).toEqual([0, 1]);
 
     const resent = await adjustments.request(

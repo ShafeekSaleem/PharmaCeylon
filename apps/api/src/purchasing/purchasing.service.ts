@@ -7,6 +7,7 @@ import {
 } from "@pharmaceylon/shared";
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -1729,10 +1730,18 @@ export class PurchasingService {
     branchId: string,
     access: ActorAccess,
     id: string,
+    /** N1 review S10: the order as the approver saw it; a changed order is refused. */
+    opts: { expectedUpdatedAt?: string } = {},
   ) {
     const po = await this.getPurchaseOrder(tenantId, branchId, id);
     if (po.status !== PoStatus.pending_approval) {
       throw new BadRequestException("Only pending approval POs can be approved");
+    }
+    if (
+      opts.expectedUpdatedAt &&
+      new Date(opts.expectedUpdatedAt).getTime() !== po.updatedAt.getTime()
+    ) {
+      throw new ConflictException("This order changed since you opened it — review it again before approving");
     }
     assertMayApprove(access, [po.createdBy], "purchase order");
     await this.transition(

@@ -97,6 +97,7 @@ export class NotificationsController {
       user.tenantId,
       user.userId,
       req.branchId,
+      user.branchRoles.map((entry) => entry.branchId),
     );
   }
 
@@ -104,6 +105,15 @@ export class NotificationsController {
   @Patch("bulk")
   bulk(@CurrentUser() user: RequestUser, @Body() dto: BulkNotificationsDto) {
     return this.inbox.bulk(user, dto);
+  }
+
+  /** N1 review: the task behind a notification, for "Assign to" on the web. */
+  @Get(":id/task")
+  task(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.inbox.task(user, id);
   }
 
   @Patch(":id/read")
