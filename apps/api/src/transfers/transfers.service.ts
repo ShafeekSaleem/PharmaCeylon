@@ -531,6 +531,14 @@ export class TransfersService {
     return this.getOne(tenantId, fromBranchId, transferId);
   }
 
+  /** M2 #398 Phase 3: who asked for a transfer, so they can be told it was rejected. */
+  async requesterOf(tenantId: string, transferId: string) {
+    return this.prisma.transfer.findFirst({
+      where: { id: transferId, tenantId },
+      select: { id: true, requestedBy: true, transferNumber: true, toBranchId: true },
+    });
+  }
+
   async cancel(
     tenantId: string,
     fromBranchId: string,

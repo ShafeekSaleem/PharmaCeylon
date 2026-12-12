@@ -83,23 +83,24 @@ export class TransfersController {
       reason,
     );
     // M2 #398 Phase 3: the person who asked hears the decision, unless they made it themselves.
-    if (transfer.requestedBy && transfer.requestedBy !== user.userId) {
+    const asked = await this.transfers.requesterOf(user.tenantId, id);
+    if (asked && asked.requestedBy !== user.userId) {
       await this.notifications.notifyUser(
         user.tenantId,
-        transfer.requestedBy,
+        asked.requestedBy,
         NotificationCategory.transfers,
         {
           severity: NotificationSeverity.warning,
-          title: `Transfer rejected · ${transfer.transferNumber}`,
+          title: `Transfer rejected · ${asked.transferNumber}`,
           message: reason
             ? `It will not be sent. Reason: ${reason}`
             : "It will not be sent.",
           actionLabel: "Open the transfer",
-          actionHref: `/transfers?transfer=${transfer.id}`,
+          actionHref: `/transfers?transfer=${asked.id}`,
           entityType: "transfer",
-          entityId: transfer.id,
+          entityId: asked.id,
         },
-        { branchId: transfer.toBranchId },
+        { branchId: asked.toBranchId },
       );
     }
     return transfer;
