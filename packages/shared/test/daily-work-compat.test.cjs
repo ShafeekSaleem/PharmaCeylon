@@ -144,7 +144,7 @@ const {
   dailyWorkTaskStage,
   dailyWorkUrgency,
 } = require("../dist/dashboard.js");
-const { DAILY_WORK_SURFACE_COVERAGE } = require("../dist/daily-work-coverage.js");
+const { DAILY_WORK_SURFACE_COVERAGE, MOBILE_NATIVE_DECISION_KINDS } = require("../dist/daily-work-coverage.js");
 const { COUNTER_WORK_DAILY_KIND } = require("../dist/counter-work.js");
 
 const ASSIGNMENT_FIELDS = Object.keys(assignment.items[0]);
@@ -199,8 +199,10 @@ test("every kind has a step permission and a surface coverage row", () => {
     const c = DAILY_WORK_SURFACE_COVERAGE[kind];
     assert.ok(c, kind);
     assert.equal(c.web, "available");
-    // Native mobile (M2 #398, owners and managers) flips per kind as its screens land.
-    assert.equal(c.mobileNative, "planned", `${kind}: native mobile is planned under M2 #398`);
+    // Native mobile (M2 #398, owners and managers) flips per kind as its screens land:
+    // Phase 3 decides refunds, purchase orders, transfers and write-offs on the phone.
+    const native = MOBILE_NATIVE_DECISION_KINDS.includes(kind) ? "available" : "planned";
+    assert.equal(c.mobileNative, native, `${kind}: native mobile is ${native} under M2 #398`);
   }
 });
 
