@@ -16,6 +16,8 @@ import {
 } from "@prisma/client";
 import {
   LOYALTY_CONSENT_TEXT,
+  LOYALTY_EXPIRING_DAYS,
+  LOYALTY_LAPSING_DAYS,
   type CustomerLoyaltyResponse,
   type LoyaltyLedgerKindName,
   type LoyaltyLedgerPage,
@@ -40,11 +42,11 @@ import type { LoyaltySettingsDto } from "./dto/loyalty-settings.dto";
 type Tx = Prisma.TransactionClient;
 
 /** Points expiring within this many days show as "expiring soon". */
-export const EXPIRING_SOON_DAYS = 30;
+export const EXPIRING_SOON_DAYS = LOYALTY_EXPIRING_DAYS;
 /** The furthest ahead an owner's hand-set tier may run. */
 export const OVERRIDE_MAX_MONTHS = 24;
 /** A member with no sale in this many days counts as lapsing on the loyalty report. */
-export const LAPSING_DAYS = 90;
+export const LAPSING_DAYS = LOYALTY_LAPSING_DAYS;
 /** How many months the report's points-by-month chart covers. */
 export const REPORT_MONTHS = 6;
 /** The most tier moves the report lists; the counts cover them all. */
@@ -235,6 +237,7 @@ export class LoyaltyMembersService {
           tier: tier ? tierRef(tier) : null,
           pointsBalance: member.pointsBalance,
           priority: tier?.priority ?? false,
+          qualifyingSpend: new Prisma.Decimal(member.qualifyingSpend).toFixed(2),
         };
       }),
     };
