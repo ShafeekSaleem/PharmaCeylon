@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { webUrl } from "../src/api/config";
 import { authStore, useAuth } from "../src/auth";
 import { isOfflineError } from "../src/auth/auth-store";
 import { checkWithPhone, openScreenLockSettings } from "../src/auth/phone-lock";
@@ -21,7 +22,7 @@ import { Button } from "../src/ui/Button";
 import { Logo } from "../src/ui/Logo";
 
 /** Set per build to the web back office, so "Forgot password?" can open its reset page. */
-const WEB_URL = process.env.EXPO_PUBLIC_WEB_URL?.trim().replace(/\/+$/, "");
+const FORGOT_PASSWORD_URL = webUrl("/forgot-password");
 
 const OFFLINE_MESSAGE = "Can't reach PharmaCeylon. Check the phone's connection and try again.";
 
@@ -129,11 +130,11 @@ export default function SignInScreen() {
             </Pressable>
           </View>
 
-          {WEB_URL ? (
+          {FORGOT_PASSWORD_URL ? (
             <Pressable
               style={styles.forgot}
               accessibilityRole="link"
-              onPress={() => void Linking.openURL(`${WEB_URL}/forgot-password`)}
+              onPress={() => void Linking.openURL(FORGOT_PASSWORD_URL)}
             >
               <Text style={styles.link}>Forgot password?</Text>
             </Pressable>

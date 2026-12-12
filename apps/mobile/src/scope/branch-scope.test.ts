@@ -1,10 +1,12 @@
 import type { TenantBranch } from "../api/permissions";
 import {
   ALL_BRANCHES,
+  overviewBranches,
   resolveScope,
   scopeBranchId,
   scopeLabel,
   scopeOptions,
+  workSourceFor,
 } from "./branch-scope";
 
 const branch = (id: string, name: string): TenantBranch => ({
@@ -54,5 +56,23 @@ describe("branch scope (M2 #398 Phase 1)", () => {
 
   it("offers no all-branches choice when there is only one branch", () => {
     expect(resolveScope(ALL_BRANCHES, [three[0]!], owner)).toBe("b1");
+  });
+});
+
+describe("branches the tabs show (M2 #398 Phase 2)", () => {
+  it("covers only branches where the person is an owner or a manager", () => {
+    const roles = [
+      { branchId: "b1", role: "manager" },
+      { branchId: "b2", role: "manager" },
+      { branchId: "b3", role: "pharmacist" },
+    ];
+    expect(overviewBranches(three, roles).map((b) => b.id)).toEqual(["b1", "b2"]);
+  });
+
+  it("asks Daily work for one branch, or for the overview through an overview branch", () => {
+    expect(workSourceFor(null, three, owner)).toBeNull();
+    expect(workSourceFor("b2", three, owner)).toEqual({ kind: "branch", branchId: "b2" });
+    expect(workSourceFor(ALL_BRANCHES, three, owner)).toEqual({ kind: "overview", via: "b1" });
+    expect(workSourceFor(ALL_BRANCHES, three, [])).toBeNull();
   });
 });

@@ -5,8 +5,9 @@ This file provides guidance to Claude Code when working in `apps/mobile`.
 ## Status
 
 The owner and manager app from epic M2 #398 (Android first; iPhone later from the same code).
-Phase 0 (foundations) and Phase 1 (sign in, phone lock, branch picker, tabs) are in. The tabs
-show placeholders until their own phases (Today, Daily work, Approvals, Alerts). The approved mockups and owner decisions are linked from
+Phase 0 (foundations), Phase 1 (sign in, phone lock, branch picker, tabs) and Phase 2 (read-only
+Today, Daily work and Alerts, with a copy kept for offline) are in. Approvals is a placeholder
+until Phase 3. The approved mockups and owner decisions are linked from
 the epic. Owners and managers only, and no counter jobs on the phone (no selling, dispensing,
 receiving or stock moves): revised D10 in `docs/POS_V1_CONTRACT.md` stays as it is.
 
@@ -22,8 +23,15 @@ src/api/           client.ts (bearer fetch client, one refresh then retry on 401
 src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
                    + branch, memory only), secure-store.ts, phone-lock.ts, app-lock.ts
 src/scope/         the branch picked at the top of each tab ("All branches" sends no x-branch-id)
+src/api/           also dashboard.ts (Today and Daily work reads, assign, escalate) and
+                   notifications.ts (the Alerts inbox)
+src/today/         summary.ts: Today's totals, counters and branch chips, by the web's rules
+src/work/          Daily work labels and grouping, and the task sheet (history, assign, escalate)
+src/alerts/        Alerts chips, empty messages and which buttons an alert offers
+src/offline/       the read-only copy kept on the phone (cache.ts) and its file (file-storage.ts)
 src/navigation/    which tabs show, from /tenant/my-permissions
-src/ui/            Button, BottomSheet, Logo, ScreenHeader
+src/ui/            Button, BottomSheet, Logo, ScreenHeader, bits.tsx (chips, pills, offline banner,
+                   "Updated" line, web links), format.ts
 src/theme.ts       the web back office's colour tokens and the mockups' extra ones
 ```
 
@@ -62,6 +70,18 @@ EAS project itself is linked with `eas init` by someone signed in to the Expo ac
   in the background (`LOCK_AFTER_BACKGROUND_MS`). Approvals will ask the phone again (D2).
 - Tabs follow `/tenant/my-permissions` for the picked scope; the API still checks every call.
   Set `EXPO_PUBLIC_WEB_URL` to show "Forgot password?" (it opens the web's reset page).
+- Today follows the web: one branch reads `sales-metrics`; "All branches" reads each owner or
+  manager branch's `performance-today`, `/terminals/counters` and `stock-metrics`, and the
+  Daily work overview (`scope=branches`, sent through one of those branches). A part someone
+  can't see (403) is left out; no connection fails the read so the kept copy stays on screen.
+- Writes on a Daily work row go to the row's own branch (`itemBranchId`), with the
+  `assignmentVersion` the phone saw; a 409 means someone changed it first, so refresh.
+- The offline copy keeps `me`, `branches`, `my-permissions`, `today`, `daily-work` and
+  `notifications` in the app's document folder. It is read back only when a kept sign-in opens on
+  the unlock screen, dropped after 7 days or a `CACHE_VERSION` change, and deleted on sign-out.
+  Nothing can be changed from it.
+- Web links only open paths on `EXPO_PUBLIC_WEB_URL` (`webUrl`); without it they are hidden.
+- Counter steps show "Done at the counter" and nothing else (D6).
 - Decisions (approve, reject) are never retried automatically; reads retry only on no
   connection, timeouts and server errors.
 - API error copy, idempotency keys and permission checks come from `@pharmaceylon/shared`, the

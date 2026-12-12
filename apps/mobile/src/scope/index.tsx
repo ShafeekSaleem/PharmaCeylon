@@ -9,16 +9,20 @@ import {
   useState,
 } from "react";
 import { api, branchesQuery, meQuery, type TenantBranch } from "../api";
+import type { WorkSource } from "../api/dashboard";
 import type { AuthUser } from "../auth";
 import { readBranchScope, saveBranchScope } from "../auth/secure-store";
 import { setBranchId } from "../auth/session";
 import {
+  ALL_BRANCHES,
   type BranchScope,
+  overviewBranches,
   resolveScope,
   type ScopeOption,
   scopeBranchId,
   scopeLabel,
   scopeOptions,
+  workSourceFor,
 } from "./branch-scope";
 
 type ScopeContextValue = {
@@ -29,6 +33,14 @@ type ScopeContextValue = {
   branchId: string | null;
   label: string;
   options: ScopeOption[];
+  /** "All branches" is picked. */
+  overview: boolean;
+  /** The branches the tabs show: every overview branch, or the one picked. */
+  shownBranches: TenantBranch[];
+  /** Where Daily work comes from, or `null` while the scope loads. */
+  workSource: WorkSource | null;
+  /** A key that changes with the scope, for query keys that follow it. */
+  scopeKey: string;
   ready: boolean;
   error: unknown;
   setScope(scope: BranchScope): void;
@@ -85,6 +97,17 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
+  const overview = scope === ALL_BRANCHES;
+  const shownBranches = useMemo(() => {
+    if (!scope) return [];
+    if (scope === ALL_BRANCHES) return overviewBranches(branches, branchRoles);
+    return branches.filter((branch) => branch.id === scope);
+  }, [scope, branches, branchRoles]);
+  const workSource = useMemo(
+    () => workSourceFor(scope, branches, branchRoles),
+    [scope, branches, branchRoles],
+  );
+
   const value = useMemo<ScopeContextValue>(
     () => ({
       me,
@@ -93,6 +116,10 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
       branchId,
       label: scope ? scopeLabel(scope, branches) : "",
       options: scopeOptions(branches, branchRoles),
+      overview,
+      shownBranches,
+      workSource,
+      scopeKey: scope ?? "loading",
       ready,
       error: meResult.error ?? branchesResult.error,
       setScope,
@@ -103,6 +130,9 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
       scope,
       branchId,
       branchRoles,
+      overview,
+      shownBranches,
+      workSource,
       ready,
       meResult.error,
       branchesResult.error,

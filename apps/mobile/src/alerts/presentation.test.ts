@@ -1,0 +1,46 @@
+import type { NotificationsResponse } from "../api/notifications";
+import { alertActions, alertBody, chipCount, emptyText } from "./presentation";
+
+describe("Alerts presentation (M2 #398 Phase 2)", () => {
+  const data = { unread: 3, snoozed: 1, archived: 7 } as NotificationsResponse;
+
+  it("counts each chip but All, as in the mockup", () => {
+    expect(chipCount("all", data)).toBeNull();
+    expect(chipCount("unread", data)).toBe(3);
+    expect(chipCount("snoozed", data)).toBe(1);
+    expect(chipCount("archived", data)).toBe(7);
+    expect(chipCount("unread", undefined)).toBeNull();
+  });
+
+  it("has the mockup's empty messages", () => {
+    expect(emptyText("all")).toBe("No alerts.");
+    expect(emptyText("unread")).toBe("You have read everything.");
+    expect(emptyText("snoozed")).toBe("Nothing snoozed.");
+    expect(emptyText("archived")).toBe("Nothing archived yet.");
+  });
+
+  it("puts the branch before the details", () => {
+    expect(
+      alertBody({ branch: { id: "b", name: "Kandy", code: "K" }, message: " 14 items " }),
+    ).toBe("Kandy · 14 items");
+    expect(alertBody({ branch: null, message: null })).toBe("");
+  });
+
+  it("offers snooze and archive on a live alert, archive on a snoozed one, restore on an archived one", () => {
+    expect(alertActions({ archivedAt: null, snoozedUntil: null })).toEqual({
+      snooze: true,
+      archive: true,
+      restore: false,
+    });
+    expect(alertActions({ archivedAt: null, snoozedUntil: "2026-12-12T10:00:00Z" })).toEqual({
+      snooze: false,
+      archive: true,
+      restore: false,
+    });
+    expect(alertActions({ archivedAt: "2026-12-12T08:00:00Z", snoozedUntil: null })).toEqual({
+      snooze: false,
+      archive: false,
+      restore: true,
+    });
+  });
+});

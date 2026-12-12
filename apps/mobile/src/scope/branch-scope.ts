@@ -1,4 +1,5 @@
 import { canSeeAllBranches, type BranchRoleEntry } from "@pharmaceylon/shared";
+import type { WorkSource } from "../api/dashboard";
 import type { TenantBranch } from "../api/permissions";
 
 /**
@@ -47,4 +48,33 @@ export function scopeOptions(
 export function scopeLabel(scope: BranchScope, branches: readonly TenantBranch[]): string {
   if (scope === ALL_BRANCHES) return `All branches · ${branches.length}`;
   return branches.find((branch) => branch.id === scope)?.name ?? "Branch";
+}
+
+const OVERVIEW_ROLES: ReadonlySet<string> = new Set(["owner", "manager"]);
+
+/**
+ * The branches "All branches" covers: those where the person is an owner or a manager, as on the
+ * web's All branches overview and the API's `scope=branches`. A lower role elsewhere leaves that
+ * branch out.
+ */
+export function overviewBranches(
+  branches: readonly TenantBranch[],
+  branchRoles: readonly BranchRoleEntry[],
+): TenantBranch[] {
+  const ids = new Set(
+    branchRoles.filter((entry) => OVERVIEW_ROLES.has(entry.role)).map((entry) => entry.branchId),
+  );
+  return branches.filter((branch) => ids.has(branch.id));
+}
+
+/** Where Daily work comes from for a scope, or `null` while nothing can be asked. */
+export function workSourceFor(
+  scope: BranchScope | null,
+  branches: readonly TenantBranch[],
+  branchRoles: readonly BranchRoleEntry[],
+): WorkSource | null {
+  if (!scope) return null;
+  if (scope !== ALL_BRANCHES) return { kind: "branch", branchId: scope };
+  const via = overviewBranches(branches, branchRoles)[0];
+  return via ? { kind: "overview", via: via.id } : null;
 }
