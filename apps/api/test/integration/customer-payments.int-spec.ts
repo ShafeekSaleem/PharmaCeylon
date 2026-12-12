@@ -55,7 +55,7 @@ const onCredit = (customerId: string | undefined, price: string) =>
   sell(customerId, price, [{ method: PaymentMethod.credit, amount: price }]);
 
 const pay = (customerId: string, amount: string, extra: Record<string, unknown> = {}) =>
-  payments.record(fx.tenantId, fx.mainBranchId, fx.ownerId, customerId, { amount, method: "cash", ...extra } as never);
+  payments.record(fx.tenantId, fx.mainBranchId, fx.ownerId, customerId, { amount, method: "cash", requestId: randomUUID(), ...extra } as never);
 
 async function owes(customerId: string) {
   return (await customers.getProfile(fx.tenantId, customerId)).account.owes;
@@ -179,6 +179,24 @@ describe("taking a payment", () => {
     await expect(pay(nobody.id, "10.00")).rejects.toMatchObject({ response: { code: "CUSTOMER_OWES_NOTHING" } });
   });
 
+  it("records a retried payment once, and refuses its key for a different payment", async () => {
+    const customer = await newCustomer("retry");
+    await onCredit(customer.id, "1000.00");
+    const requestId = randomUUID();
+    const first = await pay(customer.id, "300.00", { requestId });
+    const again = await pay(customer.id, "300.00", { requestId });
+
+    expect(first.replayed).toBe(false);
+    expect(again.replayed).toBe(true);
+    expect(again.payment.id).toBe(first.payment.id);
+    expect(await owes(customer.id)).toBe("700.00");
+    expect(await prisma.customerPayment.count({ where: { customerId: customer.id } })).toBe(1);
+
+    await expect(pay(customer.id, "250.00", { requestId })).rejects.toMatchObject({
+      response: { code: "CUSTOMER_PAYMENT_REQUEST_REUSED" },
+    });
+  });
+
   it("lists the customer's payments, newest first", async () => {
     const customer = await newCustomer("history");
     await onCredit(customer.id, "900.00");
@@ -255,7 +273,7 @@ describe("refunds and voids", () => {
     const customer = await newCustomer("tenant");
     await onCredit(customer.id, "100.00");
     await expect(
-      payments.record(other.tenantId, other.mainBranchId, other.ownerId, customer.id, { amount: "50.00", method: "cash" } as never),
+      payments.record(other.tenantId, other.mainBranchId, other.ownerId, customer.id, { amount: "50.00", method: "cash", requestId: randomUUID() } as never),
     ).rejects.toThrow("Customer not found");
   });
 });

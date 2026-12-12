@@ -30,6 +30,7 @@ CREATE TABLE "customer_payment" (
     "voided_at" TIMESTAMP(3),
     "voided_by" UUID,
     "void_reason" VARCHAR(500),
+    "request_id" UUID NOT NULL,
 
     CONSTRAINT "customer_payment_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "customer_payment_amount_check" CHECK ("amount" > 0),
@@ -56,6 +57,7 @@ CREATE INDEX "customer_payment_tenant_id_customer_id_created_at_idx" ON "custome
 CREATE INDEX "customer_payment_tenant_id_shift_id_idx" ON "customer_payment"("tenant_id", "shift_id");
 CREATE UNIQUE INDEX "customer_payment_tenant_id_id_key" ON "customer_payment"("tenant_id", "id");
 CREATE UNIQUE INDEX "customer_payment_tenant_id_payment_no_key" ON "customer_payment"("tenant_id", "payment_no");
+CREATE UNIQUE INDEX "customer_payment_tenant_id_request_id_key" ON "customer_payment"("tenant_id", "request_id");
 CREATE INDEX "customer_payment_allocation_tenant_id_sale_id_idx" ON "customer_payment_allocation"("tenant_id", "sale_id");
 CREATE UNIQUE INDEX "customer_payment_allocation_payment_id_sale_id_key" ON "customer_payment_allocation"("payment_id", "sale_id");
 

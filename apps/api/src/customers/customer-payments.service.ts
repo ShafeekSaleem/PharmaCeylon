@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { nextTenantDocumentNumber } from "../common/document-sequence.util";
@@ -9,9 +14,21 @@ import {
   UpdateCustomerCreditDto,
   VoidCustomerPaymentDto,
 } from "./dto/customer-payment.dto";
-import { allocateCustomerPayment, creditSaleBalances, sumUnpaid } from "./receivables";
+import {
+  allocateCustomerPayment,
+  creditSaleBalances,
+  sumUnpaid,
+} from "./receivables";
 
 type Tx = Prisma.TransactionClient;
+
+function requestReused() {
+  return new ConflictException({
+    code: "CUSTOMER_PAYMENT_REQUEST_REUSED",
+    message:
+      "That request id was already used for a different payment. Send a new one for each payment.",
+  });
+}
 
 const PAYMENT_SELECT = {
   id: true,
@@ -26,12 +43,18 @@ const PAYMENT_SELECT = {
   branch: { select: { name: true } },
   creator: { select: { fullName: true } },
   allocations: {
-    select: { saleId: true, amount: true, sale: { select: { invoiceNo: true, soldAt: true } } },
+    select: {
+      saleId: true,
+      amount: true,
+      sale: { select: { invoiceNo: true, soldAt: true } },
+    },
     orderBy: { createdAt: "asc" },
   },
 } satisfies Prisma.CustomerPaymentSelect;
 
-type PaymentRow = Prisma.CustomerPaymentGetPayload<{ select: typeof PAYMENT_SELECT }>;
+type PaymentRow = Prisma.CustomerPaymentGetPayload<{
+  select: typeof PAYMENT_SELECT;
+}>;
 
 function paymentView(row: PaymentRow) {
   return {
@@ -88,64 +111,119 @@ export class CustomerPaymentsService {
     dto: RecordCustomerPaymentDto,
   ) {
     const amount = new Prisma.Decimal(dto.amount);
-    const chosen = dto.allocations?.map((line) => ({ saleId: line.saleId, amount: new Prisma.Decimal(line.amount) }));
+    const chosen = dto.allocations?.map((line) => ({
+      saleId: line.saleId,
+      amount: new Prisma.Decimal(line.amount),
+    }));
 
-    return this.prisma.$transaction(async (tx) => {
-      const customer = await this.lockCustomer(tx, tenantId, customerId);
-      const unpaid = await this.lockUnpaidSales(tx, tenantId, customerId);
-      const split = allocateCustomerPayment(unpaid, amount, chosen);
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const customer = await this.lockCustomer(tx, tenantId, customerId);
+        const unpaid = await this.lockUnpaidSales(tx, tenantId, customerId);
 
-      const paymentNo = await nextTenantDocumentNumber(tx, tenantId, "customer_payment", "CPAY-");
-      const payment = await tx.customerPayment.create({
-        data: {
+        // A retry of a payment already recorded (a double click, a dropped connection) returns it
+        // instead of taking the money twice. The customer lock above serialises retries for one customer.
+        const earlier = await tx.customerPayment.findFirst({
+          where: { tenantId, requestId: dto.requestId },
+          select: { ...PAYMENT_SELECT, customerId: true },
+        });
+        if (earlier) {
+          if (
+            earlier.customerId !== customerId ||
+            !earlier.amount.eq(amount) ||
+            earlier.method !== dto.method
+          ) {
+            throw requestReused();
+          }
+          return {
+            payment: paymentView(earlier),
+            owes: sumUnpaid(unpaid).toFixed(2),
+            settledSaleIds: [],
+            replayed: true,
+          };
+        }
+
+        const split = allocateCustomerPayment(unpaid, amount, chosen);
+
+        const paymentNo = await nextTenantDocumentNumber(
+          tx,
           tenantId,
-          customerId,
-          branchId,
-          paymentNo,
-          amount,
-          method: dto.method,
-          reference: dto.reference?.trim() || null,
-          notes: dto.notes?.trim() || null,
-          createdBy: userId,
-          allocations: {
-            // tenantId comes from the payment: it is part of the allocation's key to it.
-            create: split.map((line) => ({ saleId: line.saleId, amount: line.amount })),
-          },
-        },
-        select: PAYMENT_SELECT,
-      });
-
-      const unpaidBySale = new Map(unpaid.map((sale) => [sale.saleId, sale.unpaid]));
-      // Sales this payment finished paying. The loyalty step earns their credit share from these.
-      const settledSaleIds = split
-        .filter((line) => line.amount.eq(unpaidBySale.get(line.saleId)!))
-        .map((line) => line.saleId);
-      const owes = sumUnpaid(unpaid).sub(amount);
-
-      await this.audit.log(
-        {
-          tenantId,
-          branchId,
-          actorUserId: userId,
-          eventName: "customer_payment.recorded",
-          entityName: "customer_payment",
-          entityId: payment.id,
-          payload: {
-            paymentNo,
+          "customer_payment",
+          "CPAY-",
+        );
+        const payment = await tx.customerPayment.create({
+          data: {
+            tenantId,
             customerId,
-            customerName: customer.fullName,
-            amount: amount.toFixed(2),
+            branchId,
+            paymentNo,
+            amount,
             method: dto.method,
-            allocations: split.map((line) => ({ saleId: line.saleId, amount: line.amount.toFixed(2) })),
-            settledSaleIds,
-            owesAfter: owes.toFixed(2),
+            reference: dto.reference?.trim() || null,
+            notes: dto.notes?.trim() || null,
+            createdBy: userId,
+            requestId: dto.requestId,
+            allocations: {
+              // tenantId comes from the payment: it is part of the allocation's key to it.
+              create: split.map((line) => ({
+                saleId: line.saleId,
+                amount: line.amount,
+              })),
+            },
           },
-        },
-        tx,
-      );
+          select: PAYMENT_SELECT,
+        });
 
-      return { payment: paymentView(payment), owes: owes.toFixed(2), settledSaleIds };
-    });
+        const unpaidBySale = new Map(
+          unpaid.map((sale) => [sale.saleId, sale.unpaid]),
+        );
+        // Sales this payment finished paying. The loyalty step earns their credit share from these.
+        const settledSaleIds = split
+          .filter((line) => line.amount.eq(unpaidBySale.get(line.saleId)!))
+          .map((line) => line.saleId);
+        const owes = sumUnpaid(unpaid).sub(amount);
+
+        await this.audit.log(
+          {
+            tenantId,
+            branchId,
+            actorUserId: userId,
+            eventName: "customer_payment.recorded",
+            entityName: "customer_payment",
+            entityId: payment.id,
+            payload: {
+              paymentNo,
+              customerId,
+              customerName: customer.fullName,
+              amount: amount.toFixed(2),
+              method: dto.method,
+              allocations: split.map((line) => ({
+                saleId: line.saleId,
+                amount: line.amount.toFixed(2),
+              })),
+              settledSaleIds,
+              owesAfter: owes.toFixed(2),
+            },
+          },
+          tx,
+        );
+
+        return {
+          payment: paymentView(payment),
+          owes: owes.toFixed(2),
+          settledSaleIds,
+          replayed: false,
+        };
+      });
+    } catch (err) {
+      // The same key sent at the same moment for another customer: the unique key refuses the second.
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002"
+      )
+        throw requestReused();
+      throw err;
+    }
   }
 
   async void(
@@ -157,7 +235,8 @@ export class CustomerPaymentsService {
     dto: VoidCustomerPaymentDto,
   ) {
     const reason = dto.reason.trim();
-    if (reason.length < 3) throw new BadRequestException("Give a reason of at least 3 characters.");
+    if (reason.length < 3)
+      throw new BadRequestException("Give a reason of at least 3 characters.");
 
     return this.prisma.$transaction(async (tx) => {
       await this.lockCustomer(tx, tenantId, customerId);
@@ -174,14 +253,21 @@ export class CustomerPaymentsService {
       });
       if (!payment) throw new NotFoundException("Payment not found");
       if (payment.voidedAt) {
-        throw new ConflictException({ code: "CUSTOMER_PAYMENT_VOIDED", message: `${payment.paymentNo} is already reversed.` });
+        throw new ConflictException({
+          code: "CUSTOMER_PAYMENT_VOIDED",
+          message: `${payment.paymentNo} is already reversed.`,
+        });
       }
       const saleIds = payment.allocations.map((a) => a.saleId);
       await this.lockSales(tx, tenantId, saleIds);
       // Once a sale it paid has been refunded, the refund already gave back the paid part as money,
       // so putting the payment back on what's owed would charge the customer twice.
       const refundedSince = await tx.goodsReturn.count({
-        where: { tenantId, saleId: { in: saleIds }, createdAt: { gt: payment.createdAt } },
+        where: {
+          tenantId,
+          saleId: { in: saleIds },
+          createdAt: { gt: payment.createdAt },
+        },
       });
       if (refundedSince > 0) {
         throw new ConflictException({
@@ -197,7 +283,12 @@ export class CustomerPaymentsService {
       });
       assertOneScopedMutation(result, "Payment");
 
-      const owes = sumUnpaid(await creditSaleBalances(tx, tenantId, { customerId, onlyUnpaid: true }));
+      const owes = sumUnpaid(
+        await creditSaleBalances(tx, tenantId, {
+          customerId,
+          onlyUnpaid: true,
+        }),
+      );
       await this.audit.log(
         {
           tenantId,
@@ -218,13 +309,25 @@ export class CustomerPaymentsService {
         tx,
       );
 
-      const row = await tx.customerPayment.findFirstOrThrow({ where: { id: paymentId, tenantId }, select: PAYMENT_SELECT });
+      const row = await tx.customerPayment.findFirstOrThrow({
+        where: { id: paymentId, tenantId },
+        select: PAYMENT_SELECT,
+      });
       return { payment: paymentView(row), owes: owes.toFixed(2) };
     });
   }
 
-  async updateCredit(tenantId: string, branchId: string | undefined, userId: string, customerId: string, dto: UpdateCustomerCreditDto) {
-    const creditLimit = dto.creditLimit === undefined || dto.creditLimit === null ? null : new Prisma.Decimal(dto.creditLimit);
+  async updateCredit(
+    tenantId: string,
+    branchId: string | undefined,
+    userId: string,
+    customerId: string,
+    dto: UpdateCustomerCreditDto,
+  ) {
+    const creditLimit =
+      dto.creditLimit === undefined || dto.creditLimit === null
+        ? null
+        : new Prisma.Decimal(dto.creditLimit);
     return this.prisma.$transaction(async (tx) => {
       const before = await this.lockCustomer(tx, tenantId, customerId);
       const result = await tx.customer.updateMany({
@@ -241,20 +344,38 @@ export class CustomerPaymentsService {
           entityName: "customer",
           entityId: customerId,
           payload: {
-            before: { creditAllowed: before.creditAllowed, creditLimit: before.creditLimit?.toFixed(2) ?? null },
-            after: { creditAllowed: dto.creditAllowed, creditLimit: creditLimit?.toFixed(2) ?? null },
+            before: {
+              creditAllowed: before.creditAllowed,
+              creditLimit: before.creditLimit?.toFixed(2) ?? null,
+            },
+            after: {
+              creditAllowed: dto.creditAllowed,
+              creditLimit: creditLimit?.toFixed(2) ?? null,
+            },
           },
         },
         tx,
       );
-      return { creditAllowed: dto.creditAllowed, creditLimit: creditLimit?.toFixed(2) ?? null };
+      return {
+        creditAllowed: dto.creditAllowed,
+        creditLimit: creditLimit?.toFixed(2) ?? null,
+      };
     });
   }
 
-  private async customerOrThrow(db: Tx | PrismaService, tenantId: string, customerId: string) {
+  private async customerOrThrow(
+    db: Tx | PrismaService,
+    tenantId: string,
+    customerId: string,
+  ) {
     const customer = await db.customer.findFirst({
       where: { id: customerId, tenantId },
-      select: { id: true, fullName: true, creditAllowed: true, creditLimit: true },
+      select: {
+        id: true,
+        fullName: true,
+        creditAllowed: true,
+        creditLimit: true,
+      },
     });
     if (!customer) throw new NotFoundException("Customer not found");
     return customer;
@@ -277,8 +398,15 @@ export class CustomerPaymentsService {
 
   /** The customer's unpaid credit sales, read again once their rows are locked. */
   private async lockUnpaidSales(tx: Tx, tenantId: string, customerId: string) {
-    const candidates = await creditSaleBalances(tx, tenantId, { customerId, onlyUnpaid: true });
-    await this.lockSales(tx, tenantId, candidates.map((sale) => sale.saleId));
+    const candidates = await creditSaleBalances(tx, tenantId, {
+      customerId,
+      onlyUnpaid: true,
+    });
+    await this.lockSales(
+      tx,
+      tenantId,
+      candidates.map((sale) => sale.saleId),
+    );
     return creditSaleBalances(tx, tenantId, {
       customerId,
       saleIds: candidates.map((sale) => sale.saleId),

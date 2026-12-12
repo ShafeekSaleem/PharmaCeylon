@@ -3200,6 +3200,8 @@ model CustomerPayment {
   voidedAt   DateTime?     @map("voided_at")
   voidedBy   String?       @map("voided_by") @db.Uuid
   voidReason String?       @map("void_reason") @db.VarChar(500)
+  /// The caller's key for this payment, so a retry or a double click records it once.
+  requestId  String        @map("request_id") @db.Uuid
 
   customer    Customer                    @relation(fields: [customerId], references: [id])
   branch      Branch                      @relation(fields: [tenantId, branchId], references: [tenantId, id])
@@ -3209,6 +3211,7 @@ model CustomerPayment {
 
   @@unique([tenantId, id])
   @@unique([tenantId, paymentNo])
+  @@unique([tenantId, requestId])
   @@index([tenantId, customerId, createdAt(sort: Desc)])
   @@index([tenantId, shiftId])
   @@map("customer_payment")

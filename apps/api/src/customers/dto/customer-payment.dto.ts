@@ -28,6 +28,10 @@ export class CustomerPaymentAllocationDto {
 }
 
 export class RecordCustomerPaymentDto {
+  /** A new key per payment: a retry with the same key returns the first payment instead of a second one. */
+  @IsUUID()
+  requestId!: string;
+
   @IsString()
   @Matches(MONEY, { message: "amount must be a money amount like 1500 or 1500.50" })
   amount!: string;
