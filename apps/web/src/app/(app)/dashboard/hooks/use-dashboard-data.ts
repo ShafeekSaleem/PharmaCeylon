@@ -59,6 +59,7 @@ export type FinancialSnapshot = {
   receivablesNote: string;
   payablesOutstanding: number;
   payablesSupplierCount: number;
+  payablesDue?: { overdue: number; nextSevenDays: number; later: number };
 };
 
 export type SalesPulse = {
@@ -306,6 +307,9 @@ export function useDashboardData({
   const [deadStockCount, setDeadStockCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [netSalesToday, setNetSalesToday] = useState<{
+    branchId: string; sales: number; previousSales: number; completed: number;
+  } | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [recentRefresh, setRecentRefresh] = useState(false);
   /** Higher-value sections whose fetch failed this reload — these panels fall back to an empty
@@ -324,6 +328,7 @@ export function useDashboardData({
 
   const canViewAnalyticsWide = has("analytics.view");
   const isOwner = userRoles.includes("owner");
+  const canLoadNetSales = isOwner || userRoles.includes("manager");
 
   /** Owner-only: default all branches; "this_branch" uses shell active branch. */
   const [storedOwnerScope, setOwnerScopeState] =
@@ -463,6 +468,13 @@ export function useDashboardData({
           .catch(() => safe(setBranches)([])),
       ];
 
+      if (canViewSales && canLoadNetSales) {
+        tasks.push(
+          request<{ sales: number; previousSales: number; completed: number }>("/dashboard/performance-today")
+            .then((metrics) => safe(setNetSalesToday)({ ...metrics, branchId }))
+            .catch(() => safe(setNetSalesToday)(null)),
+        );
+      }
       // Near-expiry batches — inventory endpoint is available to more roles than /reports.
       if (canViewInventory)
         tasks.push(
@@ -481,7 +493,7 @@ export function useDashboardData({
             .then((rows) =>
               safe(setNearExpiryItems)(
                 rows
-                  .filter((b) => b.nearExpiry || b.expired)
+                  .filter((b) => !b.expired)
                   .filter((b) => b.qtyOnHand > 0)
                   .map((b) => ({
                     batchId: b.id,
@@ -767,6 +779,7 @@ export function useDashboardData({
     permissionsLoading,
     canViewSales,
     personalSales,
+    canLoadNetSales,
     canViewInventory,
     canViewAnalyticsWide,
     canViewInsights,
@@ -1160,6 +1173,7 @@ export function useDashboardData({
       stocktakesCompletedCount,
       stocktakeList: stocktakes.slice(0, 5),
       nearExpiryItems,
+      nearExpiryReviewCount: nearExpiryItems.length,
       nearExpiryCount: nearExpiryCountResolved,
       controlledAttentionCount: controlledAttentionResolved,
       controlledLowStockCount,
@@ -1222,6 +1236,7 @@ export function useDashboardData({
   const greeting = user?.fullName?.split(" ")[0] ?? "there";
 
   return {
+    netSalesToday: netSalesToday?.branchId === branchId ? netSalesToday : null,
     branchId,
     loading,
     refreshing,

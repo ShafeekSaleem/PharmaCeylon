@@ -141,7 +141,7 @@ export function BranchSalesTrendPanel() {
 
   return (
     <DashboardPanel
-      title="Branch Sales Trend"
+      title="Compare branches"
       subtitle={
         isExplicitSelection
           ? `Comparing ${selectedBranchIds.length} of ${data?.branches.length ?? 0} branches`

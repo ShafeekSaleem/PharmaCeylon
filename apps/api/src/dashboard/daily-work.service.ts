@@ -5,6 +5,7 @@ import {
   UNSNOOZABLE_DAILY_WORK_KINDS,
   type DailyWorkBranchSummary,
   type DailyWorkKind,
+  type DailyWorkItem,
   type DailyWorkResponse,
   type DailyWorkWebTaskCount,
   type WorkCategory,
@@ -694,6 +695,14 @@ export class DailyWorkService {
     }
 
     const sorted = sortDailyWorkItems(mergedItems);
+    if (query.deadline === "due") {
+      const owner = user.branchRoles.some(
+        (role) => role.branchId === activeBranchId && role.role === "owner",
+      );
+      const prioritise = (item: DailyWorkItem) =>
+        !item.blocked && (owner ? item.approval : item.overdue && !item.approval);
+      sorted.sort((a, b) => Number(prioritise(b)) - Number(prioritise(a)));
+    }
     const offset = (query.page - 1) * pageSize;
     const pageItems = sorted.slice(offset, offset + pageSize);
     const scopeTruncated =

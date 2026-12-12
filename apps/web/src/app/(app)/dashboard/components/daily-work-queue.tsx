@@ -42,7 +42,7 @@ export function DailyWorkQueue({
   branchId: string | null;
   refreshKey: string | null;
   overview?: boolean;
-  initialFilter?: "overdue";
+  initialFilter?: "overdue" | "approvals";
   onOverviewChange?: (next: boolean) => void;
   /** Renders inside the v6 grid queue slot (My branches overview). */
   embedded?: boolean;

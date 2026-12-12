@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { LoyaltyReport } from "@pharmaceylon/shared";
+import { usePermissions } from "@/lib/permissions";
 import { IconUsers } from "@/components/icons";
 import { formatCompactMoney } from "@/lib/money";
 import { formatCount, formatPoints, memberSharePercent } from "../../customers/loyalty/loyalty-display";
@@ -21,9 +22,12 @@ type Loaded = { report: LoyaltyReport | null };
  * quiet and points about to expire, with the full Reports › Loyalty one tap away.
  */
 export function OwnerLoyaltyWidget({ data }: { data: DashboardData }) {
+  const { permissionKeys } = usePermissions();
+  const canView = permissionKeys.includes("reports.view") || permissionKeys.includes("loyalty.configure");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
   useEffect(() => {
+    if (!canView) return;
     let cancelled = false;
     fetchLoyaltyReport(LOYALTY_DAYS)
       .catch(() => null)
@@ -33,8 +37,9 @@ export function OwnerLoyaltyWidget({ data }: { data: DashboardData }) {
     return () => {
       cancelled = true;
     };
-  }, [data.lastUpdatedAt]);
+  }, [data.lastUpdatedAt, canView]);
 
+  if (!canView) return null;
   const report = loaded?.report ?? null;
   const share = report ? memberSharePercent(report.salesShare) : null;
 

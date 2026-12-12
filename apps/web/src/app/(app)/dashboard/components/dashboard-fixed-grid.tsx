@@ -103,21 +103,22 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       : data.overduePos;
   const expiring = missing(["Inventory summary", "Expiry batches"])
     ? null
-    : data.nearExpiryCount;
+    : data.nearExpiryReviewCount ?? data.nearExpiryCount;
   const payables = role === "owner" && data.canViewReports ? financial : null;
 
   const figures = (
     <section className={css.figures} aria-label="Branch key figures">
       <Figure
         title="Sales today"
-        value={salesReady ? formatMoney(data.todaySalesTotal) : "—"}
+        value={salesReady ? formatMoney(data.netSalesToday?.sales ?? data.todaySalesTotal) : "—"}
         detail={
           salesReady ? (
             <>
-              <div>{data.todaySalesCount} completed sales</div>
+              <div>{data.netSalesToday?.completed ?? data.todaySalesCount} completed sales</div>
               <DayChange
-                today={data.todaySalesTotal}
-                yesterday={data.yesterdaySalesTotal}
+                today={data.netSalesToday?.sales ?? data.todaySalesTotal}
+                yesterday={data.netSalesToday?.previousSales ?? data.yesterdaySalesTotal}
+                title={data.netSalesToday ? "Compares sales as of the same local time yesterday" : undefined}
               />
             </>
           ) : (
@@ -167,6 +168,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       />
       <Figure
         title="Suppliers"
+        href={role === "manager" && overdueOrders != null ? "/purchasing?status=overdue" : undefined}
         value={
           payables
             ? formatMoney(payables.payablesOutstanding)
@@ -411,7 +413,8 @@ export function DashboardFixedGrid(props: Props) {
   const { overview, setOverviewMode } = useDailyWorkOverview();
   const params = useSearchParams();
   const branchWork = params.get("work") === "branch";
-  const overdue = params.get("filter") === "overdue";
+  const filter = params.get("filter");
+  const initialFilter = filter === "overdue" || filter === "approvals" ? filter : undefined;
   if (overview || branchWork) {
     return (
       <>
@@ -425,8 +428,8 @@ export function DashboardFixedGrid(props: Props) {
         </div>
         {overview ? (
           <DailyWorkQueue
-            key={overdue ? "overdue" : "standard"}
-            initialFilter={overdue ? "overdue" : undefined}
+            key={initialFilter ?? "standard"}
+            initialFilter={initialFilter}
             role={props.role}
             branchId={props.data.branchId}
             refreshKey={props.refreshKey}

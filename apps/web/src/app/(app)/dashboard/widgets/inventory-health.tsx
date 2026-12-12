@@ -31,7 +31,7 @@ export function InventoryHealthWidget({
     },
     {
       label: "Expiring within 30 days",
-      value: data.nearExpiryCount,
+      value: data.failedSections?.has("Expiry batches") ? null : data.nearExpiryReviewCount ?? data.nearExpiryCount,
       tone: css.warning,
     },
     { label: "Dead stock", value: data.deadStockCount },
