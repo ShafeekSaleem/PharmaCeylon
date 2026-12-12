@@ -1,0 +1,107 @@
+name: Mobile build
+
+# M2 #398: build the Android phone app in Expo's cloud, so it can be installed on a phone with no
+# laptop involved. Run it from the Actions tab ("Run workflow"). The build carries on at Expo after
+# this job ends; the job summary links the build page, which has the Install button once it is done.
+#
+# Needs, once:
+#   - secret EXPO_TOKEN: an access token from the Expo account that owns the app
+#   - the API's https address, typed when running the workflow or saved as the repository
+#     variable MOBILE_API_BASE_URL (for example https://api.example.com/api/v1)
+#   - optional: the web back office address as MOBILE_WEB_URL, for "Open on the web" links
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "API address the app talks to (https, ending in /api/v1). Blank uses MOBILE_API_BASE_URL."
+        required: false
+      web_url:
+        description: "Web back office address for 'Open on the web' links. Blank uses MOBILE_WEB_URL."
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-build
+  cancel-in-progress: false
+
+env:
+  EAS_CLI: eas-cli@28.3.0
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      API_BASE_URL: ${{ inputs.api_base_url || vars.MOBILE_API_BASE_URL }}
+      WEB_URL: ${{ inputs.web_url || vars.MOBILE_WEB_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+
+      - name: Check the setup
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add your Expo access token as the repository secret EXPO_TOKEN."
+            exit 1
+          fi
+          case "$API_BASE_URL" in
+            https://*) ;;
+            *)
+              echo "::error::Give the API's https address (ending in /api/v1) when running the workflow, or save it as the repository variable MOBILE_API_BASE_URL. A phone build cannot reach an http or local address."
+              exit 1
+              ;;
+          esac
+          if [ -n "$WEB_URL" ]; then
+            case "$WEB_URL" in
+              https://*) ;;
+              *) echo "::error::The web address must start with https://."; exit 1 ;;
+            esac
+          fi
+
+      # Expo inlines EXPO_PUBLIC_* values when it builds, and a cloud build only sees the
+      # profile's env, so the addresses go into the preview profile for this run only.
+      - name: Point the build at your API
+        run: |
+          jq --arg api "$API_BASE_URL" --arg web "$WEB_URL" '
+            .build.preview.env.EXPO_PUBLIC_API_BASE_URL = $api
+            | if $web == "" then . else .build.preview.env.EXPO_PUBLIC_WEB_URL = $web end
+          ' eas.json > eas.json.tmp
+          mv eas.json.tmp eas.json
+
+      # app.json has no Expo project id yet. This links the project named "pharmaceylon" on the
+      # token's account, creating it on the first run, so nobody has to run `eas init` locally.
+      - name: Link the Expo project
+        run: |
+          if jq -e '.expo.extra.eas.projectId' app.json > /dev/null; then
+            echo "Project already linked."
+          else
+            npx --yes "$EAS_CLI" init --non-interactive --force
+          fi
+
+      # The preview profile makes an installable APK for internal distribution. On the first run
+      # Expo makes and keeps the Android signing key, so later builds update the installed app.
+      - name: Start the Android build
+        run: |
+          set -o pipefail
+          npx --yes "$EAS_CLI" build --platform android --profile preview --non-interactive --no-wait 2>&1 | tee build.log
+          link="$(grep -Eo 'https://expo\.dev/[^ ]+/builds/[A-Za-z0-9-]+' build.log | tail -n 1 || true)"
+          {
+            echo "## Android build started"
+            echo
+            if [ -n "$link" ]; then
+              echo "Open this on your phone: $link"
+              echo
+              echo "When the build finishes (often 10 to 20 minutes), the page shows Install. Android may ask you to allow installs from your browser the first time."
+            else
+              echo "The build was sent to Expo. Open expo.dev on your phone, go to the pharmaceylon project, and pick the newest Android build."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
