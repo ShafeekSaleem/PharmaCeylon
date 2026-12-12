@@ -252,7 +252,7 @@ export type SaleEarning = {
 /**
  * What one posted sale earns. Lines whose class does not earn are left out. When credit earns
  * only once paid, the eligible amount earns in the share of the bill paid now; the credit share
- * earns when a settlement is recorded (no settlements exist yet, so it earns nothing for now).
+ * earns when a customer payment finishes paying the sale (`paidCreditCents`).
  */
 export function saleEarning(input: {
   lines: readonly EarningLineInput[];
@@ -291,6 +291,32 @@ export function saleEarning(input: {
     earningCents,
     points: pointsForSpend(earningCents / 100, input.program, input.multiplier),
     lines,
+  };
+}
+
+/**
+ * The eligible value of a credit sale once its credit share is paid, worked from what was stored
+ * at the sale: `fullCents` is what it would have earned paid in full (the points share still
+ * never earns) and `baseCents` what it earned with the credit share held back. The difference is
+ * what a payment that finishes paying the sale earns on.
+ */
+export function paidCreditCents(input: {
+  eligibleCents: number;
+  grandTotal: number | string | { toString(): string };
+  creditTotal: number | string | { toString(): string };
+  pointsTotal: number | string | { toString(): string };
+}): { fullCents: number; baseCents: number } {
+  const grandCents = toCents(input.grandTotal);
+  const share = (unpaidCents: number) => {
+    const held = Math.min(Math.max(0, unpaidCents), Math.max(0, grandCents));
+    return held > 0 && grandCents > 0
+      ? Math.floor((input.eligibleCents * (grandCents - held)) / grandCents)
+      : input.eligibleCents;
+  };
+  const pointsCents = Math.max(0, toCents(input.pointsTotal));
+  return {
+    fullCents: share(pointsCents),
+    baseCents: share(pointsCents + Math.max(0, toCents(input.creditTotal))),
   };
 }
 

@@ -12,6 +12,7 @@ import {
   pointsToTakeBack,
   redemptionLimits,
   refundedEligibleCents,
+  paidCreditCents,
   saleEarning,
   tierBelow,
 } from "./loyalty-math";
@@ -209,6 +210,29 @@ describe("saleEarning", () => {
     expect(saleEarning(base).points).toBe(20);
     expect(saleEarning({ ...base, program: { ...program, creditEarnsWhenPaid: false } }).points).toBe(20);
     expect(saleEarning({ ...base, creditTotal: "2000.00" }).points).toBe(0);
+  });
+});
+
+describe("paidCreditCents", () => {
+  it("gives the value earned at the sale and the value once the credit share is paid", () => {
+    expect(paidCreditCents({ eligibleCents: 300_000, grandTotal: "3000.00", creditTotal: "2000.00", pointsTotal: "0" })).toEqual({
+      fullCents: 300_000,
+      baseCents: 100_000,
+    });
+  });
+
+  it("matches what saleEarning held back, and never lets the points share earn", () => {
+    const sale = saleEarning({
+      lines: [{ productId: "p", batchId: "b", qty: 1, itemClass: "retail", lineTotal: "3000.00", taxAmount: "0" }],
+      program: { earnRetail: true, earnOtc: true, earnPrescriptionOnly: false, earnControlled: false, pointsPerSpendUnit: 1, spendUnit: 100, creditEarnsWhenPaid: true },
+      grandTotal: "3000.00",
+      creditTotal: "1000.00",
+      pointsTotal: "500.00",
+      multiplier: 1,
+    });
+    const paid = paidCreditCents({ eligibleCents: sale.eligibleCents, grandTotal: "3000.00", creditTotal: "1000.00", pointsTotal: "500.00" });
+    expect(paid.baseCents).toBe(sale.earningCents);
+    expect(paid.fullCents).toBe(250_000);
   });
 });
 

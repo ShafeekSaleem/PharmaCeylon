@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { ClinicalModule } from "../clinical/clinical.module";
+import { LoyaltyModule } from "../loyalty/loyalty.module";
 import { SalesModule } from "../sales/sales.module";
 import { TerminalsModule } from "../terminals/terminals.module";
 import { CustomersController } from "./customers.controller";
@@ -9,7 +10,7 @@ import { PrescriptionsController } from "./prescriptions.controller";
 import { PrescriptionsService } from "./prescriptions.service";
 
 @Module({
-  imports: [SalesModule, ClinicalModule, TerminalsModule],
+  imports: [SalesModule, ClinicalModule, TerminalsModule, LoyaltyModule],
   controllers: [CustomersController, PrescriptionsController],
   providers: [CustomersService, CustomerPaymentsService, PrescriptionsService],
   exports: [CustomersService, CustomerPaymentsService, PrescriptionsService],

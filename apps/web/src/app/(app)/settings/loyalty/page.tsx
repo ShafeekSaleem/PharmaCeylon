@@ -160,8 +160,8 @@ export default function LoyaltySettingsPage() {
                 label="Credit sales earn once paid"
                 hint={
                   draft.creditEarnsWhenPaid
-                    ? "The part on credit earns when the customer settles it"
-                    : "Off: the part on credit never earns"
+                    ? "The part on credit earns when the customer pays it off"
+                    : "Off: credit sales earn when they are made, like any other sale"
                 }
               >
                 <SettingsToggle

@@ -18,6 +18,8 @@ import {
   classifyLoyaltyItem,
   expiryFor,
   mobileKey,
+  paidCreditCents,
+  pointsForSpend,
   pointsToTakeBack,
   qualifyingTier,
   refundedEligibleCents,
@@ -482,6 +484,185 @@ export class LoyaltyEarningService {
       afterTakeBack: true,
     });
     return { memberId: row.memberId, points: -points, balance };
+  }
+
+  /**
+   * C1 #397: a customer payment just finished paying a credit sale, so its credit share earns now,
+   * in the payment's transaction. Points come at the multiplier stored with the sale (the tier held
+   * when it was sold) and are dated, and expire, from the payment day. When the sale was partly
+   * refunded before it was paid, the refunded share is taken back at once, in the same way a later
+   * refund would. Does nothing for a sale that earned in full at the till (credit didn't wait), one
+   * no longer counted, a member who isn't active or the programme off. Safe to call twice.
+   */
+  async earnForPaidCredit(
+    tx: Tx,
+    input: { tenantId: string; saleId: string; customerPaymentId: string; paidAt: Date; actorUserId: string | null },
+  ): Promise<TakeBackResult> {
+    const { tenantId, saleId, customerPaymentId } = input;
+    const program = await this.loyalty.getProgram(tenantId, tx);
+    if (!program.enabled) return null;
+    const found = await tx.loyaltySale.findUnique({ where: { saleId } });
+    if (!found || found.tenantId !== tenantId) return null;
+    await this.loyalty.lockMember(tx, tenantId, found.memberId);
+    const member = await this.member(tx, tenantId, found.memberId);
+    if (member.status !== LoyaltyMemberStatus.active) return null;
+    const row = await tx.loyaltySale.findUniqueOrThrow({ where: { saleId } });
+    if (!row.counted || row.voidedAt) return null;
+
+    const { fullCents, baseCents } = await this.creditShare(tx, tenantId, saleId, row.eligibleAmount);
+    const earningCents = toCents(row.earningAmount);
+    if (earningCents >= fullCents) return null;
+
+    const points = Math.max(
+      0,
+      pointsForSpend(fullCents / 100, program, row.earnMultiplier) -
+        pointsForSpend(Math.min(earningCents, baseCents) / 100, program, row.earnMultiplier),
+    );
+    const takeBack = pointsToTakeBack({
+      earnedPoints: row.earnedPoints + points,
+      reversedPoints: row.reversedPoints,
+      eligibleCents: toCents(row.eligibleAmount),
+      refundedCentsAfter: toCents(row.refundedEligibleAmount),
+      wholeSaleReturned: false,
+    });
+    let balance = member.pointsBalance;
+    if (points > 0) {
+      balance = (
+        await this.loyalty.post(tx, {
+          tenantId,
+          memberId: row.memberId,
+          kind: LoyaltyLedgerKind.earn,
+          points,
+          dedupeKey: `earn:credit:${saleId}:${customerPaymentId}`,
+          occurredAt: input.paidAt,
+          expiresAt: expiryFor(input.paidAt, program.expiryMonths),
+          saleId,
+          sourceId: customerPaymentId,
+          branchId: row.branchId,
+          actorUserId: input.actorUserId,
+          reason: "Credit sale paid",
+        })
+      ).balance;
+    }
+    if (takeBack > 0) {
+      balance = (
+        await this.loyalty.post(tx, {
+          tenantId,
+          memberId: row.memberId,
+          kind: LoyaltyLedgerKind.earn_reversal,
+          points: -takeBack,
+          dedupeKey: `earn_reversal:credit_refunded:${saleId}:${customerPaymentId}`,
+          occurredAt: input.paidAt,
+          saleId,
+          sourceId: customerPaymentId,
+          branchId: row.branchId,
+          actorUserId: input.actorUserId,
+          reason: "Items refunded before the sale was paid",
+        })
+      ).balance;
+    }
+    await tx.loyaltySale.update({
+      where: { tenantId_id: { tenantId, id: row.id } },
+      data: {
+        earningAmount: cents(fullCents),
+        earnedPoints: row.earnedPoints + points,
+        reversedPoints: row.reversedPoints + takeBack,
+      },
+    });
+    return { memberId: row.memberId, points: points - takeBack, balance };
+  }
+
+  /**
+   * C1 #397: a customer payment was reversed, so the sales it paid are owed again. Each sale whose
+   * credit share earned (by this payment or a later one) gives those points back, and its credit
+   * share waits again until the sale is paid. Refunds can't happen in between (a payment can't be
+   * reversed once a sale it paid is refunded), so this undoes the earning exactly. Safe to call twice.
+   */
+  async takeBackForCreditReversal(
+    tx: Tx,
+    input: { tenantId: string; saleIds: readonly string[]; customerPaymentId: string; actorUserId: string | null; now?: Date },
+  ): Promise<{ points: number }> {
+    const { tenantId, customerPaymentId } = input;
+    const now = input.now ?? new Date();
+    let total = 0;
+    for (const saleId of [...new Set(input.saleIds)].sort()) {
+      const found = await tx.loyaltySale.findUnique({ where: { saleId } });
+      if (!found || found.tenantId !== tenantId) continue;
+      await this.loyalty.lockMember(tx, tenantId, found.memberId);
+      const entries = await tx.loyaltyLedgerEntry.findMany({
+        where: {
+          tenantId,
+          saleId,
+          OR: [
+            { dedupeKey: { startsWith: `earn:credit:${saleId}:` } },
+            { dedupeKey: { startsWith: `earn_reversal:credit_refunded:${saleId}:` } },
+            { dedupeKey: { startsWith: `earn_reversal:credit:${saleId}:` } },
+          ],
+        },
+        select: { dedupeKey: true, points: true },
+      });
+      const byKey = new Map(entries.map((entry) => [entry.dedupeKey, entry.points]));
+      // Each earning is keyed by the payment that earned it; its reversal carries the same id.
+      const earnedBy = entries
+        .filter((entry) => entry.dedupeKey.startsWith(`earn:credit:${saleId}:`))
+        .map((entry) => entry.dedupeKey.slice(`earn:credit:${saleId}:`.length))
+        .filter((paymentId) => !byKey.has(`earn_reversal:credit:${saleId}:${paymentId}`));
+      if (earnedBy.length === 0) continue;
+
+      const row = await tx.loyaltySale.findUniqueOrThrow({ where: { saleId } });
+      let earned = 0;
+      let takenBack = 0;
+      for (const paymentId of earnedBy) {
+        const points = byKey.get(`earn:credit:${saleId}:${paymentId}`) ?? 0;
+        const refunded = Math.abs(byKey.get(`earn_reversal:credit_refunded:${saleId}:${paymentId}`) ?? 0);
+        earned += points;
+        takenBack += refunded;
+        if (points - refunded > 0) {
+          await this.loyalty.post(tx, {
+            tenantId,
+            memberId: row.memberId,
+            kind: LoyaltyLedgerKind.earn_reversal,
+            points: -(points - refunded),
+            dedupeKey: `earn_reversal:credit:${saleId}:${paymentId}`,
+            occurredAt: now,
+            saleId,
+            sourceId: customerPaymentId,
+            branchId: row.branchId,
+            actorUserId: input.actorUserId,
+            reason: "Customer payment reversed",
+          });
+        }
+        total += points - refunded;
+      }
+      const { baseCents } = await this.creditShare(tx, tenantId, saleId, row.eligibleAmount);
+      await tx.loyaltySale.update({
+        where: { tenantId_id: { tenantId, id: row.id } },
+        data: {
+          earningAmount: cents(Math.min(baseCents, toCents(row.earningAmount))),
+          earnedPoints: Math.max(0, row.earnedPoints - earned),
+          reversedPoints: Math.max(0, row.reversedPoints - takenBack),
+        },
+      });
+    }
+    return { points: -total };
+  }
+
+  /** What a credit sale earns on with its credit share held back, and once it is paid. */
+  private async creditShare(tx: Tx, tenantId: string, saleId: string, eligibleAmount: Prisma.Decimal) {
+    const sale = await tx.sale.findFirstOrThrow({
+      where: { id: saleId, tenantId },
+      select: { grandTotal: true, payments: { select: { method: true, amount: true } } },
+    });
+    const paidBy = (method: PaymentMethod) =>
+      sale.payments
+        .filter((payment) => payment.method === method)
+        .reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0));
+    return paidCreditCents({
+      eligibleCents: toCents(eligibleAmount),
+      grandTotal: sale.grandTotal,
+      creditTotal: paidBy(PaymentMethod.credit),
+      pointsTotal: paidBy(PaymentMethod.loyalty_points),
+    });
   }
 
   /**

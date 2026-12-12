@@ -196,7 +196,7 @@ export function AccountTab({
       {member && creditEarnsWhenPaid !== null ? (
         <p className={css.overviewNote}>
           {creditEarnsWhenPaid
-            ? "Points on credit sales: the part of a sale put on credit earns points once it is paid. Points for credit paid back aren't added yet."
+            ? "Points on credit sales: the part of a sale put on credit earns points once it is paid, and the points come off again if that payment is reversed."
             : "Points on credit sales: credit sales earn points when they are made, like any other sale."}
         </p>
       ) : null}
