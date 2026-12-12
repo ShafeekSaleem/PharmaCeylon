@@ -83,6 +83,14 @@ export class CustomersController {
     return this.customers.getProfile(user.tenantId, id);
   }
 
+  @ApiOperation({ summary: "What the customer owes on credit, at the counter: unpaid sales and recent payments" })
+  @RequirePermission("customers.view")
+  @CounterRoute()
+  @Get(":id/account")
+  account(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
+    return this.payments.account(user.tenantId, id);
+  }
+
   @ApiOperation({ summary: "Payments a customer made against credit, newest first" })
   @RequirePermission("customers.view")
   @Get(":id/payments")
@@ -97,6 +105,7 @@ export class CustomersController {
       "Never more than the customer owes.",
   })
   @RequirePermission("customers.collect_payment")
+  @CounterRoute()
   @Post(":id/payments")
   recordPayment(
     @CurrentUser() user: RequestUser,
@@ -109,6 +118,7 @@ export class CustomersController {
 
   @ApiOperation({ summary: "Reverse a customer payment taken by mistake, with a reason" })
   @RequirePermission("customers.void_payment")
+  @CounterRoute()
   @HttpCode(HttpStatus.OK)
   @Post(":id/payments/:paymentId/void")
   voidPayment(

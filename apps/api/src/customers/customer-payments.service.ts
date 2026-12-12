@@ -104,6 +104,38 @@ export class CustomerPaymentsService {
     return rows.map(paymentView);
   }
 
+  /**
+   * The counter's view of a customer's credit: what they owe, the unpaid sales oldest first, and
+   * their last ten payments (the counter reverses cash ones). Lean on purpose: a PIN login at a
+   * counter sees no purchase history or prescriptions here.
+   */
+  async account(tenantId: string, customerId: string) {
+    const customer = await this.customerOrThrow(this.prisma, tenantId, customerId);
+    const [unpaid, recent] = await Promise.all([
+      creditSaleBalances(this.prisma, tenantId, { customerId, onlyUnpaid: true }),
+      this.prisma.customerPayment.findMany({
+        where: { tenantId, customerId },
+        select: PAYMENT_SELECT,
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      }),
+    ]);
+    return {
+      customerId,
+      fullName: customer.fullName,
+      owes: sumUnpaid(unpaid).toFixed(2),
+      creditAllowed: customer.creditAllowed,
+      creditLimit: customer.creditLimit?.toFixed(2) ?? null,
+      unpaidSales: unpaid.map((sale) => ({
+        saleId: sale.saleId,
+        invoiceNo: sale.invoiceNo,
+        soldAt: sale.soldAt,
+        unpaidAmount: sale.unpaid.toFixed(2),
+      })),
+      payments: recent.map(paymentView),
+    };
+  }
+
   async record(
     tenantId: string,
     branchId: string,

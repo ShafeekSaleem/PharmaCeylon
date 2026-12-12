@@ -61,7 +61,9 @@ describe("routes a PIN-opened counter login may call", () => {
     ],
     // `approve` takes the approver co-sign on the counter (P2b #103); `prepare` is the Returns page.
     [RefundRequestsController, ["list", "prepare", "approve"]],
-    [CustomersController, ["search", "getOne"]],
+    // Customer payments: the counter reads what a customer owes and takes or reverses a payment
+    // (cash by signed command into the drawer). Credit settings stay on the web.
+    [CustomersController, ["search", "getOne", "account", "recordPayment", "voidPayment"]],
     // C1 #397: the counter reads a member's points and tier and signs customers up. Adjusting,
     // the owner's hand-set tier, leaving and the settings stay on the web.
     [CustomerLoyaltyController, ["get", "enrol", "requestCode", "verifyCode"]],

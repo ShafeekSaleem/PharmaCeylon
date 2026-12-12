@@ -228,6 +228,21 @@ describe("customer payments at the counter", () => {
     }
   });
 
+  it("shows the counter what a customer owes, oldest sale first, and their recent payments", async () => {
+    const { customerId, saleIds } = await customerOwing("account", "700.00", "300.00");
+    const counter = await counterFor(fx.clerkId);
+    await run(counter, PAY, payBody(customerId, 70_000));
+    const account = await payments.account(fx.tenantId, customerId);
+    expect(account).toMatchObject({
+      customerId,
+      owes: "300.00",
+      creditAllowed: true,
+      creditLimit: null,
+      unpaidSales: [{ saleId: saleIds[1], unpaidAmount: "300.00" }],
+      payments: [{ amount: "700.00", method: "cash", voidedAt: null }],
+    });
+  });
+
   it("pays the sales staff chose, and refuses chosen lines that don't add up", async () => {
     const { customerId, saleIds } = await customerOwing("chosen", "300.00", "200.00");
     const counter = await counterFor(fx.clerkId);
