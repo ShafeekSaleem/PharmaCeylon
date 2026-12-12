@@ -26,6 +26,7 @@ describe("AdminUsersService", () => {
       upsert: jest.Mock;
       delete: jest.Mock;
       deleteMany: jest.Mock;
+      count: jest.Mock;
     };
     role: { findUnique: jest.Mock; findFirst: jest.Mock };
     tenantMembership: { update: jest.Mock; delete: jest.Mock };
@@ -37,7 +38,7 @@ describe("AdminUsersService", () => {
   let audit: AuditService;
   let userContext: UserContextService;
   let authService: { revokeAllSessions: jest.Mock; revokeTenantSessions: jest.Mock };
-  let notifications: { notifyByPermission: jest.Mock };
+  let notifications: { notifyByPermission: jest.Mock; retireForPerson: jest.Mock };
   let service: AdminUsersService;
 
   beforeEach(() => {
@@ -55,6 +56,7 @@ describe("AdminUsersService", () => {
         upsert: jest.fn(),
         delete: jest.fn(),
         deleteMany: jest.fn(),
+        count: jest.fn().mockResolvedValue(0),
       },
       role: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn() },
       tenantMembership: {
@@ -79,7 +81,10 @@ describe("AdminUsersService", () => {
       revokeAllSessions: jest.fn().mockResolvedValue(undefined),
       revokeTenantSessions: jest.fn().mockResolvedValue({ counterSessionsEnded: 0 }),
     };
-    notifications = { notifyByPermission: jest.fn().mockResolvedValue(undefined) };
+    notifications = {
+      notifyByPermission: jest.fn().mockResolvedValue(undefined),
+      retireForPerson: jest.fn().mockResolvedValue(0),
+    };
     service = new AdminUsersService(
       prisma as never,
       audit,

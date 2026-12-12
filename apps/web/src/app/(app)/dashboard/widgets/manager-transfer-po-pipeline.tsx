@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { branchDateKey } from "@/lib/branch-date";
 import { IconShoppingCart, IconTruck } from "@/components/icons";
 import { StatusBadge } from "@/components/ui";
 import { DashboardPanel } from "../components/dashboard-panel";
@@ -14,6 +15,10 @@ const PIPELINE_PAGE_SIZE = 4;
 
 export function ManagerTransferPoPipelineWidget({ data }: { data: DashboardData }) {
   const { openPoListFull, transfers } = data;
+  const today = branchDateKey(data.branches?.find(({ id }) => id === data.branchId)?.timezone);
+  const receivable = (data.purchaseOrders ?? []).filter(({ status }) => status === "issued" || status === "partially_received");
+  const due = receivable.filter(({ expectedOn }) => expectedOn?.slice(0, 10) === today).length;
+  const overdue = receivable.filter(({ expectedOn }) => expectedOn && expectedOn.slice(0, 10) < today).length;
 
   const pipelineItems = useMemo(
     () => [
@@ -42,7 +47,16 @@ export function ManagerTransferPoPipelineWidget({ data }: { data: DashboardData 
   const pageCount = Math.max(1, Math.ceil(pipelineItems.length / PIPELINE_PAGE_SIZE));
 
   return (
-    <DashboardPanel title="Transfer & PO Pipeline" footerHref="/purchasing" footerLabel="Open pipeline →">
+    <DashboardPanel title="Receiving & transfers" footerHref="/transfers" footerLabel="Open transfers">
+      {data.canViewPurchasing ? (
+        <div className={css.muted}>
+          <Link href="/purchasing?status=receivable&expected=today">{due} due today</Link>
+          {" · "}
+          <Link href="/purchasing?status=overdue">{overdue} overdue</Link>
+          {" · "}
+          <Link href="/purchasing?status=receivable">{receivable.length} awaiting receipt</Link>
+        </div>
+      ) : null}
       {pipelineItems.length === 0 ? (
         <p className={css.emptyState}>No open pipeline items.</p>
       ) : (

@@ -41,10 +41,12 @@ export function DayChange({
   today,
   yesterday,
   label = "vs yesterday",
+  title,
 }: {
   today: number;
   yesterday: number;
   label?: string;
+  title?: string;
 }) {
   if (!Number.isFinite(today) || !Number.isFinite(yesterday)) return null;
   if (yesterday === 0 && today !== 0) {
@@ -60,7 +62,7 @@ export function DayChange({
   }).format(change);
 
   return (
-    <span className={css.dayChangeRow}>
+    <span className={css.dayChangeRow} title={title}>
       <span className={`${css.dayChange} ${tone}`}>{percent}</span>{" "}
       <span>{label}</span>
     </span>

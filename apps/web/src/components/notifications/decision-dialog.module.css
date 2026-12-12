@@ -73,3 +73,13 @@
   align-items: center;
   gap: 0.75rem;
 }
+
+.reason select {
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--pc-border);
+  border-radius: 8px;
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+}

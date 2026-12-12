@@ -77,6 +77,7 @@ function serve(loyalty: CustomerLoyaltyResponse, profile: CustomerProfile = PROF
   apiJson.mockImplementation((url: string) => {
     if (url === "/customers/c1/profile") return Promise.resolve(profile);
     if (url === "/customers/c1/loyalty") return Promise.resolve(loyalty);
+    if (url === "/customers/c1/payments") return Promise.resolve([]);
     if (url.startsWith("/customers/c1/loyalty/ledger")) {
       return Promise.resolve({
         items: [

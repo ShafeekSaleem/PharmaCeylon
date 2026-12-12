@@ -111,7 +111,7 @@ const cosignEvidence = new PharmacistCosignService(registrations, audit);
 const authorization = new OperationAuthorizationService(access, trust,
   new OpenHours(undefined, undefined, registrations, cosignEvidence), approvals);
 const prescriptions = new PrescriptionsService(proxy as never, audit);
-const notifications = { notifyByPermission: jest.fn().mockResolvedValue(1), notifyUser: jest.fn().mockResolvedValue(undefined) };
+const notifications = { notifyByPermission: jest.fn().mockResolvedValue(1), refreshApprovers: jest.fn().mockResolvedValue(1), notifyUser: jest.fn().mockResolvedValue(undefined) };
 const stocktakes = new StocktakesService(proxy as never, audit, stock, access, approvals);
 const inventory = new InventoryService(proxy as never, audit, stock, read);
 const adjustments = new AdjustmentService(proxy as never, inventory, notifications as never, audit, access, approvals);

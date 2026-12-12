@@ -3,6 +3,7 @@
     "name": "PharmaCeylon",
     "slug": "pharmaceylon",
     "version": "0.0.1",
+    "scheme": "pharmaceylon",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "assetBundlePatterns": ["**/*"],
@@ -12,6 +13,19 @@
     },
     "android": {
       "package": "com.pharmaceylon.app"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "PharmaCeylon uses Face ID to lock the app."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }

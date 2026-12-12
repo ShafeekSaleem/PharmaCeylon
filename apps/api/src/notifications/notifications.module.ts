@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { DashboardModule } from "../dashboard/dashboard.module";
+import { EmailConfigStartupValidator } from "../email/email-config";
 import { NotificationCounterService } from "./notification-counter.service";
 import { NotificationInboxService } from "./notification-inbox.service";
 import { NotificationRetentionService } from "./notification-retention.service";
@@ -18,6 +19,7 @@ import { NotificationsService } from "./notifications.service";
     NotificationRetentionService,
     NotificationScanService,
     NotificationEmailService,
+    EmailConfigStartupValidator,
   ],
   exports: [NotificationsService],
 })

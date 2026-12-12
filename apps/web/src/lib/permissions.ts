@@ -1,34 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  hasPermission,
+  NO_PERMISSION_GRANT,
+  permissionGrantFromResponse,
+  type MyPermissionsResponse,
+  type PermissionGrant,
+} from "@pharmaceylon/shared";
 import { apiJson } from "./auth-client";
 import { useAuth } from "./use-auth";
 
-type MyPermissionsResponse = {
-  permissionKeys: string[];
-  canSelfApprove?: boolean;
-  backOfficeAccess?: boolean;
-};
-type Granted = {
-  keys: string[];
-  canSelfApprove: boolean;
-  backOfficeAccess: boolean;
-  accessResolved: boolean;
-};
+/** Moved to `@pharmaceylon/shared` with the response type (M2 #398 Phase 0). */
+export { hasPermission };
+
+type Granted = PermissionGrant;
 
 async function fetchMyPermissions(): Promise<Granted> {
-  const data = await apiJson<MyPermissionsResponse>("/tenant/my-permissions");
-  return {
-    keys: data.permissionKeys,
-    canSelfApprove: data.canSelfApprove ?? false,
-    backOfficeAccess: data.backOfficeAccess === true,
-    accessResolved: true,
-  };
-}
-
-export function hasPermission(granted: string[], required?: string[]): boolean {
-  if (!required || required.length === 0) return true;
-  return required.some((key) => granted.includes(key));
+  return permissionGrantFromResponse(
+    await apiJson<MyPermissionsResponse>("/tenant/my-permissions"),
+  );
 }
 
 /**
@@ -60,12 +51,7 @@ function load(branchKey: string, force = false): Promise<Granted> {
     })
     .catch(() => {
       cache = null;
-      const denied = {
-        keys: [],
-        canSelfApprove: false,
-        backOfficeAccess: false,
-        accessResolved: false,
-      };
+      const denied = NO_PERMISSION_GRANT;
       for (const subscriber of subscribers)
         if (subscriber.branchKey === branchKey) subscriber.notify(denied);
       return denied;
@@ -131,27 +117,13 @@ export function usePermissions() {
     };
     load(branchKey)
       .then(settle)
-      .catch(() =>
-        settle({
-          keys: [],
-          canSelfApprove: false,
-          backOfficeAccess: false,
-          accessResolved: false,
-        }),
-      );
+      .catch(() => settle(NO_PERMISSION_GRANT));
 
     // A permission someone else changed should take effect when this tab is looked at again,
     // not only after a full reload.
     const revalidate = () => {
       if (document.visibilityState === "visible")
-        void load(branchKey, true).catch(() =>
-          notify({
-            keys: [],
-            canSelfApprove: false,
-            backOfficeAccess: false,
-            accessResolved: false,
-          }),
-        );
+        void load(branchKey, true).catch(() => notify(NO_PERMISSION_GRANT));
     };
     window.addEventListener("focus", revalidate);
     document.addEventListener("visibilitychange", revalidate);

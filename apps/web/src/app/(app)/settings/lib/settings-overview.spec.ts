@@ -66,6 +66,7 @@ describe("settings home values (UI1 #205)", () => {
       emailCategories: [],
       emailDigestEnabled: false,
       emailDigestTime: "20:00" as const,
+      emailDigestFrequency: "daily" as const,
     };
     expect(
       settingsValues({

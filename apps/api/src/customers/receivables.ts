@@ -213,3 +213,79 @@ export async function assertCreditSaleAllowed(
     }
   }
 }
+
+/** The four age bands of the aged receivables report, by whole days since the sale. */
+export const AGE_BUCKETS = ["d0_30", "d31_60", "d61_90", "d90_plus"] as const;
+export type AgeBucket = (typeof AGE_BUCKETS)[number];
+
+const DAY_MS = 86_400_000;
+
+export function ageBucket(soldAt: Date, asOf: Date): AgeBucket {
+  const days = Math.max(
+    0,
+    Math.floor((asOf.getTime() - soldAt.getTime()) / DAY_MS),
+  );
+  if (days <= 30) return "d0_30";
+  if (days <= 60) return "d31_60";
+  if (days <= 90) return "d61_90";
+  return "d90_plus";
+}
+
+export type CustomerAgeing = {
+  customerId: string;
+  owes: Prisma.Decimal;
+  oldestSoldAt: Date;
+  unpaidSales: number;
+  ages: Record<AgeBucket, Prisma.Decimal>;
+};
+
+const zeroAges = (): Record<AgeBucket, Prisma.Decimal> => ({
+  d0_30: new Prisma.Decimal(0),
+  d31_60: new Prisma.Decimal(0),
+  d61_90: new Prisma.Decimal(0),
+  d90_plus: new Prisma.Decimal(0),
+});
+
+/**
+ * What each customer owes, split by how long it has gone unpaid. Each unpaid sale lands whole in
+ * the band of its sale date, so a part-paid sale's remainder ages with the sale. Most owed first.
+ */
+export function ageReceivables(
+  balances: readonly CreditSaleBalance[],
+  asOf: Date,
+): {
+  customers: CustomerAgeing[];
+  ages: Record<AgeBucket, Prisma.Decimal>;
+  total: Prisma.Decimal;
+} {
+  const byCustomer = new Map<string, CustomerAgeing>();
+  const ages = zeroAges();
+  let total = new Prisma.Decimal(0);
+  for (const sale of balances) {
+    if (sale.unpaid.lte(0)) continue;
+    const bucket = ageBucket(sale.soldAt, asOf);
+    let row = byCustomer.get(sale.customerId);
+    if (!row) {
+      row = {
+        customerId: sale.customerId,
+        owes: new Prisma.Decimal(0),
+        oldestSoldAt: sale.soldAt,
+        unpaidSales: 0,
+        ages: zeroAges(),
+      };
+      byCustomer.set(sale.customerId, row);
+    }
+    row.owes = row.owes.add(sale.unpaid);
+    row.unpaidSales += 1;
+    row.ages[bucket] = row.ages[bucket].add(sale.unpaid);
+    if (sale.soldAt < row.oldestSoldAt) row.oldestSoldAt = sale.soldAt;
+    ages[bucket] = ages[bucket].add(sale.unpaid);
+    total = total.add(sale.unpaid);
+  }
+  const customers = [...byCustomer.values()].sort(
+    (a, b) =>
+      b.owes.comparedTo(a.owes) ||
+      a.oldestSoldAt.getTime() - b.oldestSoldAt.getTime(),
+  );
+  return { customers, ages, total };
+}

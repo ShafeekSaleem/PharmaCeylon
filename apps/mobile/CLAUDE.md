@@ -4,22 +4,76 @@ This file provides guidance to Claude Code when working in `apps/mobile`.
 
 ## Status
 
-This is an early-stage Expo shell — currently just `App.tsx` rendering a placeholder screen ("Expo mobile shell (companion app)") plus config. There is no navigation, API client, or auth integration yet. Don't assume patterns from `apps/web` (route groups, role-access components, etc.) exist here — they don't; if you're asked to build out a mobile feature, you're likely starting from scratch and should look at `apps/web`'s auth/role-access approach and the API contract (`docs/API_CONTRACT.md`) as the reference, not existing mobile code.
+The owner and manager app from epic M2 #398 (Android first; iPhone later from the same code).
+Phase 0 (foundations) and Phase 1 (sign in, phone lock, branch picker, tabs) are in. The tabs
+show placeholders until their own phases (Today, Daily work, Approvals, Alerts). The approved mockups and owner decisions are linked from
+the epic. Owners and managers only, and no counter jobs on the phone (no selling, dispensing,
+receiving or stock moves): revised D10 in `docs/POS_V1_CONTRACT.md` stays as it is.
+
+## Layout
+
+```
+app/_layout.tsx    providers, launch, lock after time away, and which screens exist (Stack.Protected)
+app/sign-in.tsx    sign in, then the "Lock the app with your phone" sheet
+app/unlock.tsx     "PharmaCeylon is locked"
+app/(tabs)/        Today, Daily work, Approvals, Alerts; _layout.tsx holds ScopeProvider
+src/api/           client.ts (bearer fetch client, one refresh then retry on 401), query-client.ts,
+                   permissions.ts (me, branches, my-permissions queries), idempotency.ts
+src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
+                   + branch, memory only), secure-store.ts, phone-lock.ts, app-lock.ts
+src/scope/         the branch picked at the top of each tab ("All branches" sends no x-branch-id)
+src/navigation/    which tabs show, from /tenant/my-permissions
+src/ui/            Button, BottomSheet, Logo, ScreenHeader
+src/theme.ts       the web back office's colour tokens and the mockups' extra ones
+```
 
 ## Commands
 
 ```bash
 npm run dev            # expo start --offline
-npm run dev:online       # expo start (online, e.g. for physical device via Expo Go/tunnel)
-npm run android / ios
-npm run build             # tsc --noEmit (no bundling — this is a typecheck, matching the api/web "lint = typecheck" pattern isn't used here, build IS the typecheck)
-npm run lint                # no-op: "No linter configured for mobile yet"
+npm run dev:online     # expo start (physical device via Expo Go/tunnel)
+npm run android
+npm run lint           # eslint (eslint-config-expo) + tsc --noEmit
+npm run build          # tsc --noEmit
+npm test               # jest (jest-expo/android preset)
+npm run check:bundle   # full Android bundle with expo export, as CI runs it
+npm run check:deps     # expo install --check: versions match the SDK
 ```
 
-After `npm install` at the repo root, run `npx expo install` inside `apps/mobile` to align native dependency versions with the installed Expo SDK (recommended per root README).
+Set `EXPO_PUBLIC_API_BASE_URL` to the API's `/api/v1` root (`.env` locally, per profile in EAS).
+Without it the app calls `http://10.0.2.2:3001/api/v1`, the Android emulator's alias for the
+developer's machine. Signed builds use `eas.json` (`preview` APK, `production` app bundle); the
+EAS project itself is linked with `eas init` by someone signed in to the Expo account.
 
-## Notes
+## Rules
 
-- Imports shared types from `@pharmaceylon/shared` (see root CLAUDE.md — must be built first).
-- Expo SDK 52 / React Native 0.76 / React 18.3 — pinned versions, check `expo install` compatibility before bumping any of `expo`/`react-native`/`react` individually.
-- No test runner configured.
+- Calls go through `src/api/client.ts`: bearer token, `x-branch-id` (none means all branches),
+  `Idempotency-Key` on decisions, and the shared `ApiError` from `@pharmaceylon/shared`.
+- The access token stays in memory; only the refresh token is stored, in `expo-secure-store`
+  (with the phone-lock flag, the first name for "Welcome back" and the picked branch). Sign-out
+  revokes the session on the server where it can and always wipes all four.
+- Logins send `client: "phone"`. The API refuses anyone who isn't an owner or manager, lists the
+  session as "Phone" on the web's sessions page, and keeps it for 7 days without use
+  (`JWT_PHONE_REFRESH_TTL_SECONDS`).
+- Refresh through `authStore.refreshAccessToken()` only. It runs one refresh at a time and saves
+  the rotated token before anything else: the API treats a refresh token used twice as stolen and
+  signs the whole family out.
+- The app opens on the unlock screen whenever a sign-in is kept, and locks again after a minute
+  in the background (`LOCK_AFTER_BACKGROUND_MS`). Approvals will ask the phone again (D2).
+- Tabs follow `/tenant/my-permissions` for the picked scope; the API still checks every call.
+  Set `EXPO_PUBLIC_WEB_URL` to show "Forgot password?" (it opens the web's reset page).
+- Decisions (approve, reject) are never retried automatically; reads retry only on no
+  connection, timeouts and server errors.
+- API error copy, idempotency keys and permission checks come from `@pharmaceylon/shared`, the
+  same helpers the web uses. Don't copy them into the app.
+- Upgrade Expo with `npx expo install expo@<version> --fix`, never by bumping `expo`,
+  `react-native` or `react` alone.
+
+## Monorepo notes
+
+The web and the desktop counter stay on React 18, so the repo root keeps React 18 and this app
+has React 19 in its own `node_modules`. `metro.config.js` and `jest.config.js` both resolve
+React (and the other singletons) from this app so a package hoisted to the root can't load the
+second copy. npm also nests some of Expo's own packages under `node_modules/expo/node_modules`;
+`babel-preset-expo` is a direct dev dependency for that reason, and `jest.config.js` adds that
+folder to `modulePaths`.

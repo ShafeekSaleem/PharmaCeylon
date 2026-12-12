@@ -32,6 +32,7 @@ describe("Stock requests between branches", () => {
     notifyUser: async (...args: unknown[]) => {
       notified.push({ kind: "user", args });
     },
+    resolveRequestNotices: async () => undefined,
   };
   const requests = new StockRequestsService(prisma as never, audit, notifications as never);
 

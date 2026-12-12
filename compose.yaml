@@ -76,6 +76,15 @@ services:
       STRUCTURED_HTTP_LOG: "${STRUCTURED_HTTP_LOG:-true}"
       TENANT_TRANSACTION_CONTEXT_ENABLED: "false"
       RLS_CANARY_ENFORCED: "false"
+      # Email (verification codes, invitations, password resets, critical alerts, daily
+      # summaries). A real deployment sets EMAIL_DELIVERY_MODE=resend, RESEND_API_KEY,
+      # EMAIL_FROM and a public PUBLIC_WEB_URL; the API refuses to start without them unless
+      # EMAIL_REQUIRED=false (local release only: nothing is emailed).
+      EMAIL_DELIVERY_MODE: "${EMAIL_DELIVERY_MODE:-console}"
+      RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
+      PUBLIC_WEB_URL: "${PUBLIC_WEB_URL:-http://localhost:3000}"
+      EMAIL_REQUIRED: "${EMAIL_REQUIRED:-false}"
     ports:
       - "127.0.0.1:${API_PORT:-3001}:3001"
     volumes:

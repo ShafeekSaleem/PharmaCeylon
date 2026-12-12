@@ -204,3 +204,10 @@
   font-size: 0.85rem;
   line-height: 1.45;
 }
+
+/* Customer payments: the Account tab's buttons. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

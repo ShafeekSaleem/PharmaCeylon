@@ -36,6 +36,11 @@ describe("Notification emails", () => {
           title: "Expired batch on the shelf",
           message: "Batch B1 expired yesterday",
           dedupeKey: `t:${randomUUID()}`,
+          // Critical for longer than the 10-minute grace period.
+          criticalSince:
+            (data.severity ?? NotificationSeverity.critical) === NotificationSeverity.critical
+              ? new Date(Date.now() - 15 * 60_000)
+              : null,
           ...data,
         } as never,
       });
@@ -97,5 +102,56 @@ describe("Notification emails", () => {
     const email = await service.buildDigest(fx.tenantId, fx.ownerId, "2026-12-11", after);
     expect(email?.text).toContain("Sales and refunds");
     expect(email?.text).toContain("Expiry: 1");
+  });
+
+  it("waits out the grace period, and retries a failed send a few times (N1 review)", async () => {
+    const { fx, service, notice } = await setup();
+    const fresh = await notice(fx.ownerId, { criticalSince: new Date() });
+    const failed = await notice(fx.ownerId, {
+      emailStatus: "failed",
+      emailAttempts: 1,
+      emailedAt: new Date(Date.now() - 6 * 60_000),
+    });
+    const givenUp = await notice(fx.ownerId, {
+      emailStatus: "failed",
+      emailAttempts: 3,
+      emailedAt: new Date(Date.now() - 6 * 60_000),
+    });
+    expect(await service.sendCritical({ tenantId: fx.tenantId })).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    const row = (id: string) => prisma.notification.findUnique({ where: { id } });
+    expect((await row(fresh.id))?.emailStatus).toBeNull();
+    expect(await row(failed.id)).toMatchObject({ emailStatus: "sent", emailAttempts: 2 });
+    expect((await row(givenUp.id))?.emailStatus).toBe("failed");
+  });
+
+  it("emails nobody whose membership was deactivated, and sends them no summary (N1 review M1)", async () => {
+    const { fx, service, notice } = await setup();
+    await prisma.tenantMembership.updateMany({
+      where: { tenantId: fx.tenantId, userId: fx.ownerId },
+      data: { isActive: false },
+    });
+    await prisma.notificationPreference.create({
+      data: { tenantId: fx.tenantId, userId: fx.ownerId, emailDigestEnabled: true },
+    });
+    const forOwner = await notice(fx.ownerId);
+    expect(await service.sendCritical({ tenantId: fx.tenantId })).toEqual({ sent: 0, skipped: 1, failed: 0 });
+    expect((await prisma.notification.findUnique({ where: { id: forOwner.id } }))?.emailStatus).toBe("skipped");
+    const after = new Date("2026-12-11T15:00:00.000Z");
+    expect(await service.sendDigests({ tenantId: fx.tenantId, now: after })).toEqual({ sent: 0, failed: 0 });
+    expect(await service.buildDigest(fx.tenantId, fx.ownerId, "2026-12-11", after)).toBeNull();
+  });
+
+  it("sends a weekly summary on Monday morning for the week before", async () => {
+    const { fx, service } = await setup();
+    await prisma.notificationPreference.create({
+      data: { tenantId: fx.tenantId, userId: fx.ownerId, emailDigestEnabled: true, emailDigestFrequency: "weekly" },
+    });
+    // Monday 14 Dec, 08:00 in Colombo.
+    const monday = new Date("2026-12-14T02:30:00.000Z");
+    expect(await service.sendDigests({ tenantId: fx.tenantId, now: monday })).toEqual({ sent: 1, failed: 0 });
+    const row = await prisma.notificationDigest.findFirst({ where: { tenantId: fx.tenantId } });
+    expect(row).toMatchObject({ digestDate: "w2026-12-07", status: "sent" });
+    const email = await service.buildDigest(fx.tenantId, fx.ownerId, "w2026-12-07", monday);
+    expect(email?.subject).toContain("the week of Mon 7 Dec");
   });
 });

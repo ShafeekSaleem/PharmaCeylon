@@ -564,3 +564,15 @@ a.figure:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.priorityActions {
+  display: grid;
+  justify-items: end;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+.counterCoverage {
+  margin: 0.5rem 0.9rem 0;
+  color: var(--pc-muted-fg);
+  font-size: 0.75rem;
+}

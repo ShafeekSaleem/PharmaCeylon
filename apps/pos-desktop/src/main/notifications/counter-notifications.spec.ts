@@ -99,7 +99,12 @@ it("sends kept actions in order on reconnect, then reads the server's list", asy
     "/notifications/counter/sync",
     {
       branchId: "branch-1",
-      body: { ops: [{ id: "n1", action: "snooze", preset: "tomorrow" }, { id: "n2", action: "read" }] },
+      body: {
+        ops: [
+          { id: "n1", action: "snooze", preset: "tomorrow", at: expect.any(String) },
+          { id: "n2", action: "read" },
+        ],
+      },
     },
   ]);
   expect(request.mock.calls[1][0]).toBe("GET");

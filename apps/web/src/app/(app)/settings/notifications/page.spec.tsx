@@ -27,6 +27,7 @@ const prefs = {
   emailCategoriesDefault: true,
   emailDigestEnabled: false,
   emailDigestTime: "20:00",
+  emailDigestFrequency: "daily",
 };
 const { emailCategoriesDefault: _default, ...input } = prefs;
 void _default;
@@ -64,14 +65,14 @@ it("names what changed and saves it", async () => {
   expect(await screen.findByText("Notification choices saved.")).toBeInTheDocument();
 });
 
-it("saves email, the daily summary and the counter banner", async () => {
+it("saves email, the summary and the counter banner", async () => {
   render(<NotificationPreferencesPage />);
   fireEvent.click(await screen.findByRole("switch", { name: "Low stock by email" }));
-  fireEvent.click(screen.getByRole("switch", { name: "Daily summary" }));
-  fireEvent.change(screen.getByRole("combobox", { name: "Summary time" }), { target: { value: "07:00" } });
+  fireEvent.click(screen.getByRole("switch", { name: "Summary email" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Summary time" }), { target: { value: "daily-07:00" } });
   fireEvent.click(screen.getByRole("switch", { name: "Counter banner" }));
   expect(
-    screen.getByText("4 unsaved changes: low stock email, daily summary, summary time, counter banner"),
+    screen.getByText("4 unsaved changes: low stock email, summary email, summary time, counter banner"),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
@@ -82,5 +83,17 @@ it("saves email, the daily summary and the counter banner", async () => {
       emailDigestTime: "07:00",
       desktopBannerEnabled: false,
     }),
+  );
+});
+
+it("offers a weekly summary on Monday mornings", async () => {
+  render(<NotificationPreferencesPage />);
+  fireEvent.click(await screen.findByRole("switch", { name: "Summary email" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Summary time" }), { target: { value: "weekly" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(saveNotificationPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ emailDigestEnabled: true, emailDigestFrequency: "weekly", emailDigestTime: "07:00" }),
+    ),
   );
 });

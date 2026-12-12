@@ -10,6 +10,8 @@ export type OutgoingEmail = {
   consoleLine: string;
   /** Names the kind of email in errors and logs. */
   label: string;
+  /** Extra headers, such as List-Unsubscribe on notification emails. */
+  headers?: Record<string, string>;
 };
 
 /**
@@ -55,6 +57,7 @@ export async function sendEmail(
       subject: input.subject,
       text: input.text,
       html: input.html,
+      ...(input.headers ? { headers: input.headers } : {}),
     }),
   });
 

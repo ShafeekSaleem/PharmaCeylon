@@ -1,3 +1,5 @@
+import { DISPLAY_LOCALE, formatDisplayDate } from "@pharmaceylon/shared";
+import { poTotals } from "@/app/(app)/purchasing/utils";
 import { apiJson } from "./auth-client";
 import type { DecisionAction, DecisionKind } from "./notifications-client";
 
@@ -74,13 +76,50 @@ type RefundRequest = {
   requester?: { fullName?: string | null } | null;
 };
 
+type PurchaseOrderLine = {
+  orderedQty: number;
+  unitCost: string | null;
+  discountPercent?: string | number;
+  taxPercent?: string | number;
+  product?: { name?: string | null } | null;
+};
+
 type PurchaseOrder = {
   id: string;
   poNumber?: string | null;
   status: string;
+  updatedAt?: string;
+  shippingCharges?: string | number | null;
+  expectedOn?: string | null;
   supplier?: { name?: string | null } | null;
-  items?: unknown[];
+  items?: PurchaseOrderLine[];
 };
+
+type TransferLine = {
+  qty?: number;
+  requestedQty?: number;
+  product?: { name?: string | null } | null;
+};
+
+/** "Paracetamol 500mg × 200, Amoxil × 50 and 4 more" — the first lines of a document. */
+export function topLines(lines: Array<{ name?: string | null; qty?: number }>, shown = 3): string | null {
+  const named = lines.filter((line) => line.name);
+  if (!named.length) return null;
+  const head = named
+    .slice(0, shown)
+    .map((line) => (line.qty ? `${line.name} × ${line.qty}` : String(line.name)))
+    .join(", ");
+  const more = named.length - shown;
+  return more > 0 ? `${head} and ${more} more` : head;
+}
+
+/** The order's total as its page works it out, or null when costs are hidden from this person. */
+export function purchaseOrderTotal(po: PurchaseOrder): string | null {
+  const items = po.items ?? [];
+  if (!items.length || items.some((item) => item.unitCost === null || item.unitCost === undefined)) return null;
+  const total = poTotals(items as never, po.shippingCharges ?? 0).grandTotal;
+  return `Rs ${total.toLocaleString(DISPLAY_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
 type Transfer = {
   id: string;
@@ -88,7 +127,9 @@ type Transfer = {
   status: string;
   fromBranch?: { name?: string | null } | null;
   toBranch?: { name?: string | null } | null;
-  items?: unknown[];
+  items?: TransferLine[];
+  requester?: { fullName?: string | null } | null;
+  notes?: string | null;
   approvalReview?: Review | null;
 };
 
@@ -164,14 +205,24 @@ export async function loadDecision(
         subject: `Purchase order ${label}`,
         facts: facts([
           ["Supplier", po.supplier?.name],
-          ["Lines", po.items ? String(po.items.length) : null],
+          ["Total", purchaseOrderTotal(po) ?? (po.items?.length ? "Hidden (no cost access)" : null)],
+          [
+            `Lines (${po.items?.length ?? 0})`,
+            topLines((po.items ?? []).map((item) => ({ name: item.product?.name, qty: item.orderedQty }))),
+          ],
+          ["Expected", po.expectedOn ? formatDisplayDate(po.expectedOn) : null],
         ]),
         rejectNeedsReason: false,
         canReject: true,
         rejectLabel: "Reject order",
         href: `/purchasing?po=${enc}`,
         approve: async () => {
-          await post(`/purchasing/purchase-orders/${enc}/approve`, branchId);
+          // N1 review S10: refused if the order changed after this dialog read it.
+          await post(
+            `/purchasing/purchase-orders/${enc}/approve`,
+            branchId,
+            po.updatedAt ? { expectedUpdatedAt: po.updatedAt } : undefined,
+          );
           return `${label} approved.`;
         },
         reject: async () => {
@@ -194,7 +245,17 @@ export async function loadDecision(
         facts: facts([
           ["From", transfer.fromBranch?.name],
           ["To", transfer.toBranch?.name],
-          ["Items", transfer.items ? String(transfer.items.length) : null],
+          [
+            `Items (${transfer.items?.length ?? 0})`,
+            topLines(
+              (transfer.items ?? []).map((item) => ({
+                name: item.product?.name,
+                qty: item.requestedQty ?? item.qty,
+              })),
+            ),
+          ],
+          ["Asked by", transfer.requester?.fullName],
+          ["Note", transfer.notes],
         ]),
         rejectNeedsReason: false,
         canReject: transfer.status === "requested",

@@ -5,7 +5,7 @@ import { RoleName } from "@prisma/client";
 import * as bcrypt from "bcrypt";
 import { AuditService } from "../audit/audit.service";
 import { UploadsService } from "../uploads/uploads.service";
-import { AuthService } from "./auth.service";
+import { AuthService, PHONE_APP_REFUSED_MESSAGE } from "./auth.service";
 import { SESSION_REVOKED_REASONS, SessionStore } from "./session.store";
 import { UserContextService } from "./user-context.service";
 
@@ -234,6 +234,143 @@ describe("AuthService", () => {
       await expect(
         service.login({ email: "nobody@pharma.com", password: "password123" }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+  });
+
+  describe("phone app logins (M2 #398)", () => {
+    function mockIssue() {
+      mockedBcrypt.compare.mockResolvedValue(true as never);
+      mockedBcrypt.hash.mockResolvedValue("hashed" as never);
+      prisma.session.create.mockResolvedValue({ id: "session-1", familyId: "family-1" });
+      (jwtService.signAsync as jest.Mock)
+        .mockResolvedValueOnce("signed-refresh")
+        .mockResolvedValueOnce("signed-access");
+    }
+
+    it("marks a manager's phone login and gives it a week, not two weeks", async () => {
+      prisma.appUser.findUnique.mockResolvedValue(baseUser);
+      mockIssue();
+
+      const result = await service.login({
+        email: "demo@pharma.com",
+        password: "password123",
+        client: "phone",
+      });
+
+      expect(result.refreshTtlSeconds).toBe(604800);
+      expect(prisma.session.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ client: "phone" }) }),
+      );
+    });
+
+    it("leaves browser logins unmarked with the usual two weeks", async () => {
+      prisma.appUser.findUnique.mockResolvedValue(baseUser);
+      mockIssue();
+
+      const result = await service.login({ email: "demo@pharma.com", password: "password123" });
+
+      expect(result.refreshTtlSeconds).toBe(1209600);
+      expect(prisma.session.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ client: null }) }),
+      );
+    });
+
+    it("refuses a phone login for someone who is not an owner or manager, after the password", async () => {
+      prisma.appUser.findUnique.mockResolvedValue({
+        ...baseUser,
+        userBranchRoles: [{ tenantId: "tenant-id", branchId: "branch-1", role: RoleName.cashier }],
+      });
+      mockedBcrypt.compare.mockResolvedValue(true as never);
+
+      await expect(
+        service.login({ email: "demo@pharma.com", password: "password123", client: "phone" }),
+      ).rejects.toThrow(PHONE_APP_REFUSED_MESSAGE);
+      expect(mockedBcrypt.compare).toHaveBeenCalled();
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it("keeps the phone mark when a phone login rotates", async () => {
+      (jwtService.verifyAsync as jest.Mock).mockResolvedValue({
+        sub: "user-id",
+        tenantId: "tenant-id",
+        sessionId: "session-1",
+        familyId: "family-1",
+        type: "refresh",
+      });
+      sessionStore.findActiveById.mockResolvedValue({
+        id: "session-1",
+        tenantId: "tenant-id",
+        userId: "user-id",
+        familyId: "family-1",
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        counterSessionId: null,
+        client: "phone",
+      } as any);
+      sessionStore.matchToken.mockResolvedValue(true);
+      prisma.appUser.findUnique.mockResolvedValue(baseUser);
+      mockedBcrypt.hash.mockResolvedValue("hashed" as never);
+      prisma.session.create.mockResolvedValue({ id: "session-2", familyId: "family-1" });
+      (jwtService.signAsync as jest.Mock)
+        .mockResolvedValueOnce("rotated-refresh")
+        .mockResolvedValueOnce("rotated-access");
+
+      const result = await service.refresh("presented-token");
+
+      expect(result.refreshTtlSeconds).toBe(604800);
+      expect(prisma.session.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ client: "phone" }) }),
+      );
+    });
+
+    it("ends a phone login once its person is no longer an owner or manager", async () => {
+      (jwtService.verifyAsync as jest.Mock).mockResolvedValue({
+        sub: "user-id",
+        tenantId: "tenant-id",
+        sessionId: "session-1",
+        familyId: "family-1",
+        type: "refresh",
+      });
+      sessionStore.findActiveById.mockResolvedValue({
+        id: "session-1",
+        tenantId: "tenant-id",
+        userId: "user-id",
+        familyId: "family-1",
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        counterSessionId: null,
+        client: "phone",
+      } as any);
+      sessionStore.matchToken.mockResolvedValue(true);
+      prisma.appUser.findUnique.mockResolvedValue({
+        ...baseUser,
+        userBranchRoles: [{ branchId: "branch-1", role: RoleName.pharmacist }],
+      });
+
+      await expect(service.refresh("presented-token")).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(sessionStore.revokeById).toHaveBeenCalledWith(
+        "session-1",
+        SESSION_REVOKED_REASONS.adminInvalidated,
+      );
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it("lists a phone login as a phone", async () => {
+      const at = new Date("2026-12-12T03:00:00Z");
+      prisma.session.findMany.mockResolvedValue([
+        { id: "s-phone", userAgent: "okhttp", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: null, client: "phone" },
+        { id: "s-web", userAgent: "Chrome", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: null, client: null },
+      ]);
+
+      const sessions = await service.listMySessions("user-id");
+
+      expect(sessions.map((s) => [s.id, s.kind])).toEqual([
+        ["s-phone", "phone"],
+        ["s-web", "browser"],
+      ]);
+      expect(sessions[0]).not.toHaveProperty("client");
     });
   });
 

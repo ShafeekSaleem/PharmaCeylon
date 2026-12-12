@@ -178,7 +178,8 @@ pinned by a fixture in `packages/shared/fixtures/`:
 `DAILY_WORK_SURFACE_COVERAGE` (`packages/shared/src/daily-work-coverage.ts`) says, per kind, what
 each surface does: the web and phone browser list every kind; the desktop runs the counter-work
 kinds (`COUNTER_WORK_DAILY_KIND`, screens in `docs/COUNTER_WORK_COVERAGE.md`) and shows the rest
-only as "N tasks need you on the web"; native mobile is planned for after v1 (P8 #104). A shared
+only as "N tasks need you on the web"; native mobile is being built alongside the pilot under M2 #398
+(owners and managers), and its column flips from `planned` to `available` as screens land. A shared
 test fails if a new kind has no row, or if the desktop column drifts from the counter-work map.
 
 ## Not delivered by this plan
