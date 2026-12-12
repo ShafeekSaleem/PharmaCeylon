@@ -50,8 +50,14 @@ npm run check:deps     # expo install --check: versions match the SDK
 
 Set `EXPO_PUBLIC_API_BASE_URL` to the API's `/api/v1` root (`.env` locally, per profile in EAS).
 Without it the app calls `http://10.0.2.2:3001/api/v1`, the Android emulator's alias for the
-developer's machine. Signed builds use `eas.json` (`preview` APK, `production` app bundle); the
-EAS project itself is linked with `eas init` by someone signed in to the Expo account.
+developer's machine. Signed builds use `eas.json` (`preview` APK, `production` app bundle).
+
+A phone build needs no laptop: the **Mobile build** workflow (`.github/workflows/mobile-build.yml`,
+run by hand from the Actions tab) sends a `preview` APK build to Expo's cloud. It needs the
+`EXPO_TOKEN` secret and the API's https address (typed at run time or saved as the
+`MOBILE_API_BASE_URL` variable; `MOBILE_WEB_URL` is optional), writes them into the profile for
+that run only, links the Expo project with `eas init --non-interactive --force` while `app.json`
+has no project id, and links the build page in the job summary. Expo keeps the signing key.
 
 ## Rules
 
