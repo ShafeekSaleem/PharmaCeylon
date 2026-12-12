@@ -563,7 +563,7 @@ describe("Operations workflows against PostgreSQL", () => {
 
     describe("write-offs by what happened, with approval", () => {
       const notifications = {
-        notifyByPermission: jest.fn().mockResolvedValue(1),
+        notifyByPermission: jest.fn().mockResolvedValue(1), refreshApprovers: jest.fn().mockResolvedValue(1),
         notifyUser: jest.fn().mockResolvedValue(undefined),
       };
       const adjustments = () =>

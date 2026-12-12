@@ -3,13 +3,16 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { RoleName } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { TenantTransactionContext } from "../prisma/tenant-transaction-context.service";
 import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
-import { NotificationsService } from "./notifications.service";
+import { NotificationsService, type BranchFactsCache } from "./notifications.service";
+import { activeMemberIds } from "./notification-members";
 
 /** How often condition alerts are rebuilt for everyone when nothing overrides it. */
 export const DEFAULT_SCAN_INTERVAL_MS = 2 * 60_000;
@@ -42,7 +45,14 @@ export class NotificationScanService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
+    @Optional() private readonly tenantTx?: TenantTransactionContext,
   ) {}
+
+  /** N1 review S6: one pharmacy's reads and writes in its own tenant transaction, as row
+   *  security expects (plain calls where no context is wired, as in unit tests). */
+  private inTenant<T>(tenantId: string, work: () => Promise<T>): Promise<T> {
+    return this.tenantTx ? this.tenantTx.run({ tenantId }, () => work()) : work();
+  }
 
   intervalMs(): number {
     const configured = this.config?.get<string>("NOTIFICATION_SCAN_INTERVAL_MS");
@@ -88,8 +98,21 @@ export class NotificationScanService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: [{ tenantId: "asc" }, { userId: "asc" }],
     });
+    // Users › Deactivate switches off the membership and keeps the roles: skip those people.
+    const active = new Map<string, Set<string>>();
+    for (const tenantId of new Set(rows.map((row) => row.tenantId))) {
+      active.set(
+        tenantId,
+        await activeMemberIds(
+          this.prisma,
+          tenantId,
+          rows.filter((row) => row.tenantId === tenantId).map((row) => row.user.id),
+        ),
+      );
+    }
     const byPerson = new Map<string, ScanTarget>();
     for (const row of rows) {
+      if (!active.get(row.tenantId)?.has(row.user.id)) continue;
       const key = `${row.tenantId}:${row.user.id}`;
       let target = byPerson.get(key);
       if (!target) {
@@ -129,12 +152,30 @@ export class NotificationScanService implements OnModuleInit, OnModuleDestroy {
     try {
       await tenantTransactionStorage.exit(async () => {
         const queue = await this.targets(opts);
+        // Low stock and expiry are the same for everyone at a branch: work them out once.
+        const facts: BranchFactsCache = new Map();
         const worker = async () => {
           for (let target = queue.shift(); target; target = queue.shift()) {
+            try {
+              const { user, branchIds } = target;
+              await this.inTenant(user.tenantId, () =>
+                this.notifications.retireOutsideBranches(user.tenantId, user.userId, branchIds),
+              );
+            } catch (error) {
+              failures += 1;
+              this.logger.warn(
+                `Couldn't close old-branch notifications for user ${target.user.userId}: ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+              );
+            }
             for (const branchId of target.branchIds) {
               pairs += 1;
               try {
-                await this.notifications.refreshOperationalNotifications(target.user, branchId);
+                const user = target.user;
+                await this.inTenant(user.tenantId, () =>
+                  this.notifications.refreshOperationalNotifications(user, branchId, { facts }),
+                );
               } catch (error) {
                 // One person's failure must not stop everyone else's alerts.
                 failures += 1;

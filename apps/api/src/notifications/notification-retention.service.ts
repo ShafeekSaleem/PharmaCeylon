@@ -9,6 +9,8 @@ import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
 
 /** How long a notification is kept once it is read or dismissed (owner decision D5, N1 #391). */
 export const KEEP_READ_OR_DISMISSED_DAYS = 90;
+/** How long a notice that needs nothing is kept when nobody ever opened it (N1 review S4). */
+export const KEEP_UNREAD_INFO_DAYS = 180;
 /** How long a condition alert is kept once its condition has cleared. */
 export const KEEP_RESOLVED_DAYS = 30;
 /** Rows deleted per statement, so one sweep never holds a long lock. */
@@ -18,8 +20,9 @@ const SWEEP_INTERVAL_MS = 60 * 60_000;
 
 /**
  * Deletes notifications nobody needs any more (D5): read or dismissed ones after 90 days, and
- * condition alerts 30 days after they cleared. Unread notifications are kept, and so is a read
- * condition alert whose condition still holds (deleting it would only bring it back as new).
+ * condition alerts 30 days after they cleared, and unread notices that need nothing after 180
+ * days. A condition alert whose condition still holds is kept, read or dismissed (deleting it
+ * would only bring it back as new), and so is an unread notice that still needs action.
  * The audit log keeps the business record, so nothing of legal value goes with them.
  */
 @Injectable()
@@ -61,10 +64,19 @@ export class NotificationRetentionService implements OnModuleInit, OnModuleDestr
              WHERE id IN (
                SELECT id FROM notification
                 WHERE resolved_at < now() - ${KEEP_RESOLVED_DAYS} * interval '1 day'
-                   OR archived_at < now() - ${KEEP_READ_OR_DISMISSED_DAYS} * interval '1 day'
+                   -- A dismissed condition alert whose condition still holds stays: deleting it
+                   -- would bring it back as new (N1 review S4).
+                   OR (archived_at < now() - ${KEEP_READ_OR_DISMISSED_DAYS} * interval '1 day'
+                       AND (source <> 'operational_scan' OR resolved_at IS NOT NULL))
                    OR (resolved_at IS NULL
                        AND source <> 'operational_scan'
                        AND read_at < now() - ${KEEP_READ_OR_DISMISSED_DAYS} * interval '1 day')
+                   -- Never opened and nothing to do: gone after 180 days.
+                   OR (resolved_at IS NULL
+                       AND source <> 'operational_scan'
+                       AND read_at IS NULL
+                       AND requires_action = false
+                       AND created_at < now() - ${KEEP_UNREAD_INFO_DAYS} * interval '1 day')
                 LIMIT ${RETENTION_BATCH})`;
           deleted += count;
           if (count < RETENTION_BATCH) break;

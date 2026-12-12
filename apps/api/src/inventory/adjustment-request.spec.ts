@@ -93,7 +93,7 @@ function setup() {
   };
   const actor = { has: jest.fn().mockReturnValue(true) };
   const access = { resolveLive: jest.fn().mockResolvedValue(actor) };
-  const notifications = { notifyByPermission: jest.fn().mockResolvedValue(2) };
+  const notifications = { notifyByPermission: jest.fn().mockResolvedValue(2), refreshApprovers: jest.fn().mockResolvedValue(2) };
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
   const service = new AdjustmentService(
     prisma as never,
@@ -146,7 +146,7 @@ describe("held write-off requests and Idempotency-Key", () => {
         resourceId: "held-1",
       },
     });
-    expect(notifications.notifyByPermission).toHaveBeenCalledTimes(1);
+    expect(notifications.refreshApprovers).toHaveBeenCalledTimes(1);
   });
 
   it("returns the first request's held adjustment to a resend, holding and notifying nothing", async () => {
@@ -162,7 +162,7 @@ describe("held write-off requests and Idempotency-Key", () => {
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(tx.heldAdjustment.create).not.toHaveBeenCalled();
-    expect(notifications.notifyByPermission).not.toHaveBeenCalled();
+    expect(notifications.refreshApprovers).not.toHaveBeenCalled();
   });
 
   it("refuses the key for a different write-off, or the same one at another branch", async () => {
@@ -197,7 +197,7 @@ describe("held write-off requests and Idempotency-Key", () => {
     const result = await service.request(user, BRANCH, dto(), KEY);
     expect(result.heldAdjustment.id).toBe("held-original");
     expect(tx.heldAdjustment.create).not.toHaveBeenCalled();
-    expect(notifications.notifyByPermission).not.toHaveBeenCalled();
+    expect(notifications.refreshApprovers).not.toHaveBeenCalled();
   });
 
   it("replays when the key's unique row is what stopped this request", async () => {

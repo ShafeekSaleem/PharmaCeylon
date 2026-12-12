@@ -1819,7 +1819,7 @@ writes require switching to the item's branch; it never approves, posts, or exec
 
 ## Notifications
 
-All notification routes are authenticated and recipient-scoped. Branch-specific list/count calls honor `x-branch-id`; tenant-wide notices use a null branch and remain visible.
+All notification routes are authenticated and recipient-scoped. Branch-specific list/count calls honor `x-branch-id`; with no branch selected they cover the caller's own branches. Tenant-wide notices use a null branch and remain visible. Deactivated members get no new notices or email, and their rows (and rows at a branch they no longer work at) are retired.
 
 | HTTP        | Route                                  | Purpose                                                                                                     |
 | ----------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -1833,13 +1833,18 @@ All notification routes are authenticated and recipient-scoped. Branch-specific 
 | `PATCH`     | `/api/v1/notifications/:id/snooze`     | `{ preset: "1h" \| "tomorrow" \| "3d" }` or `{ until }` (at most 3 days); a task notice snoozes its Daily work task |
 | `PATCH`     | `/api/v1/notifications/:id/unsnooze`   | Bring a snoozed notice (and its task) back now                                                              |
 | `PATCH`     | `/api/v1/notifications/bulk`           | `{ ids (≤100), action: read \| unread \| archive \| restore \| snooze, preset?, until? }` → `{ done, failed }` |
-| `GET/PATCH` | `/api/v1/notifications/preferences`    | The caller's category switches and channels: `desktopBannerEnabled`, `emailCriticalEnabled` (null = role default), `emailDigestEnabled` |
+| `GET`       | `/api/v1/notifications/:id/task`       | The Daily work task behind an owned task notice (used by "Assign to"); 404 when it has none                 |
+| `GET/PATCH` | `/api/v1/notifications/preferences`    | The caller's category switches and channels: `desktopBannerEnabled`, `emailCategories` (null = role default), `emailDigestEnabled`, `emailDigestTime`, `emailDigestFrequency` (`daily` \| `weekly`) |
 
 Operational alerts are durable, deduplicated projections. A background scan (`NotificationScanService`, every 2 minutes, `NOTIFICATION_SCAN_INTERVAL_MS`) rebuilds low-stock, expiry, Daily work and counter telemetry conditions for every active person at every branch they work at; opening the list also refreshes. Both run at most once per user and branch every 20 seconds, shared across API servers through `notification_refresh`. When a condition clears, the notice is resolved instead of remaining as stale work, including a dismissed one, which returns if the condition does.
 
-`actions` lists what a notice offers: `{ type: "open", label, href }`, and for refund, purchase order, transfer and write-off decisions (owner decision D1, N1 #391) also `{ type: "approve" | "reject", kind, entityId, branchId }`. Clients carry these out by calling the module's own approve / reject route with its usual confirm step; no notification route decides anything.
+`actions` lists what a notice offers: `{ type: "open", label, href }`, for refund, purchase order, transfer and write-off decisions (owner decision D1, N1 #391) also `{ type: "approve" | "reject", kind, entityId, branchId }`, and for task notices the caller may reassign `{ type: "assign", itemId, branchId }`. Approving a purchase order accepts an optional `expectedUpdatedAt` and answers 409 when the order changed since it was read. Clients carry these out by calling the module's own approve / reject route with its usual confirm step; no notification route decides anything.
 
-Retention: read or dismissed notices are deleted after 90 days and resolved ones after 30 (hourly sweep); unread notices are kept.
+Low stock counts available stock of ranged products against their reorder level (or the branch threshold); it is critical only when a product is out of stock and sold in the last 30 days, and the message names up to three products.
+
+Email: a critical notice is emailed once it has stayed critical for `NOTIFICATION_EMAIL_GRACE_MS` (default 10 minutes); a reopened or newly critical alert is emailed again; failed sends retry up to 3 times. Summaries are daily (20:00 or 07:00) or weekly (Monday). Production refuses to start without `EMAIL_DELIVERY_MODE=resend`, `RESEND_API_KEY`, `EMAIL_FROM` and a public `PUBLIC_WEB_URL`, unless `EMAIL_REQUIRED=false`.
+
+Retention: read or dismissed notices are deleted after 90 days and resolved ones after 30 (hourly sweep); a dismissed alert whose condition is still live is kept; unread information-only notices go after 180 days.
 
 Apply migration `20260829183000_add_notifications` before enabling these endpoints.
 

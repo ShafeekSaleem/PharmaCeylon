@@ -21,7 +21,7 @@ const audit = new AuditService(prisma as never);
 const stock = new StockService();
 const access = new AccessService(prisma as never, {} as never);
 const notifications = {
-  notifyByPermission: jest.fn().mockResolvedValue(1),
+  notifyByPermission: jest.fn().mockResolvedValue(1), refreshApprovers: jest.fn().mockResolvedValue(1),
   notifyUser: jest.fn(),
 };
 const adjustments = new AdjustmentService(

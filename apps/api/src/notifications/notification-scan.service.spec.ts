@@ -11,9 +11,26 @@ describe("NotificationScanService (N1 #391)", () => {
     fullName: id,
   });
 
-  function setup(rows: unknown[], env: Record<string, string | undefined> = {}) {
-    const prisma = { userBranchRole: { findMany: jest.fn().mockResolvedValue(rows) } };
-    const notifications = { refreshOperationalNotifications: jest.fn().mockResolvedValue(undefined) };
+  function setup(
+    rows: unknown[],
+    env: Record<string, string | undefined> = {},
+    inactive: string[] = [],
+  ) {
+    const prisma = {
+      userBranchRole: { findMany: jest.fn().mockResolvedValue(rows) },
+      // Active members: everyone except ids in `inactive`.
+      tenantMembership: {
+        findMany: jest.fn(({ where }: { where: { userId: { in: string[] } } }) =>
+          Promise.resolve(
+            where.userId.in.filter((userId) => !inactive.includes(userId)).map((userId) => ({ userId })),
+          ),
+        ),
+      },
+    };
+    const notifications = {
+      refreshOperationalNotifications: jest.fn().mockResolvedValue(undefined),
+      retireOutsideBranches: jest.fn().mockResolvedValue(0),
+    };
     const config = { get: (key: string) => env[key] };
     const service = new NotificationScanService(
       prisma as never,
@@ -43,6 +60,34 @@ describe("NotificationScanService (N1 #391)", () => {
         `${user.tenantId}/${user.userId}@${branchId}:${user.branchRoles.length}`,
     );
     expect(calls.sort()).toEqual(["t-1/cashier@b-1:1", "t-1/owner@b-1:2", "t-1/owner@b-2:2", "t-2/owner@b-9:1"]);
+  });
+
+  it("skips people whose membership was deactivated (their branch roles stay)", async () => {
+    const { notifications, service } = setup(
+      [
+        { tenantId: "t-1", branchId: "b-1", role: RoleName.manager, roleId: null, user: person("t-1", "kept") },
+        { tenantId: "t-1", branchId: "b-1", role: RoleName.manager, roleId: null, user: person("t-1", "gone") },
+      ],
+      {},
+      ["gone"],
+    );
+
+    await expect(service.scan()).resolves.toBe(1);
+    expect(notifications.refreshOperationalNotifications.mock.calls.map(([user]) => user.userId)).toEqual(["kept"]);
+  });
+
+  it("closes a person's notices at branches they no longer work at, and shares branch facts", async () => {
+    const { notifications, service } = setup([
+      { tenantId: "t-1", branchId: "b-1", role: RoleName.manager, roleId: null, user: person("t-1", "a") },
+      { tenantId: "t-1", branchId: "b-1", role: RoleName.manager, roleId: null, user: person("t-1", "b") },
+    ]);
+
+    await service.scan();
+
+    expect(notifications.retireOutsideBranches).toHaveBeenCalledWith("t-1", "a", ["b-1"]);
+    const facts = notifications.refreshOperationalNotifications.mock.calls.map(([, , opts]) => opts.facts);
+    expect(facts[0]).toBeInstanceOf(Map);
+    expect(facts[0]).toBe(facts[1]);
   });
 
   it("keeps going when one person's refresh fails", async () => {

@@ -199,7 +199,8 @@ test("every kind has a step permission and a surface coverage row", () => {
     const c = DAILY_WORK_SURFACE_COVERAGE[kind];
     assert.ok(c, kind);
     assert.equal(c.web, "available");
-    assert.equal(c.mobileNative, "planned");
+    // Native mobile (M2 #398, owners and managers) flips per kind as its screens land.
+    assert.equal(c.mobileNative, "planned", `${kind}: native mobile is planned under M2 #398`);
   }
 });
 

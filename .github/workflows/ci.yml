@@ -78,6 +78,17 @@ jobs:
       - name: Desktop counter tests
         run: npm test -w pos-desktop -- --runInBand
 
+      # M2 #398: the owner and manager app. Lint (turbo) already runs its ESLint and typecheck;
+      # these are its unit tests and a full Android bundle, so a broken import or a native
+      # module the bundler can't resolve fails here rather than on a phone.
+      - name: Mobile app tests
+        run: npm test -w mobile -- --ci
+
+      - name: Mobile app Android bundle
+        run: npm run check:bundle -w mobile
+        env:
+          EXPO_NO_TELEMETRY: "1"
+
       - name: PostgreSQL RLS proof
         run: npm run test:rls-poc -w api
 

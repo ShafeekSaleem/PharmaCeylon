@@ -17,7 +17,7 @@ describe("NotificationRetentionService (N1 #391, decision D5)", () => {
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps unread notifications and live condition alerts out of the delete", async () => {
+  it("keeps live condition alerts (dismissed too) and unread notices that need action", async () => {
     const prisma = { $executeRaw: jest.fn().mockResolvedValue(0) };
     const service = new NotificationRetentionService(prisma as never);
 
@@ -25,9 +25,14 @@ describe("NotificationRetentionService (N1 #391, decision D5)", () => {
 
     const sql = (prisma.$executeRaw.mock.calls[0]?.[0] as TemplateStringsArray).join("?");
     expect(sql).toContain("resolved_at < now()");
-    expect(sql).toContain("archived_at < now()");
+    // N1 review S4: a dismissed alert whose condition still holds is not deleted (it would
+    // come straight back as new).
+    expect(sql).toMatch(
+      /archived_at < now\(\)[\s\S]*?AND \(source <> 'operational_scan' OR resolved_at IS NOT NULL\)/,
+    );
     expect(sql).toMatch(/resolved_at IS NULL\s+AND source <> 'operational_scan'\s+AND read_at < now\(\)/);
-    expect(sql).not.toMatch(/created_at/);
+    // Unread notices that need nothing go after 180 days; those needing action stay.
+    expect(sql).toMatch(/read_at IS NULL\s+AND requires_action = false\s+AND created_at < now\(\)/);
   });
 
   it("never throws when the database fails; the next sweep tries again", async () => {

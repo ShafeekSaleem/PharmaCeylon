@@ -4,6 +4,8 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, ValidateIf } from "
 /** When the daily summary goes out, pharmacy time: that evening, or the next morning. */
 export const DIGEST_TIMES = ["20:00", "07:00"] as const;
 export type DigestTime = (typeof DIGEST_TIMES)[number];
+export const DIGEST_FREQUENCIES = ["daily", "weekly"] as const;
+export type DigestFrequency = (typeof DIGEST_FREQUENCIES)[number];
 
 export class UpdateNotificationPreferencesDto {
   @IsOptional()
@@ -58,4 +60,9 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsIn(DIGEST_TIMES)
   emailDigestTime?: DigestTime;
+
+  /** N1 review: a summary every day (at emailDigestTime) or every Monday at 07:00. */
+  @IsOptional()
+  @IsIn(DIGEST_FREQUENCIES)
+  emailDigestFrequency?: DigestFrequency;
 }
