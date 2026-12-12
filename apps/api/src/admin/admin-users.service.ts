@@ -307,6 +307,13 @@ export class AdminUsersService {
     }
     await this.prisma.userBranchRole.delete({ where: { id: mappingId, tenantId } });
     this.userContext.invalidate(targetUserId);
+    // N1 review: notices about a branch the person no longer works at stop showing.
+    const stillThere = await this.prisma.userBranchRole.count({
+      where: { tenantId, userId: targetUserId, branchId: row.branchId },
+    });
+    if (!stillThere) {
+      await this.notifications.retireForPerson(tenantId, targetUserId, { branchId: row.branchId });
+    }
     await this.audit.log({
       tenantId,
       actorUserId,
@@ -396,6 +403,8 @@ export class AdminUsersService {
 
     if (dto.isActive === false) {
       await this.authService.revokeTenantSessions(tenantId, targetUserId);
+      // N1 review: a deactivated member's open notices close with their access.
+      await this.notifications.retireForPerson(tenantId, targetUserId);
     }
 
     await this.audit.log({
@@ -466,6 +475,7 @@ export class AdminUsersService {
           where: { tenantId_userId: { tenantId, userId: targetUserId } },
         }),
       ]);
+      await this.notifications.retireForPerson(tenantId, targetUserId);
     } catch (e: unknown) {
       const code = (e as { code?: string })?.code;
       if (code === "P2003") {

@@ -1,3 +1,4 @@
+import type { DailyWorkItem } from "@pharmaceylon/shared";
 import { apiJson } from "./auth-client";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
@@ -47,7 +48,10 @@ export type NotificationAction =
       kind: DecisionKind;
       entityId: string;
       branchId: string;
-    };
+    }
+  | { type: "assign"; itemId: string; branchId: string };
+
+export type AssignAction = Extract<NotificationAction, { type: "assign" }>;
 
 export type DecisionAction = Extract<NotificationAction, { type: "approve" | "reject" }>;
 
@@ -89,9 +93,12 @@ export type NotificationPreferences = {
   emailDigestEnabled: boolean;
   /** "20:00" that evening, or "07:00" the next morning. */
   emailDigestTime: DigestTime;
+  /** Every day at emailDigestTime, or every Monday at 07:00 for the week before. */
+  emailDigestFrequency: DigestFrequency;
 };
 
 export type DigestTime = "20:00" | "07:00";
+export type DigestFrequency = "daily" | "weekly";
 
 /** What Settings › Notifications saves: the switches, never the stored row's other fields. */
 export type NotificationPreferencesInput = Omit<NotificationPreferences, "emailCategoriesDefault">;
@@ -185,4 +192,9 @@ export function relativeNotificationTime(value: string) {
     day: "numeric",
     month: "short",
   }).format(new Date(value));
+}
+
+/** N1 review: the live Daily work task behind a notification, for "Assign to". */
+export function fetchNotificationTask(id: string) {
+  return apiJson<DailyWorkItem>(`/notifications/${encodeURIComponent(id)}/task`);
 }

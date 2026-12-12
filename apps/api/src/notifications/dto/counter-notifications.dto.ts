@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsISO8601,
   IsOptional,
   IsUUID,
   ValidateNested,
@@ -24,6 +25,11 @@ export class CounterNotificationOpDto {
   @IsOptional()
   @IsIn(SNOOZE_PRESETS)
   preset?: SnoozePreset;
+
+  /** When the cashier pressed it (kept through an outage), so "1 hour" counts from the press. */
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  at?: string;
 }
 
 /** N1 #391 PR 5: what the counter did, in order, including anything kept through an outage. */

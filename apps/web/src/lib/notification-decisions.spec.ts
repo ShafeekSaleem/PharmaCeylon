@@ -1,5 +1,5 @@
 import { apiJson } from "./auth-client";
-import { loadDecision } from "./notification-decisions";
+import { loadDecision, purchaseOrderTotal, topLines } from "./notification-decisions";
 import type { DecisionAction } from "./notifications-client";
 
 jest.mock("./auth-client", () => ({ apiJson: jest.fn() }));
@@ -98,16 +98,24 @@ it("approves and rejects a purchase order with the Purchasing routes", async () 
     poNumber: "PO-0231",
     status: "pending_approval",
     supplier: { name: "Hemas" },
-    items: [1, 2],
+    updatedAt: "2026-12-12T08:00:00.000Z",
+    items: [
+      { product: { name: "Panadol" }, orderedQty: 10 },
+      { product: { name: "Amoxil" }, orderedQty: 5 },
+    ],
   });
   const decision = await loadDecision(action("purchase_order.approve"));
   expect(decision.facts).toEqual([
     { label: "Supplier", value: "Hemas" },
-    { label: "Lines", value: "2" },
+    { label: "Total", value: "Hidden (no cost access)" },
+    { label: "Lines (2)", value: "Panadol × 10, Amoxil × 5" },
   ]);
   api.mockResolvedValue({});
   await decision.approve();
-  expect(lastCall().path).toBe("/purchasing/purchase-orders/doc-1/approve");
+  expect(lastCall()).toMatchObject({
+    path: "/purchasing/purchase-orders/doc-1/approve",
+    body: { expectedUpdatedAt: "2026-12-12T08:00:00.000Z" },
+  });
   await decision.reject("");
   expect(lastCall().path).toBe("/purchasing/purchase-orders/doc-1/reject");
 });
@@ -168,4 +176,17 @@ it("accepts or rejects a write-off with a reason, read from the branch's held li
     path: "/inventory/held-adjustments/doc-1/accept",
     body: { ...review },
   });
+});
+
+it("shows a purchase order's total when its costs are visible", () => {
+  expect(
+    purchaseOrderTotal({
+      id: "po",
+      status: "pending_approval",
+      items: [{ unitCost: 100, orderedQty: 2 }],
+    } as never),
+  ).toMatch(/^Rs 200/);
+  expect(topLines([{ name: "A", qty: 1 }, { name: "B" }, { name: "C" }, { name: "D" }])).toBe(
+    "A × 1, B, C and 1 more",
+  );
 });

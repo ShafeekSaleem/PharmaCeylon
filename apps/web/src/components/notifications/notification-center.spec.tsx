@@ -18,6 +18,7 @@ jest.mock("@/lib/notification-decisions", () => ({
 jest.mock("@/lib/notifications-client", () => ({
   ...jest.requireActual("@/lib/notifications-client"),
   fetchNotifications: jest.fn(),
+  fetchUnreadCount: jest.fn(() => Promise.resolve({ unread: 7 })),
   markNotificationRead: jest.fn(),
   markAllNotificationsRead: jest.fn(),
 }));
@@ -66,6 +67,16 @@ beforeEach(() => {
     skip: 0,
     take: 6,
   });
+});
+
+it("polls only the unread count while the bell is closed, and loads the list when opened", async () => {
+  fetchNotifications.mockClear();
+  render(<NotificationCenter />);
+  await screen.findByRole("button", { name: "Notifications, 7 unread" });
+  expect(client.fetchUnreadCount).toHaveBeenCalled();
+  expect(fetchNotifications).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Notifications, 7 unread" }));
+  await waitFor(() => expect(fetchNotifications).toHaveBeenCalledWith("take=6&status=all"));
 });
 
 it("shows unread and decisions, the three tabs and the decision buttons", async () => {

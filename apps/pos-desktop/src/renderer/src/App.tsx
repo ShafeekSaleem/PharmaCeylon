@@ -615,6 +615,16 @@ export function App() {
         }
       />
       {body}
+      {notices.view ? (
+        // N1 review S9: F2 opens and closes the notifications from anywhere on the counter.
+        <KeyBinding
+          keys="F2"
+          onKey={() => {
+            setDrawerOpen((value) => !value);
+            return true;
+          }}
+        />
+      ) : null}
       {drawerOpen && notices.view ? (
         <NotificationDrawer
           view={notices.view}

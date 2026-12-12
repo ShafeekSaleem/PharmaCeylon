@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { KeyBinding, KeyScope } from "./keymap";
 import type {
   CounterNotification,
   CounterNotificationAction,
@@ -86,6 +87,8 @@ export function NotificationBell({
       onClick={onClick}
       aria-expanded={open}
       aria-haspopup="dialog"
+      aria-keyshortcuts="F2"
+      title="Notifications (F2)"
       aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
     >
       <Icon name="bell" />
@@ -193,10 +196,34 @@ export function NotificationDrawer({
 }) {
   const now = useNow();
   const unreadIds = view?.items.filter((item) => !item.readAt).map((item) => item.id) ?? [];
+  const drawerRef = useRef<HTMLElement>(null);
+  // N1 review S9: focus moves into the drawer when it opens and back where it was when it closes.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const first = drawerRef.current?.querySelector<HTMLElement>(
+      `.${styles.list} button, header button:not([disabled])`,
+    );
+    (first ?? drawerRef.current)?.focus();
+    return () => before?.focus?.();
+  }, []);
   return (
-    <>
+    <KeyScope layer>
+      <KeyBinding
+        keys="Escape"
+        onKey={() => {
+          onClose();
+          return true;
+        }}
+      />
       <div className={styles.scrim} onClick={onClose} aria-hidden="true" />
-      <aside className={cx(ui.panel, styles.drawer)} role="dialog" aria-label="Notifications">
+      <aside
+        ref={drawerRef}
+        tabIndex={-1}
+        className={cx(ui.panel, styles.drawer)}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Notifications"
+      >
         <header className={styles.head}>
           <div>
             <h2>Notifications</h2>
@@ -248,7 +275,7 @@ export function NotificationDrawer({
           </footer>
         ) : null}
       </aside>
-    </>
+    </KeyScope>
   );
 }
 

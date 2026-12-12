@@ -86,7 +86,7 @@ describe("NotificationCounterService (N1 #391 PR 5)", () => {
       ],
     });
     expect(notifications.markRead).toHaveBeenCalledWith("tenant-1", "user-1", "n-1");
-    expect(inbox.snooze).toHaveBeenCalledWith(user, "n-2", { preset: "1h" });
+    expect(inbox.snooze).toHaveBeenCalledWith(user, "n-2", { preset: "1h" }, { from: undefined });
     expect(notifications.archive).toHaveBeenCalledTimes(1);
     expect(notifications.archive).toHaveBeenCalledWith("tenant-1", "user-1", "n-1");
     expect(result).toEqual({ done: ["n-1", "n-2", "n-1"], failed: [{ id: "n-3", reason: "not_found" }] });

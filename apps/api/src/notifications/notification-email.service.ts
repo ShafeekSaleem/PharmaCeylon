@@ -3,6 +3,7 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NotificationCategory, RoleName, SaleStatus } from "@prisma/client";
@@ -13,8 +14,10 @@ import {
   safeTimeZone,
   startOfBusinessDay,
 } from "../common/business-date.util";
+import { emailConfigProblem } from "../email/email-config";
 import { publicWebUrl, sendEmail, type OutgoingEmail } from "../email/send-email";
 import { PrismaService } from "../prisma/prisma.service";
+import { TenantTransactionContext } from "../prisma/tenant-transaction-context.service";
 import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
 import { AccessService } from "../security/access.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
@@ -26,6 +29,7 @@ import {
   type EmailItem,
 } from "./notification-email-content";
 import { effectiveEmailCategories, isOwner } from "./notification-email-prefs";
+import { activeMemberIds } from "./notification-members";
 
 /** How often new critical notifications and due summaries are looked for. */
 export const DEFAULT_EMAIL_INTERVAL_MS = 60_000;
@@ -34,6 +38,15 @@ export const DEFAULT_EMAIL_INTERVAL_MS = 60_000;
 export const CRITICAL_EMAIL_WINDOW_MS = 2 * 60 * 60_000;
 /** Notifications looked at per run. */
 export const CRITICAL_EMAIL_BATCH = 300;
+/** How long a notification must stay critical and unread before it is emailed, so someone
+ *  already in the app isn't emailed about what they are looking at (N1 review). */
+export const DEFAULT_CRITICAL_EMAIL_GRACE_MS = 10 * 60_000;
+/** Sends tried per notification before it is left as failed. */
+export const CRITICAL_EMAIL_MAX_ATTEMPTS = 3;
+/** A failed send is tried again after this long. */
+export const CRITICAL_EMAIL_RETRY_MS = 5 * 60_000;
+/** A send still marked "sending" after this long was interrupted (the API stopped) and is retried. */
+export const CRITICAL_EMAIL_STUCK_MS = 10 * 60_000;
 
 /** The in-app switch for each category: an email never goes out for a category turned off. */
 const IN_APP_SWITCH: Record<NotificationCategory, string> = {
@@ -45,6 +58,23 @@ const IN_APP_SWITCH: Record<NotificationCategory, string> = {
   sales: "salesEnabled",
   compliance: "complianceEnabled",
   system: "systemEnabled",
+};
+
+type CriticalRow = {
+  id: string;
+  tenantId: string;
+  recipientUserId: string;
+  category: NotificationCategory;
+  title: string;
+  message: string | null;
+  actionHref: string | null;
+  readAt: Date | null;
+  archivedAt: Date | null;
+  resolvedAt: Date | null;
+  snoozedUntil: Date | null;
+  emailStatus: string | null;
+  emailAttempts: number;
+  branch: { name: string } | null;
 };
 
 type Recipient = {
@@ -81,7 +111,13 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly access: AccessService,
+    @Optional() private readonly tenantTx?: TenantTransactionContext,
   ) {}
+
+  /** Runs one pharmacy's reads and writes in its tenant transaction (plain calls in unit tests). */
+  private inTenant<T>(tenantId: string, work: () => Promise<T>): Promise<T> {
+    return this.tenantTx ? this.tenantTx.run({ tenantId }, () => work()) : work();
+  }
 
   intervalMs(): number {
     const configured = this.config?.get<string>("NOTIFICATION_EMAIL_INTERVAL_MS");
@@ -104,9 +140,29 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
-  /** One pass of both jobs. Never throws. */
+  graceMs(): number {
+    const configured = this.config?.get<string>("NOTIFICATION_EMAIL_GRACE_MS");
+    if (configured !== undefined && configured !== "") {
+      const value = Number(configured);
+      if (Number.isFinite(value) && value >= 0) return value;
+    }
+    return DEFAULT_CRITICAL_EMAIL_GRACE_MS;
+  }
+
+  private lastConfigWarning = 0;
+
+  /** One pass of both jobs. Never throws. Idle while email can't be sent from here. */
   async run(opts: { tenantId?: string; now?: Date } = {}) {
     if (this.running) return null;
+    const problem = emailConfigProblem(this.config);
+    if (problem) {
+      // Leave everything unclaimed, so it goes out once email is configured (within its window).
+      if (Date.now() - this.lastConfigWarning > 60 * 60_000) {
+        this.lastConfigWarning = Date.now();
+        this.logger.error(`Notification emails are paused: ${problem}.`);
+      }
+      return null;
+    }
     this.running = true;
     try {
       return await tenantTransactionStorage.exit(async () => {
@@ -137,10 +193,24 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
       where: {
         ...(opts.tenantId ? { tenantId: opts.tenantId } : {}),
         severity: "critical",
-        emailStatus: null,
-        createdAt: { gte: new Date(now.getTime() - CRITICAL_EMAIL_WINDOW_MS) },
+        // Critical for at least the grace period, and not so long that it is old news.
+        criticalSince: {
+          gte: new Date(now.getTime() - CRITICAL_EMAIL_WINDOW_MS),
+          lte: new Date(now.getTime() - this.graceMs()),
+        },
+        OR: [
+          { emailStatus: null },
+          // Interrupted mid-send (the API stopped): try again.
+          { emailStatus: "sending", emailedAt: { lt: new Date(now.getTime() - CRITICAL_EMAIL_STUCK_MS) } },
+          // Failed: a few more tries, spaced out.
+          {
+            emailStatus: "failed",
+            emailAttempts: { lt: CRITICAL_EMAIL_MAX_ATTEMPTS },
+            emailedAt: { lt: new Date(now.getTime() - CRITICAL_EMAIL_RETRY_MS) },
+          },
+        ],
       },
-      orderBy: { createdAt: "asc" },
+      orderBy: { criticalSince: "asc" },
       take: CRITICAL_EMAIL_BATCH,
       select: {
         id: true,
@@ -154,17 +224,24 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
         archivedAt: true,
         resolvedAt: true,
         snoozedUntil: true,
+        emailStatus: true,
+        emailAttempts: true,
         branch: { select: { name: true } },
       },
     });
 
     const result = { sent: 0, skipped: 0, failed: 0 };
-    const byPerson = new Map<string, typeof rows>();
+    const byPerson = new Map<string, CriticalRow[]>();
     for (const row of rows) {
-      // Claim it, so a second API server running the same pass leaves it alone.
+      // Claim it in the state it was read in, so a second API server leaves it alone.
       const claimed = await this.prisma.notification.updateMany({
-        where: { id: row.id, tenantId: row.tenantId, emailStatus: null },
-        data: { emailStatus: "sending" },
+        where: {
+          id: row.id,
+          tenantId: row.tenantId,
+          emailStatus: row.emailStatus,
+          emailAttempts: row.emailAttempts,
+        },
+        data: { emailStatus: "sending", emailedAt: now, emailAttempts: { increment: 1 } },
       });
       if (claimed.count !== 1) continue;
       const key = `${row.tenantId}:${row.recipientUserId}`;
@@ -172,51 +249,65 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
     }
 
     for (const items of byPerson.values()) {
-      const { tenantId, recipientUserId } = items[0];
-      const recipient = await this.recipient(tenantId, recipientUserId);
-      const wanted = recipient
-        ? effectiveEmailCategories(
-            recipient.preferences?.emailCategories as never,
-            isOwner(recipient.user.branchRoles),
-          )
-        : [];
-      const send: typeof items = [];
-      const skip: string[] = [];
-      for (const item of items) {
-        const stillOpen =
-          !item.readAt &&
-          !item.archivedAt &&
-          !item.resolvedAt &&
-          !(item.snoozedUntil && item.snoozedUntil > now);
-        const inAppOn = recipient?.preferences?.[IN_APP_SWITCH[item.category]] !== false;
-        if (recipient?.isActive && stillOpen && inAppOn && wanted.includes(item.category)) {
-          send.push(item);
-        } else {
-          skip.push(item.id);
-        }
-      }
-      if (skip.length) {
-        await this.mark(tenantId, skip, "skipped");
-        result.skipped += skip.length;
-      }
-      if (!send.length || !recipient) continue;
-      const email = criticalEmail({
-        to: recipient.user.email,
-        fullName: recipient.fullName,
-        pharmacyName: recipient.pharmacyName,
-        items: send.map(toEmailItem),
-        webUrl: publicWebUrl(this.config),
-      });
-      const ids = send.map((item) => item.id);
-      if (await this.deliver(email)) {
-        await this.mark(tenantId, ids, "sent", now);
-        result.sent += ids.length;
-      } else {
-        await this.mark(tenantId, ids, "failed");
-        result.failed += ids.length;
+      const { tenantId } = items[0];
+      try {
+        // N1 review S6: each person's emails in their pharmacy's own tenant transaction.
+        await this.inTenant(tenantId, () => this.sendCriticalTo(items, now, result));
+      } catch (error) {
+        this.logger.warn(`Critical email for a user failed: ${message(error)}`);
       }
     }
     return result;
+  }
+
+  private async sendCriticalTo(
+    items: CriticalRow[],
+    now: Date,
+    result: { sent: number; skipped: number; failed: number },
+  ) {
+    const { tenantId, recipientUserId } = items[0];
+    const recipient = await this.recipient(tenantId, recipientUserId);
+    const wanted = recipient
+      ? effectiveEmailCategories(
+          recipient.preferences?.emailCategories as never,
+          isOwner(recipient.user.branchRoles),
+        )
+      : [];
+    const send: typeof items = [];
+    const skip: string[] = [];
+    for (const item of items) {
+      const stillOpen =
+        !item.readAt &&
+        !item.archivedAt &&
+        !item.resolvedAt &&
+        !(item.snoozedUntil && item.snoozedUntil > now);
+      const inAppOn = recipient?.preferences?.[IN_APP_SWITCH[item.category]] !== false;
+      if (recipient?.isActive && stillOpen && inAppOn && wanted.includes(item.category)) {
+        send.push(item);
+      } else {
+        skip.push(item.id);
+      }
+    }
+    if (skip.length) {
+      await this.mark(tenantId, skip, "skipped");
+      result.skipped += skip.length;
+    }
+    if (!send.length || !recipient) return;
+    const email = criticalEmail({
+      to: recipient.user.email,
+      fullName: recipient.fullName,
+      pharmacyName: recipient.pharmacyName,
+      items: send.map(toEmailItem),
+      webUrl: publicWebUrl(this.config),
+    });
+    const ids = send.map((item) => item.id);
+    if (await this.deliver(email)) {
+      await this.mark(tenantId, ids, "sent", now);
+      result.sent += ids.length;
+    } else {
+      await this.mark(tenantId, ids, "failed");
+      result.failed += ids.length;
+    }
   }
 
   /** Sends the daily summaries that are due. Returns how many were sent and failed. */
@@ -237,13 +328,31 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
         tenantId: true,
         userId: true,
         emailDigestTime: true,
+        emailDigestFrequency: true,
         tenant: { select: { timezone: true } },
       },
     });
 
+    // Deactivated members (membership off, roles kept) get no summary.
+    const active = new Map<string, Set<string>>();
+    for (const tenantId of new Set(wanting.map((pref) => pref.tenantId))) {
+      active.set(
+        tenantId,
+        await activeMemberIds(
+          this.prisma,
+          tenantId,
+          wanting.filter((pref) => pref.tenantId === tenantId).map((pref) => pref.userId),
+        ),
+      );
+    }
+
     const result = { sent: 0, failed: 0 };
     for (const pref of wanting) {
-      const covered = digestDayDue(pref.tenant.timezone, pref.emailDigestTime, now);
+      if (!active.get(pref.tenantId)?.has(pref.userId)) continue;
+      const weekly = pref.emailDigestFrequency === "weekly";
+      const covered = weekly
+        ? digestWeekDue(pref.tenant.timezone, now)
+        : digestDayDue(pref.tenant.timezone, pref.emailDigestTime, now);
       if (!covered) continue;
       const claimed = await this.prisma.notificationDigest.createMany({
         data: [{ tenantId: pref.tenantId, userId: pref.userId, digestDate: covered }],
@@ -253,10 +362,13 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
 
       let ok = false;
       try {
-        const email = await this.buildDigest(pref.tenantId, pref.userId, covered, now);
+        // N1 review S6: inside the pharmacy's own tenant transaction, as row security expects.
+        const email = await this.inTenant(pref.tenantId, () =>
+          this.buildDigest(pref.tenantId, pref.userId, covered, now),
+        );
         ok = email ? await this.deliver(email) : false;
       } catch (error) {
-        this.logger.warn(`Couldn't build the daily summary for user ${pref.userId}: ${message(error)}`);
+        this.logger.warn(`Couldn't build the summary for user ${pref.userId}: ${message(error)}`);
       }
       await this.prisma.notificationDigest.updateMany({
         where: { tenantId: pref.tenantId, userId: pref.userId, digestDate: covered },
@@ -278,8 +390,11 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
     const recipient = await this.recipient(tenantId, userId);
     if (!recipient || !recipient.isActive) return null;
     const zone = recipient.timeZone;
-    const from = startOfBusinessDay(zone, dayKey);
-    const to = startOfBusinessDay(zone, nextKey(dayKey));
+    // "w2026-12-07" is the week starting that Monday; a plain date is one day.
+    const weekly = dayKey.startsWith("w");
+    const firstKey = weekly ? dayKey.slice(1) : dayKey;
+    const from = startOfBusinessDay(zone, firstKey);
+    const to = startOfBusinessDay(zone, weekly ? shiftKey(firstKey, 7) : nextKey(firstKey));
 
     const branchIds = [...new Set(recipient.user.branchRoles.map((entry) => entry.branchId))];
     const branches = await this.prisma.branch.findMany({
@@ -363,7 +478,8 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
       to: recipient.user.email,
       fullName: recipient.fullName,
       pharmacyName: recipient.pharmacyName,
-      dayLabel: dayLabel(dayKey),
+      dayLabel: weekly ? `the week of ${dayLabel(firstKey)}` : dayLabel(firstKey),
+      weekly,
       figures,
       waiting,
       topItems,
@@ -372,7 +488,7 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async recipient(tenantId: string, userId: string): Promise<Recipient | null> {
-    const [user, roles, preferences, tenant] = await Promise.all([
+    const [user, roles, preferences, tenant, membership] = await Promise.all([
       this.prisma.appUser.findFirst({
         where: { id: userId },
         select: { id: true, email: true, fullName: true, isActive: true },
@@ -386,7 +502,12 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
       }),
       this.prisma.tenant.findUnique({
         where: { id: tenantId },
-        select: { displayName: true, timezone: true },
+        select: { displayName: true, timezone: true, isActive: true },
+      }),
+      // Users › Deactivate switches off the membership, not the account or its roles.
+      this.prisma.tenantMembership.findUnique({
+        where: { tenantId_userId: { tenantId, userId } },
+        select: { isActive: true },
       }),
     ]);
     if (!user || !tenant || roles.length === 0) return null;
@@ -404,7 +525,7 @@ export class NotificationEmailService implements OnModuleInit, OnModuleDestroy {
         authMethod: "bearer",
       },
       fullName: user.fullName,
-      isActive: user.isActive,
+      isActive: user.isActive && tenant.isActive && membership?.isActive === true,
       pharmacyName: tenant.displayName,
       timeZone: safeTimeZone(tenant.timezone),
       preferences: preferences as Record<string, unknown> | null,
@@ -445,6 +566,22 @@ function toEmailItem(row: {
 
 function nextKey(key: string): string {
   return addDays(dateKeyToUtc(key), 1).toISOString().slice(0, 10);
+}
+
+function shiftKey(key: string, days: number): string {
+  return addDays(dateKeyToUtc(key), days).toISOString().slice(0, 10);
+}
+
+/**
+ * The week whose summary is due now, or null: on Monday from 07:00 pharmacy time, the Monday to
+ * Sunday just ended, keyed "w<that Monday>". Stays due for the rest of Monday.
+ */
+export function digestWeekDue(timeZone: string, now: Date): string | null {
+  const zone = safeTimeZone(timeZone);
+  const today = businessDateKey(zone, now);
+  if (dateKeyToUtc(today).getUTCDay() !== 1) return null;
+  const minutes = (now.getTime() - startOfBusinessDay(zone, today).getTime()) / 60_000;
+  return minutes >= 7 * 60 ? `w${shiftKey(today, -7)}` : null;
 }
 
 function previousKey(key: string): string {

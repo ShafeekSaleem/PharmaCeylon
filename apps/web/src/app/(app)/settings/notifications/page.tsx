@@ -7,6 +7,7 @@ import { usePermissions } from "@/lib/permissions";
 import {
   fetchNotificationPreferences,
   saveNotificationPreferences,
+  type DigestFrequency,
   type DigestTime,
   type NotificationCategory,
   type NotificationPreferences,
@@ -18,10 +19,21 @@ import { SaveBar, SettingsRow, SettingsSection, SettingsToggle } from "../settin
 import { NOTIFICATION_GROUPS, NOTIFICATION_PREFERENCE_ROWS } from "./preference-rows";
 import nc from "./notifications.module.css";
 
-const DIGEST_TIMES: { value: DigestTime; label: string }[] = [
-  { value: "20:00", label: "at 20:00 that day" },
-  { value: "07:00", label: "at 07:00 next morning" },
+/** When the summary comes: every day (evening or next morning), or weekly on Monday morning. */
+const DIGEST_SCHEDULES: {
+  value: string;
+  frequency: DigestFrequency;
+  time: DigestTime;
+  label: string;
+}[] = [
+  { value: "daily-20:00", frequency: "daily", time: "20:00", label: "Every day at 20:00" },
+  { value: "daily-07:00", frequency: "daily", time: "07:00", label: "Every day at 07:00, for the day before" },
+  { value: "weekly", frequency: "weekly", time: "07:00", label: "Every Monday at 07:00, for the week before" },
 ];
+
+function scheduleOf(prefs: Pick<NotificationPreferences, "emailDigestFrequency" | "emailDigestTime">) {
+  return prefs.emailDigestFrequency === "weekly" ? "weekly" : `daily-${prefs.emailDigestTime}`;
+}
 
 function sameCategories(a: readonly NotificationCategory[], b: readonly NotificationCategory[]) {
   return a.length === b.length && a.every((category) => b.includes(category));
@@ -42,6 +54,7 @@ function toInput(prefs: NotificationPreferences): NotificationPreferencesInput {
     emailCategories: prefs.emailCategories,
     emailDigestEnabled: prefs.emailDigestEnabled,
     emailDigestTime: prefs.emailDigestTime,
+    emailDigestFrequency: prefs.emailDigestFrequency ?? "daily",
   };
 }
 
@@ -49,7 +62,7 @@ function toInput(prefs: NotificationPreferences): NotificationPreferencesInput {
  * Settings › Notifications (UI1 Phase 5, #205; channels from N1 #391). Only your account. Each
  * kind of alert has an In app switch and an Email switch (email goes out at once, for critical
  * alerts only), grouped like the dashboard's work queue; you only see the kinds your role can
- * act on. Then the daily summary email and the banner on the desktop counter.
+ * act on. Then the daily or weekly summary email and the banner on the desktop counter.
  */
 export default function NotificationPreferencesPage() {
   const { permissionKeys, loading: permissionsLoading } = usePermissions();
@@ -92,8 +105,8 @@ export default function NotificationPreferencesPage() {
         list.push(`${label} email`);
       }
     }
-    if (saved.emailDigestEnabled !== draft.emailDigestEnabled) list.push("daily summary");
-    if (saved.emailDigestTime !== draft.emailDigestTime) list.push("summary time");
+    if (saved.emailDigestEnabled !== draft.emailDigestEnabled) list.push("summary email");
+    if (scheduleOf(saved) !== scheduleOf(draft)) list.push("summary time");
     if (saved.desktopBannerEnabled !== draft.desktopBannerEnabled) list.push("counter banner");
     return list;
     // rows is derived from permissionKeys
@@ -194,27 +207,31 @@ export default function NotificationPreferencesPage() {
               );
             })}
 
-            <SettingsSection title="Daily summary">
+            <SettingsSection title="Summary email">
               <SettingsRow
-                label="Email me a summary of the day"
+                label="Email me a summary"
                 hint="Sales and refunds at branches whose reports you can see, and what is waiting for you"
               >
                 <span className={nc.controls}>
                   <SettingsToggle
                     checked={draft.emailDigestEnabled}
-                    label="Daily summary"
+                    label="Summary email"
                     onChange={(checked) => update({ emailDigestEnabled: checked })}
                   />
                   <select
                     aria-label="Summary time"
                     className={`${sf.input} ${nc.timeSelect}`}
-                    value={draft.emailDigestTime}
+                    value={scheduleOf(draft)}
                     disabled={!draft.emailDigestEnabled}
-                    onChange={(event) => update({ emailDigestTime: event.target.value as DigestTime })}
+                    onChange={(event) => {
+                      const schedule = DIGEST_SCHEDULES.find((entry) => entry.value === event.target.value);
+                      if (schedule)
+                        update({ emailDigestFrequency: schedule.frequency, emailDigestTime: schedule.time });
+                    }}
                   >
-                    {DIGEST_TIMES.map((time) => (
-                      <option key={time.value} value={time.value}>
-                        {time.label}
+                    {DIGEST_SCHEDULES.map((schedule) => (
+                      <option key={schedule.value} value={schedule.value}>
+                        {schedule.label}
                       </option>
                     ))}
                   </select>

@@ -20,6 +20,7 @@ import {
   IconTruck,
 } from "@/components/icons";
 import { ActionButton, PageHeader } from "@/components/ui";
+import { AssignDialog } from "@/components/notifications/assign-dialog";
 import { DecisionDialog } from "@/components/notifications/decision-dialog";
 import { NotificationActionButtons } from "@/components/notifications/notification-actions";
 import { SnoozeMenu } from "@/components/notifications/snooze-menu";
@@ -39,6 +40,7 @@ import {
   snoozeNotification,
   unsnoozeNotification,
   type BulkNotificationAction,
+  type AssignAction,
   type DecisionAction,
   type NotificationCategory,
   type NotificationItem,
@@ -184,6 +186,11 @@ export default function NotificationsPage() {
   const [busy, setBusy] = useState(false);
   const [deciding, setDeciding] = useState<{
     action: DecisionAction;
+    title: string;
+    id: string;
+  } | null>(null);
+  const [assigning, setAssigning] = useState<{
+    action: AssignAction;
     title: string;
     id: string;
   } | null>(null);
@@ -568,6 +575,9 @@ export default function NotificationsPage() {
                           onDecide={(action, row) =>
                             setDeciding({ action, title: row.title, id: row.id })
                           }
+                          onAssign={(action, row) =>
+                            setAssigning({ action, title: row.title, id: row.id })
+                          }
                         />
                       ) : null}
                     </div>
@@ -693,6 +703,17 @@ export default function NotificationsPage() {
           const id = deciding?.id;
           if (id) setDecided((current) => new Set(current).add(id));
           setDeciding(null);
+          setNotice({ text: message });
+          void refresh();
+        }}
+      />
+      <AssignDialog
+        notificationId={assigning?.id ?? null}
+        action={assigning?.action ?? null}
+        title={assigning?.title}
+        onClose={() => setAssigning(null)}
+        onAssigned={(message) => {
+          setAssigning(null);
           setNotice({ text: message });
           void refresh();
         }}

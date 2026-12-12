@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  AssignAction,
   DecisionAction,
   NotificationAction,
   NotificationItem,
@@ -12,14 +13,17 @@ export function NotificationActionButtons({
   item,
   onDecide,
   onOpen,
+  onAssign,
   size = "md",
 }: {
   item: NotificationItem;
   onDecide: (action: DecisionAction, item: NotificationItem) => void;
   onOpen: (item: NotificationItem) => void;
+  /** Shown only where the list offers "Assign to" (the Notifications page). */
+  onAssign?: (action: AssignAction, item: NotificationItem) => void;
   size?: "sm" | "md";
 }) {
-  const actions: NotificationAction[] =
+  const actions: NotificationAction[] = (
     item.actions ??
     (item.actionHref
       ? [
@@ -29,12 +33,25 @@ export function NotificationActionButtons({
             href: item.actionHref,
           },
         ]
-      : []);
+      : [])
+  ).filter((action) => action.type !== "assign" || onAssign);
   if (!actions.length) return null;
   return (
     <div className={`${css.row} ${size === "sm" ? css.small : ""}`}>
       {actions.map((action) =>
-        action.type === "open" ? (
+        action.type === "assign" ? (
+          <button
+            key="assign"
+            type="button"
+            className={css.open}
+            onClick={(event) => {
+              event.stopPropagation();
+              onAssign?.(action, item);
+            }}
+          >
+            Assign
+          </button>
+        ) : action.type === "open" ? (
           <button
             key="open"
             type="button"

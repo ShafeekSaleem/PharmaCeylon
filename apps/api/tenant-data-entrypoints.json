@@ -141,7 +141,7 @@
     {
       "path": "src/notifications/notification-retention.service.ts",
       "mode": "system-maintenance-sweep",
-      "reason": "N1 #391 retention (owner decision D5): an hourly sweep with no tenant context deletes only notification rows past their keep date (cleared condition alerts after 30 days, dismissed or read ones after 90 days; never unread ones or live condition alerts). It reads nothing back and writes nothing else, so no tenant's data can reach another."
+      "reason": "N1 #391 retention (owner decision D5): an hourly sweep with no tenant context deletes only notification rows past their keep date (cleared condition alerts after 30 days, dismissed or read ones after 90 days, unread notices needing no action after 180 days; never live condition alerts or unread ones needing action). It reads nothing back and writes nothing else, so no tenant's data can reach another."
     },
     {
       "path": "src/terminals/lost-device-alerts.service.ts",
