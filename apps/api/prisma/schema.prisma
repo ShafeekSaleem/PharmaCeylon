@@ -1878,6 +1878,9 @@ model Session {
   /// D-W5: set when a PIN at an enrolled counter opened this login. Its tokens then work only on
   /// counter routes, at that counter's branch, while this terminal_staff_session stays open.
   counterSessionId String?   @map("counter_session_id") @db.Uuid
+  /// M2 #398: "phone" when the PharmaCeylon phone app opened this login, so the sessions list names
+  /// it and its refresh lasts JWT_PHONE_REFRESH_TTL_SECONDS. Null for browsers and counters.
+  client           String?   @db.VarChar(16)
 
   user       AppUser  @relation(fields: [userId], references: [id], onDelete: Cascade)
   replacedBy Session? @relation("SessionRotation", fields: [replacedById], references: [id])

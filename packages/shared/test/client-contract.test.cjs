@@ -102,3 +102,16 @@ test("permissions treat anything missing as not granted", () => {
   assert.equal(hasPermission(["a"], ["b", "a"]), true);
   assert.equal(hasPermission(["a"], ["b"]), false);
 });
+
+test("all branches at once is for an owner, or a manager of two or more branches (M2 #398)", () => {
+  const { canSeeAllBranches } = shared;
+  const at = (role, ...ids) => ids.map((branchId) => ({ branchId, role }));
+  assert.equal(canSeeAllBranches(undefined), false);
+  assert.equal(canSeeAllBranches([]), false);
+  assert.equal(canSeeAllBranches(at("owner", "b1", "b2")), true);
+  assert.equal(canSeeAllBranches(at("owner", "b1")), false);
+  assert.equal(canSeeAllBranches(at("manager", "b1", "b2")), true);
+  assert.equal(canSeeAllBranches(at("manager", "b1")), false);
+  assert.equal(canSeeAllBranches([...at("manager", "b1"), ...at("pharmacist", "b2")]), false);
+  assert.equal(canSeeAllBranches(at("pharmacist", "b1", "b2")), false);
+});

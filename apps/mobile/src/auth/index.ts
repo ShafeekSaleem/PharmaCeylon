@@ -1,0 +1,21 @@
+import { useSyncExternalStore } from "react";
+import { createApiClient } from "../api/client";
+import { resolveApiBaseUrl } from "../api/config";
+import { createAuthApi } from "./auth-api";
+import { type AuthState, createAuthStore } from "./auth-store";
+import * as storage from "./secure-store";
+import * as session from "./session";
+
+/** The app's one auth store. Sign-in calls go through a client with no token or branch. */
+export const authStore = createAuthStore({
+  authApi: createAuthApi(createApiClient({ baseUrl: resolveApiBaseUrl() })),
+  storage,
+  session,
+});
+
+export function useAuth(): AuthState {
+  return useSyncExternalStore(authStore.subscribe, authStore.getState, authStore.getState);
+}
+
+export type { AuthState, AuthStatus } from "./auth-store";
+export type { AuthUser } from "./auth-api";

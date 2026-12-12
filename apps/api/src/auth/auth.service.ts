@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -13,7 +14,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { UploadsService } from "../uploads/uploads.service";
 import { ChangePasswordDto } from "./dto/change-password.dto";
-import { LoginDto } from "./dto/login.dto";
+import { LoginDto, type SessionClient } from "./dto/login.dto";
 import { UpdateMyProfileDto } from "./dto/update-my-profile.dto";
 import {
   AccessTokenPayload,
@@ -44,6 +45,15 @@ export type AuthUserView = {
   roles: RoleName[];
   branchRoles: Array<{ branchId: string; role: RoleName }>;
 };
+
+/** M2 #398 D1: the phone app is for owners and managers only for now. */
+export const PHONE_APP_ROLES: ReadonlySet<RoleName> = new Set([RoleName.owner, RoleName.manager]);
+export const PHONE_APP_REFUSED_MESSAGE =
+  "The PharmaCeylon phone app is for owners and managers. Use the web back office or the counter app.";
+
+function mayUsePhoneApp(branchRoles: ReadonlyArray<{ role: RoleName }>): boolean {
+  return branchRoles.some((entry) => PHONE_APP_ROLES.has(entry.role));
+}
 
 export type RequestMeta = {
   userAgent?: string | null;
@@ -112,6 +122,12 @@ export class AuthService {
       meta,
     );
 
+    const client = dto.client ?? null;
+    // Checked after the password, so the answer says nothing about an account to a stranger.
+    if (client === "phone" && !mayUsePhoneApp(branchRoles)) {
+      throw new ForbiddenException(PHONE_APP_REFUSED_MESSAGE);
+    }
+
     return this.issueAndPersist({
       user,
       tenantId: membership.tenantId,
@@ -119,6 +135,7 @@ export class AuthService {
       branchRoles,
       previousSession: null,
       meta,
+      client,
     });
   }
 
@@ -339,6 +356,16 @@ export class AuthService {
       throw new UnauthorizedException("Counter session ended");
     }
 
+    // A phone login ends once its person is no longer an owner or manager here (D1).
+    const client = toSessionClient(session.client);
+    if (client === "phone" && !mayUsePhoneApp(user.userBranchRoles)) {
+      await this.sessions.revokeById(
+        session.id,
+        SESSION_REVOKED_REASONS.adminInvalidated,
+      );
+      throw new UnauthorizedException(PHONE_APP_REFUSED_MESSAGE);
+    }
+
     return this.issueAndPersist({
       user,
       tenantId: session.tenantId,
@@ -347,6 +374,7 @@ export class AuthService {
       previousSession: session,
       meta,
       counterSessionId: session.counterSessionId,
+      client,
     });
   }
 
@@ -631,9 +659,10 @@ export class AuthService {
   }
 
   /**
-   * Browser logins and, since W3 #65, PIN logins at a counter. A counter login is listed only
-   * while its counter binding is still open, with the counter's name, so the person can sign
-   * that counter out remotely from here.
+   * Browser logins, PIN logins at a counter (W3 #65) and phone app logins (M2 #398). A counter
+   * login is listed only while its counter binding is still open, with the counter's name, so the
+   * person can sign that counter out remotely from here; a phone login is listed as a phone, so a
+   * lost phone can be signed out the same way.
    */
   async listMySessions(userId: string) {
     const now = new Date();
@@ -647,6 +676,7 @@ export class AuthService {
         lastUsedAt: true,
         expiresAt: true,
         counterSessionId: true,
+        client: true,
       },
       orderBy: [{ lastUsedAt: "desc" }, { createdAt: "desc" }],
     });
@@ -665,14 +695,15 @@ export class AuthService {
         })
       : [];
     const byId = new Map(bindings.map((b) => [b.id, b]));
-    type Listed = Omit<(typeof sessions)[number], "counterSessionId"> & {
-      kind: "browser" | "counter";
+    type Listed = Omit<(typeof sessions)[number], "counterSessionId" | "client"> & {
+      kind: "browser" | "counter" | "phone";
       counter: { label: string; branchName: string; signedInAt: Date } | null;
     };
     const listed: Listed[] = [];
-    for (const { counterSessionId, ...session } of sessions) {
+    for (const { counterSessionId, client, ...session } of sessions) {
       if (counterSessionId === null) {
-        listed.push({ ...session, kind: "browser", counter: null });
+        const kind = toSessionClient(client) === "phone" ? "phone" : "browser";
+        listed.push({ ...session, kind, counter: null });
         continue;
       }
       const binding = byId.get(counterSessionId);
@@ -794,6 +825,12 @@ export class AuthService {
     return Number(this.configService.get("JWT_REFRESH_TTL_SECONDS", 1209600));
   }
 
+  /** M2 #398: a phone login lasts a week without use. The phone's lock guards it in between, and
+   *  each refresh rotates it, so a phone in daily use stays signed in. */
+  getPhoneRefreshTtlSeconds(): number {
+    return Number(this.configService.get("JWT_PHONE_REFRESH_TTL_SECONDS", 604800));
+  }
+
   /** A PIN-opened counter login lasts a working day without use, not the two weeks a password buys. */
   getCounterRefreshTtlSeconds(): number {
     return Number(
@@ -814,13 +851,18 @@ export class AuthService {
     meta: RequestMeta;
     /** The counter staff session a PIN opened; rotations keep it. */
     counterSessionId?: string | null;
+    /** The client that named itself at login (M2 #398); rotations keep it. */
+    client?: SessionClient | null;
     /** The caller's transaction, when the login must commit or fail with its other writes. */
     tx?: Prisma.TransactionClient;
   }): Promise<LoginResult> {
     const counterSessionId = args.counterSessionId ?? null;
+    const client = counterSessionId ? null : (args.client ?? null);
     const refreshTtl = counterSessionId
       ? this.getCounterRefreshTtlSeconds()
-      : this.getRefreshTtlSeconds();
+      : client === "phone"
+        ? this.getPhoneRefreshTtlSeconds()
+        : this.getRefreshTtlSeconds();
     const accessTtl = this.getAccessTtlSeconds();
 
     // Pre-sign a placeholder refresh token using the eventual session id.
@@ -842,6 +884,7 @@ export class AuthService {
           userAgent: args.meta.userAgent ?? null,
           ipAddress: args.meta.ipAddress ?? null,
           counterSessionId,
+          client,
         },
       });
 
@@ -977,4 +1020,8 @@ export class AuthService {
 function cryptoRandomUuid(): string {
   const { randomUUID } = require("node:crypto") as typeof import("node:crypto");
   return randomUUID();
+}
+
+function toSessionClient(value: string | null | undefined): SessionClient | null {
+  return value === "phone" ? "phone" : null;
 }

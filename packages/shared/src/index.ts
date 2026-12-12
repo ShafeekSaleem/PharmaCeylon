@@ -37,3 +37,4 @@ export * from "./loyalty";
 export * from "./api-error";
 export * from "./idempotency";
 export * from "./permissions";
+export * from "./branch-scope";

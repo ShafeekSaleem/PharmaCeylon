@@ -1,0 +1,58 @@
+import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
+import { colors } from "../theme";
+
+type Props = {
+  label: string;
+  onPress: () => void;
+  variant?: "primary" | "outline" | "text";
+  busy?: boolean;
+  disabled?: boolean;
+};
+
+/** The pill buttons from the mockups: filled teal, outlined, or a plain text link. */
+export function Button({ label, onPress, variant = "primary", busy, disabled }: Props) {
+  const off = disabled || busy;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: off, busy }}
+      disabled={off}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.base,
+        variant === "primary" && styles.primary,
+        variant === "outline" && styles.outline,
+        variant === "text" && styles.text,
+        (pressed || off) && styles.dim,
+      ]}
+    >
+      {busy ? (
+        <ActivityIndicator color={variant === "primary" ? colors.accentInk : colors.accent} />
+      ) : (
+        <Text
+          style={[styles.label, variant === "primary" ? styles.labelOnFill : styles.labelAccent]}
+        >
+          {label}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  base: {
+    minHeight: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+  },
+  primary: { backgroundColor: colors.accent },
+  outline: { borderWidth: 1.5, borderColor: colors.accent, backgroundColor: colors.surface },
+  text: { minHeight: 44 },
+  dim: { opacity: 0.6 },
+  label: { fontSize: 16, fontWeight: "600" },
+  labelOnFill: { color: colors.accentInk },
+  labelAccent: { color: colors.accent },
+});

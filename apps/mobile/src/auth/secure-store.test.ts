@@ -1,5 +1,16 @@
 import * as SecureStore from "expo-secure-store";
-import { deleteRefreshToken, readRefreshToken, saveRefreshToken } from "./secure-store";
+import {
+  deleteRefreshToken,
+  readBranchScope,
+  readFirstName,
+  readPhoneLockOn,
+  readRefreshToken,
+  saveBranchScope,
+  saveFirstName,
+  savePhoneLockOn,
+  saveRefreshToken,
+  wipeStoredSession,
+} from "./secure-store";
 import { clearSession, getAccessToken, getBranchId, setAccessToken, setBranchId } from "./session";
 
 jest.mock("expo-secure-store", () => {
@@ -25,6 +36,23 @@ describe("refresh token storage", () => {
     );
     await deleteRefreshToken();
     await expect(readRefreshToken()).resolves.toBeNull();
+  });
+});
+
+describe("sign-out wipe", () => {
+  it("leaves nothing of the person on the phone", async () => {
+    await saveRefreshToken("refresh-2");
+    await savePhoneLockOn(true);
+    await saveFirstName("Nimal");
+    await saveBranchScope("branch-1");
+    await expect(readPhoneLockOn()).resolves.toBe(true);
+
+    await wipeStoredSession();
+
+    await expect(readRefreshToken()).resolves.toBeNull();
+    await expect(readPhoneLockOn()).resolves.toBe(false);
+    await expect(readFirstName()).resolves.toBeNull();
+    await expect(readBranchScope()).resolves.toBeNull();
   });
 });
 
