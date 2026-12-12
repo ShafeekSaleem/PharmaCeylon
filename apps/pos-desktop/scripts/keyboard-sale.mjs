@@ -131,7 +131,8 @@ async function sale({ width, height, theme }) {
 
   // Rs 121.00 to pay: Rs 100 on the card, Rs 21 in cash.
   await tabTo("Split");
-  await step("split", ["Enter", "Tab"]);
+  // Past "On account", the last payment method, to the card amount.
+  await step("split", ["Enter", "Tab", "Tab"]);
   await expectFocus("sell-card");
   await step("tender", [
     { type: "100" },
