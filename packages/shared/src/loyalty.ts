@@ -116,6 +116,8 @@ export type CustomerLoyaltyResponse = {
   consentText: string;
   hasMobile: boolean;
   member: LoyaltyMemberSummary | null;
+  /** True when the credit share of a sale earns points only once it is paid (the customer page's Account tab). */
+  creditEarnsWhenPaid?: boolean;
   /** The rules the counter needs to offer points as payment. */
   program?: LoyaltyCounterRules;
 };
@@ -168,8 +170,22 @@ export type LoyaltyTierChangeItem = {
   actor: { id: string; fullName: string } | null;
 };
 
-/** The customer directory's loyalty filter: `members`, or one tier's id. */
+/** The customer directory's loyalty filter: `members`, one tier's id, or one of the follow-up lists below. */
 export const LOYALTY_DIRECTORY_MEMBERS = "members";
+/** Members within reach of the next tier up (see `LOYALTY_CLOSE_SHARE` and `LOYALTY_CLOSE_VISITS`). */
+export const LOYALTY_DIRECTORY_CLOSE = "close";
+/** Members with no sale in `LOYALTY_LAPSING_DAYS` days. */
+export const LOYALTY_DIRECTORY_LAPSING = "lapsing";
+/** Members with points that expire within `LOYALTY_EXPIRING_DAYS` days. */
+export const LOYALTY_DIRECTORY_EXPIRING = "expiring";
+/** "Close to next tier": 12-month spend at least this share of the next tier's threshold... */
+export const LOYALTY_CLOSE_SHARE = 0.8;
+/** ...and no more than this many visits short of its minimum. */
+export const LOYALTY_CLOSE_VISITS = 1;
+/** A member with no sale in this many days is lapsing (the directory chip and the loyalty report). */
+export const LOYALTY_LAPSING_DAYS = 90;
+/** Points that expire within this many days count as expiring soon. */
+export const LOYALTY_EXPIRING_DAYS = 30;
 
 /** `GET /loyalty/members?customerIds=`: the tier column on the customer directory. */
 export type LoyaltyMemberBadge = {
@@ -178,6 +194,8 @@ export type LoyaltyMemberBadge = {
   tier: LoyaltyTierRef | null;
   pointsBalance: number;
   priority: boolean;
+  /** Eligible spend over the last 12 months, for the directory's 12-month spend column. */
+  qualifyingSpend: string;
 };
 
 /** `GET /loyalty/report?from=&to=`. Counts are for the period; `outstanding` is as of now. */

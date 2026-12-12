@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import CustomersPage from "./page";
 import { prescriptionLine } from "./customer-row-display";
 import type { CustomerListItem } from "./types";
+import { customersCsv } from "./utils";
 
 const apiJson = jest.fn();
 jest.mock("@/lib/auth-client", () => ({ apiJson: (...args: unknown[]) => apiJson(...args) }));
@@ -17,6 +18,14 @@ jest.mock("@/lib/permissions", () => ({
   usePermissions: () => ({ permissionKeys, loading: false }),
 }));
 jest.mock("./components/customer-form-modal", () => ({ CustomerFormModal: () => null }));
+let roles = ["owner"];
+jest.mock("@/lib/use-role-access", () => ({
+  useRoleAccess: () => ({
+    user: null,
+    userRoles: roles,
+    canAccess: (allowed: string[]) => allowed.some((r) => roles.includes(r)),
+  }),
+}));
 
 function customer(overrides: Partial<CustomerListItem> = {}): CustomerListItem {
   return {
@@ -42,6 +51,7 @@ beforeEach(() => {
   replace.mockReset();
   search = new URLSearchParams();
   permissionKeys = ["customers.create", "customers.manage"];
+  roles = ["owner"];
   apiJson.mockReset();
   apiJson.mockResolvedValue({
     items: [customer(), customer({ id: "c2", fullName: "Dilani Gunasekara", isActive: false, _count: { sales: 0, prescriptions: 0 }, lastVisitAt: null, spend: "0.00", activePrescriptions: 0, nextPrescriptionEnd: null })],
@@ -117,8 +127,8 @@ describe("loyalty on the directory (C1 #397)", () => {
       if (url.startsWith("/loyalty/members")) {
         return Promise.resolve({
           items: [
-            { customerId: "c1", status: "active", tier: { id: "tier-gold", name: "Gold", rank: 2 }, pointsBalance: 1250, priority: true },
-            { customerId: "c2", status: "left", tier: null, pointsBalance: 0, priority: false },
+            { customerId: "c1", status: "active", tier: { id: "tier-gold", name: "Gold", rank: 2 }, pointsBalance: 1250, priority: true, qualifyingSpend: "96850.00" },
+            { customerId: "c2", status: "left", tier: null, pointsBalance: 0, priority: false, qualifyingSpend: "0.00" },
           ],
         });
       }
@@ -145,11 +155,54 @@ describe("loyalty on the directory (C1 #397)", () => {
     await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=tier-gold"))).toBe(true));
   });
 
+  it("filters to the follow-up lists: close to next tier, lapsing and points expiring", async () => {
+    render(<CustomersPage />);
+    await screen.findByText("1,250 pts");
+    fireEvent.click(screen.getByRole("button", { name: /^Close to next tier/ }));
+    await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=close"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /^Lapsing \(no visit 90 days\)/ }));
+    await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=lapsing"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /^Points expiring in 30 days/ }));
+    await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=expiring"))).toBe(true));
+  });
+
+  it("shows 12-month spend and the export to the owner and managers only", async () => {
+    render(<CustomersPage />);
+    await screen.findByText("1,250 pts");
+    expect(screen.getByText("12-month spend")).toBeInTheDocument();
+    expect(screen.getByText("LKR 96,850.00")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Export CSV/ })).toBeInTheDocument();
+  });
+
+  it("hides 12-month spend and the export from a cashier", async () => {
+    roles = ["cashier"];
+    render(<CustomersPage />);
+    await screen.findByText("1,250 pts");
+    expect(screen.queryByText("12-month spend")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
+  });
+
   it("leaves loyalty off for staff without access to it", async () => {
     permissionKeys = ["customers.manage"];
     render(<CustomersPage />);
     await screen.findByText("Gayani Silva");
     expect(apiJson.mock.calls.every(([u]) => !String(u).startsWith("/loyalty"))).toBe(true);
     expect(screen.queryByRole("button", { name: /^Members/ })).toBeNull();
+  });
+});
+
+describe("CSV export", () => {
+  const rows = [customer(), customer({ id: "c2", fullName: "Amaya Dias" })];
+
+  it("adds tier, points and 12-month spend for members when loyalty is shown", () => {
+    const csv = customersCsv(rows, new Map([["c1", { tier: "Gold", pointsBalance: 1250, qualifyingSpend: "96850.00" }]]));
+    const [header, gayani, amaya] = csv.split("\r\n");
+    expect(header).toContain('"Tier","Points","12-month spend (LKR)"');
+    expect(gayani).toContain('"Gold","1250","96850.00"');
+    expect(amaya).toContain('"","",""');
+  });
+
+  it("leaves the loyalty columns out otherwise", () => {
+    expect(customersCsv(rows).split("\r\n")[0]).not.toContain("Tier");
   });
 });

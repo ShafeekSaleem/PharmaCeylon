@@ -1,5 +1,15 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { LoyaltyMemberStatus, Prisma } from "@prisma/client";
+import { LoyaltyMemberStatus, PaymentMethod, Prisma, SaleStatus } from "@prisma/client";
+import {
+  LOYALTY_CLOSE_SHARE,
+  LOYALTY_CLOSE_VISITS,
+  LOYALTY_DIRECTORY_CLOSE,
+  LOYALTY_DIRECTORY_EXPIRING,
+  LOYALTY_DIRECTORY_LAPSING,
+  LOYALTY_DIRECTORY_MEMBERS,
+  LOYALTY_EXPIRING_DAYS,
+  LOYALTY_LAPSING_DAYS,
+} from "@pharmaceylon/shared";
 import { assertOneScopedMutation } from "../common/scoped-mutation.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
@@ -64,6 +74,15 @@ export class CustomersService {
 
     // #365: everyone who owes money, for the "Owes money" chip's count and its filter.
     const owing = await this.owedByCustomer(tenantId);
+    // "Close to next tier" compares each member with the tier above theirs, so it needs the tiers.
+    const tiers =
+      filters.loyalty === LOYALTY_DIRECTORY_CLOSE
+        ? await this.prisma.loyaltyTier.findMany({
+            where: { tenantId },
+            select: { id: true, rank: true, qualifyingSpend: true, minVisits: true },
+            orderBy: { rank: "asc" },
+          })
+        : [];
     const where: Prisma.CustomerWhereInput = {
       tenantId,
       ...(filters.status === "owes"
@@ -74,7 +93,7 @@ export class CustomersService {
         : filters.status === "inactive"
           ? { isActive: false }
           : {}),
-      ...loyaltyFilter(filters.loyalty, now),
+      ...loyaltyFilter(filters.loyalty, now, tiers),
       ...(term
         ? {
             OR: [
@@ -200,7 +219,7 @@ export class CustomersService {
   async getProfile(tenantId: string, id: string, historyLimit = 20) {
     const customer = await this.getOne(tenantId, id);
 
-    const [sales, prescriptions, totals] = await Promise.all([
+    const [sales, prescriptions, totals, creditSales] = await Promise.all([
       this.prisma.sale.findMany({
         where: { tenantId, customerId: id },
         select: {
@@ -238,12 +257,45 @@ export class CustomersService {
         _sum: { grandTotal: true },
         _count: true,
       }),
+      // C1 #397, the Account tab: sales put on credit, with the credit share net of any refund
+      // placed back on credit. The same rule as owedByCustomer, so the two figures agree.
+      this.prisma.sale.findMany({
+        where: {
+          tenantId,
+          customerId: id,
+          status: { in: [SaleStatus.posted, SaleStatus.partially_refunded] },
+          payments: { some: { method: PaymentMethod.credit } },
+        },
+        select: {
+          id: true,
+          invoiceNo: true,
+          status: true,
+          soldAt: true,
+          grandTotal: true,
+          branch: { select: { name: true } },
+          payments: { where: { method: PaymentMethod.credit }, select: { amount: true } },
+        },
+        orderBy: { soldAt: "desc" },
+      }),
     ]);
+
+    const onCredit = creditSales
+      .map(({ payments, ...sale }) => ({
+        ...sale,
+        creditAmount: payments.reduce((sum, p) => sum.add(p.amount), new Prisma.Decimal(0)),
+      }))
+      .filter((sale) => sale.creditAmount.gt(0));
+    const owes = onCredit.reduce((sum, sale) => sum.add(sale.creditAmount), new Prisma.Decimal(0));
 
     return {
       customer,
       sales,
       prescriptions: prescriptions.map(withPrescriptionPeople),
+      account: {
+        owes: owes.toFixed(2),
+        creditSales: onCredit.slice(0, 20).map((sale) => ({ ...sale, creditAmount: sale.creditAmount.toFixed(2) })),
+        creditSaleCount: onCredit.length,
+      },
       stats: {
         postedSaleCount: totals._count,
         lifetimeValue: totals._sum.grandTotal?.toFixed(2) ?? "0.00",
@@ -318,14 +370,71 @@ export class CustomersService {
   }
 }
 
+type TierStep = {
+  id: string;
+  rank: number;
+  qualifyingSpend: Prisma.Decimal | number | string;
+  minVisits: number;
+};
+
 /**
  * C1 #397: the directory's membership chips. `members` is everyone enrolled now; a tier id is the
  * members whose tier in force is that one: the owner's hand-set tier while it lasts, otherwise
- * the tier reached. Anything else filters nothing.
+ * the tier reached. The follow-up lists are all for current members:
+ * - `close`: the tier they reached has one above it, their 12-month spend is at least
+ *   `LOYALTY_CLOSE_SHARE` of its threshold and they are at most `LOYALTY_CLOSE_VISITS` visits short.
+ *   Goes by the tier reached, not a hand-set one, because that is what their next sale moves.
+ * - `lapsing`: joined more than `LOYALTY_LAPSING_DAYS` ago and no member sale since then, the same
+ *   rule as the loyalty report's lapsing count.
+ * - `expiring`: some points expire within `LOYALTY_EXPIRING_DAYS`.
+ * Anything else filters nothing.
  */
-export function loyaltyFilter(value: string | undefined, now: Date): Prisma.CustomerWhereInput {
+export function loyaltyFilter(
+  value: string | undefined,
+  now: Date,
+  tiers: readonly TierStep[] = [],
+): Prisma.CustomerWhereInput {
   if (!value) return {};
-  if (value === "members") return { loyalty: { is: { status: LoyaltyMemberStatus.active } } };
+  const active = LoyaltyMemberStatus.active;
+  if (value === LOYALTY_DIRECTORY_MEMBERS) return { loyalty: { is: { status: active } } };
+  if (value === LOYALTY_DIRECTORY_LAPSING) {
+    const cutoff = new Date(now.getTime() - LOYALTY_LAPSING_DAYS * 86_400_000);
+    return {
+      loyalty: {
+        is: {
+          status: active,
+          enrolledAt: { lt: cutoff },
+          sales: { none: { voidedAt: null, soldAt: { gte: cutoff } } },
+        },
+      },
+    };
+  }
+  if (value === LOYALTY_DIRECTORY_EXPIRING) {
+    const soon = new Date(now.getTime() + LOYALTY_EXPIRING_DAYS * 86_400_000);
+    return {
+      loyalty: {
+        is: {
+          status: active,
+          ledgerEntries: { some: { remainingPoints: { gt: 0 }, expiresAt: { gt: now, lte: soon } } },
+        },
+      },
+    };
+  }
+  if (value === LOYALTY_DIRECTORY_CLOSE) {
+    const ordered = [...tiers].sort((a, b) => a.rank - b.rank);
+    const steps = ordered.slice(0, -1).map((tier, index): Prisma.CustomerLoyaltyWhereInput => {
+      const next = ordered[index + 1]!;
+      const spendFloor = new Prisma.Decimal(next.qualifyingSpend).mul(LOYALTY_CLOSE_SHARE).toDecimalPlaces(2);
+      return {
+        tierId: tier.id,
+        qualifyingSpend: { gte: spendFloor },
+        qualifyingVisits: { gte: Math.max(0, next.minVisits - LOYALTY_CLOSE_VISITS) },
+      };
+    });
+    // No tiers stored yet, or only one: nobody has a tier above theirs.
+    if (steps.length === 0) return { id: { in: [] } };
+    return { loyalty: { is: { status: active, OR: steps } } };
+  }
   if (!/^[0-9a-f-]{36}$/i.test(value)) return {};
   const overrideLive: Prisma.CustomerLoyaltyWhereInput = {
     overrideTierId: { not: null },
@@ -334,7 +443,7 @@ export function loyaltyFilter(value: string | undefined, now: Date): Prisma.Cust
   return {
     loyalty: {
       is: {
-        status: LoyaltyMemberStatus.active,
+        status: active,
         OR: [
           { ...overrideLive, overrideTierId: value },
           { tierId: value, NOT: overrideLive },

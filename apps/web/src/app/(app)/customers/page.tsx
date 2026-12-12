@@ -2,7 +2,17 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { DISPLAY_LOCALE, LOYALTY_DIRECTORY_MEMBERS, type LoyaltyMemberBadge, type LoyaltyTierView } from "@pharmaceylon/shared";
+import {
+  DISPLAY_LOCALE,
+  LOYALTY_DIRECTORY_CLOSE,
+  LOYALTY_DIRECTORY_EXPIRING,
+  LOYALTY_DIRECTORY_LAPSING,
+  LOYALTY_DIRECTORY_MEMBERS,
+  LOYALTY_EXPIRING_DAYS,
+  LOYALTY_LAPSING_DAYS,
+  type LoyaltyMemberBadge,
+  type LoyaltyTierView,
+} from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import {
   IconDownload,
@@ -22,6 +32,7 @@ import {
 } from "@/components/ui";
 import { RowMenu } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
+import { useRoleAccess } from "@/lib/use-role-access";
 import { CustomerFormModal } from "./components/customer-form-modal";
 import { useCustomersList } from "./hooks/use-customers";
 import css from "./customers.module.css";
@@ -31,7 +42,7 @@ import {
   type CustomerListItem,
   type CustomerStatusFilter,
 } from "./types";
-import { exportCustomersCsv } from "./utils";
+import { exportCustomersCsv, type CsvLoyalty } from "./utils";
 import { formatMoney } from "@/lib/money";
 import { lastVisitLabel, owesLabel, prescriptionLine, visitsLine } from "./customer-row-display";
 import { loyaltyApi } from "./loyalty/loyalty-api";
@@ -67,6 +78,9 @@ function CustomersPageContent() {
   const canCreate = permissionKeys.includes("customers.create");
   const canManage = permissionKeys.includes("customers.manage");
   const canSeeLoyalty = permissionKeys.includes("loyalty.view");
+  // C1 #397: the export and the spend behind a tier are for the owner and managers.
+  const { canAccess } = useRoleAccess();
+  const managesCustomers = canAccess(["owner", "manager"]);
 
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<CustomerStatusFilter>("all");
@@ -127,6 +141,9 @@ function CustomersPageContent() {
       { id: "", label: "Everyone" },
       { id: LOYALTY_DIRECTORY_MEMBERS, label: "Members" },
       ...tiers.map((t) => ({ id: t.id, label: t.name })),
+      { id: LOYALTY_DIRECTORY_CLOSE, label: "Close to next tier" },
+      { id: LOYALTY_DIRECTORY_LAPSING, label: `Lapsing (no visit ${LOYALTY_LAPSING_DAYS} days)` },
+      { id: LOYALTY_DIRECTORY_EXPIRING, label: `Points expiring in ${LOYALTY_EXPIRING_DAYS} days` },
     ],
     [tiers],
   );
@@ -239,6 +256,20 @@ function CustomersPageContent() {
               return badge ? <span>{formatPoints(badge.pointsBalance)}</span> : <span className={css.nameSub}>—</span>;
             },
           },
+          ...(managesCustomers
+            ? [
+                {
+                  key: "spend12",
+                  header: "12-month spend",
+                  width: "9rem",
+                  align: "right" as const,
+                  render: (r: CustomerListItem) => {
+                    const badge = badges.get(r.id);
+                    return badge ? <span>{formatMoney(badge.qualifyingSpend)}</span> : <span className={css.nameSub}>—</span>;
+                  },
+                },
+              ]
+            : []),
         ]
       : []),
     {
@@ -298,13 +329,15 @@ function CustomersPageContent() {
         }
         actions={
           <>
-            <ActionButton
-              variant="secondary"
-              onClick={() => exportCustomersCsv(rows)}
-              disabled={rows.length === 0}
-            >
-              <IconDownload size={15} /> Export CSV
-            </ActionButton>
+            {managesCustomers ? (
+              <ActionButton
+                variant="secondary"
+                onClick={() => exportCustomersCsv(rows, showLoyalty ? csvLoyalty(badges) : undefined)}
+                disabled={rows.length === 0}
+              >
+                <IconDownload size={15} /> Export CSV
+              </ActionButton>
+            ) : null}
             {canCreate ? (
               <ActionButton onClick={openCreate}>
                 <IconPlus size={15} /> Add customer
@@ -395,5 +428,12 @@ function CustomersPageContent() {
         onSaved={reload}
       />
     </div>
+  );
+}
+
+/** The members on the page, as the export's loyalty columns want them. */
+function csvLoyalty(badges: Map<string, LoyaltyMemberBadge>): Map<string, CsvLoyalty> {
+  return new Map(
+    [...badges].map(([id, b]) => [id, { tier: b.tier?.name ?? null, pointsBalance: b.pointsBalance, qualifyingSpend: b.qualifyingSpend }]),
   );
 }

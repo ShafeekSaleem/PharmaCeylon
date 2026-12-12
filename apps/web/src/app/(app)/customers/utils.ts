@@ -16,18 +16,26 @@ export function formatDate(value: string | Date | null): string {
   }).format(d);
 }
 
-export function exportCustomersCsv(
-  rows: {
-    fullName: string;
-    phone: string | null;
-    email: string | null;
-    address: string | null;
-    isActive: boolean;
-    _count: { sales: number; prescriptions: number };
-    createdAt: string;
-    owes?: string;
-  }[],
-): void {
+type CsvCustomer = {
+  id?: string;
+  fullName: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  isActive: boolean;
+  _count: { sales: number; prescriptions: number };
+  createdAt: string;
+  owes?: string;
+};
+
+/** C1 #397: what the export adds for a member. Passed only when the directory shows loyalty. */
+export type CsvLoyalty = { tier: string | null; pointsBalance: number; qualifyingSpend: string };
+
+/**
+ * The directory's rows as CSV text. With `loyalty` (by customer id), adds Tier, Points and
+ * 12-month spend; a customer who isn't a member gets empty cells there.
+ */
+export function customersCsv(rows: CsvCustomer[], loyalty?: Map<string, CsvLoyalty>): string {
   const header = [
     "Name",
     "Phone",
@@ -37,24 +45,30 @@ export function exportCustomersCsv(
     "Purchases",
     "Prescriptions",
     "Owes (LKR)",
+    ...(loyalty ? ["Tier", "Points", "12-month spend (LKR)"] : []),
     "Registered",
   ];
-  const body = rows.map((r) => [
-    r.fullName,
-    r.phone ?? "",
-    r.email ?? "",
-    r.address ?? "",
-    r.isActive ? "Active" : "Inactive",
-    String(r._count.sales),
-    String(r._count.prescriptions),
-    r.owes ?? "",
-    formatDate(r.createdAt),
-  ]);
-  const csv = [header, ...body]
-    .map((cols) => cols.map(escapeCsv).join(","))
-    .join("\r\n");
+  const body = rows.map((r) => {
+    const member = loyalty && r.id ? loyalty.get(r.id) : undefined;
+    return [
+      r.fullName,
+      r.phone ?? "",
+      r.email ?? "",
+      r.address ?? "",
+      r.isActive ? "Active" : "Inactive",
+      String(r._count.sales),
+      String(r._count.prescriptions),
+      r.owes ?? "",
+      ...(loyalty ? [member?.tier ?? "", member ? String(member.pointsBalance) : "", member?.qualifyingSpend ?? ""] : []),
+      formatDate(r.createdAt),
+    ];
+  });
+  return [header, ...body].map((cols) => cols.map(escapeCsv).join(",")).join("\r\n");
+}
 
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
+export function exportCustomersCsv(rows: CsvCustomer[], loyalty?: Map<string, CsvLoyalty>): void {
+  const csv = customersCsv(rows, loyalty);
+  const blob = new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

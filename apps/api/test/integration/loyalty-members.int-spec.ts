@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { LoyaltyLedgerKind, LoyaltyTierChangeReason, RoleName, StockMovementType } from "@prisma/client";
-import { LOYALTY_CONSENT_TEXT } from "@pharmaceylon/shared";
+import {
+  LOYALTY_CLOSE_SHARE,
+  LOYALTY_CLOSE_VISITS,
+  LOYALTY_CONSENT_TEXT,
+  LOYALTY_DIRECTORY_CLOSE,
+  LOYALTY_DIRECTORY_EXPIRING,
+  LOYALTY_DIRECTORY_LAPSING,
+  LOYALTY_LAPSING_DAYS,
+} from "@pharmaceylon/shared";
 import { AuditService } from "../../src/audit/audit.service";
 import { CustomersService } from "../../src/customers/customers.service";
 import { StockService } from "../../src/inventory/stock/stock.service";
@@ -348,8 +356,10 @@ describe("points and tiers by hand", () => {
   });
 
   it("keeps the consent record: the wording, who took it and where", async () => {
-    const { member } = await members.forCustomer(fx.tenantId, customerId);
+    const { member, creditEarnsWhenPaid } = await members.forCustomer(fx.tenantId, customerId);
     expect(member?.consent).toMatchObject({ text: LOYALTY_CONSENT_TEXT, takenBy: { id: fx.managerId } });
+    // The customer page's Account tab says how credit sales earn from this.
+    expect(typeof creditEarnsWhenPaid).toBe("boolean");
   });
 
   it("ends points and tier on leaving, and lets them join again from zero", async () => {
@@ -391,5 +401,71 @@ describe("report", () => {
     await expect(
       members.report(fx.tenantId, { from: "2025-01-01T00:00:00Z", to: "2026-06-01T00:00:00Z" }),
     ).rejects.toMatchObject({ response: { code: "LOYALTY_REPORT_RANGE" } });
+  });
+});
+
+// After the report, which counts every member and point in this tenant.
+describe("directory follow-up lists", () => {
+  const directory = () => new CustomersService(prisma as never);
+  const ids = async (loyaltyChip: string) =>
+    (await directory().list(fx.tenantId, { loyalty: loyaltyChip, pageSize: 100 })).items.map((c) => c.id);
+
+  async function memberWith(label: string, data: Record<string, unknown> = {}) {
+    const c = await customer(label);
+    const { memberId } = await members.enrol(manager, c.id, { consentText: LOYALTY_CONSENT_TEXT });
+    if (Object.keys(data).length > 0) await prisma.customerLoyalty.update({ where: { id: memberId }, data });
+    return { customerId: c.id, memberId };
+  }
+
+  it("finds members within reach of the tier above theirs, by spend and visits", async () => {
+    const [first, second, third] = await prisma.loyaltyTier.findMany({ where: { tenantId: fx.tenantId }, orderBy: { rank: "asc" } });
+    expect(third).toBeDefined();
+    const floor = (tier: { qualifyingSpend: unknown }) => Math.ceil(Number(tier.qualifyingSpend) * LOYALTY_CLOSE_SHARE);
+    const visitsFor = (tier: { minVisits: number }) => Math.max(0, tier.minVisits - LOYALTY_CLOSE_VISITS);
+
+    const nearSecond = await memberWith("near second", { tierId: first!.id, qualifyingSpend: floor(second!), qualifyingVisits: visitsFor(second!) });
+    const farFromSecond = await memberWith("far from second", { tierId: first!.id, qualifyingSpend: Math.max(0, floor(second!) - 1000), qualifyingVisits: 0 });
+    const nearThird = await memberWith("near third", { tierId: second!.id, qualifyingSpend: floor(third!), qualifyingVisits: visitsFor(third!) });
+    const shortOfVisits = await memberWith("short of visits", {
+      tierId: second!.id,
+      qualifyingSpend: floor(third!),
+      qualifyingVisits: Math.max(0, visitsFor(third!) - 1),
+    });
+
+    const close = await ids(LOYALTY_DIRECTORY_CLOSE);
+    expect(close).toEqual(expect.arrayContaining([nearSecond.customerId, nearThird.customerId]));
+    expect(close).not.toContain(farFromSecond.customerId);
+    if (third!.minVisits > LOYALTY_CLOSE_VISITS) expect(close).not.toContain(shortOfVisits.customerId);
+  });
+
+  it("finds members with no sale since they joined more than the lapsing days ago", async () => {
+    const longAgo = daysFromToday(-(LOYALTY_LAPSING_DAYS + 10));
+    const lapsed = await memberWith("lapsed", { enrolledAt: longAgo });
+    const recentBuyer = await memberWith("recent buyer", { enrolledAt: longAgo });
+    await sell(recentBuyer.customerId, 1);
+    const justJoined = await memberWith("just joined");
+
+    const lapsing = await ids(LOYALTY_DIRECTORY_LAPSING);
+    expect(lapsing).toContain(lapsed.customerId);
+    expect(lapsing).not.toContain(recentBuyer.customerId);
+    expect(lapsing).not.toContain(justJoined.customerId);
+  });
+
+  it("finds members whose points expire within 30 days", async () => {
+    const soon = await memberWith("expiring soon");
+    await members.adjust(manager, soon.customerId, { points: 50, reason: "Expiry list test", requestId: randomUUID() });
+    await prisma.loyaltyLedgerEntry.updateMany({ where: { memberId: soon.memberId }, data: { expiresAt: daysFromToday(10) } });
+    const later = await memberWith("expiring later");
+    await members.adjust(manager, later.customerId, { points: 50, reason: "Expiry list test", requestId: randomUUID() });
+
+    const expiring = await ids(LOYALTY_DIRECTORY_EXPIRING);
+    expect(expiring).toContain(soon.customerId);
+    expect(expiring).not.toContain(later.customerId);
+  });
+
+  it("shows 12-month spend on the directory badges", async () => {
+    const spender = await memberWith("spender", { qualifyingSpend: "12345.60" });
+    const { items } = await members.badges(fx.tenantId, [spender.customerId]);
+    expect(items[0]).toMatchObject({ customerId: spender.customerId, qualifyingSpend: "12345.60" });
   });
 });

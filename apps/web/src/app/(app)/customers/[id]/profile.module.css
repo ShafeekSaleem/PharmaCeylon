@@ -189,3 +189,18 @@
   font-size: 0.85rem;
   line-height: 1.5;
 }
+
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.overviewNote {
+  margin: 0;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--pc-radius-sm);
+  background: var(--ui-surface-raised);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
