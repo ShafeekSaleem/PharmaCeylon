@@ -522,7 +522,7 @@ a.figure:hover {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 0.65rem;
-  padding: 0.9rem;
+  padding: 0.65rem 0.9rem;
 }
 .branchCounterCard {
   padding: 0.65rem 0.75rem;
@@ -550,7 +550,7 @@ a.figure:hover {
   font-size: 0.75rem;
 }
 .branchCounters li {
-  min-height: 2.5rem;
+  min-height: 2.15rem;
   flex-wrap: wrap;
   padding-block: 0.3rem;
   overflow-wrap: anywhere;

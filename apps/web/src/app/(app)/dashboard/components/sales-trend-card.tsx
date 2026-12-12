@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { DISPLAY_LOCALE, formatDayMonth } from "@pharmaceylon/shared";
+import { IconBarChart } from "@/components/icons";
 import { apiJson } from "@/lib/auth-client";
 import { withBranch } from "@/lib/api-branch";
 import { formatMoney } from "@/app/(app)/inventory/utils";
@@ -12,7 +13,12 @@ import { DashboardWidgetLink } from "./dashboard-panel";
 import css from "./sales-trend-card.module.css";
 
 export type TrendDays = 7 | 14 | 30;
-export type DailySales = { date?: string; label: string; value: number };
+export type DailySales = {
+  date?: string;
+  label: string;
+  value: number;
+  previousValue?: number;
+};
 
 const RANGES: TrendDays[] = [7, 14, 30];
 
@@ -67,80 +73,237 @@ export function SalesTrendCard({
   analyticsBranchId,
   fallback,
   compact = false,
+  branches,
+  refresh = 0,
 }: {
   analyticsBranchId: string | null;
   compact?: boolean;
   /** The page's own 7-day trend, shown until (or if) the range read lands. */
   fallback: DailySales[];
+  branches?: ReadonlyArray<{ id: string; name: string }>;
+  refresh?: number;
 }) {
+  const titleId = useId();
   const refreshVersion = useDashboardRefresh();
+  const [chartMode, setChartMode] = useState<"bar" | "line">("bar");
   const [days, setDays] = useState<TrendDays>(7);
-  const [points, setPoints] = useState<DailySales[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [selectedBranch, setSelectedBranch] = useState("");
+  const selection = branches?.some(({ id }) => id === selectedBranch)
+    ? selectedBranch
+    : "";
+  const branchIds = branches
+    ?.map(({ id }) => id)
+    .sort()
+    .join(",");
+  const requestKey = JSON.stringify([
+    days,
+    branchIds,
+    selection,
+    analyticsBranchId,
+  ]);
+  const [result, setResult] = useState<{
+    key: string;
+    points: DailySales[] | null;
+  } | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    setFailed(false);
-    apiJson<{ salesTrend?: DailySales[]; salesTrend7d?: DailySales[] }>(
-      withBranch(`/analytics/sales-pulse?days=${days}`, analyticsBranchId),
-    )
-      .then((res) => {
-        if (!cancelled) setPoints(res.salesTrend ?? res.salesTrend7d ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setPoints(null);
-          setFailed(true);
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      const ids =
+        branchIds === undefined
+          ? [analyticsBranchId]
+          : selection
+            ? [selection]
+            : branchIds.split(",").filter(Boolean);
+      const pointsByDay = new Map<string, DailySales>();
+      for (let offset = 0; offset < ids.length; offset += 4) {
+        if (signal.aborted) return [];
+        const responses = await Promise.all(
+          ids.slice(offset, offset + 4).map((id) =>
+            apiJson<{
+              salesTrend?: DailySales[];
+              salesTrend7d?: DailySales[];
+              previousSalesTrend?: Array<{ value: number }>;
+            }>(
+              withBranch(
+                `/analytics/sales-pulse?days=${days}&compare=previous`,
+                id,
+              ),
+              {
+                signal,
+                ...(id ? { headers: { "x-branch-id": id } } : {}),
+              },
+            ),
+          ),
+        );
+        for (const response of responses) {
+          const points = (
+            response.salesTrend ??
+            response.salesTrend7d ??
+            []
+          ).map((point, index) => ({
+            ...point,
+            previousValue: response.previousSalesTrend?.[index]?.value,
+          }));
+          if (branchIds === undefined) return points;
+          if (!points.length || points.some((point) => !point.date)) {
+            throw new Error("Branch sales series unavailable");
+          }
+          for (const point of points) {
+            const date = point.date!;
+            const aggregate = pointsByDay.get(date);
+            pointsByDay.set(date, {
+              ...point,
+              value: (aggregate?.value ?? 0) + point.value,
+              previousValue:
+                point.previousValue !== undefined &&
+                (!aggregate || aggregate.previousValue !== undefined)
+                  ? (aggregate?.previousValue ?? 0) + point.previousValue
+                  : undefined,
+            });
+          }
         }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [days, analyticsBranchId, refreshVersion]);
+      }
+      return [...pointsByDay.values()].sort((a, b) =>
+        a.date!.localeCompare(b.date!),
+      );
+    }
+    void load().then(
+      (points) => {
+        if (!signal.aborted) setResult({ key: requestKey, points });
+      },
+      () => {
+        if (!signal.aborted) setResult({ key: requestKey, points: null });
+      },
+    );
+    return () => controller.abort();
+  }, [
+    days,
+    branchIds,
+    selection,
+    analyticsBranchId,
+    requestKey,
+    refreshVersion,
+    refresh,
+  ]);
 
-  // The page's own 7-day trend stands in only for the 7-day range; other ranges show nothing
-  // until their read lands.
-  const shown = points ?? (days === 7 ? fallback : []);
-  const max = Math.max(0, ...shown.map((p) => p.value));
+  const current = result?.key === requestKey ? result : null;
+  const failed = current?.points === null;
+  const shown = current?.points ?? (days === 7 ? fallback : []);
+  const hasComparison =
+    shown.length > 0 &&
+    shown.every((point) => point.previousValue !== undefined);
+  const max = Math.max(
+    0,
+    ...shown.map((point) =>
+      Math.max(point.value, hasComparison ? point.previousValue! : 0),
+    ),
+  );
   const magnitude = 10 ** Math.floor(Math.log10(max || 1));
   const ceiling =
     ([2, 4, 6, 8, 10].find((step) => step * magnitude >= max) ?? 10) *
     magnitude;
-  const quiet = quietSince(shown, days);
+  const quiet = branches ? null : quietSince(shown, days);
   const showValues = days === 7;
   const labelEvery = days === 30 ? 5 : days === 14 ? 2 : 1;
-  const reportHref = dashboardHref(
-    `/reports?category=sales&report=sales-summary&scope=branch&days=${days}`,
-  );
+  const linePoints = (key: "value" | "previousValue") =>
+    shown
+      .map(
+        (point, index) =>
+          `${((index + 0.5) / shown.length) * 1000},${100 - ((point[key] ?? 0) / ceiling) * 100}`,
+      )
+      .join(" ");
+  const reportHref = branches
+    ? null
+    : dashboardHref(
+        `/reports?category=sales&report=sales-summary&scope=branch&days=${days}`,
+      );
 
   return (
     <section
       className={`${css.card} ${compact ? css.compact : ""}`}
-      aria-labelledby="sales-trend-title"
+      aria-labelledby={titleId}
     >
       <div className={css.head}>
         <div className={css.titleBlock}>
-          <h2 id="sales-trend-title">Sales, last {days} days</h2>
+          <h2 id={titleId}>
+            {branches ? "Sales trend" : `Sales, last ${days} days`}
+          </h2>
+          {branches ? <p>Recorded sales · today’s total is partial</p> : null}
           {quiet ? <p>{quiet}</p> : null}
         </div>
-        <select
-          className={css.rangeSelect}
-          aria-label="Sales trend range"
-          value={days}
-          onChange={(event) => {
-            const next = Number(event.target.value) as TrendDays;
-            if (next === days) return;
-            setPoints(null);
-            setFailed(false);
-            setDays(next);
-          }}
-        >
-          {RANGES.map((n) => (
-            <option key={n} value={n}>
-              Last {n} days
-            </option>
-          ))}
-        </select>
+        <div className={css.trendControls}>
+          <div
+            className={css.modeToggle}
+            role="group"
+            aria-label="Sales trend chart type"
+          >
+            <button
+              type="button"
+              aria-label="Bar chart"
+              title="Bar chart"
+              aria-pressed={chartMode === "bar"}
+              onClick={() => setChartMode("bar")}
+            >
+              <IconBarChart size={15} />
+            </button>
+            <button
+              type="button"
+              aria-label="Line chart"
+              title="Line chart"
+              aria-pressed={chartMode === "line"}
+              onClick={() => setChartMode("line")}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  d="m4 18 6-7 4 3 6-8"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+          <select
+            className={css.rangeSelect}
+            aria-label="Sales trend range"
+            value={days}
+            onChange={(event) => {
+              const next = Number(event.target.value) as TrendDays;
+              if (next === days) return;
+              setDays(next);
+            }}
+          >
+            {RANGES.map((n) => (
+              <option key={n} value={n}>
+                Last {n} days
+              </option>
+            ))}
+          </select>
+          {branches && branches.length > 1 ? (
+            <select
+              className={css.rangeSelect}
+              aria-label="Sales trend branch"
+              value={selection}
+              onChange={(event) => setSelectedBranch(event.target.value)}
+            >
+              <option value="">All branches</option>
+              {branches.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </div>
         {reportHref ? (
           <div className={css.report}>
             <DashboardWidgetLink href={reportHref}>
@@ -149,67 +312,107 @@ export function SalesTrendCard({
           </div>
         ) : null}
       </div>
-      {failed && shown.length === 0 ? (
+      {branches?.length === 0 ? (
+        <p className={css.empty}>No branches to show.</p>
+      ) : failed && shown.length === 0 ? (
         <p className={css.empty} role="status">
           Sales trend unavailable. Refresh to try again.
         </p>
       ) : shown.length === 0 ? (
         <p className={css.empty}>Loading sales…</p>
       ) : (
-        <div className={css.chart}>
-          <span className={css.currency}>LKR</span>
-          <div className={css.axis} aria-hidden="true">
-            <span>{formatCompactAxis(ceiling)}</span>
-            <span>{formatCompactAxis(ceiling / 2)}</span>
-            <span>0</span>
+        <>
+          <div className={css.chart}>
+            <span className={css.currency}>LKR</span>
+            <div className={css.axis} aria-hidden="true">
+              <span>{formatCompactAxis(ceiling)}</span>
+              <span>{formatCompactAxis(ceiling / 2)}</span>
+              <span>0</span>
+            </div>
+            <div className={css.gridlines} aria-hidden="true" />
+            {chartMode === "line" || hasComparison ? (
+              <svg
+                className={css.series}
+                viewBox="0 0 1000 100"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                {hasComparison ? (
+                  <polyline
+                    className={css.previousLine}
+                    points={linePoints("previousValue")}
+                  />
+                ) : null}
+                {chartMode === "line" ? (
+                  <polyline
+                    className={css.currentLine}
+                    points={linePoints("value")}
+                  />
+                ) : null}
+              </svg>
+            ) : null}
+            <ol
+              className={css.bars}
+              style={{
+                gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))`,
+              }}
+            >
+              {shown.map((p, i) => {
+                const last = i === shown.length - 1;
+                const label = dayBarLabel(
+                  p,
+                  last &&
+                    (!branches || Boolean(selection) || branches.length === 1),
+                  days,
+                );
+                const pct = (p.value / ceiling) * 100;
+                const showLabel =
+                  last || (shown.length - 1 - i) % labelEvery === 0;
+                return (
+                  <li
+                    key={p.date ?? `${p.label}-${i}`}
+                    className={css.day}
+                    aria-label={`${label}: ${formatMoney(p.value)}${hasComparison ? `, previous period: ${formatMoney(p.previousValue!)}` : ""}`}
+                  >
+                    <span className={css.plot}>
+                      {showValues ? (
+                        <span
+                          className={css.value}
+                          style={{ bottom: `calc(${pct}% + .22rem)` }}
+                          aria-hidden
+                        >
+                          {p.value === 0 ? "0" : formatCompactAxis(p.value)}
+                        </span>
+                      ) : null}
+                      {chartMode === "bar" ? (
+                        <span
+                          className={p.value > 0 ? css.bar : css.barZero}
+                          style={
+                            p.value > 0 ? { height: `${pct}%` } : undefined
+                          }
+                          aria-hidden
+                        />
+                      ) : null}
+                    </span>
+                    <span className={css.dayLabel} aria-hidden>
+                      {showLabel ? label : ""}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
-          <div className={css.gridlines} aria-hidden="true" />
-          <ol
-            className={css.bars}
-            style={{
-              gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))`,
-            }}
-          >
-            {shown.map((p, i) => {
-              const last = i === shown.length - 1;
-              const label = dayBarLabel(p, last, days);
-              const pct = (p.value / ceiling) * 100;
-              const showLabel =
-                last || (shown.length - 1 - i) % labelEvery === 0;
-              return (
-                <li
-                  key={p.date ?? `${p.label}-${i}`}
-                  className={css.day}
-                  aria-label={`${label}: ${formatMoney(p.value)}`}
-                >
-                  <span className={css.plot}>
-                    {showValues ? (
-                      <span
-                        className={css.value}
-                        style={{ bottom: `calc(${pct}% + .22rem)` }}
-                        aria-hidden
-                      >
-                        {p.value === 0 ? "0" : formatCompactAxis(p.value)}
-                      </span>
-                    ) : null}
-                    <span
-                      className={p.value > 0 ? css.bar : css.barZero}
-                      style={p.value > 0 ? { height: `${pct}%` } : undefined}
-                      aria-hidden
-                    />
-                  </span>
-                  <span className={css.dayLabel} aria-hidden>
-                    {showLabel ? label : ""}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
+          {hasComparison ? (
+            <p className={css.comparisonLegend}>
+              <span aria-hidden="true" />
+              Previous {days} days
+            </p>
+          ) : null}
+        </>
       )}
       {compact ? (
         <p className={css.partial}>
-          Today’s bar includes recorded sales so far.
+          Today’s total includes recorded sales so far.
         </p>
       ) : null}
     </section>

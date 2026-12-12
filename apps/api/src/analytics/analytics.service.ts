@@ -360,9 +360,11 @@ export class AnalyticsService {
     trendDays = 7,
     mixPeriod: "today" | "this_week" | "this_month" = "this_month",
     branchId?: string | null,
+    comparePrevious = false,
   ) {
     const scopedBranchId = await this.resolveOptionalBranch(tenantId, branchId);
     const days = [7, 14, 30].includes(trendDays) ? trendDays : 7;
+    const historyDays = comparePrevious ? days * 2 : days;
     const clock = scopedBranchId
       ? await this.prisma.branch.findFirst({
           where: { tenantId, id: scopedBranchId },
@@ -386,7 +388,7 @@ export class AnalyticsService {
     );
     const rangeStart = startOfBusinessDay(
       timezone,
-      key(addDays(todayDate, -(days - 1))),
+      key(addDays(todayDate, -(historyDays - 1))),
     );
     const mixStartDate =
       mixPeriod === "today"
@@ -446,7 +448,7 @@ export class AnalyticsService {
       ]);
 
     const byDay = new Map<string, number>();
-    for (let i = days - 1; i >= 0; i--) {
+    for (let i = historyDays - 1; i >= 0; i--) {
       const d = addDays(todayDate, -i);
       byDay.set(d.toISOString().slice(0, 10), 0);
     }
@@ -457,7 +459,7 @@ export class AnalyticsService {
     }
 
     const dailyEntries = [...byDay.entries()];
-    const salesTrend = dailyEntries.map(([iso, value]) => {
+    const salesTrend = dailyEntries.slice(-days).map(([iso, value]) => {
       const d = new Date(`${iso}T12:00:00`);
       const label =
         days <= 7
@@ -497,6 +499,13 @@ export class AnalyticsService {
       trendDays: days,
       salesTrend7d: salesTrend,
       salesTrend,
+      ...(comparePrevious
+        ? {
+            previousSalesTrend: dailyEntries
+              .slice(0, days)
+              .map(([date, value]) => ({ date, value })),
+          }
+        : {}),
       paymentMix,
       /** Σ Sale.grandTotal for mix window — use for donut center (not sum of slices). */
       paymentMixTotal,
