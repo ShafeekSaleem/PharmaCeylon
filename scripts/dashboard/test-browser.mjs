@@ -599,9 +599,10 @@ try {
         await counters.getByText("Online", { exact: true }).count(),
         2,
       );
-      const salesTrend = page.locator(
-        'section[aria-labelledby="sales-trend-title"]',
-      );
+      const salesTrend = page.getByRole("region", {
+        name: /^Sales, last (7|14|30) days$/,
+      });
+      await salesTrend.getByText("Previous 7 days", { exact: true }).waitFor();
       await salesTrend.locator("li[aria-label]").nth(6).waitFor();
       assert.equal(
         await salesTrend
@@ -619,7 +620,9 @@ try {
       });
       await range.selectOption("14");
       await salesTrend.locator("li[aria-label]").nth(13).waitFor();
+      await salesTrend.getByText("Previous 14 days", { exact: true }).waitFor();
       await range.selectOption("7");
+      await salesTrend.getByText("Previous 7 days", { exact: true }).waitFor();
       assert.equal(
         await priorities.getByRole("link", { name: /Daily work/ }).count(),
         1,
