@@ -257,4 +257,50 @@ describe("offline journal migrations with PR #136", () => {
     }
     second.db.close();
   });
+
+  it("upgrades through v32: customer payment postings, earlier postings kept", () => {
+    const first = openLocalStore(dir, protector, migrations.filter((m) => m.version <= 31));
+    const workSessionId = "ws-migration-32";
+    first.db
+      .prepare(
+        `INSERT INTO till_shift (
+          work_session_id, shift_number, enrollment_id, branch_id, staff_user_id, staff_name,
+          opened_at, opening_cash_minor, opening_count_json, state, expected_cash_minor, sync, updated_at
+        ) VALUES (?, 'S-2', 'enroll-1', 'branch-1', 'staff-1', 'Staff One', '2026-12-01T00:00:00.000Z',
+          500000, '[]', 'open', 500000, 'synced', '2026-12-01T00:00:00.000Z')`,
+      )
+      .run(workSessionId);
+    first.db
+      .prepare(
+        `INSERT INTO till_shift_posting (id, work_session_id, kind, cash_in_minor, change_minor, cash_out_minor, at)
+         VALUES ('payout:P-1', ?, 'payout', 0, 0, 125000, '2026-12-01T10:00:00.000Z')`,
+      )
+      .run(workSessionId);
+    expect(() =>
+      first.db
+        .prepare(
+          `INSERT INTO till_shift_posting (id, work_session_id, kind, cash_in_minor, change_minor, cash_out_minor, at)
+           VALUES ('customer-payment:C-0', ?, 'customer_payment', 1000, 0, 0, '2026-12-01T10:30:00.000Z')`,
+        )
+        .run(workSessionId),
+    ).toThrow(/CHECK/);
+    first.db.close();
+
+    const second = openLocalStore(dir, protector, migrations);
+    expect(second.schemaVersion).toBe(migrations.length);
+    second.db
+      .prepare(
+        `INSERT INTO till_shift_posting (id, work_session_id, kind, cash_in_minor, change_minor, cash_out_minor, at)
+         VALUES ('customer-payment:C-1', ?, 'customer_payment', 250000, 0, 0, '2026-12-01T11:00:00.000Z')`,
+      )
+      .run(workSessionId);
+    const rows = second.db
+      .prepare("SELECT id, kind FROM till_shift_posting WHERE work_session_id = ? ORDER BY at")
+      .all(workSessionId);
+    expect(rows).toEqual([
+      { id: "payout:P-1", kind: "payout" },
+      { id: "customer-payment:C-1", kind: "customer_payment" },
+    ]);
+    second.db.close();
+  });
 });

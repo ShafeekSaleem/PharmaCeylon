@@ -658,6 +658,16 @@ export class ShiftService {
     this.post(`payout:${cashPayoutId}`, "payout", executorId, { cashIn: 0, change: 0, cashOut: amountMinor });
   }
 
+  /** A customer's cash payment taken here: it adds to the drawer's expected figure once. */
+  recordCustomerPayment(customerPaymentId: string, amountMinor: number, executorId: string) {
+    this.post(`customer-payment:${customerPaymentId}`, "customer_payment", executorId, { cashIn: amountMinor, change: 0, cashOut: 0 });
+  }
+
+  /** A customer's cash payment reversed here: the cash handed back leaves the expected figure once. */
+  recordCustomerPaymentReversal(customerPaymentId: string, amountMinor: number, executorId: string) {
+    this.post(`customer-payment-reversal:${customerPaymentId}`, "customer_payment", executorId, { cashIn: 0, change: 0, cashOut: amountMinor });
+  }
+
   hasPosting(id: string): boolean {
     return Boolean(
       this.deps.db.prepare("SELECT 1 AS x FROM till_shift_posting WHERE id = ? LIMIT 1").get(id),
@@ -666,7 +676,7 @@ export class ShiftService {
 
   private post(
     id: string,
-    kind: "sale" | "refund" | "payout",
+    kind: "sale" | "refund" | "payout" | "customer_payment",
     staffUserId: string,
     cash: { cashIn: number; change: number; cashOut: number },
   ) {

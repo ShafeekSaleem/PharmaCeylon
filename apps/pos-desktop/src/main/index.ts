@@ -45,12 +45,15 @@ import { printCopies } from "./printing/print-copies";
 import {
   onlineReceiptSale,
   renderSaleReceiptHtml,
+  renderCustomerPaymentReceiptHtml,
   renderSupplierCashPayoutReceiptHtml,
   renderSupplierReturnNoteHtml,
 } from "./printing/receipt-html";
 import { renderXReportHtml } from "./printing/x-report-html";
 import {
   recordAfterCommandRetry,
+  recordAfterDirectCustomerPayment,
+  recordAfterDirectCustomerPaymentReversal,
   recordAfterDirectPayoutExecute,
   recordAfterDirectRefundExecute,
   recordAfterReturnOutcome,
@@ -58,6 +61,7 @@ import {
 import { CheckoutService } from "./checkout/checkout-service";
 import { DispensingService } from "./checkout/dispensing";
 import { CounterLoyaltyService } from "./checkout/loyalty";
+import { CounterCustomerPaymentsService } from "./checkout/customer-payments";
 import { CounterWorkService } from "./terminal/counter-work";
 import { ReturnsService } from "./returns/returns-service";
 import { journalSyncForRenderer } from "./journal-sync-renderer";
@@ -275,6 +279,7 @@ let terminal: TerminalService | null = null;
 let checkout: CheckoutService | null = null;
 let dispensing: DispensingService | null = null;
 let loyalty: CounterLoyaltyService | null = null;
+let customerPayments: CounterCustomerPaymentsService | null = null;
 let commands: SignedCommandService | null = null;
 let counterWork: CounterWorkService | null = null;
 let shifts: ShiftService | null = null;
@@ -353,6 +358,24 @@ function requireLoyalty(): CounterLoyaltyService {
   if (!loyalty)
     throw new ActionFailure("NOT_READY", "The counter is still starting.");
   return loyalty;
+}
+
+function requireCustomerPayments(): CounterCustomerPaymentsService {
+  if (!customerPayments)
+    throw new ActionFailure("NOT_READY", "The counter is still starting.");
+  return customerPayments;
+}
+
+/** The drawer's expected cash after a local posting, refreshed from the server when it answers. */
+async function expectedCashAfterPosting(): Promise<number | null> {
+  let expected = shifts?.state().current?.expectedCashMinor ?? null;
+  try {
+    await shifts?.refresh();
+    expected = shifts?.state().current?.expectedCashMinor ?? expected;
+  } catch {
+    /* local expected cash is already updated */
+  }
+  return expected;
 }
 
 function requireOfflineSupport(): OfflineSupportService {
@@ -784,6 +807,54 @@ function registerIpc(
         act(logger, "verifyPointsCode", () =>
           requireLoyalty().verifyCode(customerId, codeId, code),
         ),
+      customerAccount: ({ customerId }) =>
+        act(logger, "customerAccount", () =>
+          requireCustomerPayments().account(customerId),
+        ),
+      takeCustomerPayment: (input) =>
+        act(logger, "takeCustomerPayment", async () => {
+          const taken = await requireCustomerPayments().take(input);
+          if (taken.method !== "cash") return { ...taken, expectedCashMinorAfter: null };
+          const executor = terminal?.current()?.staff.staffUserId;
+          if (!executor || !shifts) return { ...taken, expectedCashMinorAfter: null };
+          recordAfterDirectCustomerPayment(
+            shifts,
+            taken.customerPaymentId,
+            taken.amountMinor,
+            executor,
+            taken.alreadyApplied,
+          );
+          return { ...taken, expectedCashMinorAfter: await expectedCashAfterPosting() };
+        }),
+      reverseCustomerPayment: (input) =>
+        act(logger, "reverseCustomerPayment", async () => {
+          const { alreadyApplied, ...reversed } =
+            await requireCustomerPayments().reverse(input);
+          if (reversed.method !== "cash") return { ...reversed, expectedCashMinorAfter: null };
+          const executor = terminal?.current()?.staff.staffUserId;
+          if (!executor || !shifts) return { ...reversed, expectedCashMinorAfter: null };
+          recordAfterDirectCustomerPaymentReversal(
+            shifts,
+            input.customerPaymentId,
+            reversed.amountMinor,
+            executor,
+            alreadyApplied,
+          );
+          return { ...reversed, expectedCashMinorAfter: await expectedCashAfterPosting() };
+        }),
+      printCustomerPaymentReceipt: (input) => {
+        const device = store ? new DeviceStore(store.db).read() : null;
+        if (!device)
+          return { ok: false, error: "The counter is still starting." };
+        return printHtml(
+          input.printerName,
+          renderCustomerPaymentReceiptHtml(input, {
+            branchName: device.branchName,
+            counterLabel: device.counterLabel,
+            accent: counterBrand.receiptAccent(),
+          }),
+        );
+      },
       searchPrescriptions: (filter) =>
         act(logger, "searchPrescriptions", () => {
           if (!dispensing)
@@ -1666,6 +1737,11 @@ async function start(): Promise<void> {
   });
   dispensing = new DispensingService({ api: terminalApi, terminal, commands });
   loyalty = new CounterLoyaltyService({ api: terminalApi, terminal });
+  customerPayments = new CounterCustomerPaymentsService({
+    api: terminalApi,
+    terminal,
+    commands,
+  });
   counterWork = new CounterWorkService({
     api: terminalApi,
     terminal,

@@ -9,6 +9,7 @@ import type {
   ShiftState,
   ShiftSummary,
 } from "../../shared/ipc-contract";
+import { CustomerPaymentTab } from "./CustomerPaymentTab";
 import { SupplierCashPayoutTab } from "./SupplierCashPayoutTab";
 import {
   counted,
@@ -21,7 +22,7 @@ import {
 } from "./cash-count";
 import styles from "./CashShift.module.css";
 import shell from "./Shell.module.css";
-import { shortName, time } from "./format";
+import { dayTime, shortName, time } from "./format";
 import { invoke } from "./invoke";
 import { Icon, type IconName } from "./Icon";
 import { KeyHint } from "./KeyHint";
@@ -34,7 +35,6 @@ import { Avatar } from "./Shell";
 import { ROLE_LABELS } from "./SignIn";
 import ui from "./ui.module.css";
 import { cx, ErrorLine, useAction } from "./useAction";
-import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
 const TONE: Record<string, string> = {
   violet: "var(--pos-t-violet)",
@@ -855,11 +855,6 @@ function PastShifts({ active }: { active: boolean }) {
   );
 }
 
-const dayTime = (iso: string) => {
-  const date = new Date(iso);
-  return `${date.toLocaleDateString(DISPLAY_LOCALE, { day: "numeric", month: "short" })} · ${time(date)}`;
-};
-
 const payoutMinor = (amount: string) => minor(amount);
 
 /** Approved payouts from the web, with drawer-short warnings on This shift. */
@@ -1049,7 +1044,7 @@ export function CashShiftPage({
   /** "View" on a card payment to sort out: opens This counter on that payment, where it is settled. */
   onOpenCardPayments?: (attemptId: string) => void;
 }) {
-  const [view, setView] = useState<"shift" | "payout" | "past">("shift");
+  const [view, setView] = useState<"shift" | "payout" | "customer" | "past">("shift");
   const [payoutBadge, setPayoutBadge] = useState(0);
   const [focusId, setFocusId] = useState<string | null>(focusPayoutId);
   const me = device.staffSession?.staffUserId;
@@ -1109,6 +1104,9 @@ export function CashShiftPage({
             <button type="button" aria-pressed={view === "payout"} onClick={() => setView("payout")}>
               Pay out{payoutBadge > 0 ? <i>{payoutBadge}</i> : null}
             </button>
+            <button type="button" aria-pressed={view === "customer"} onClick={() => setView("customer")}>
+              Customer payment
+            </button>
             <button type="button" aria-pressed={view === "past"} onClick={() => setView("past")}>
               Past shifts
             </button>
@@ -1139,6 +1137,16 @@ export function CashShiftPage({
             onFocusPayoutConsumed?.();
           }}
           onExecuted={() => {
+            void window.pos.refreshShift().then((s) => s.ok && onShift(s.value));
+          }}
+        />
+      ) : view === "customer" ? (
+        <CustomerPaymentTab
+          device={device}
+          shift={open ? current : null}
+          online={online}
+          printer={printer}
+          onDrawerChanged={() => {
             void window.pos.refreshShift().then((s) => s.ok && onShift(s.value));
           }}
         />

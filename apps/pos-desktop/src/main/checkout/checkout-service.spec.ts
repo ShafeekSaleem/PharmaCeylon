@@ -535,6 +535,45 @@ describe("paying with points (C1 #397)", () => {
   });
 });
 
+describe("selling on credit (customer payments)", () => {
+  it("puts the part on account as one credit payment for the named customer", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    // 4 x 2.50 = 10.00: 4.00 cash now, 6.00 on the customer's account.
+    await checkout.submit(
+      [{ productId: paracetamol, qty: 4 }],
+      { cashAmount: "4", creditAmount: "6" },
+      { customerId },
+    );
+    expect(calls.find((c) => c.path === "/sales/checkout")!.opts.body).toEqual({
+      items: [{ productId: paracetamol, qty: 4, unitPrice: "2.50" }],
+      payments: [
+        { method: "cash", amount: "4.00" },
+        { method: "credit", amount: "6.00" },
+      ],
+      customerId,
+    });
+  });
+
+  it("needs a customer, and never puts more on credit than is left to pay", async () => {
+    const checkout = service();
+    await checkout.catalog();
+    const lines = [{ productId: paracetamol, qty: 4 }];
+    await expect(checkout.submit(lines, { creditAmount: "10" }, {})).rejects.toMatchObject({
+      code: "CREDIT_NEEDS_CUSTOMER",
+    });
+    await expect(
+      checkout.submit(lines, { creditAmount: "8", loyalty: { codeId: randomUUID(), amount: "3" } }, { customerId }),
+    ).rejects.toMatchObject({ code: "CREDIT_TOO_MUCH", message: "Only 7.00 is left to put on credit." });
+    expect(calls.some((c) => c.path === "/sales/checkout")).toBe(false);
+    // The whole bill on account needs no other tender.
+    await checkout.submit(lines, { creditAmount: "10" }, { customerId });
+    expect(calls.find((c) => c.path === "/sales/checkout")!.opts.body).toMatchObject({
+      payments: [{ method: "credit", amount: "10.00" }],
+    });
+  });
+});
+
 describe("the member discount (C1 #397 phase 5c)", () => {
   it("passes on each item's loyalty class, and none an older server didn't send", async () => {
     const checkout = service();

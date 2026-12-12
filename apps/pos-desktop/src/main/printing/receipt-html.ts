@@ -1,4 +1,5 @@
 import { DISPLAY_LOCALE, formatDisplayDateTime, type CounterWorkReturnDetail } from "@pharmaceylon/shared";
+import type { CustomerPaymentTaken } from "../../shared/ipc-contract";
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
@@ -123,6 +124,7 @@ ${loyalty.mobile ? row("Member", loyalty.mobile) : ""}
 /** How a payment reads on the receipt. Points (C1 #397) are named, never printed as cash. */
 function paymentLabel(p: { method: string; reference: string | null }, loyalty?: ReceiptLoyalty | null): string {
   if (p.method === "card") return `Card${p.reference ? ` (${p.reference})` : ""}`;
+  if (p.method === "credit") return "On account";
   if (p.method === "loyalty_points")
     return loyalty?.kind === "online" && loyalty.pointsUsed > 0 ? `Points (${points(loyalty.pointsUsed)} pts)` : "Points";
   return "Cash";
@@ -236,6 +238,54 @@ ${row("Paid at", formatDisplayDateTime(payout.executedAt))}
 </table>
 <hr>
 <p>Supplier cash payout</p>
+</body>
+</html>`;
+}
+
+const CUSTOMER_PAYMENT_METHOD_LABEL: Record<CustomerPaymentTaken["method"], string> = {
+  cash: "Cash",
+  card: "Card",
+  mobile_wallet: "Mobile wallet",
+};
+
+/** The customer's receipt for a payment against what they owe on credit. */
+export function renderCustomerPaymentReceiptHtml(
+  payment: CustomerPaymentTaken,
+  place: ReceiptPlace,
+): string {
+  const row = (label: string, value: string) =>
+    `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`;
+  const lines = payment.allocations
+    .map((a) => row(a.invoiceNo, `Rs ${minorMoney(a.amountMinor)}`))
+    .join("\n");
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>${RECEIPT_STYLE}</style>
+</head>
+<body>
+${receiptHeader(place)}
+<p>PAYMENT RECEIVED</p>
+<table>
+${row("Payment", payment.paymentNo)}
+${row("Customer", payment.customerName)}
+${row("Paid by", CUSTOMER_PAYMENT_METHOD_LABEL[payment.method])}
+${payment.reference ? row("Reference", payment.reference) : ""}
+${row("Taken by", payment.takenBy)}
+${row("Paid at", formatDisplayDateTime(payment.takenAt))}
+</table>
+<hr>
+<table>
+${lines}
+</table>
+<hr>
+<table>
+<tr class="total"><td>Paid</td><td>Rs ${escapeHtml(minorMoney(payment.amountMinor))}</td></tr>
+${row("Still owed", `Rs ${minorMoney(payment.owesMinor)}`)}
+</table>
+<hr>
+<p>Thank you</p>
 </body>
 </html>`;
 }

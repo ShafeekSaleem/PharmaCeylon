@@ -47,6 +47,17 @@ export function renderXReportHtml(input: XReportInput): string {
     .filter((m) => m.refundedMinor > 0)
     .map((m) => row(`${METHOD[m.method] ?? m.method} refunds`, `-${money(m.refundedMinor)}`))
     .join("\n");
+  // Customers paying back credit come through the drawer as cash paid in; a reversal hands it
+  // back out. Shown on their own line, and left out of the other paid in and out lines.
+  const moved = (direction: "in" | "out", referenceType: string) =>
+    summary.cashMovements
+      .filter((m) => m.direction === direction && m.referenceType === referenceType)
+      .reduce((n, m) => n + m.amountMinor, 0);
+  const customerIn = moved("in", "customer_payment");
+  const customerBack = moved("out", "customer_payment_reversal");
+  const customerCount = summary.cashMovements.filter((m) => m.referenceType === "customer_payment").length;
+  const paidIn = summary.cashPaidInMinor - customerIn;
+  const paidOut = summary.cashPaidOutMinor - customerBack;
   const hours = summary.takingsByHour
     .map((h) => row(`${h.hour.slice(11)}:00 (${h.saleCount})`, money(h.totalMinor)))
     .join("\n");
@@ -89,8 +100,9 @@ ${row("Opening cash", money(summary.openingCashMinor))}
 ${row("Cash taken", money(summary.cashTakenMinor))}
 ${row("Change given", `-${money(summary.changeGivenMinor)}`)}
 ${row("Cash refunds", `-${money(summary.cashRefundsMinor)}`)}
-${row("Cash paid out", `-${money(summary.cashPaidOutMinor)}`)}
-${summary.cashPaidInMinor ? row("Cash paid in", money(summary.cashPaidInMinor)) : ""}
+${customerIn || customerBack ? row(`Customer payments (${customerCount})`, money(customerIn - customerBack)) : ""}
+${row("Cash paid out", `-${money(paidOut)}`)}
+${paidIn ? row("Cash paid in", money(paidIn)) : ""}
 ${row("Expected in drawer", money(summary.expectedCashMinor), "total")}
 </table>
 ${hours ? `<hr>\n<p>Takings by hour</p>\n<table>\n${hours}\n</table>` : ""}

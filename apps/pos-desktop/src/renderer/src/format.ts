@@ -50,6 +50,12 @@ export function time(date: Date) {
   return `${p.hour}:${p.minute}`;
 }
 
+/** "12 Dec · 14:32", in this computer's time. */
+export function dayTime(iso: string) {
+  const date = new Date(iso);
+  return `${date.toLocaleDateString(DISPLAY_LOCALE, { day: "numeric", month: "short" })} · ${time(date)}`;
+}
+
 export function timeWithSeconds(date: Date) {
   const p = parts(date, {
     hour: "2-digit",

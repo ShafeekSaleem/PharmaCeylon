@@ -694,6 +694,71 @@ const loyaltyTierRefSchema = z.object({
   name: z.string(),
   rank: z.number().int(),
 });
+/** Customer payments: what a customer owes on credit, as the counter shows it. Money in minor units. */
+export const COUNTER_CUSTOMER_PAYMENT_METHODS = ["cash", "card", "mobile_wallet"] as const;
+export type CounterCustomerPaymentMethod = (typeof COUNTER_CUSTOMER_PAYMENT_METHODS)[number];
+export const counterCustomerAccountSchema = z.object({
+  customerId: uuid,
+  fullName: z.string(),
+  owesMinor: z.number().int(),
+  creditAllowed: z.boolean(),
+  creditLimitMinor: z.number().int().nullable(),
+  /** Oldest first: a payment pays these in this order. */
+  unpaidSales: z.array(
+    z.object({
+      saleId: uuid,
+      invoiceNo: z.string(),
+      soldAt: z.string(),
+      unpaidMinor: z.number().int(),
+    }),
+  ),
+  /** The last ten, newest first. */
+  payments: z.array(
+    z.object({
+      customerPaymentId: uuid,
+      paymentNo: z.string(),
+      amountMinor: z.number().int(),
+      method: z.enum(COUNTER_CUSTOMER_PAYMENT_METHODS),
+      reference: z.string().nullable(),
+      createdAt: z.string(),
+      takenBy: z.string().nullable(),
+      branchName: z.string(),
+      reversed: z.boolean(),
+      invoiceNos: z.array(z.string()),
+    }),
+  ),
+});
+export type CounterCustomerAccount = z.infer<typeof counterCustomerAccountSchema>;
+
+export const customerPaymentTakenSchema = z.object({
+  customerPaymentId: uuid,
+  paymentNo: z.string(),
+  customerName: z.string(),
+  method: z.enum(COUNTER_CUSTOMER_PAYMENT_METHODS),
+  amountMinor: z.number().int(),
+  owesMinor: z.number().int(),
+  reference: z.string().nullable(),
+  takenAt: z.string(),
+  takenBy: z.string(),
+  allocations: z.array(z.object({ invoiceNo: z.string(), amountMinor: z.number().int() })),
+  /** Sales this payment finished paying. */
+  settledInvoiceNos: z.array(z.string()),
+  /** A retry found the payment already recorded; nothing was added to the drawer twice. */
+  alreadyApplied: z.boolean(),
+  /** Cash only: the drawer's expected cash on this till afterwards, when known. */
+  expectedCashMinorAfter: z.number().int().nullable(),
+});
+export type CustomerPaymentTaken = z.infer<typeof customerPaymentTakenSchema>;
+
+export const customerPaymentReversedSchema = z.object({
+  paymentNo: z.string(),
+  method: z.enum(COUNTER_CUSTOMER_PAYMENT_METHODS),
+  amountMinor: z.number().int(),
+  owesMinor: z.number().int(),
+  expectedCashMinorAfter: z.number().int().nullable(),
+});
+export type CustomerPaymentReversed = z.infer<typeof customerPaymentReversedSchema>;
+
 export const counterLoyaltySchema = z.object({
   programEnabled: z.boolean(),
   /** The wording read to the customer at sign-up; sent back exactly when they agree. */
@@ -750,6 +815,9 @@ export const tenderSchema = z.object({
   cardReference: z.string().trim().max(128).optional(),
   /** C1 #397: part of the bill paid with points, with the code the member read back here. */
   loyalty: z.object({ codeId: uuid, amount: money }).optional(),
+  /** Customer payments: the part put on the named customer's account. Online only; the server
+   *  checks they're allowed credit and within their limit. */
+  creditAmount: money.optional(),
 });
 export type Tender = z.infer<typeof tenderSchema>;
 
@@ -1853,6 +1921,41 @@ export const ipcContract = {
       code: z.string().trim().regex(/^\d[\d\s]{2,14}$/),
     }),
     output: result(pointsCodeSchema),
+  },
+  /** Customer payments: the customer's credit, unpaid sales and last payments. Online only. */
+  customerAccount: {
+    channel: "pos:customer-payments:account",
+    input: z.object({ customerId: uuid }),
+    output: result(counterCustomerAccountSchema),
+  },
+  /** Takes a payment against what the customer owes, oldest sales first. Cash goes into this
+   *  person's open shift drawer by signed command; card and wallet are recorded. Online only. */
+  takeCustomerPayment: {
+    channel: "pos:customer-payments:take",
+    input: z.object({
+      customerId: uuid,
+      method: z.enum(COUNTER_CUSTOMER_PAYMENT_METHODS),
+      amountMinor: z.number().int().min(1).max(99_999_999_999),
+      reference: z.string().trim().max(128).nullable(),
+      /** One per opening of the sheet, so a double press records once (card and wallet). */
+      requestId: uuid,
+    }),
+    output: result(customerPaymentTakenSchema),
+  },
+  /** Reverses a payment with a reason. A cash one is handed back out of this drawer. */
+  reverseCustomerPayment: {
+    channel: "pos:customer-payments:reverse",
+    input: z.object({
+      customerId: uuid,
+      customerPaymentId: uuid,
+      reason: z.string().trim().min(3).max(500),
+    }),
+    output: result(customerPaymentReversedSchema),
+  },
+  printCustomerPaymentReceipt: {
+    channel: "pos:customer-payments:print",
+    input: customerPaymentTakenSchema.extend({ printerName: z.string().min(1).max(260) }),
+    output: printResultSchema,
   },
   searchPrescriptions: {
     channel: "pos:dispensing:prescriptions",
