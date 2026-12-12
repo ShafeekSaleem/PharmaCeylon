@@ -1,12 +1,14 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createQueryClient } from "../src/api";
 import { authStore, useAuth } from "../src/auth";
 import { createBackgroundLock } from "../src/auth/app-lock";
+import { restoreCache, startPersisting } from "../src/offline/cache";
+import { fileCacheStorage } from "../src/offline/file-storage";
 import { colors } from "../src/theme";
 
 /**
@@ -25,10 +27,42 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, []);
 
-  // Nothing fetched for one person may show to the next.
+  // The offline copy (Phase 2): read back only for a kept sign-in opening on the unlock screen,
+  // kept up to date while signed in, and deleted on sign-out. Nothing fetched for one person may
+  // show to the next.
+  const persisting = useRef<ReturnType<typeof startPersisting> | null>(null);
+  const restored = useRef(false);
   useEffect(() => {
-    if (status === "signedOut") queryClient.clear();
+    if (status === "signedOut") {
+      persisting.current?.stop();
+      persisting.current = null;
+      restored.current = false;
+      queryClient.clear();
+      void fileCacheStorage.remove().catch(() => {});
+      return;
+    }
+    if (status === "loading" || persisting.current) return;
+    const start = () => {
+      if (authStore.getState().status === "signedOut") return;
+      persisting.current ??= startPersisting(queryClient, fileCacheStorage);
+    };
+    if (status === "locked" && !restored.current) {
+      restored.current = true;
+      void restoreCache(queryClient, fileCacheStorage).finally(start);
+    } else {
+      start();
+    }
   }, [status, queryClient]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next !== "active") void persisting.current?.flush();
+    });
+    return () => {
+      subscription.remove();
+      persisting.current?.stop();
+    };
+  }, []);
 
   return (
     <SafeAreaProvider>

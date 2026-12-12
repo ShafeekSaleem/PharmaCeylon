@@ -23,3 +23,13 @@ export const palette = {
   gradientStart: "#0d9488",
   gradientEnd: "#0891b2",
 } as const;
+
+/** The amber and red chips from the mockups (issues, late tasks, the offline banner). */
+export const tones = {
+  warnBg: "#fdf1dc",
+  warnLine: "#fde68a",
+  warnInk: "#8a4b08",
+  dangerBg: "#fdecec",
+  dangerLine: "#fecaca",
+  dangerInk: "#9f1c1c",
+} as const;

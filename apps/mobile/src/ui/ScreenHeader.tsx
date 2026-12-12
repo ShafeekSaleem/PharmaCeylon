@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authStore } from "../auth";
@@ -11,9 +11,10 @@ import { headerDate, initialsOf } from "./format";
 
 /**
  * The header on every tab, from the mockups: the tab's title and today's date, the person's
- * initials (which open their account, with Sign out), and the branch scope button.
+ * initials (which open their account, with Sign out), and the branch scope button. `status` sits
+ * to the right of the scope button ("Updated 2 min ago", or "Mark all read" on Alerts).
  */
-export function ScreenHeader({ title }: { title: string }) {
+export function ScreenHeader({ title, status }: { title: string; status?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { me, label, options, scope, setScope, ready } = useScope();
   const [showScope, setShowScope] = useState(false);
@@ -40,22 +41,25 @@ export function ScreenHeader({ title }: { title: string }) {
         </Pressable>
       </View>
 
-      {ready ? (
-        <Pressable
-          style={styles.scope}
-          accessibilityRole="button"
-          accessibilityLabel={`Showing ${label}`}
-          accessibilityHint={canPick ? "Pick a branch" : undefined}
-          disabled={!canPick}
-          onPress={() => setShowScope(true)}
-        >
-          <Feather name="map-pin" size={16} color={colors.accent} />
-          <Text style={styles.scopeText} numberOfLines={1}>
-            {label}
-          </Text>
-          {canPick ? <Feather name="chevron-down" size={16} color={colors.textMuted} /> : null}
-        </Pressable>
-      ) : null}
+      <View style={styles.scopeRow}>
+        {ready ? (
+          <Pressable
+            style={styles.scope}
+            accessibilityRole="button"
+            accessibilityLabel={`Showing ${label}`}
+            accessibilityHint={canPick ? "Pick a branch" : undefined}
+            disabled={!canPick}
+            onPress={() => setShowScope(true)}
+          >
+            <Feather name="map-pin" size={16} color={colors.accent} />
+            <Text style={styles.scopeText} numberOfLines={1}>
+              {label}
+            </Text>
+            {canPick ? <Feather name="chevron-down" size={16} color={colors.textMuted} /> : null}
+          </Pressable>
+        ) : null}
+        {status ? <View style={styles.status}>{status}</View> : null}
+      </View>
 
       <BottomSheet visible={showScope} onClose={() => setShowScope(false)}>
         <Text style={styles.sheetTitle}>Show</Text>
@@ -127,17 +131,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   avatarText: { color: colors.accentInk, fontWeight: "700", fontSize: 15 },
+  scopeRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  status: { marginLeft: "auto", flexShrink: 0 },
   scope: {
-    alignSelf: "flex-start",
+    flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    minHeight: 36,
+    minHeight: 40,
     paddingHorizontal: 12,
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.line,
-    maxWidth: "100%",
+    borderColor: palette.field,
   },
   scopeText: { fontSize: 14, fontWeight: "600", color: colors.text, flexShrink: 1 },
   sheetTitle: { fontSize: 20, fontWeight: "700", color: colors.text, marginBottom: 12 },
