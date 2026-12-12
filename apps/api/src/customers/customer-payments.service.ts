@@ -1,8 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { nextTenantDocumentNumber } from "../common/document-sequence.util";
 import { assertOneScopedMutation } from "../common/scoped-mutation.util";
+import { LoyaltyEarningService } from "../loyalty/loyalty-earning.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutover";
 import type { CommandProvenance } from "../terminals/command-provenance";
@@ -91,6 +92,7 @@ export class CustomerPaymentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly shifts: TillShiftsService,
+    @Optional() private readonly loyaltyEarning?: LoyaltyEarningService,
   ) {}
 
   async list(tenantId: string, customerId: string) {
@@ -215,10 +217,19 @@ export class CustomerPaymentsService {
     const shiftId = counter ? await this.cashMovement(tx, actor, counter, "in", payment.id, amount, `Customer payment · ${paymentNo}`) : null;
 
     const unpaidBySale = new Map(unpaid.map((sale) => [sale.saleId, sale.unpaid]));
-    // Sales this payment finished paying. The loyalty step earns their credit share from these.
+    // Sales this payment finished paying: a member's credit share of each earns points now.
     const settledSaleIds = split
       .filter((line) => line.amount.eq(unpaidBySale.get(line.saleId)!))
       .map((line) => line.saleId);
+    for (const saleId of [...settledSaleIds].sort()) {
+      await this.loyaltyEarning?.earnForPaidCredit(tx, {
+        tenantId,
+        saleId,
+        customerPaymentId: payment.id,
+        paidAt: payment.createdAt,
+        actorUserId: userId,
+      });
+    }
     const owes = sumUnpaid(unpaid).sub(amount);
 
     await this.audit.log(
@@ -326,6 +337,15 @@ export class CustomerPaymentsService {
     const shiftId = counter
       ? await this.cashMovement(tx, actor, counter, "out", payment.id, payment.amount, `Customer payment reversed · ${payment.paymentNo}`)
       : null;
+
+    // The sales it paid are owed again, so points their credit share earned go back.
+    await this.loyaltyEarning?.takeBackForCreditReversal(tx, {
+      tenantId,
+      saleIds,
+      customerPaymentId: payment.id,
+      actorUserId: userId,
+      now,
+    });
 
     const owes = sumUnpaid(await creditSaleBalances(tx, tenantId, { customerId, onlyUnpaid: true }));
     await this.audit.log(
