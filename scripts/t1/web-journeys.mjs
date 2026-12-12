@@ -308,6 +308,30 @@ try {
             );
           }
         }
+        // C1 #397: a customer's own page, on each of its tabs, opened from the directory's first row.
+        await open(page, "/customers");
+        const firstRow = page.locator("tbody tr").first();
+        if (await firstRow.isVisible().catch(() => false)) {
+          await firstRow.click();
+          await page.waitForURL(/\/customers\/[0-9a-f-]{36}/, { timeout: 10_000 }).catch(() => {});
+          await page.waitForLoadState("networkidle").catch(() => {});
+          const tabs = await page.getByRole("tab").allTextContents().catch(() => []);
+          for (const [index, label] of ["", ...tabs].entries()) {
+            if (index > 0) {
+              await page.getByRole("tab").nth(index - 1).click().catch(() => {});
+              await page.waitForTimeout(300);
+            }
+            const m = await page.evaluate(() => ({
+              sw: document.documentElement.scrollWidth,
+              cw: document.documentElement.clientWidth,
+            }));
+            if (m.sw > m.cw + 1) {
+              const where = `customer page${label ? ` (${label.trim()})` : ""}`;
+              wide.push(`${where} at ${viewport.width}px: ${m.sw} > ${m.cw}`);
+              await shot(page, `scroll-${viewport.width}-customer-${index}`);
+            }
+          }
+        }
         await context.close();
       }
       assert.deepEqual(wide, [], "pages wider than the window");

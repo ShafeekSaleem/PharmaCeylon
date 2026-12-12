@@ -158,6 +158,62 @@ describe("rewards at the counter (C1 #397)", () => {
     );
   });
 
+  it("spends points from the keyboard alone, from F4 to F12", async () => {
+    pos.submitCheckout!.mockImplementation(() => new Promise(() => undefined));
+    await renderSell();
+    await addCustomer();
+    await scan(panadol.barcode!);
+    await scan(panadol.barcode!);
+    // Typing goes into whatever has focus, as it would with a real keyboard.
+    const type = (text: string) => fireEvent.change(document.activeElement!, { target: { value: text } });
+
+    press("F4");
+    await act(async () => undefined);
+    expect(document.activeElement).toBe(screen.getByLabelText(/Points to spend/));
+    type("400");
+    press("Enter");
+    await act(async () => undefined);
+    expect(pos.requestPointsCode).toHaveBeenCalledWith({ customerId: customer.customerId, points: 400 });
+
+    // The code box takes focus once the text has gone.
+    expect(document.activeElement).toBe(screen.getByLabelText("Code the customer reads out"));
+    type("123456");
+    press("Enter");
+    await act(async () => undefined);
+    expect(pos.verifyPointsCode).toHaveBeenCalledWith({ customerId: customer.customerId, codeId, code: "123456" });
+
+    press("Enter");
+    await act(async () => undefined);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Left to pay")).toBeTruthy();
+
+    // The first digit typed on the sale moves into the cash box; the rest are typed there.
+    press("6");
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(document.activeElement?.id).toBe("sell-cash");
+    type("600.00");
+    press("F12");
+    expect(pos.submitCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ tender: { cashAmount: "600.00", loyalty: { codeId, amount: "400.00" } } }),
+    );
+  });
+
+  it("closes the points sheet with Escape and leaves the bill as it was", async () => {
+    await renderSell();
+    await addCustomer();
+    await scan(panadol.barcode!);
+    press("F4");
+    await act(async () => undefined);
+    expect(screen.getByRole("dialog", { name: "Kamala Silva" })).toBeTruthy();
+    press("Escape");
+    await act(async () => undefined);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pos.requestPointsCode).not.toHaveBeenCalled();
+    expect(screen.queryByText("Left to pay")).toBeNull();
+  });
+
   it("takes the points off when the code can't pay the sale any more", async () => {
     pos.submitCheckout!.mockImplementation(async () => ({
       ok: false,
