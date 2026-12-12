@@ -212,6 +212,23 @@ describe("taking a payment", () => {
   });
 });
 
+describe("aged receivables", () => {
+  it("lists who owes what by age, net of payments, for the whole pharmacy", async () => {
+    const customer = await newCustomer("ageing");
+    const sale = await onCredit(customer.id, "1500.00");
+    await prisma.sale.update({ where: { id: sale!.id }, data: { soldAt: daysFromToday(-40) } });
+    await onCredit(customer.id, "600.00");
+    await pay(customer.id, "500.00");
+
+    const report = await payments.ageing(fx.tenantId);
+    const row = report.customers.find((c) => c.customerId === customer.id)!;
+    expect(row.owes).toBe("1600.00");
+    expect(row.unpaidSales).toBe(2);
+    expect(row.ages).toEqual({ d0_30: "600.00", d31_60: "1000.00", d61_90: "0.00", d90_plus: "0.00" });
+    expect(Number(report.total)).toBeGreaterThanOrEqual(1600);
+  });
+});
+
 describe("refunds and voids", () => {
   it("won't refund to credit what the customer already paid, and refunds that part as cash", async () => {
     const customer = await newCustomer("refund");

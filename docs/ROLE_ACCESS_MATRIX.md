@@ -148,6 +148,7 @@ The Inventory page is visible to every role holding `inventory.view` (all five b
 
 - **Credit is off for each customer until an owner or manager allows it.** Customers who had bought on credit before payments existed were allowed credit with no limit, so nothing they did changed.
 - **Owed is tenant-wide.** A customer may buy on credit at one branch and pay at another; the payment records the branch that took it.
+- **Web:** the customer's Account tab shows Take a payment to `customers.collect_payment` while they owe something, Credit settings to `customers.manage_credit`, and Reverse payment on each payment to `customers.void_payment`. Reports › Customers › Owed on credit (aged receivables) needs `reports.view` and `customers.view`.
 
 ## Customer loyalty (C1 #397, built-in defaults)
 

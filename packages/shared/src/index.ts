@@ -34,3 +34,4 @@ export * from "./setup-readiness";
 export * from "./purchase-order-delivery";
 export * from "./stock-request";
 export * from "./loyalty";
+export * from "./customer-payments";

@@ -21,6 +21,7 @@ import { CardAttemptsSection } from "../sections/card-attempts-section";
 import { RefundAuthorizationsSection } from "../sections/refund-authorizations-section";
 import { OfflineActivitySection } from "../sections/offline-activity-section";
 import { LoyaltyReportSection } from "../sections/loyalty-report-section";
+import { ReceivablesAgeingSection } from "../sections/receivables-ageing-section";
 import { StockDiscrepancySection } from "../sections/stock-discrepancy-section";
 import { GrossProfitSection } from "../sections/gross-profit-section";
 import { ProfitabilitySection } from "../sections/profitability-section";
@@ -324,7 +325,7 @@ export function ReportsWorkspace() {
         isOwner={isOwner}
         scope={scope}
         onScopeChange={setScope}
-        hideBranchScope={report === "branch-sales" || report === "branch-profitability"}
+        hideBranchScope={report === "branch-sales" || report === "branch-profitability" || report === "receivables-ageing"}
         periodLabel={activeReport?.periodLabel}
         periodOptions={activeReport?.periodOptions}
         period={period}
@@ -475,6 +476,8 @@ export function ReportsWorkspace() {
         <RefundAuthorizationsSection key={report} scope={scope} isOwner={isOwner} days={period} onExportData={setExportPayload} />
       ) : report === "loyalty" ? (
         <LoyaltyReportSection key={report} days={period} onExportData={setExportPayload} />
+      ) : report === "receivables-ageing" ? (
+        <ReceivablesAgeingSection key={report} onExportData={setExportPayload} />
       ) : report === "offline-activity" ? (
         <OfflineActivitySection key={report} scope={scope} isOwner={isOwner} days={period} onExportData={setExportPayload} />
       ) : report === "stock-discrepancies" ? (
