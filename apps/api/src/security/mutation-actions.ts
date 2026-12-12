@@ -62,6 +62,12 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/customers/:customerId/loyalty/redemption-codes": "local_record",
   "POST /api/v1/customers/:customerId/loyalty/redemption-codes/:codeId/verify": "local_record",
   "PUT /api/v1/loyalty/settings": "management",
+  // Customer payments against credit: the payment kind resolves the effect. Cash is branch cash, so
+  // at a live branch the browser route refuses it and the counter takes it into a drawer. Card and
+  // mobile wallet are records. Credit settings move nothing.
+  "POST /api/v1/customers/:id/payments": "customer_payment",
+  "POST /api/v1/customers/:id/payments/:paymentId/void": "customer_payment",
+  "PUT /api/v1/customers/:id/credit": "management",
   "PATCH /api/v1/customers/:id": "management",
   "DELETE /api/v1/dashboard/layout": "personalization",
   "PUT /api/v1/dashboard/layout": "personalization",

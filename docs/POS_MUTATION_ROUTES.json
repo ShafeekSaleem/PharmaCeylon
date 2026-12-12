@@ -240,6 +240,21 @@
     "source": "apps/api/src/customers/customers.controller.ts"
   },
   {
+    "method": "PUT",
+    "path": "/api/v1/customers/:id/credit",
+    "source": "apps/api/src/customers/customers.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/customers/:id/payments",
+    "source": "apps/api/src/customers/customers.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/customers/:id/payments/:paymentId/void",
+    "source": "apps/api/src/customers/customers.controller.ts"
+  },
+  {
     "method": "DELETE",
     "path": "/api/v1/dashboard/layout",
     "source": "apps/api/src/dashboard/dashboard.controller.ts"
