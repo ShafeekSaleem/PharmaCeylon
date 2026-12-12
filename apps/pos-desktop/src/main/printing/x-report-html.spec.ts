@@ -42,6 +42,31 @@ describe("the X report", () => {
     expect(html).not.toContain("NOT YET SYNCED");
   });
 
+  it("puts customers paying back credit on their own line, apart from other paid in and out", () => {
+    const by = { id: "u", fullName: "Sachini R" };
+    const html = renderXReportHtml({
+      ...input,
+      summary: {
+        ...summary,
+        cashPaidInMinor: 400_000,
+        cashPaidOutMinor: 905_000,
+        cashMovements: [
+          { id: "1", direction: "in" as const, amountMinor: 250_000, reason: "Customer payment · CPAY-1", referenceType: "customer_payment", at: "2026-11-04T05:00:00.000Z", recordedBy: by },
+          { id: "2", direction: "in" as const, amountMinor: 100_000, reason: "Customer payment · CPAY-2", referenceType: "customer_payment", at: "2026-11-04T06:00:00.000Z", recordedBy: by },
+          { id: "3", direction: "out" as const, amountMinor: 50_000, reason: "Customer payment reversed · CPAY-2", referenceType: "customer_payment_reversal", at: "2026-11-04T07:00:00.000Z", recordedBy: by },
+          { id: "4", direction: "in" as const, amountMinor: 50_000, reason: "Float top-up", referenceType: null, at: "2026-11-04T07:30:00.000Z", recordedBy: by },
+        ],
+      },
+    });
+    expect(html).toContain("Customer payments (2)</td><td>3,000.00");
+    expect(html).toContain("Cash paid out</td><td>-8,550.00");
+    expect(html).toContain("Cash paid in</td><td>500.00");
+  });
+
+  it("leaves the customer payments line off when there were none", () => {
+    expect(renderXReportHtml(input)).not.toContain("Customer payments");
+  });
+
   it("says when the figures are the counter's last copy", () => {
     expect(renderXReportHtml({ ...input, current: false })).toContain("NOT YET SYNCED");
   });

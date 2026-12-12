@@ -8,6 +8,7 @@ import {
   type SignedOperationResult,
   type SignedPhysicalOperation,
 } from "@pharmaceylon/shared";
+import { CustomerPaymentsService } from "../customers/customer-payments.service";
 import { PrescriptionsService } from "../customers/prescriptions.service";
 import { AdjustmentService } from "../inventory/adjustment.service";
 import type { QuarantineBatchDto, ReleaseQuarantineDto } from "../inventory/dto/quarantine-batch.dto";
@@ -222,6 +223,39 @@ function stockCaseBody(raw: unknown): StockCaseBody {
   }
   return body as StockCaseBody;
 }
+type CustomerPaymentBody = SignedOperationBody["POST /api/v1/customers/:id/payments"];
+const positiveMinor = (value: unknown) => {
+  if (!Number.isSafeInteger(value) || (value as number) <= 0 || (value as number) > 99_999_999_999) invalid();
+  return value as number;
+};
+/** Cash only (the signed body has no method). Chosen lines add up to the amount, one per sale. */
+function customerPaymentBody(raw: unknown): CustomerPaymentBody {
+  const body = object(raw, ["customerId", "amountMinor", "allocations", "reference", "notes"]);
+  uuid(body.customerId);
+  const amountMinor = positiveMinor(body.amountMinor);
+  if (!Array.isArray(body.allocations) || body.allocations.length > 100) invalid();
+  const seen = new Set<string>();
+  let sum = 0;
+  for (const raw of body.allocations) {
+    const line = object(raw, ["saleId", "amountMinor"]);
+    if (seen.has(uuid(line.saleId))) invalid();
+    seen.add(line.saleId as string);
+    sum += positiveMinor(line.amountMinor);
+  }
+  if (body.allocations.length > 0 && sum !== amountMinor) invalid();
+  if (body.reference !== null) trimmed(body.reference, 128);
+  if (body.notes !== null) trimmed(body.notes, 500);
+  return body as CustomerPaymentBody;
+}
+type CustomerPaymentVoidBody = SignedOperationBody["POST /api/v1/customers/:id/payments/:paymentId/void"];
+function customerPaymentVoidBody(raw: unknown): CustomerPaymentVoidBody {
+  const body = object(raw, ["customerId", "customerPaymentId", "reason"]);
+  uuid(body.customerId);
+  uuid(body.customerPaymentId);
+  if (trimmed(body.reason, 500).length < 3) invalid();
+  return body as CustomerPaymentVoidBody;
+}
+const fromMinor = (value: number) => (value / 100).toFixed(2);
 /** "12.50" → 1250. Money in a receipt is integer minor units (canonical JSON has no floats). */
 const minor = (amount: string) => Math.round(Number(amount) * 100);
 const approvalId = (context: SignedExecutionContext) => {
@@ -251,6 +285,7 @@ export class SignedOperations {
     cashPayouts: SupplierCashPayoutService,
     prescriptions: PrescriptionsService,
     stockCases?: StockCasesService,
+    customerPayments?: CustomerPaymentsService,
   ) {
     this.registry = Object.freeze<Registry>({
       "POST /api/v1/stocktakes/:id/post": {
@@ -635,6 +670,86 @@ export class SignedOperations {
               supplierPaymentNo: done.paymentNo,
               amountMinor: minor(done.row.amount.toFixed(2)),
               effect: done.changed ? "applied" : "already_applied",
+            },
+          };
+        },
+      },
+      // A customer pays back credit in cash at the counter: the cash goes into the signer's open
+      // shift drawer. No approval: taking money is the cashier's job; reversing it needs
+      // customers.void_payment (owner or manager) and enough cash in the drawer to hand back.
+      "POST /api/v1/customers/:id/payments": {
+        descriptor: {
+          method: "POST",
+          routeTemplate: "/api/v1/customers/:id/payments",
+          permission: "customers.collect_payment",
+          parseBody: customerPaymentBody,
+          resolveFacts: async () => ({ paymentKind: "cash" as const }),
+        },
+        async execute(tx, user, branchId, body, context) {
+          if (!customerPayments) invalid();
+          const done = await customerPayments.recordInTransaction(
+            tx,
+            { tenantId: user.tenantId, branchId, userId: user.userId },
+            body.customerId,
+            {
+              // The command id is unique per command, so it is this payment's request id too.
+              requestId: context.command.commandId,
+              amount: fromMinor(body.amountMinor),
+              method: "cash",
+              ...(body.allocations.length > 0
+                ? { allocations: body.allocations.map((l) => ({ saleId: l.saleId, amount: fromMinor(l.amountMinor) })) }
+                : {}),
+              ...(body.reference !== null ? { reference: body.reference } : {}),
+              ...(body.notes !== null ? { notes: body.notes } : {}),
+            },
+            { command: context.command },
+          );
+          return {
+            result: {
+              type: "customer_payment.recorded",
+              customerPaymentId: done.payment.id,
+              paymentNo: done.payment.paymentNo,
+              customerId: body.customerId,
+              amountMinor: minor(done.payment.amount),
+              owesMinor: minor(done.owes),
+              settledSaleIds: done.settledSaleIds,
+              allocations: done.payment.allocations.map((a) => ({
+                saleId: a.saleId,
+                invoiceNo: a.invoiceNo,
+                amountMinor: minor(a.amount),
+              })),
+              effect: done.replayed ? "already_applied" : "applied",
+            },
+          };
+        },
+      },
+      "POST /api/v1/customers/:id/payments/:paymentId/void": {
+        descriptor: {
+          method: "POST",
+          routeTemplate: "/api/v1/customers/:id/payments/:paymentId/void",
+          permission: "customers.void_payment",
+          parseBody: customerPaymentVoidBody,
+          resolveFacts: async () => ({ paymentKind: "cash" as const }),
+        },
+        async execute(tx, user, branchId, body, context) {
+          if (!customerPayments) invalid();
+          const done = await customerPayments.voidInTransaction(
+            tx,
+            { tenantId: user.tenantId, branchId, userId: user.userId },
+            body.customerId,
+            body.customerPaymentId,
+            body.reason,
+            { command: context.command },
+          );
+          return {
+            result: {
+              type: "customer_payment.reversed",
+              customerPaymentId: done.payment.id,
+              paymentNo: done.payment.paymentNo,
+              customerId: body.customerId,
+              amountMinor: minor(done.payment.amount),
+              owesMinor: minor(done.owes),
+              effect: "applied",
             },
           };
         },

@@ -87,7 +87,7 @@ type CheckoutRequest = {
     /** C1 #397: the member's tier discount, apart from the cashier's own. */
     memberDiscountAmount?: string;
   }[];
-  payments: { method: "cash" | "card" | "loyalty_points"; amount: string; reference?: string }[];
+  payments: { method: "cash" | "card" | "loyalty_points" | "credit"; amount: string; reference?: string }[];
   customerId?: string;
   prescriptionId?: string;
   /** C1 #397: the code the member read back, with one `loyalty_points` payment. */
@@ -319,6 +319,21 @@ export class CheckoutService {
     const cash = tender.cashAmount ? toMinor(tender.cashAmount) : 0;
     const card = tender.cardAmount ? toMinor(tender.cardAmount) : 0;
     const points = tender.loyalty ? toMinor(tender.loyalty.amount) : 0;
+    const credit = tender.creditAmount ? toMinor(tender.creditAmount) : 0;
+    if (credit > 0) {
+      // Customer payments: credit goes on a named customer's account, and never more than is left
+      // to pay (only cash can be over, for change). The server checks their credit and limit.
+      if (!dispensing.customerId)
+        throw new ActionFailure(
+          "CREDIT_NEEDS_CUSTOMER",
+          "Choose the customer before putting a sale on credit.",
+        );
+      if (credit + card + points > totalMinor)
+        throw new ActionFailure(
+          "CREDIT_TOO_MUCH",
+          `Only ${fromMinor(Math.max(0, totalMinor - card - points))} is left to put on credit.`,
+        );
+    }
     if (tender.loyalty) {
       // Points pay part of a member's bill; the server checks the code and the programme's limits.
       if (!dispensing.customerId)
@@ -333,15 +348,15 @@ export class CheckoutService {
         );
     }
     // An empty tender would be booked by the server as exact cash nobody counted.
-    if (cash + card + points <= 0)
+    if (cash + card + points + credit <= 0)
       throw new ActionFailure(
         "TENDER_REQUIRED",
         `Enter what the customer paid. The total is ${fromMinor(totalMinor)}.`,
       );
-    if (cash + card + points < totalMinor)
+    if (cash + card + points + credit < totalMinor)
       throw new ActionFailure(
         "TENDER_SHORT",
-        `The customer has paid ${fromMinor(cash + card + points)} of ${fromMinor(totalMinor)}.`,
+        `The customer has paid ${fromMinor(cash + card + points + credit)} of ${fromMinor(totalMinor)}.`,
       );
     if (card > 0) {
       if (!tender.cardReference?.trim())
@@ -358,6 +373,7 @@ export class CheckoutService {
     if (cash > 0) payments.push({ method: "cash", amount: fromMinor(cash) });
     if (tender.loyalty)
       payments.push({ method: "loyalty_points", amount: fromMinor(points) });
+    if (credit > 0) payments.push({ method: "credit", amount: fromMinor(credit) });
     return {
       request: {
         items,

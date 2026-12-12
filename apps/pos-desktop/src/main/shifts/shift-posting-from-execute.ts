@@ -10,6 +10,11 @@ export const PAYOUT_EXECUTE =
 export const REFUND_EXECUTE =
   "POST /api/v1/sales/refund-requests/:id/execute" as const satisfies SignedPhysicalOperation;
 
+export const CUSTOMER_PAYMENT =
+  "POST /api/v1/customers/:id/payments" as const satisfies SignedPhysicalOperation;
+export const CUSTOMER_PAYMENT_REVERSE =
+  "POST /api/v1/customers/:id/payments/:paymentId/void" as const satisfies SignedPhysicalOperation;
+
 type RefundedTo = ReadonlyArray<
   Readonly<{ method: string; amountMinor: number }>
 >;
@@ -37,6 +42,30 @@ export function recordAfterDirectRefundExecute(
   shifts.recordRefund(refundRequestId, refundedTo, executorId);
 }
 
+/** A customer's cash payment taken at this counter: into the drawer once, never on a replay. */
+export function recordAfterDirectCustomerPayment(
+  shifts: ShiftService,
+  customerPaymentId: string,
+  amountMinor: number,
+  executorId: string,
+  alreadyApplied: boolean,
+): void {
+  if (alreadyApplied) return;
+  shifts.recordCustomerPayment(customerPaymentId, amountMinor, executorId);
+}
+
+/** A customer's cash payment handed back at this counter: out of the drawer once. */
+export function recordAfterDirectCustomerPaymentReversal(
+  shifts: ShiftService,
+  customerPaymentId: string,
+  amountMinor: number,
+  executorId: string,
+  alreadyApplied: boolean,
+): void {
+  if (alreadyApplied) return;
+  shifts.recordCustomerPaymentReversal(customerPaymentId, amountMinor, executorId);
+}
+
 /**
  * A Returns outcome — from submitting a return, or from a manager's co-sign that let it execute.
  * Only a refund that executed here moves the drawer; one still waiting for approval moves nothing.
@@ -61,7 +90,7 @@ export function recordAfterReturnOutcome(
  * device signed. Everything it needs is in the receipt, so it works with no further network
  * call. A receipt whose effect is "already_applied" means another command paid — this drawer
  * did not, so nothing is booked. Safe to call on every replay: posting ids are unique per
- * payout / refund request.
+ * payout / refund request / customer payment.
  */
 export function recordAfterCommandRetry(
   shifts: ShiftService,
@@ -76,6 +105,18 @@ export function recordAfterCommandRetry(
       result.amountMinor,
       executorId,
     );
+    return;
+  }
+  if (receipt.operation === CUSTOMER_PAYMENT) {
+    const { result } = receipt as OnlineCommandReceipt<typeof CUSTOMER_PAYMENT>;
+    if (result.effect === "already_applied") return;
+    shifts.recordCustomerPayment(result.customerPaymentId, result.amountMinor, executorId);
+    return;
+  }
+  if (receipt.operation === CUSTOMER_PAYMENT_REVERSE) {
+    const { result } = receipt as OnlineCommandReceipt<typeof CUSTOMER_PAYMENT_REVERSE>;
+    if (result.effect === "already_applied") return;
+    shifts.recordCustomerPaymentReversal(result.customerPaymentId, result.amountMinor, executorId);
     return;
   }
   if (receipt.operation === REFUND_EXECUTE) {

@@ -11,9 +11,13 @@ import type { Logger } from "../logging/logger";
 import type { TerminalService } from "../terminal/terminal-service";
 import type { OnlineCommandReceipt } from "@pharmaceylon/shared";
 import {
+  CUSTOMER_PAYMENT,
+  CUSTOMER_PAYMENT_REVERSE,
   PAYOUT_EXECUTE,
   REFUND_EXECUTE,
   recordAfterCommandRetry,
+  recordAfterDirectCustomerPayment,
+  recordAfterDirectCustomerPaymentReversal,
   recordAfterDirectPayoutExecute,
   recordAfterDirectRefundExecute,
   recordAfterReturnOutcome,
@@ -387,6 +391,66 @@ describe("shift posting from execute helpers", () => {
     recordAfterCommandRetry(shifts, refundReceipt(refundRequestId, refundedTo), cashier.staffUserId);
     expect(shifts.state().current!.expectedCashMinor).toBe(500_000 - 70_000);
     expect(postings()).toEqual({ n: 1 });
+  });
+
+  const customerReceipt = (
+    operation: typeof CUSTOMER_PAYMENT | typeof CUSTOMER_PAYMENT_REVERSE,
+    customerPaymentId: string,
+    amountMinor: number,
+    effect: "applied" | "already_applied" = "applied",
+  ) =>
+    ({
+      ...envelope,
+      receiptId: randomUUID(),
+      commandId: randomUUID(),
+      operation,
+      result: {
+        type: operation === CUSTOMER_PAYMENT ? "customer_payment.recorded" : "customer_payment.reversed",
+        customerPaymentId,
+        paymentNo: "CPAY-000001",
+        customerId: randomUUID(),
+        amountMinor,
+        owesMinor: 0,
+        settledSaleIds: [],
+        allocations: [],
+        effect,
+      },
+    }) as unknown as OnlineCommandReceipt;
+
+  it("a customer's cash payment goes into the drawer once, and a reversal takes it back out", async () => {
+    const shifts = service();
+    await shifts.open(PIN, FIVE_THOUSAND);
+    const paymentId = randomUUID();
+    recordAfterDirectCustomerPayment(shifts, paymentId, 250_000, cashier.staffUserId, false);
+    recordAfterCommandRetry(shifts, customerReceipt(CUSTOMER_PAYMENT, paymentId, 250_000), cashier.staffUserId);
+    expect(shifts.state().current!.expectedCashMinor).toBe(500_000 + 250_000);
+    recordAfterDirectCustomerPaymentReversal(shifts, paymentId, 250_000, cashier.staffUserId, false);
+    recordAfterCommandRetry(
+      shifts,
+      customerReceipt(CUSTOMER_PAYMENT_REVERSE, paymentId, 250_000),
+      cashier.staffUserId,
+    );
+    expect(shifts.state().current!.expectedCashMinor).toBe(500_000);
+    const kinds = local.db
+      .prepare("SELECT id, kind FROM till_shift_posting ORDER BY id")
+      .all() as { id: string; kind: string }[];
+    expect(kinds).toEqual([
+      { id: `customer-payment-reversal:${paymentId}`, kind: "customer_payment" },
+      { id: `customer-payment:${paymentId}`, kind: "customer_payment" },
+    ]);
+  });
+
+  it("books no customer cash when the payment was already recorded by another command", async () => {
+    const shifts = service();
+    await shifts.open(PIN, FIVE_THOUSAND);
+    recordAfterDirectCustomerPayment(shifts, randomUUID(), 250_000, cashier.staffUserId, true);
+    recordAfterCommandRetry(
+      shifts,
+      customerReceipt(CUSTOMER_PAYMENT, randomUUID(), 250_000, "already_applied"),
+      cashier.staffUserId,
+    );
+    expect(shifts.state().current!.expectedCashMinor).toBe(500_000);
+    expect(postings()).toEqual({ n: 0 });
   });
 
   const refunded = (

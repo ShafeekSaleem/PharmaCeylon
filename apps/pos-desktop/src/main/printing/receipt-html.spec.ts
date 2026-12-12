@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import { formatDisplayDateTime, type CounterWorkReturnDetail } from "@pharmaceylon/shared";
 import {
   onlineReceiptSale,
+  renderCustomerPaymentReceiptHtml,
   renderSaleReceiptHtml,
   renderSupplierCashPayoutReceiptHtml,
   renderSupplierReturnNoteHtml,
@@ -195,5 +196,44 @@ describe("sale receipt rewards box (C1 #397 phase 6)", () => {
     expect(html).toContain("<td>Member</td><td>077***4521</td>");
     expect(html).toContain("Points will be added at sync.");
     expect(html).not.toContain("balance");
+  });
+
+  it("prints a sale's credit as On account", () => {
+    const html = renderSaleReceiptHtml(
+      { ...sale, payments: [{ method: "credit", amount: sale.payments[0]!.amount, reference: null }] },
+      place,
+    );
+    expect(html).toContain("On account");
+  });
+
+  it("prints a customer payment: what it paid, against which sales, and what is still owed", () => {
+    const html = renderCustomerPaymentReceiptHtml(
+      {
+        customerPaymentId: "6f3f2f1e-1d2c-4b5a-8c7d-0e9f8a7b6c5d",
+        paymentNo: "CPAY-000003",
+        customerName: "Kamal <Perera>",
+        method: "mobile_wallet",
+        amountMinor: 300_000,
+        owesMinor: 150_000,
+        reference: "FRIMI-77",
+        takenAt: "2026-12-12T09:00:00.000Z",
+        takenBy: "Sachini R",
+        allocations: [
+          { invoiceNo: "C1R-000101", amountMinor: 200_000 },
+          { invoiceNo: "C1R-000140", amountMinor: 100_000 },
+        ],
+        settledInvoiceNos: ["C1R-000101"],
+        alreadyApplied: false,
+        expectedCashMinorAfter: null,
+      },
+      place,
+    );
+    expect(html).toContain("PAYMENT RECEIVED");
+    expect(html).toContain("CPAY-000003");
+    expect(html).toContain("Mobile wallet");
+    expect(html).toContain("FRIMI-77");
+    expect(html).toContain("C1R-000140");
+    expect(html).toContain("Still owed");
+    expect(html).not.toContain("<Perera>");
   });
 });

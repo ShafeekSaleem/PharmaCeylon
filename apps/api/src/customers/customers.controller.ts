@@ -83,6 +83,14 @@ export class CustomersController {
     return this.customers.getProfile(user.tenantId, id);
   }
 
+  @ApiOperation({ summary: "What the customer owes on credit, at the counter: unpaid sales and recent payments" })
+  @RequirePermission("customers.view")
+  @CounterRoute()
+  @Get(":id/account")
+  account(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
+    return this.payments.account(user.tenantId, id);
+  }
+
   @ApiOperation({
     summary: "Aged receivables: what each customer owes on credit, by how long it has gone unpaid",
     description: "The whole pharmacy, most owed first. Bands of 0 to 30, 31 to 60, 61 to 90 and over 90 days by sale date.",
@@ -107,6 +115,7 @@ export class CustomersController {
       "Never more than the customer owes.",
   })
   @RequirePermission("customers.collect_payment")
+  @CounterRoute()
   @Post(":id/payments")
   recordPayment(
     @CurrentUser() user: RequestUser,
@@ -119,6 +128,7 @@ export class CustomersController {
 
   @ApiOperation({ summary: "Reverse a customer payment taken by mistake, with a reason" })
   @RequirePermission("customers.void_payment")
+  @CounterRoute()
   @HttpCode(HttpStatus.OK)
   @Post(":id/payments/:paymentId/void")
   voidPayment(

@@ -29,6 +29,10 @@ export const SIGNED_PHYSICAL_OPERATIONS = [
   "POST /api/v1/prescriptions",
   "POST /api/v1/offline-stock-cases/resolutions/:id/execute",
   "POST /api/v1/purchasing/cash-payouts/:id/execute",
+  // Customer payments: cash a customer pays back against credit goes into the open shift's drawer,
+  // and reversing one hands it back out of the drawer.
+  "POST /api/v1/customers/:id/payments",
+  "POST /api/v1/customers/:id/payments/:paymentId/void",
 ] as const;
 export type SignedPhysicalOperation = typeof SIGNED_PHYSICAL_OPERATIONS[number];
 
@@ -123,6 +127,22 @@ export type SignedOperationBody = {
   }>;
   /** Pay an approved supplier cash payout from the open shift's drawer. */
   "POST /api/v1/purchasing/cash-payouts/:id/execute": Readonly<{ cashPayoutId: string }>;
+  /** Cash a customer pays back against credit, into the open shift's drawer. `allocations` empty
+   * pays the oldest unpaid credit sales first; otherwise one line per chosen sale, adding up to
+   * `amountMinor`. The command id is the payment's request id, so a replay records it once. */
+  "POST /api/v1/customers/:id/payments": Readonly<{
+    customerId: string;
+    amountMinor: number;
+    allocations: ReadonlyArray<Readonly<{ saleId: string; amountMinor: number }>>;
+    reference: string | null;
+    notes: string | null;
+  }>;
+  /** Reverse a cash customer payment: its cash leaves this shift's drawer. */
+  "POST /api/v1/customers/:id/payments/:paymentId/void": Readonly<{
+    customerId: string;
+    customerPaymentId: string;
+    reason: string;
+  }>;
 };
 
 /** P5 #51: how an approved resolution plan settles an offline stock discrepancy case. */
@@ -220,6 +240,16 @@ export type SignedOperationResult = {
   "POST /api/v1/purchasing/cash-payouts/:id/execute": Readonly<{
     type: "supplier_cash_payout.executed"; cashPayoutId: string; approvalId: string;
     supplierPaymentId: string; supplierPaymentNo: string; amountMinor: number; effect: SignedOperationEffect;
+  }>;
+  "POST /api/v1/customers/:id/payments": Readonly<{
+    type: "customer_payment.recorded"; customerPaymentId: string; paymentNo: string; customerId: string;
+    amountMinor: number; owesMinor: number; settledSaleIds: ReadonlyArray<string>;
+    allocations: ReadonlyArray<Readonly<{ saleId: string; invoiceNo: string; amountMinor: number }>>;
+    effect: SignedOperationEffect;
+  }>;
+  "POST /api/v1/customers/:id/payments/:paymentId/void": Readonly<{
+    type: "customer_payment.reversed"; customerPaymentId: string; paymentNo: string; customerId: string;
+    amountMinor: number; owesMinor: number; effect: SignedOperationEffect;
   }>;
   "POST /api/v1/offline-stock-cases/resolutions/:id/execute": Readonly<{
     type: "offline_stock_case.resolved"; resolutionId: string; caseId: string; saleId: string; approvalId: string;

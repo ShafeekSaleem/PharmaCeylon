@@ -95,7 +95,7 @@ function discountMinorOf(line: Line): number {
     discountFromInput(line.discount.mode, line.discount.value, gross) ?? gross
   );
 }
-type Method = "cash" | "card" | "split";
+type Method = "cash" | "card" | "split" | "credit";
 
 /** This computer's storage, or null where there is none (it can throw when it's blocked). */
 function safeStorage(): Storage | null {
@@ -611,14 +611,26 @@ export function Sell({
   // Points pay first; cash and card cover what is left.
   const pointsMinor = pointsPayment?.amountMinor ?? 0;
   const dueMinor = Math.max(0, totals.totalMinor - pointsMinor);
-  const cashMinor = method !== "card" && cash ? minor(cash) : 0;
+  const cashMinor = method !== "card" && method !== "credit" && cash ? minor(cash) : 0;
   const cardMinor =
     method === "card"
       ? dueMinor
       : method === "split" && card
         ? minor(card)
         : 0;
-  const tenderedMinor = cashMinor + cardMinor + pointsMinor;
+  // Customer payments: "On account" puts what is left after points on the customer's credit.
+  // It needs the server and a customer on the sale; the server checks their credit and limit.
+  const creditOffReason = !online
+    ? "Credit sales need the server."
+    : !customer
+      ? "Choose the customer to put this sale on their account."
+      : null;
+  const creditMinor = method === "credit" && !creditOffReason ? dueMinor : 0;
+  // Taking the customer off the sale, or losing the server, takes the sale off their account.
+  useEffect(() => {
+    if (method === "credit" && creditOffReason) setMethod("cash");
+  }, [method, creditOffReason]);
+  const tenderedMinor = cashMinor + cardMinor + pointsMinor + creditMinor;
   const tenderShort = tenderedMinor < totals.totalMinor;
   const offer = pointsOffer(loyalty, totals.totalMinor, online);
   const canUsePoints =
@@ -922,6 +934,8 @@ export function Sell({
       return dueMinor > 0
         ? { cardAmount: plainMoney(dueMinor), cardReference, ...points }
         : points;
+    if (method === "credit")
+      return dueMinor > 0 ? { creditAmount: plainMoney(dueMinor), ...points } : points;
     if (method === "split")
       return {
         ...(cash ? { cashAmount: cash } : {}),
@@ -2067,6 +2081,7 @@ export function Sell({
                     ["cash", "banknote", "Cash"],
                     ["card", "credit-card", "Card"],
                     ["split", "split", "Split"],
+                    ["credit", "user", "On account"],
                   ] as const
                 ).map(([id, icon, label]) => (
                   <button
@@ -2074,6 +2089,8 @@ export function Sell({
                     type="button"
                     className={s.m}
                     aria-pressed={method === id}
+                    disabled={id === "credit" && creditOffReason !== null}
+                    title={id === "credit" ? (creditOffReason ?? undefined) : undefined}
                     onClick={() => setMethod(id)}
                   >
                     <Icon name={icon} />
@@ -2090,6 +2107,16 @@ export function Sell({
                     <b>{money(dueMinor)}</b>
                   </div>
                   {dueMinor > 0 && referenceBox}
+                </div>
+              )}
+              {method === "credit" && (
+                <div>
+                  <span className={s.fldL}>On {customer?.fullName ?? "the customer"}&apos;s account</span>
+                  <div className={cx(s.moneyIn, s.readOnly)}>
+                    <small>Rs</small>
+                    <b>{money(creditMinor)}</b>
+                  </div>
+                  {creditOffReason && <p className={ui.muted}>{creditOffReason}</p>}
                 </div>
               )}
               {method === "split" && (
@@ -2115,6 +2142,7 @@ export function Sell({
                 </>
               )}
               {method !== "card" &&
+                method !== "credit" &&
                 (tenderShort ? (
                   tenderedMinor > 0 && (
                     <div className={cx(s.change, s.short)}>
