@@ -6,8 +6,9 @@ import type { ApiClient } from "./client";
  * bell. Calls follow the picked branch scope; with "All branches" no `x-branch-id` is sent, so
  * the API lists every branch the person works at plus notices that belong to no branch.
  *
- * The shapes match the web's `apps/web/src/lib/notifications-client.ts`. Approve and reject on a
- * notice are Phase 3, so the phone only reads `actions` for now.
+ * The shapes match the web's `apps/web/src/lib/notifications-client.ts`. A notice's approve and
+ * reject actions open the phone's own decision screen (Phase 3); the decision itself is the
+ * module's own call, never a change to the notice.
  */
 
 export type NotificationCategory =
@@ -36,7 +37,14 @@ export type NotificationItem = {
   createdAt: string;
   updatedAt: string;
   branch: { id: string; name: string; code: string } | null;
+  /** What the person can do from the notice (`notification-actions.ts` on the API). */
+  actions?: NotificationAction[];
 };
+
+export type NotificationAction =
+  | { type: "open"; label: string; href: string }
+  | { type: "approve" | "reject"; kind: string; entityId: string; branchId: string }
+  | { type: "assign"; itemId: string; branchId: string };
 
 export type NotificationsResponse = {
   items: NotificationItem[];

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useIsFocused } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -17,6 +17,7 @@ import {
   alertBody,
   ALERT_CHIPS,
   chipCount,
+  decisionTargetOf,
   emptyText,
 } from "../../src/alerts/presentation";
 import { api, isNetworkError } from "../../src/api";
@@ -209,6 +210,7 @@ function AlertRow({
   const body = alertBody(item);
   const actions = alertActions(item);
   const url = webUrl(item.actionHref);
+  const decision = item.archivedAt ? null : decisionTargetOf(item);
 
   return (
     <View style={[styles.row, unread ? styles.rowUnread : styles.rowRead]}>
@@ -233,7 +235,24 @@ function AlertRow({
       {open ? (
         <View style={styles.rowActions}>
           {busy ? <ActivityIndicator color={colors.accent} /> : null}
-          {url ? (
+          {decision ? (
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.action, styles.actionFilled]}
+              onPress={() =>
+                router.push({
+                  pathname: "/decide",
+                  params: {
+                    kind: decision.kind,
+                    id: decision.entityId,
+                    branch: decision.branchId,
+                  },
+                })
+              }
+            >
+              <Text style={styles.actionFilledText}>Review and decide</Text>
+            </Pressable>
+          ) : url ? (
             <Pressable
               accessibilityRole="link"
               style={[styles.action, styles.actionFilled]}

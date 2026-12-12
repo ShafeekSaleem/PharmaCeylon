@@ -1,0 +1,413 @@
+import { formatDisplayDate } from "@pharmaceylon/shared";
+import type { ApiClient } from "../api/client";
+import { formatMoney } from "../ui/format";
+
+/**
+ * The phone's Approvals (M2 #398 Phase 3): the four decisions an owner or manager takes away
+ * from the counter, read fresh from each module and decided through the module's own routes,
+ * with the same evidence the web sends (`apps/web/src/lib/notification-decisions.ts`). The phone
+ * decides nothing itself: permission, self-approval and "this changed" are the server's checks,
+ * and its refusals are shown as they come back.
+ */
+
+export const DECISION_KINDS = [
+  "sale_refund.approve",
+  "purchase_order.approve",
+  "transfer.approve",
+  "held_adjustment.approve",
+] as const;
+
+export type DecisionKind = (typeof DECISION_KINDS)[number];
+
+export function isDecisionKind(kind: string): kind is DecisionKind {
+  return (DECISION_KINDS as readonly string[]).includes(kind);
+}
+
+/** What to decide: the kind, the document's id, and the branch it belongs to. */
+export type DecisionTarget = { kind: DecisionKind; entityId: string; branchId: string };
+
+/** Daily work ids are "po:<id>", "transfer:<id>", "adjustment:<id>" and "refund:<id>". */
+export function entityIdOf(itemId: string): string {
+  const colon = itemId.indexOf(":");
+  return colon === -1 ? itemId : itemId.slice(colon + 1);
+}
+
+/** The words for each kind, as the mockups write them. */
+export const KIND_WORDS: Record<
+  DecisionKind,
+  { label: string; noun: string; chip: string; icon: "rotate-ccw" | "truck" | "repeat" | "trash-2" }
+> = {
+  "sale_refund.approve": { label: "Refund", noun: "refund", chip: "Refunds", icon: "rotate-ccw" },
+  "purchase_order.approve": {
+    label: "Purchase order",
+    noun: "purchase order",
+    chip: "Purchase orders",
+    icon: "truck",
+  },
+  "transfer.approve": { label: "Transfer", noun: "transfer", chip: "Transfers", icon: "repeat" },
+  "held_adjustment.approve": {
+    label: "Write-off",
+    noun: "write-off",
+    chip: "Write-offs",
+    icon: "trash-2",
+  },
+};
+
+type Review = { expectedVersion: number; expectedDigest: string };
+
+/** Everything the decision screen shows, read fresh, plus how to carry out the choice. */
+export type LoadedDecision = {
+  kind: DecisionKind;
+  entityId: string;
+  branchId: string;
+  /** "RF-0012", "PO-0031", "TR-0007"; a write-off has none. */
+  reference: string | null;
+  /** "Refund RF-0012", "Write-off of 12 × Amoxil 250mg". */
+  subject: string;
+  /** The money involved, when this person may see it. */
+  amount: { label: string; value: string } | null;
+  raisedBy: { id: string | null; name: string | null };
+  raisedAt: string | null;
+  /** When the document last changed, for "Last changed …". */
+  changedAt: string | null;
+  reason: string | null;
+  lines: string[];
+  facts: { label: string; value: string }[];
+  /** What approving sets off, in one sentence. */
+  next: string;
+  /** Write-offs tell the requester why, so a reason is required there. */
+  rejectNeedsReason: boolean;
+  /** False when this can only be cancelled on its own page now. */
+  canReject: boolean;
+  /** Where the full review lives on the web. */
+  href: string;
+  approve: () => Promise<string>;
+  reject: (reason: string | null) => Promise<string>;
+};
+
+export const NO_LONGER_WAITING =
+  "This is no longer waiting for a decision. Someone may have decided it already.";
+
+export class NoLongerWaitingError extends Error {
+  constructor() {
+    super(NO_LONGER_WAITING);
+    this.name = "NoLongerWaitingError";
+  }
+}
+
+/** One approval id per document version, so a retried press can't approve twice. */
+export function createApprovalIds(newId: () => string) {
+  const ids = new Map<string, string>();
+  return (entityId: string, review: Review) => {
+    const slot = `${entityId}:${review.expectedVersion}:${review.expectedDigest}`;
+    let id = ids.get(slot);
+    if (!id) {
+      id = newId();
+      ids.set(slot, id);
+    }
+    return id;
+  };
+}
+
+/** "Paracetamol 500mg × 200": one line of a document. */
+function lineText(name: string | null | undefined, qty: number | null | undefined): string | null {
+  if (!name) return null;
+  return qty ? `${name} × ${qty}` : name;
+}
+
+function facts(rows: [string, string | null | undefined][]) {
+  return rows
+    .filter((row): row is [string, string] => Boolean(row[1]))
+    .map(([label, value]) => ({ label, value }));
+}
+
+function money(value: string | number | null | undefined): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? formatMoney(number) : null;
+}
+
+/** "store_credit" → "Store credit". */
+export function methodWords(method: string | null | undefined): string | null {
+  if (!method) return null;
+  const words = method.replace(/_/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : null;
+}
+
+type PurchaseOrderLine = {
+  orderedQty: number;
+  unitCost: string | number | null;
+  discountPercent?: string | number | null;
+  taxPercent?: string | number | null;
+  product?: { name?: string | null } | null;
+};
+
+/**
+ * The order's total as the web works it out (units × cost, less discount, plus tax, plus
+ * shipping), or `null` when any cost is hidden from this person.
+ */
+export function purchaseOrderTotal(
+  items: PurchaseOrderLine[],
+  shippingCharges: string | number | null | undefined,
+): number | null {
+  if (!items.length) return null;
+  if (items.some((item) => item.unitCost === null || item.unitCost === undefined)) return null;
+  const lines = items.reduce((sum, item) => {
+    const base = (Number(item.orderedQty) || 0) * (Number(item.unitCost) || 0);
+    const net = base - base * ((Number(item.discountPercent ?? 0) || 0) / 100);
+    return sum + net + net * ((Number(item.taxPercent ?? 0) || 0) / 100);
+  }, 0);
+  return lines + (Number(shippingCharges ?? 0) || 0);
+}
+
+type RefundRequest = {
+  id: string;
+  requestNumber: string;
+  invoiceNo: string | null;
+  status: string;
+  amount: string;
+  reason: string | null;
+  refundMethod?: string | null;
+  requestedAt?: string | null;
+  updatedAt?: string | null;
+  approvalReview: Review | null;
+  requester?: { id?: string | null; fullName?: string | null } | null;
+  lines?: { productName?: string | null; qty?: number | null }[];
+};
+
+type PurchaseOrder = {
+  id: string;
+  poNumber?: string | null;
+  status: string;
+  createdAt?: string | null;
+  updatedAt?: string;
+  createdBy?: string | null;
+  creator?: { fullName?: string | null } | null;
+  shippingCharges?: string | number | null;
+  expectedOn?: string | null;
+  notes?: string | null;
+  supplier?: { name?: string | null } | null;
+  items?: PurchaseOrderLine[];
+};
+
+type Transfer = {
+  id: string;
+  transferNumber?: string | null;
+  status: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  requestedBy?: string | null;
+  fromBranch?: { name?: string | null } | null;
+  toBranch?: { name?: string | null } | null;
+  items?: {
+    qty?: number | null;
+    requestedQty?: number | null;
+    product?: { name?: string | null } | null;
+  }[];
+  requester?: { id?: string | null; fullName?: string | null } | null;
+  notes?: string | null;
+  approvalReview?: Review | null;
+};
+
+type HeldWriteOff = {
+  id: string;
+  status: string;
+  kindLabel: string;
+  qty: number;
+  value?: string | number | null;
+  requestedAt?: string | null;
+  updatedAt?: string | null;
+  requestedBy?: string | null;
+  approvalReview: Review;
+  product: { name: string };
+  batch: { batchNo: string; expiryDate?: string | null };
+  requester: { id?: string | null; fullName: string };
+  requestReason?: string | null;
+  note?: string | null;
+};
+
+export type DecisionDeps = {
+  client: ApiClient;
+  approvalIdFor: (entityId: string, review: Review) => string;
+};
+
+/** Reads the document fresh from its module and returns how to decide it. */
+export async function loadDecision(
+  { client, approvalIdFor }: DecisionDeps,
+  target: DecisionTarget,
+  signal?: AbortSignal,
+): Promise<LoadedDecision> {
+  const { entityId: id, branchId, kind } = target;
+  const enc = encodeURIComponent(id);
+  const get = <T>(path: string) => client.get<T>(path, { branchId, signal });
+  const post = (path: string, body?: unknown) => client.post<unknown>(path, body, { branchId });
+  const reasonBody = (reason: string | null) => (reason ? { reason } : undefined);
+  const base = { kind, entityId: id, branchId };
+
+  switch (kind) {
+    case "sale_refund.approve": {
+      const refund = await get<RefundRequest>(`/sales/refund-requests/${enc}`);
+      const review = refund.approvalReview;
+      if (refund.status !== "prepared" || !review) throw new NoLongerWaitingError();
+      return {
+        ...base,
+        reference: refund.requestNumber,
+        subject: `Refund ${refund.requestNumber}`,
+        amount: { label: "Refund", value: money(refund.amount) ?? `LKR ${refund.amount}` },
+        raisedBy: { id: refund.requester?.id ?? null, name: refund.requester?.fullName ?? null },
+        raisedAt: refund.requestedAt ?? null,
+        changedAt: refund.updatedAt ?? null,
+        reason: refund.reason?.trim() || null,
+        lines: (refund.lines ?? [])
+          .map((line) => lineText(line.productName, line.qty))
+          .filter((line): line is string => line !== null),
+        facts: facts([
+          ["Sale", refund.invoiceNo],
+          ["Paid back by", methodWords(refund.refundMethod)],
+        ]),
+        next: "If you approve, the refund waits at the counter, where the money is paid back.",
+        rejectNeedsReason: false,
+        canReject: true,
+        href: `/sales?request=${enc}`,
+        approve: async () => {
+          await post(`/sales/refund-requests/${enc}/approve`, {
+            approvalId: approvalIdFor(id, review),
+            ...review,
+          });
+          return `${refund.requestNumber} approved. The refund is waiting at the counter.`;
+        },
+        reject: async (reason) => {
+          await post(`/sales/refund-requests/${enc}/cancel`, reasonBody(reason));
+          return `${refund.requestNumber} declined. Nothing was refunded.`;
+        },
+      };
+    }
+    case "purchase_order.approve": {
+      const po = await get<PurchaseOrder>(`/purchasing/purchase-orders/${enc}`);
+      if (po.status !== "pending_approval") throw new NoLongerWaitingError();
+      const label = po.poNumber ?? "Purchase order";
+      const items = po.items ?? [];
+      const total = purchaseOrderTotal(items, po.shippingCharges);
+      return {
+        ...base,
+        reference: po.poNumber ?? null,
+        subject: po.poNumber ? `Purchase order ${po.poNumber}` : "Purchase order",
+        amount:
+          total !== null
+            ? { label: "Order total", value: formatMoney(total) }
+            : items.length
+              ? { label: "Order total", value: "Hidden (no cost access)" }
+              : null,
+        raisedBy: { id: po.createdBy ?? null, name: po.creator?.fullName ?? null },
+        raisedAt: po.createdAt ?? null,
+        changedAt: po.updatedAt ?? null,
+        reason: po.notes?.trim() || null,
+        lines: items
+          .map((item) => lineText(item.product?.name, item.orderedQty))
+          .filter((line): line is string => line !== null),
+        facts: facts([
+          ["Supplier", po.supplier?.name],
+          ["Expected", po.expectedOn ? formatDisplayDate(po.expectedOn) : null],
+        ]),
+        next: "If you approve, the order is issued to the supplier.",
+        rejectNeedsReason: false,
+        canReject: true,
+        href: `/purchasing?po=${enc}`,
+        approve: async () => {
+          // Refused with "this order changed" if it was edited after this screen read it.
+          await post(
+            `/purchasing/purchase-orders/${enc}/approve`,
+            po.updatedAt ? { expectedUpdatedAt: po.updatedAt } : undefined,
+          );
+          return `${label} approved. It has been issued to the supplier.`;
+        },
+        reject: async (reason) => {
+          await post(`/purchasing/purchase-orders/${enc}/reject`, reasonBody(reason));
+          return `${label} rejected.`;
+        },
+      };
+    }
+    case "transfer.approve": {
+      const transfer = await get<Transfer>(`/transfers/${enc}`);
+      const review = transfer.approvalReview;
+      // Waiting = requested, or approved with its approval revoked; the review is only offered
+      // while a decision is due.
+      if (!["requested", "approved"].includes(transfer.status) || !review) {
+        throw new NoLongerWaitingError();
+      }
+      const label = transfer.transferNumber ?? "Transfer";
+      return {
+        ...base,
+        reference: transfer.transferNumber ?? null,
+        subject: transfer.transferNumber ? `Transfer ${transfer.transferNumber}` : "Transfer",
+        amount: null,
+        raisedBy: {
+          id: transfer.requester?.id ?? transfer.requestedBy ?? null,
+          name: transfer.requester?.fullName ?? null,
+        },
+        raisedAt: transfer.createdAt ?? null,
+        changedAt: transfer.updatedAt ?? null,
+        reason: transfer.notes?.trim() || null,
+        lines: (transfer.items ?? [])
+          .map((item) => lineText(item.product?.name, item.requestedQty ?? item.qty))
+          .filter((line): line is string => line !== null),
+        facts: facts([
+          ["From", transfer.fromBranch?.name],
+          ["To", transfer.toBranch?.name],
+        ]),
+        next: "If you approve, the stock is held for it until it is sent.",
+        rejectNeedsReason: false,
+        canReject: transfer.status === "requested",
+        href: `/transfers?transfer=${enc}`,
+        approve: async () => {
+          await post(`/transfers/${enc}/approve`, {
+            approvalId: approvalIdFor(id, review),
+            ...review,
+          });
+          return `${label} approved. Stock is held for it until it is sent.`;
+        },
+        reject: async (reason) => {
+          await post(`/transfers/${enc}/reject`, reasonBody(reason));
+          return `${label} rejected.`;
+        },
+      };
+    }
+    case "held_adjustment.approve": {
+      const rows = await get<HeldWriteOff[]>("/inventory/held-adjustments");
+      const row = rows.find((candidate) => candidate.id === id);
+      if (!row || row.status !== "awaiting_approval") throw new NoLongerWaitingError();
+      const value = money(row.value);
+      return {
+        ...base,
+        reference: null,
+        subject: `Write-off of ${row.qty} × ${row.product.name}`,
+        amount: value ? { label: "Stock value", value } : null,
+        raisedBy: { id: row.requester.id ?? row.requestedBy ?? null, name: row.requester.fullName },
+        raisedAt: row.requestedAt ?? null,
+        changedAt: row.updatedAt ?? null,
+        reason: (row.requestReason ?? row.note)?.trim() || null,
+        lines: [`${row.product.name} × ${row.qty}`],
+        facts: facts([
+          ["What happened", row.kindLabel],
+          ["Batch", row.batch.batchNo],
+          ["Expires", row.batch.expiryDate ? formatDisplayDate(row.batch.expiryDate) : null],
+        ]),
+        next: "If you approve, the stock changes only when the write-off is posted.",
+        rejectNeedsReason: true,
+        canReject: true,
+        href: `/inventory?heldAdjustment=${enc}`,
+        approve: async () => {
+          await post(`/inventory/held-adjustments/${enc}/accept`, {
+            approvalId: approvalIdFor(id, row.approvalReview),
+            ...row.approvalReview,
+          });
+          return "Write-off approved. Stock changes only when it is posted.";
+        },
+        reject: async (reason) => {
+          await post(`/inventory/held-adjustments/${enc}/reject`, { reason: reason ?? "" });
+          return `Write-off rejected; ${row.requester.fullName} has been told why.`;
+        },
+      };
+    }
+  }
+}

@@ -83,6 +83,7 @@ function AppTabs() {
           tabBarBadgeStyle: styles.badge,
         }}
       />
+      <Tabs.Screen name="decide" options={{ href: null, tabBarStyle: { display: "none" } }} />
     </Tabs>
   );
 }

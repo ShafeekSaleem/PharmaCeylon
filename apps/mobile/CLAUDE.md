@@ -6,8 +6,9 @@ This file provides guidance to Claude Code when working in `apps/mobile`.
 
 The owner and manager app from epic M2 #398 (Android first; iPhone later from the same code).
 Phase 0 (foundations), Phase 1 (sign in, phone lock, branch picker, tabs) and Phase 2 (read-only
-Today, Daily work and Alerts, with a copy kept for offline) are in. Approvals is a placeholder
-until Phase 3. The approved mockups and owner decisions are linked from
+Today, Daily work and Alerts, with a copy kept for offline) are in. Phase 3 part 1 (Approvals:
+refunds, purchase orders, transfers and write-offs) is in; push alerts and deep links are part 2.
+The approved mockups and owner decisions are linked from
 the epic. Owners and managers only, and no counter jobs on the phone (no selling, dispensing,
 receiving or stock moves): revised D10 in `docs/POS_V1_CONTRACT.md` stays as it is.
 
@@ -17,7 +18,8 @@ receiving or stock moves): revised D10 in `docs/POS_V1_CONTRACT.md` stays as it 
 app/_layout.tsx    providers, launch, lock after time away, and which screens exist (Stack.Protected)
 app/sign-in.tsx    sign in, then the "Lock the app with your phone" sheet
 app/unlock.tsx     "PharmaCeylon is locked"
-app/(tabs)/        Today, Daily work, Approvals, Alerts; _layout.tsx holds ScopeProvider
+app/(tabs)/        Today, Daily work, Approvals, Alerts; _layout.tsx holds ScopeProvider;
+                   decide.tsx is the hidden decision screen (from Approvals and Alerts)
 src/api/           client.ts (bearer fetch client, one refresh then retry on 401), query-client.ts,
                    permissions.ts (me, branches, my-permissions queries), idempotency.ts
 src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
@@ -28,6 +30,9 @@ src/api/           also dashboard.ts (Today and Daily work reads, assign, escala
 src/today/         summary.ts: Today's totals, counters and branch chips, by the web's rules
 src/work/          Daily work labels and grouping, and the task sheet (history, assign, escalate)
 src/alerts/        Alerts chips, empty messages and which buttons an alert offers
+src/approvals/     decisions.ts (each kind's read, approve and reject, ported from the web's
+                   notification-decisions.ts), presentation.ts (chips, waits, reasons, errors),
+                   decided.ts ("Decided just now", memory only)
 src/offline/       the read-only copy kept on the phone (cache.ts) and its file (file-storage.ts)
 src/navigation/    which tabs show, from /tenant/my-permissions
 src/ui/            Button, BottomSheet, Logo, ScreenHeader, bits.tsx (chips, pills, offline banner,
@@ -67,7 +72,14 @@ EAS project itself is linked with `eas init` by someone signed in to the Expo ac
   the rotated token before anything else: the API treats a refresh token used twice as stolen and
   signs the whole family out.
 - The app opens on the unlock screen whenever a sign-in is kept, and locks again after a minute
-  in the background (`LOCK_AFTER_BACKGROUND_MS`). Approvals will ask the phone again (D2).
+  in the background (`LOCK_AFTER_BACKGROUND_MS`). Approve asks the phone again first (D2).
+- A decision is read fresh from its module when the screen opens and never from the offline
+  copy. Approve and Reject are off with no connection, and the server checks permission,
+  self-approval and staleness again (refund, transfer and write-off reviews; a purchase order's
+  `expectedUpdatedAt`). A 409 or 400 reads the document again. Reasons go in `{ reason }`.
+- Phone sessions carry `client: "phone"` in the access token. Routes marked `@CounterWork()` on
+  the API (selling, refunds paid out, receiving, stock moves, posting) refuse them with
+  `TERMINAL_REQUIRED`; `jwt-auth.guard.spec.ts` lists every marked route.
 - Tabs follow `/tenant/my-permissions` for the picked scope; the API still checks every call.
   Set `EXPO_PUBLIC_WEB_URL` to show "Forgot password?" (it opens the web's reset page).
 - Today follows the web: one branch reads `sales-metrics`; "All branches" reads each owner or

@@ -1,0 +1,59 @@
+import { useSyncExternalStore } from "react";
+import type { DecisionKind } from "./decisions";
+
+/**
+ * What this phone decided in the last few minutes, for the "Decided just now" part of the
+ * Approvals tab. Kept in memory only: it is a receipt for the person holding the phone, and the
+ * server's own records are the history.
+ */
+export type DecidedEntry = {
+  entityId: string;
+  kind: DecisionKind;
+  subject: string;
+  outcome: "approved" | "rejected";
+  at: number;
+};
+
+/** How long a decision stays in "Decided just now". */
+export const DECIDED_KEEP_MS = 10 * 60 * 1000;
+
+export function createDecidedStore(now: () => number = Date.now) {
+  let entries: DecidedEntry[] = [];
+  const listeners = new Set<() => void>();
+  const emit = () => listeners.forEach((listener) => listener());
+
+  return {
+    add(entry: Omit<DecidedEntry, "at">) {
+      entries = [
+        { ...entry, at: now() },
+        ...entries.filter((e) => e.entityId !== entry.entityId),
+      ].slice(0, 20);
+      emit();
+    },
+    /** The recent ones, newest first; older ones drop off as they are read. */
+    recent(): DecidedEntry[] {
+      const fresh = entries.filter((e) => now() - e.at < DECIDED_KEEP_MS);
+      if (fresh.length !== entries.length) entries = fresh;
+      return entries;
+    },
+    has(entityId: string): boolean {
+      return this.recent().some((e) => e.entityId === entityId);
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    clear() {
+      entries = [];
+      emit();
+    },
+  };
+}
+
+export const decidedStore = createDecidedStore();
+
+export function useDecidedRecently(): DecidedEntry[] {
+  return useSyncExternalStore(decidedStore.subscribe, () => decidedStore.recent());
+}

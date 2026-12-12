@@ -1,5 +1,5 @@
 import type { NotificationsResponse } from "../api/notifications";
-import { alertActions, alertBody, chipCount, emptyText } from "./presentation";
+import { alertActions, alertBody, chipCount, decisionTargetOf, emptyText } from "./presentation";
 
 describe("Alerts presentation (M2 #398 Phase 2)", () => {
   const data = { unread: 3, snoozed: 1, archived: 7 } as NotificationsResponse;
@@ -42,5 +42,19 @@ describe("Alerts presentation (M2 #398 Phase 2)", () => {
       archive: false,
       restore: true,
     });
+  });
+
+  it("opens the phone's decision screen for the four quick decisions only (Phase 3)", () => {
+    const approve = { type: "approve" as const, entityId: "e1", branchId: "b1" };
+    expect(decisionTargetOf({ actions: [{ ...approve, kind: "transfer.approve" }] })).toEqual({
+      kind: "transfer.approve",
+      entityId: "e1",
+      branchId: "b1",
+    });
+    expect(
+      decisionTargetOf({ actions: [{ ...approve, kind: "held_delivery.approve" }] }),
+    ).toBeNull();
+    expect(decisionTargetOf({ actions: [{ type: "open", label: "Open", href: "/x" }] })).toBeNull();
+    expect(decisionTargetOf({})).toBeNull();
   });
 });

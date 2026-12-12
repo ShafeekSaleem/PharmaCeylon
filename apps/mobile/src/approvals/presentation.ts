@@ -1,0 +1,140 @@
+import { ApiError, type DailyWorkItem } from "@pharmaceylon/shared";
+import { isNetworkError } from "../api/client";
+import { itemBranchId, type WorkSource } from "../api/dashboard";
+import { durationText, plural } from "../ui/format";
+import {
+  DECISION_KINDS,
+  type DecisionKind,
+  type DecisionTarget,
+  entityIdOf,
+  isDecisionKind,
+  KIND_WORDS,
+  NoLongerWaitingError,
+} from "./decisions";
+
+/** The chips on the Approvals tab: everything, or one kind. */
+export type ApprovalChip = "all" | DecisionKind;
+
+export const APPROVAL_CHIPS: { chip: ApprovalChip; label: string }[] = [
+  { chip: "all", label: "All" },
+  ...DECISION_KINDS.map((kind) => ({ chip: kind, label: KIND_WORDS[kind].chip })),
+];
+
+/** A task waiting longer than this shows its wait in amber. */
+export const LONG_WAIT_MS = 24 * 60 * 60 * 1000;
+
+export type ApprovalRow = { item: DailyWorkItem; target: DecisionTarget };
+
+/**
+ * The approvals in a Daily work list, split into the ones the phone decides and a count of the
+ * others (held deliveries, returns, stocktakes and the like), which stay on the web.
+ */
+export function splitApprovals(
+  items: DailyWorkItem[],
+  source: WorkSource,
+): { rows: ApprovalRow[]; webOnly: number } {
+  const rows: ApprovalRow[] = [];
+  let webOnly = 0;
+  for (const item of items) {
+    if (!item.approval) continue;
+    if (!isDecisionKind(item.kind)) {
+      webOnly += 1;
+      continue;
+    }
+    rows.push({
+      item,
+      target: {
+        kind: item.kind,
+        entityId: entityIdOf(item.id),
+        branchId: itemBranchId(item, source),
+      },
+    });
+  }
+  return { rows, webOnly };
+}
+
+export function chipCounts(rows: ApprovalRow[]): Record<ApprovalChip, number> {
+  const counts = Object.fromEntries(APPROVAL_CHIPS.map(({ chip }) => [chip, 0])) as Record<
+    ApprovalChip,
+    number
+  >;
+  for (const row of rows) {
+    counts.all += 1;
+    counts[row.target.kind] += 1;
+  }
+  return counts;
+}
+
+export function filterRows(rows: ApprovalRow[], chip: ApprovalChip): ApprovalRow[] {
+  return chip === "all" ? rows : rows.filter((row) => row.target.kind === chip);
+}
+
+/** "Waiting 3 h"; `long` once it has waited a day. */
+export function waitingText(
+  createdAt: string,
+  now: number = Date.now(),
+): { text: string; long: boolean } {
+  const waited = now - new Date(createdAt).getTime();
+  return { text: `Waiting ${durationText(waited)}`, long: waited >= LONG_WAIT_MS };
+}
+
+/** "3 waiting · oldest 1 day", or "Nothing waiting". */
+export function waitingSummary(rows: ApprovalRow[], now: number = Date.now()): string {
+  if (!rows.length) return "Nothing waiting";
+  const oldest = Math.min(...rows.map((row) => new Date(row.item.createdAt).getTime()));
+  return `${rows.length} waiting · oldest ${durationText(now - oldest)}`;
+}
+
+/** "2 more approvals are on the web." for kinds the phone doesn't decide. */
+export function webOnlyText(count: number): string | null {
+  if (count <= 0) return null;
+  return `${plural(count, "more approval")} ${count === 1 ? "is" : "are"} on the web: deliveries, returns, stocktakes and payouts are decided there.`;
+}
+
+/** The reasons offered on Reject, from the mockup. "Other" needs a note. */
+export const REJECT_REASONS = ["Amount is wrong", "Not needed", "Call me first", "Other"] as const;
+export type RejectChoice = (typeof REJECT_REASONS)[number];
+
+/** Longest reason the server takes (`REJECT_REASON_MAX`, and the write-off reason). */
+export const REJECT_REASON_MAX = 300;
+
+/** The reason sent with Reject: the chip, plus the note when there is one. */
+export function rejectReasonText(choice: RejectChoice | null, note: string): string | null {
+  const extra = note.trim();
+  if (!choice) return null;
+  if (choice === "Other") return extra ? extra.slice(0, REJECT_REASON_MAX) : null;
+  return (extra ? `${choice}: ${extra}` : choice).slice(0, REJECT_REASON_MAX);
+}
+
+/**
+ * Whether the phone should offer Approve: not when this person raised the document and their
+ * role may not approve its own (the tenant's self-approval rule). The server checks this too.
+ */
+export function mayApproveOwn(
+  meId: string | null | undefined,
+  raisedById: string | null | undefined,
+  canSelfApprove: boolean,
+): boolean {
+  if (!meId || !raisedById || meId !== raisedById) return true;
+  return canSelfApprove;
+}
+
+export const CHANGED_MESSAGE =
+  "This changed since you opened it. It has been read again: look it over before you decide.";
+
+/** What to say when a decision is refused or can't be sent. */
+export function decisionErrorMessage(error: unknown): string {
+  if (error instanceof NoLongerWaitingError) return error.message;
+  if (isNetworkError(error)) return "No connection, so nothing was decided. Try again when you're back online.";
+  if (error instanceof ApiError) {
+    if (error.status === 409) return CHANGED_MESSAGE;
+    if (error.message) return error.message;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return "That didn't go through. Nothing was decided.";
+}
+
+/** A refusal that means the document moved on, so the screen should read it again. */
+export function shouldReload(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 409 || error.status === 400);
+}
