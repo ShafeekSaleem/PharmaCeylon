@@ -1,4 +1,8 @@
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post } from "@nestjs/common";
+import { CounterWork } from "../security/decorators/counter-work.decorator";
+import { NotificationCategory, NotificationSeverity } from "@prisma/client";
+import { RejectReasonDto, rejectReason } from "../common/reject-reason.dto";
+import { NotificationsService } from "../notifications/notifications.service";
 import { AccessService } from "../security/access.service";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
@@ -17,6 +21,7 @@ export class TransfersController {
     private readonly transfers: TransfersService,
     private readonly access: AccessService,
     private readonly stockRequests: StockRequestsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   @RequirePermission("transfers.view")
@@ -63,12 +68,42 @@ export class TransfersController {
 
   @RequirePermission("transfers.approve")
   @Post(":id/reject")
-  reject(
+  async reject(
     @CurrentUser() user: RequestUser,
     @RequireBranchId() fromBranchId: string,
     @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: RejectReasonDto = {},
   ) {
-    return this.transfers.reject(user.tenantId, fromBranchId, user.userId, id);
+    const reason = rejectReason(dto);
+    const transfer = await this.transfers.reject(
+      user.tenantId,
+      fromBranchId,
+      user.userId,
+      id,
+      reason,
+    );
+    // M2 #398 Phase 3: the person who asked hears the decision, unless they made it themselves.
+    const asked = await this.transfers.requesterOf(user.tenantId, id);
+    if (asked && asked.requestedBy !== user.userId) {
+      await this.notifications.notifyUser(
+        user.tenantId,
+        asked.requestedBy,
+        NotificationCategory.transfers,
+        {
+          severity: NotificationSeverity.warning,
+          title: `Transfer rejected · ${asked.transferNumber}`,
+          message: reason
+            ? `It will not be sent. Reason: ${reason}`
+            : "It will not be sent.",
+          actionLabel: "Open the transfer",
+          actionHref: `/transfers?transfer=${asked.id}`,
+          entityType: "transfer",
+          entityId: asked.id,
+        },
+        { branchId: asked.toBranchId },
+      );
+    }
+    return transfer;
   }
 
   @RequirePermission("transfers.manage")
@@ -84,6 +119,7 @@ export class TransfersController {
 
   /** Physical dispatch at the source, pinned to the displayed approval. */
   @RequirePermission("transfers.manage")
+  @CounterWork()
   @Post(":id/ship")
   ship(
     @CurrentUser() user: RequestUser,
@@ -96,6 +132,7 @@ export class TransfersController {
   }
 
   @RequirePermission("transfers.manage")
+  @CounterWork()
   @Post(":id/receive")
   receive(
     @CurrentUser() user: RequestUser,

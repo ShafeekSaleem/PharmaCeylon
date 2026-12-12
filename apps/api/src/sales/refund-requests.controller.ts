@@ -10,6 +10,7 @@ import {
   Post,
   Query,
 } from "@nestjs/common";
+import { CounterWork } from "../security/decorators/counter-work.decorator";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
@@ -23,6 +24,7 @@ import {
   PrepareSaleRefundDto,
 } from "./dto/refund-request.dto";
 import { RefundRequestsService } from "./refund-requests.service";
+import { RejectReasonDto, rejectReason } from "../common/reject-reason.dto";
 
 /**
  * Remote refund preparation and authorization (D10); execution is the counter's. Registered
@@ -108,8 +110,9 @@ export class RefundRequestsController {
     @CurrentUser() user: RequestUser,
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: RejectReasonDto = {},
   ) {
-    return this.refunds.cancel(user, branchId, id);
+    return this.refunds.cancel(user, branchId, id, rejectReason(dto));
   }
 
   @ApiOperation({
@@ -118,6 +121,7 @@ export class RefundRequestsController {
   })
   @RequirePermission("sales.refund")
   @HttpCode(HttpStatus.OK)
+  @CounterWork()
   @Post("refund-requests/:id/execute")
   execute(
     @CurrentUser() user: RequestUser,

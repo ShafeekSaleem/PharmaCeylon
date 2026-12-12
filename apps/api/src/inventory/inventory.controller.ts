@@ -1,4 +1,5 @@
 import { ApproveHeldDto, PostHeldDto } from "../security/dto/approve-held.dto";
+import { CounterWork } from "../security/decorators/counter-work.decorator";
 import {
   Body,
   Controller,
@@ -304,6 +305,7 @@ export class InventoryController {
    * with the same `Idempotency-Key` returns the first result and moves nothing.
    */
   @RequirePermission("inventory.manage", "inventory.write_off")
+  @CounterWork()
   @Post("adjustments")
   async adjustment(
     @CurrentUser() user: RequestUser,
@@ -360,6 +362,7 @@ export class InventoryController {
   }
 
   @RequirePermission("inventory.write_off")
+  @CounterWork()
   @Post("held-adjustments/:id/post")
   async postHeldAdjustment(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string, @Body() dto: PostHeldDto) {

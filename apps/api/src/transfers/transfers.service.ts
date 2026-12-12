@@ -497,7 +497,14 @@ export class TransfersService {
     return this.getOne(tenantId, fromBranchId, transferId);
   }
 
-  async reject(tenantId: string, fromBranchId: string, userId: string, transferId: string) {
+  async reject(
+    tenantId: string,
+    fromBranchId: string,
+    userId: string,
+    transferId: string,
+    /** M2 #398 Phase 3: why, when the approver gave a reason. */
+    reason: string | null = null,
+  ) {
     const claimed = await this.prisma.transfer.updateMany({
       where: {
         id: transferId,
@@ -518,9 +525,18 @@ export class TransfersService {
       eventName: "transfer.rejected",
       entityName: "transfer",
       entityId: transferId,
+      ...(reason ? { payload: { reason } } : {}),
     });
 
     return this.getOne(tenantId, fromBranchId, transferId);
+  }
+
+  /** M2 #398 Phase 3: who asked for a transfer, so they can be told it was rejected. */
+  async requesterOf(tenantId: string, transferId: string) {
+    return this.prisma.transfer.findFirst({
+      where: { id: transferId, tenantId },
+      select: { id: true, requestedBy: true, transferNumber: true, toBranchId: true },
+    });
   }
 
   async cancel(

@@ -11,7 +11,9 @@ import { Reflector } from "@nestjs/core";
 import { ACCESS_COOKIE } from "../../auth/cookies";
 import { AccessTokenPayload } from "../../auth/types/auth-token-payload.type";
 import { UserContextService } from "../../auth/user-context.service";
+import { COUNTER_BOUNDARY_MESSAGES } from "@pharmaceylon/shared";
 import { COUNTER_ROUTE_KEY } from "../decorators/counter-route.decorator";
+import { COUNTER_WORK_KEY } from "../decorators/counter-work.decorator";
 import { IS_PUBLIC_KEY } from "../decorators/public.decorator";
 import {
   AuthenticatedRequest,
@@ -102,6 +104,21 @@ export class JwtAuthGuard implements CanActivate {
       };
     }
 
+    // M2 #398 Phase 3 (D6): the phone reads and decides; counter jobs stay at the counter.
+    const phone = payload.client === "phone" && payload.counterSessionId === undefined;
+    if (phone) {
+      const counterWork = this.reflector.getAllAndOverride<boolean>(COUNTER_WORK_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]);
+      if (counterWork) {
+        throw new ForbiddenException({
+          code: "TERMINAL_REQUIRED",
+          message: COUNTER_BOUNDARY_MESSAGES.TERMINAL_REQUIRED,
+        });
+      }
+    }
+
     request.user = {
       userId: ctx.userId,
       tenantId: ctx.tenantId,
@@ -111,6 +128,7 @@ export class JwtAuthGuard implements CanActivate {
       authMethod: extracted.method,
       tokenVersion: payload.tokenVersion,
       ...(counter ? { counter } : {}),
+      ...(phone ? { client: "phone" as const } : {}),
     };
 
     return true;

@@ -13,6 +13,7 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
+import { CounterWork } from "../security/decorators/counter-work.decorator";
 import { ApiBody, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
@@ -193,6 +194,7 @@ export class SalesController {
   @RequirePermission("sales.pos_use")
   @HttpCode(HttpStatus.OK)
   @CounterRoute()
+  @CounterWork()
   @Post("holds/:id/recall")
   recallHold(
     @CurrentUser() user: RequestUser,
@@ -205,6 +207,7 @@ export class SalesController {
   @ApiOperation({ summary: "Park the current cart (no stock is reserved)" })
   @RequirePermission("sales.pos_use")
   @CounterRoute()
+  @CounterWork()
   @Post("holds")
   hold(
     @CurrentUser() user: RequestUser,
@@ -229,6 +232,7 @@ export class SalesController {
   @ApiBody({ type: CheckoutDto })
   @RequirePermission("sales.pos_use")
   @CounterRoute()
+  @CounterWork()
   @Post("checkout")
   checkout(
     @CurrentUser() user: RequestUser,
@@ -259,6 +263,7 @@ export class SalesController {
   @RequirePermission("sales.pos_use")
   @CounterRoute()
   @HttpCode(HttpStatus.OK)
+  @CounterWork()
   @Post("checkout/resolve")
   resolveCheckout(
     @CurrentUser() user: RequestUser,
@@ -274,6 +279,7 @@ export class SalesController {
   @ApiOperation({ summary: "Void a posted sale (stock restored); pharmacist, manager, or owner" })
   @RequirePermission("sales.void")
   @HttpCode(HttpStatus.OK)
+  @CounterWork()
   @Post(":id/void")
   voidSale(
     @CurrentUser() user: RequestUser,
@@ -287,6 +293,7 @@ export class SalesController {
   @ApiOperation({ summary: "Refund a sale (full or partial); creates a completed goods return" })
   @RequirePermission("sales.refund")
   @HttpCode(HttpStatus.OK)
+  @CounterWork()
   @Post(":id/refund")
   async refundSale(
     @CurrentUser() user: RequestUser,

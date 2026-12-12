@@ -23,6 +23,8 @@ export type RequestUser = {
    * `@CounterRoute()` handlers, at this branch, while this counter staff session is open.
    */
   counter?: { workSessionId: string; branchId: string };
+  /** M2 #398 Phase 3: the phone app opened this login; `@CounterWork()` routes refuse it. */
+  client?: "phone";
 };
 
 /** Omit `cookies` so we can keep it optional before `cookie-parser` runs. */

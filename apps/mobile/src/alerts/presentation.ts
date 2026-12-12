@@ -1,4 +1,5 @@
 import type { AlertsView, NotificationItem, NotificationsResponse } from "../api/notifications";
+import { type DecisionTarget, isDecisionKind } from "../approvals/decisions";
 
 /** How the Alerts tab writes the inbox (M2 #398 Phase 2), from the approved mockup. */
 
@@ -47,4 +48,16 @@ export function alertActions(item: Pick<NotificationItem, "archivedAt" | "snooze
   const archived = Boolean(item.archivedAt);
   const snoozed = Boolean(item.snoozedUntil) && !archived;
   return { snooze: !archived && !snoozed, archive: !archived, restore: archived };
+}
+
+/**
+ * The decision a notice asks for, when the phone can make it (M2 #398 Phase 3). The notice's
+ * approve action carries the kind, document and branch; the decision screen reads the document
+ * fresh from its module before anything is decided.
+ */
+export function decisionTargetOf(item: Pick<NotificationItem, "actions">): DecisionTarget | null {
+  const action = item.actions?.find((a) => a.type === "approve");
+  if (!action || action.type !== "approve" || !isDecisionKind(action.kind)) return null;
+  if (!action.entityId || !action.branchId) return null;
+  return { kind: action.kind, entityId: action.entityId, branchId: action.branchId };
 }

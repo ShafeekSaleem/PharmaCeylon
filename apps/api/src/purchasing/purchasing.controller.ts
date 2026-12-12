@@ -1,4 +1,5 @@
 import { ApproveHeldDto, PostHeldDto } from "../security/dto/approve-held.dto";
+import { CounterWork } from "../security/decorators/counter-work.decorator";
 import {
   Body,
   Controller,
@@ -16,6 +17,7 @@ import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
+import { RejectReasonDto, rejectReason } from "../common/reject-reason.dto";
 import { ApprovePurchaseOrderDto } from "./dto/approve-purchase-order.dto";
 import { CreatePurchaseOrderDto } from "./dto/create-purchase-order.dto";
 import { ReceiveGoodsDto } from "./dto/receive-goods.dto";
@@ -203,6 +205,7 @@ export class PurchasingController {
     branchId: string,
     po: { id: string; poNumber: string; createdBy: string },
     approved: boolean,
+    reason: string | null = null,
   ) {
     if (po.createdBy === user.userId) return;
     await this.notifications.notifyUser(
@@ -214,7 +217,9 @@ export class PurchasingController {
         title: `Order ${approved ? "approved" : "rejected"} · ${po.poNumber}`,
         message: approved
           ? "It has been issued to the supplier."
-          : "It was cancelled instead of being issued.",
+          : reason
+            ? `It was cancelled instead of being issued. Reason: ${reason}`
+            : "It was cancelled instead of being issued.",
         actionLabel: "Open the order",
         actionHref: `/purchasing?po=${po.id}`,
         entityType: "purchase_order",
@@ -230,9 +235,17 @@ export class PurchasingController {
     @CurrentUser() user: RequestUser,
     @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: RejectReasonDto = {},
   ) {
-    const po = await this.purchasing.rejectPurchaseOrder(user.tenantId, branchId, user.userId, id);
-    await this.tellRaiser(user, branchId, po, false);
+    const reason = rejectReason(dto);
+    const po = await this.purchasing.rejectPurchaseOrder(
+      user.tenantId,
+      branchId,
+      user.userId,
+      id,
+      reason,
+    );
+    await this.tellRaiser(user, branchId, po, false, reason);
     return po;
   }
 
@@ -308,6 +321,7 @@ export class PurchasingController {
   }
 
   @RequirePermission("purchasing.receive")
+  @CounterWork()
   @Post("held-deliveries/:id/post")
   async postHeldDelivery(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string, @Body() dto: PostHeldDto) {
@@ -368,6 +382,7 @@ export class PurchasingController {
   }
 
   @RequirePermission("purchasing.receive")
+  @CounterWork()
   @Post("prepared-receipts/:id/post")
   postPreparedReceipt(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string, @Body() dto: PostHeldDto) {
@@ -384,6 +399,7 @@ export class PurchasingController {
   // Receiving is its own permission: a storekeeper books deliveries in without being able to
   // raise or price an order. Everyone who could receive before was granted it by the migration.
   @RequirePermission("purchasing.receive")
+  @CounterWork()
   @Post("purchase-orders/receive")
   async receive(
     @CurrentUser() user: RequestUser,

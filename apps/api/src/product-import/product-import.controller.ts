@@ -14,6 +14,7 @@ import {
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
+import { CounterWork } from "../security/decorators/counter-work.decorator";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
@@ -239,6 +240,7 @@ export class ProductImportController {
   }
 
   @RequirePermission("products.import")
+  @CounterWork()
   @Post(":importId/stock/post")
   postStock(
     @CurrentUser() user: RequestUser,
@@ -250,6 +252,7 @@ export class ProductImportController {
   }
 
   @RequirePermission("products.import")
+  @CounterWork()
   @Post(":importId/undo-stock")
   undoStock(
     @CurrentUser() user: RequestUser,
@@ -267,6 +270,7 @@ export class ProductImportController {
   }
 
   @RequirePermission("products.import")
+  @CounterWork()
   @Post(":importId/undo")
   undo(
     @CurrentUser() user: RequestUser,

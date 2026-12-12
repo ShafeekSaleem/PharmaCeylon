@@ -22,6 +22,11 @@ export type AccessTokenPayload = {
   type: "access";
   /** D-W5: a PIN at an enrolled counter opened this login; see `RequestUser.counter`. */
   counterSessionId?: string;
+  /**
+   * M2 #398 Phase 3: the session belongs to the phone app. The phone may decide and read, but
+   * never post counter work (`@CounterWork()` routes refuse it in `JwtAuthGuard`).
+   */
+  client?: "phone";
   iat?: number;
   exp?: number;
 };
