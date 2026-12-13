@@ -19,7 +19,9 @@ import {
   type AgeBucket,
   ageReceivables,
   allocateCustomerPayment,
+  allocationTarget,
   creditSaleBalances,
+  OPENING_BALANCE_LABEL,
   sumUnpaid,
 } from "./receivables";
 
@@ -57,7 +59,13 @@ const PAYMENT_SELECT = {
   branch: { select: { name: true } },
   creator: { select: { fullName: true } },
   allocations: {
-    select: { saleId: true, amount: true, sale: { select: { invoiceNo: true, soldAt: true } } },
+    select: {
+      saleId: true,
+      openingBalanceId: true,
+      amount: true,
+      sale: { select: { invoiceNo: true, soldAt: true } },
+      openingBalance: { select: { owedSince: true } },
+    },
     orderBy: { createdAt: "asc" },
   },
 } satisfies Prisma.CustomerPaymentSelect;
@@ -78,9 +86,10 @@ function paymentView(row: PaymentRow) {
     voidedAt: row.voidedAt,
     voidReason: row.voidReason,
     allocations: row.allocations.map((a) => ({
-      saleId: a.saleId,
-      invoiceNo: a.sale.invoiceNo,
-      soldAt: a.sale.soldAt,
+      // An opening balance is listed like a sale, under its own id (receivables.ts).
+      saleId: (a.saleId ?? a.openingBalanceId)!,
+      invoiceNo: a.sale?.invoiceNo ?? OPENING_BALANCE_LABEL,
+      soldAt: a.sale?.soldAt ?? a.openingBalance?.owedSince ?? null,
       amount: a.amount.toFixed(2),
     })),
   };
@@ -249,7 +258,7 @@ export class CustomerPaymentsService {
         requestId: dto.requestId,
         allocations: {
           // tenantId comes from the payment: it is part of the allocation's key to it.
-          create: split.map((line) => ({ saleId: line.saleId, amount: line.amount })),
+          create: split.map((line) => ({ ...allocationTarget(unpaid, line.saleId), amount: line.amount })),
         },
       },
       select: PAYMENT_SELECT,
@@ -260,8 +269,9 @@ export class CustomerPaymentsService {
 
     const unpaidBySale = new Map(unpaid.map((sale) => [sale.saleId, sale.unpaid]));
     // Sales this payment finished paying: a member's credit share of each earns points now.
+    const openingIds = new Set(unpaid.filter((b) => b.kind === "opening").map((b) => b.saleId));
     const settledSaleIds = split
-      .filter((line) => line.amount.eq(unpaidBySale.get(line.saleId)!))
+      .filter((line) => !openingIds.has(line.saleId) && line.amount.eq(unpaidBySale.get(line.saleId)!))
       .map((line) => line.saleId);
     for (const saleId of [...settledSaleIds].sort()) {
       await this.loyaltyEarning?.earnForPaidCredit(tx, {
@@ -340,7 +350,7 @@ export class CustomerPaymentsService {
         branchId: true,
         createdAt: true,
         voidedAt: true,
-        allocations: { select: { saleId: true } },
+        allocations: { select: { saleId: true, openingBalanceId: true } },
       },
     });
     if (!payment) throw new NotFoundException("Payment not found");
@@ -355,7 +365,8 @@ export class CustomerPaymentsService {
     if (payment.voidedAt) {
       throw new ConflictException({ code: "CUSTOMER_PAYMENT_VOIDED", message: `${payment.paymentNo} is already reversed.` });
     }
-    const saleIds = payment.allocations.map((a) => a.saleId);
+    const saleIds = payment.allocations.flatMap((a) => (a.saleId ? [a.saleId] : []));
+    const openingBalanceIds = payment.allocations.flatMap((a) => (a.openingBalanceId ? [a.openingBalanceId] : []));
     await this.lockSales(tx, tenantId, saleIds);
     // Once a sale it paid has been refunded, the refund already gave back the paid part as money,
     // so putting the payment back on what's owed would charge the customer twice.
@@ -404,6 +415,7 @@ export class CustomerPaymentsService {
           amount: payment.amount.toFixed(2),
           reason,
           saleIds,
+          ...(openingBalanceIds.length ? { openingBalanceIds } : {}),
           owesAfter: owes.toFixed(2),
           ...(counter ? counterAudit(counter, shiftId) : {}),
         },
@@ -503,7 +515,12 @@ export class CustomerPaymentsService {
   /** The customer's unpaid credit sales, read again once their rows are locked. */
   private async lockUnpaidSales(tx: Tx, tenantId: string, customerId: string) {
     const candidates = await creditSaleBalances(tx, tenantId, { customerId, onlyUnpaid: true });
-    await this.lockSales(tx, tenantId, candidates.map((sale) => sale.saleId));
+    // Opening balances need no row lock of their own: the customer row is already locked.
+    await this.lockSales(
+      tx,
+      tenantId,
+      candidates.filter((sale) => sale.kind === "sale").map((sale) => sale.saleId),
+    );
     return creditSaleBalances(tx, tenantId, {
       customerId,
       saleIds: candidates.map((sale) => sale.saleId),

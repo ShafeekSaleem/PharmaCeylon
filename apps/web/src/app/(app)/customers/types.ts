@@ -61,6 +61,8 @@ export type CustomerPrescription = PrescriptionPeople & {
 /** C1 #397: a sale put on credit, for the customer page's Account tab. */
 export type CustomerCreditSale = {
   id: string;
+  /** "opening": what they owed when the pharmacy started (OB1 C3), listed like a sale. */
+  kind?: "sale" | "opening";
   invoiceNo: string;
   status: string;
   soldAt: string;

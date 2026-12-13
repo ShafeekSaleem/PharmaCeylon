@@ -127,7 +127,7 @@ describe("CustomersService", () => {
         { ...customer, _count: { sales: 3, prescriptions: 0 } },
         { ...customer, id: "cust-2", _count: { sales: 1, prescriptions: 0 } },
       ]);
-      prisma.$queryRaw.mockResolvedValue([
+      prisma.$queryRaw.mockResolvedValueOnce([
         balance({ saleId: "s1", customerId: "cust-1", credit: "1000.00", paid: "0.00" }),
         balance({ saleId: "s2", customerId: "cust-1", credit: "1500.00", paid: "650.00" }),
         // Paid in full: owes nothing on it.
@@ -145,7 +145,7 @@ describe("CustomersService", () => {
     });
 
     it("filters to customers who owe money", async () => {
-      prisma.$queryRaw.mockResolvedValue([
+      prisma.$queryRaw.mockResolvedValueOnce([
         balance({ saleId: "s1", customerId: "cust-1", credit: "1850.00", paid: "0.00" }),
         balance({ saleId: "s9", customerId: "cust-9", credit: "20.00", paid: "0.00" }),
         balance({ saleId: "s5", customerId: "cust-5", credit: "300.00", paid: "300.00" }),
@@ -199,7 +199,7 @@ describe("CustomersService", () => {
 
     it("adds the Account tab's credit sales with what was paid on each, newest first, and what is left", async () => {
       const { Prisma } = await import("@prisma/client");
-      prisma.$queryRaw.mockResolvedValue([
+      prisma.$queryRaw.mockResolvedValueOnce([
         balance({ saleId: "s1", invoiceNo: "INV-1", credit: "2000.00", paid: "2000.00", soldAt: new Date("2026-11-01") }),
         balance({ saleId: "s2", invoiceNo: "INV-2", credit: "3500.00", paid: "1000.00", soldAt: new Date("2026-12-01") }),
         // Refunded back to credit in full: nothing was ever owed on it.

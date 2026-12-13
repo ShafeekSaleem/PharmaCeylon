@@ -1,5 +1,5 @@
 import { autoMapping } from "./import-fields";
-import { checkRows, money, restoreLeadingZero } from "./import-check";
+import { checkRows, money, parseDay, restoreLeadingZero } from "./import-check";
 import { parseSheet } from "../product-import/product-import-parse";
 import { nextSupplierCode } from "./data-import.service";
 
@@ -12,6 +12,8 @@ describe("autoMapping", () => {
         "E-mail",
         "Allergies",
         "Credit Limit",
+        "Outstanding",
+        "Loyalty Points",
       ]),
     ).toEqual({
       name: "Customer Name",
@@ -19,6 +21,9 @@ describe("autoMapping", () => {
       email: "E-mail",
       address: null,
       notes: "Allergies",
+      owes: "Outstanding",
+      owedSince: null,
+      points: "Loyalty Points",
       creditLimit: "Credit Limit",
     });
   });
@@ -128,6 +133,17 @@ describe("helpers", () => {
     expect(money("LKR 12,400.50")).toBe(12400.5);
     expect(money("Rs. 1,000")).toBe(1000);
     expect(money("12.345")).toBeNull();
+  });
+
+  it("reads opening dates day first", () => {
+    expect(parseDay("30/11/2026")?.toISOString()).toBe(
+      "2026-11-30T00:00:00.000Z",
+    );
+    expect(parseDay("2026-11-30")?.toISOString()).toBe(
+      "2026-11-30T00:00:00.000Z",
+    );
+    expect(parseDay("31/02/2026")).toBeNull();
+    expect(parseDay("soon")).toBeNull();
   });
 
   it("keeps the leading 0 on phone numbers", () => {

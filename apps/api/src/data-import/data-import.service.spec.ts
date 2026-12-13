@@ -37,6 +37,12 @@ function setup(
         fileName: "customers.csv",
       })),
     },
+    customerOpeningBalance: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn(async (_args: { data: Record<string, unknown> }) => ({
+        id: "ob-1",
+      })),
+    },
   };
   const prisma = {
     customer: { findMany: jest.fn().mockResolvedValue(existing) },
@@ -44,11 +50,17 @@ function setup(
     $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
   };
   const audit = { log: jest.fn() };
+  const loyalty = { postOpeningPoints: jest.fn().mockResolvedValue(0) };
   return {
-    service: new DataImportService(prisma as never, audit as never),
+    service: new DataImportService(
+      prisma as never,
+      audit as never,
+      loyalty as never,
+    ),
     tx,
     created,
     audit,
+    loyalty,
   };
 }
 
@@ -79,12 +91,15 @@ describe("DataImportService", () => {
       { id: "c-1", fullName: "Nimal Perera", phone: "0713334444" },
     ]);
     const result = await service.save("customers", "t", "u", file);
-    expect(result).toEqual({
-      importId: "imp-1",
-      created: 1,
-      merged: 1,
-      skipped: 1,
-    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        importId: "imp-1",
+        created: 1,
+        merged: 1,
+        skipped: 1,
+        openingOwed: "0.00",
+      }),
+    );
     expect(created[0]).toEqual(
       expect.objectContaining({
         fullName: "Kamal Silva",
@@ -118,5 +133,89 @@ describe("DataImportService", () => {
     expect(result).toEqual(
       expect.objectContaining({ created: 1, merged: 0, skipped: 2 }),
     );
+  });
+
+  describe("opening balances", () => {
+    const owing = csv([
+      "Name,Phone,Credit limit,Owes,Owed since,Loyalty points",
+      'Dr. R. Gunawardena,0712345678,10000,"12,400",30/11/2026,150',
+      "N. Rajapaksha,0779998888,,,,-40",
+      "S. Perera,0765554444,,800,,",
+    ]);
+
+    it("totals what the file carries and offers to raise a limit", async () => {
+      const { service } = setup();
+      const check = await service.check("customers", "t", owing);
+      expect(check.openingOwed).toBe("13200.00");
+      expect(check.openingOwedCustomers).toBe(2);
+      expect(check.openingPoints).toBe(150);
+      const issues = check.issues.map((i) => [i.row, i.kind, i.problem]);
+      expect(issues).toEqual([
+        [2, "limit", "Above the LKR 10,000 credit limit"],
+        [3, "fix", "Points cannot be negative"],
+      ]);
+      expect(check.issues[0]?.raiseLimitTo).toBe("12400.00");
+    });
+
+    it("records one audited entry per customer and raises the limit unless told not to", async () => {
+      const { service, tx, created, audit, loyalty } = setup();
+      const result = await service.save(
+        "customers",
+        "t",
+        "u",
+        owing,
+        undefined,
+        undefined,
+        undefined,
+        "b-1",
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          created: 2,
+          skipped: 1,
+          openingOwed: "13200.00",
+          openingCustomers: 2,
+          openingPointsWaiting: 150,
+        }),
+      );
+      expect(String((created[0] as { creditLimit: unknown }).creditLimit)).toBe(
+        "12400",
+      );
+      const first = tx.customerOpeningBalance.create.mock.calls[0]![0].data;
+      expect(first).toEqual(
+        expect.objectContaining({
+          customerId: "new-1",
+          branchId: "b-1",
+          points: 150,
+          importId: "imp-1",
+          owedSince: new Date("2026-11-30T00:00:00.000Z"),
+        }),
+      );
+      expect(String(first.amount)).toBe("12400");
+      expect(loyalty.postOpeningPoints).toHaveBeenCalledTimes(1);
+      expect(
+        audit.log.mock.calls.map(
+          (c: [{ eventName: string }]) => c[0].eventName,
+        ),
+      ).toEqual([
+        "customer.opening_balance_recorded",
+        "customer.opening_balance_recorded",
+        "data_import.customers_saved",
+      ]);
+
+      const kept = setup();
+      await kept.service.save(
+        "customers",
+        "t",
+        "u",
+        owing,
+        undefined,
+        undefined,
+        JSON.stringify([2]),
+      );
+      expect(
+        String((kept.created[0] as { creditLimit: unknown }).creditLimit),
+      ).toBe("10000");
+    });
   });
 });

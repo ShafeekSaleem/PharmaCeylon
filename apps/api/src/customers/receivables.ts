@@ -11,8 +11,17 @@ export const CUSTOMER_PAYMENT_METHODS = [
 ] as const;
 export type CustomerPaymentMethod = (typeof CUSTOMER_PAYMENT_METHODS)[number];
 
-/** One sale bought on credit, with what was put on credit, what has been paid and what is left. */
+/** What an opening balance shows as in place of an invoice number. */
+export const OPENING_BALANCE_LABEL = "Opening balance";
+
+/**
+ * One sale bought on credit, with what was put on credit, what has been paid and what is left.
+ * An opening balance (OB1 C3, what the customer owed when the pharmacy started) is listed the
+ * same way, with `kind: "opening"`: `saleId` is then the opening balance's id and `soldAt` the
+ * date it has been owed since, so payments, ageing and every "owed" figure treat it alike.
+ */
 export type CreditSaleBalance = {
+  kind: "sale" | "opening";
   saleId: string;
   customerId: string;
   branchId: string;
@@ -85,12 +94,57 @@ export async function creditSaleBalances(
     LEFT JOIN paid p ON p.sale_id = c.sale_id
     ORDER BY c.sold_at ASC, c.invoice_no ASC`;
 
-  const balances = rows.map((row) => {
-    const credit = new Prisma.Decimal(row.credit);
-    const paid = new Prisma.Decimal(row.paid);
-    return { ...row, credit, paid, unpaid: Prisma.Decimal.max(0, credit.sub(paid)) };
-  });
+  const opening = await openingBalanceRows(db, tenantId, scope);
+  const balances = [...rows.map((row) => ({ ...row, kind: "sale" as const })), ...opening]
+    .map((row) => {
+      const credit = new Prisma.Decimal(row.credit);
+      const paid = new Prisma.Decimal(row.paid);
+      return { ...row, credit, paid, unpaid: Prisma.Decimal.max(0, credit.sub(paid)) };
+    })
+    .sort((a, b) => a.soldAt.getTime() - b.soldAt.getTime() || a.invoiceNo.localeCompare(b.invoiceNo));
   return scope.onlyUnpaid ? balances.filter((b) => b.unpaid.gt(0)) : balances;
+}
+
+/** Opening balances in the same shape as credit sales, with what payments have settled. */
+async function openingBalanceRows(
+  db: Db,
+  tenantId: string,
+  scope: { customerId?: string; branchId?: string; saleIds?: string[] },
+) {
+  const filters: Prisma.Sql[] = [];
+  if (scope.customerId) filters.push(Prisma.sql`AND o.customer_id = ${scope.customerId}::uuid`);
+  if (scope.branchId) filters.push(Prisma.sql`AND o.branch_id = ${scope.branchId}::uuid`);
+  if (scope.saleIds) filters.push(Prisma.sql`AND o.id IN (${Prisma.join(scope.saleIds.map((id) => Prisma.sql`${id}::uuid`))})`);
+  const rows = await db.$queryRaw<
+    Array<{ saleId: string; customerId: string; branchId: string | null; soldAt: Date; credit: string; paid: string }>
+  >`
+    SELECT o.id AS "saleId", o.customer_id AS "customerId", o.branch_id AS "branchId",
+           o.owed_since AS "soldAt", o.amount::numeric(14, 2)::text AS credit,
+           COALESCE((
+             SELECT SUM(a.amount)
+             FROM customer_payment_allocation a
+             JOIN customer_payment cp ON cp.id = a.payment_id AND cp.tenant_id = a.tenant_id
+             WHERE a.tenant_id = o.tenant_id AND a.opening_balance_id = o.id AND cp.voided_at IS NULL
+           ), 0)::numeric(14, 2)::text AS paid
+    FROM customer_opening_balance o
+    WHERE o.tenant_id = ${tenantId}::uuid AND o.amount > 0
+      ${filters.length > 0 ? Prisma.join(filters, " ") : Prisma.empty}`;
+  // A mocked client in a unit test may answer with nothing at all.
+  return (rows ?? []).map((row) => ({
+    ...row,
+    kind: "opening" as const,
+    branchId: row.branchId ?? "",
+    invoiceNo: OPENING_BALANCE_LABEL,
+  }));
+}
+
+/** The allocation row for one line of a payment: a sale, or an opening balance. */
+export function allocationTarget(
+  balances: ReadonlyArray<Pick<CreditSaleBalance, "kind" | "saleId">>,
+  id: string,
+): { saleId: string } | { openingBalanceId: string } {
+  const kind = balances.find((b) => b.saleId === id)?.kind;
+  return kind === "opening" ? { openingBalanceId: id } : { saleId: id };
 }
 
 /** What each customer owes, by customer id, for customers who owe anything. */

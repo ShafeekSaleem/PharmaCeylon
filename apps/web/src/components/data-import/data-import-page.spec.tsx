@@ -118,3 +118,64 @@ it("filters rows to the ones that need a fix", async () => {
   const rows = screen.getByRole("region", { name: "Rows to look at" });
   expect(within(rows).queryByText("A. M. Silva")).not.toBeInTheDocument();
 });
+
+it("shows opening balances and keeps a limit as it is when unticked", async () => {
+  const owing: DataImportCheck = {
+    ...check,
+    openingOwed: "184250.00",
+    openingOwedCustomers: 63,
+    openingPoints: 21400,
+    issues: [
+      ...check.issues,
+      {
+        row: 37,
+        name: "Dr. R. Gunawardena",
+        column: "Owes",
+        value: "12400.00",
+        problem: "Above the LKR 10,000 credit limit",
+        kind: "limit",
+        raiseLimitTo: "12400.00",
+      },
+    ],
+  };
+  mockApiJson.mockImplementation((url: string) => {
+    if (url.endsWith("/check")) return Promise.resolve(owing);
+    if (url.endsWith("/save"))
+      return Promise.resolve({
+        importId: "imp-1",
+        created: 389,
+        merged: 0,
+        skipped: 23,
+        openingOwed: "184250.00",
+        openingCustomers: 63,
+        openingPointsPosted: 0,
+        openingPointsWaiting: 21400,
+      });
+    return Promise.resolve([]);
+  });
+  const summary = await upload();
+  expect(within(summary).getByText("LKR 184,250")).toBeInTheDocument();
+  expect(within(summary).getByText("Owed by 63 customers")).toBeInTheDocument();
+  expect(
+    screen.getByText("Opening balances are recorded as their own entries"),
+  ).toBeInTheDocument();
+  const raise = screen.getByLabelText("Raise limit to LKR 12,400");
+  expect(raise).toBeChecked();
+  fireEvent.click(raise);
+  fireEvent.click(screen.getByRole("button", { name: /^Save 395/ }));
+  await waitFor(() =>
+    expect(mockApiJson).toHaveBeenCalledWith(
+      "/data-import/customers/save",
+      expect.anything(),
+    ),
+  );
+  const body = mockApiJson.mock.calls.find(
+    (c) => c[0] === "/data-import/customers/save",
+  )![1].body as FormData;
+  expect(body.get("keepLimits")).toBe("[37]");
+  expect(
+    await screen.findByText(
+      /21,400 points will be added as those customers join loyalty/,
+    ),
+  ).toBeInTheDocument();
+});

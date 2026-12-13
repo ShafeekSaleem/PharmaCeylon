@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Req,
   Res,
   UploadedFile,
   UseInterceptors,
@@ -13,7 +14,10 @@ import { FileInterceptor } from "@nestjs/platform-express";
 import type { Response } from "express";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
-import { RequestUser } from "../security/interfaces/authenticated-request.interface";
+import type {
+  AuthenticatedRequest,
+  RequestUser,
+} from "../security/interfaces/authenticated-request.interface";
 import { DataImportService } from "./data-import.service";
 import {
   IMPORT_UPLOAD_LIMITS,
@@ -51,6 +55,7 @@ export class CustomerImportController {
   @UseInterceptors(FileInterceptor("file", IMPORT_UPLOAD_LIMITS))
   save(
     @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
     @UploadedFile() file: Express.Multer.File,
     @Body() body: ImportBody,
   ) {
@@ -61,6 +66,8 @@ export class CustomerImportController {
       file,
       body?.mapping,
       body?.decisions,
+      body?.keepLimits,
+      req.branchId ?? null,
     );
   }
 

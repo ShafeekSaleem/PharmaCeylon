@@ -14,6 +14,8 @@ export type CheckedRow = {
   values: Record<string, string | number | null>;
   problems: DataImportIssue[];
   duplicate: DataImportIssue | null;
+  /** An opening balance above the row's own credit limit: saved either way, limit raised by default. */
+  limit: DataImportIssue | null;
 };
 
 /** What already exists, to find duplicates against. */
@@ -110,6 +112,36 @@ export function checkRows(
           problem("creditLimit", limit, "Not an amount of money");
         else values.creditLimit = amount;
       }
+      const owes = cell("owes");
+      if (owes) {
+        const amount = money(owes);
+        if (amount === null) problem("owes", owes, "Not an amount of money");
+        else if (amount < 0)
+          problem("owes", owes, "What a customer owes can't be negative");
+        else if (amount > 0) values.owes = amount;
+      }
+      const since = cell("owedSince");
+      if (since) {
+        const date = parseDay(since);
+        if (!date)
+          problem(
+            "owedSince",
+            since,
+            "Not a date, like 2026-11-30 or 30/11/2026",
+          );
+        else if (date.getTime() > Date.now())
+          problem("owedSince", since, "This date is in the future");
+        else values.owedSince = date.toISOString();
+      }
+      const points = cell("points");
+      if (points) {
+        const count = Number(points.replace(/,/g, ""));
+        if (!Number.isFinite(count) || !Number.isInteger(count))
+          problem("points", points, "Use whole points");
+        else if (count < 0)
+          problem("points", points, "Points cannot be negative");
+        else if (count > 0) values.points = count;
+      }
     }
 
     let duplicate: DataImportIssue | null = null;
@@ -180,8 +212,29 @@ export function checkRows(
         if (code) seenCode.set(code, row);
       }
     }
-    return { row, name, values, problems, duplicate };
+    let limit: DataImportIssue | null = null;
+    if (
+      !problems.length &&
+      typeof values.owes === "number" &&
+      typeof values.creditLimit === "number" &&
+      values.owes > values.creditLimit
+    )
+      limit = {
+        row,
+        name,
+        column: "Owes",
+        value: values.owes.toFixed(2),
+        problem: `Above the ${lkr(values.creditLimit)} credit limit`,
+        kind: "limit",
+        raiseLimitTo: values.owes.toFixed(2),
+      };
+    return { row, name, values, problems, duplicate, limit };
   });
+}
+
+/** 12400 → "LKR 12,400"; pence only when there are any. */
+export function lkr(amount: number): string {
+  return `LKR ${amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 }
 
 /** "LKR 12,400.50", "12400.5", "Rs. 1,000" → 12400.5; anything else → null. */
@@ -192,6 +245,23 @@ export function money(text: string): number | null {
     .trim();
   if (!/^-?\d+(\.\d{1,2})?$/.test(cleaned)) return null;
   return Number(cleaned);
+}
+
+/** "2026-11-30" or "30/11/2026" (day first, as Sri Lankan systems write it) → that day, UTC. */
+export function parseDay(text: string): Date | null {
+  const t = text.trim();
+  let y: number, m: number, d: number;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
+  const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
+  if (iso) [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  else if (dmy) [d, m, y] = [Number(dmy[1]), Number(dmy[2]), Number(dmy[3])];
+  else return null;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y &&
+    date.getUTCMonth() === m - 1 &&
+    date.getUTCDate() === d
+    ? date
+    : null;
 }
 
 /**

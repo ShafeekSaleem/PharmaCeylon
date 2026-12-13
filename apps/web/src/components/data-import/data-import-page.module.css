@@ -185,7 +185,8 @@
 
 .nOk,
 .nDanger,
-.nWarn {
+.nWarn,
+.nPlain {
   font-size: 24px;
   font-weight: 700;
 }
@@ -200,6 +201,10 @@
 
 .nWarn {
   color: var(--ui-warn-ink);
+}
+
+.nPlain {
+  color: var(--ui-text);
 }
 
 /* Column matching. */
@@ -314,6 +319,19 @@
 
 .problemDup {
   color: var(--ui-warn-ink);
+}
+
+/* "Raise limit to …" on a row whose opening balance is above its credit limit. */
+.raise {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.raise input {
+  accent-color: var(--ui-accent);
 }
 
 .empty,
