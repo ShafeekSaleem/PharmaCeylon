@@ -34,6 +34,9 @@ src/approvals/     decisions.ts (each kind's read, approve and reject, ported fr
                    notification-decisions.ts), presentation.ts (chips, waits, reasons, errors),
                    decided.ts ("Decided just now", memory only)
 src/offline/       the read-only copy kept on the phone (cache.ts) and its file (file-storage.ts)
+src/push/          push alerts: device.ts (permission, Expo token, register and take back),
+                   opening.ts (a tapped push waits for unlock, then opens), index.ts (the
+                   expo-notifications wiring)
 src/navigation/    which tabs show, from /tenant/my-permissions
 src/ui/            Button, BottomSheet, Logo, ScreenHeader, bits.tsx (chips, pills, offline banner,
                    "Updated" line, web links), format.ts
@@ -63,6 +66,9 @@ run by hand from the Actions tab) sends a `preview` APK build to Expo's cloud. I
 `MOBILE_API_BASE_URL` variable; `MOBILE_WEB_URL` is optional), writes them into the profile for
 that run only, links the Expo project with `eas init --non-interactive --force` while `app.json`
 has no project id, and links the build page in the job summary. Expo keeps the signing key.
+With the `GOOGLE_SERVICES_JSON` secret (the Firebase Android app's `google-services.json`) it adds
+that file for the run, which push alerts need; Expo also needs the Firebase project's FCM V1 key
+under the project's Android credentials. Without them the build works and gets no pushes.
 
 ## Rules
 
@@ -100,6 +106,13 @@ has no project id, and links the build page in the job summary. Expo keeps the s
   Nothing can be changed from it.
 - Web links only open paths on `EXPO_PUBLIC_WEB_URL` (`webUrl`); without it they are hidden.
 - Counter steps show "Done at the counter" and nothing else (D6).
+- Push alerts (Phase 3 part 2): after unlock the phone registers its Expo token with
+  `POST /notifications/devices` (phone sessions only) and takes it back with `DELETE` at
+  sign-out (`beforeSignOut`). The API's `NotificationPushService` pushes each new notification
+  once, grouped per person, with generic words and no amounts or names (D5), and only to people
+  with a phone session still signed in, push on (`pushEnabled`) and the category on. The push
+  carries only the notification's id; a tap waits for unlock, reads `GET /notifications/:id`,
+  and opens the decision screen for a decision or the Alerts tab on that alert (`?open=`).
 - Decisions (approve, reject) are never retried automatically; reads retry only on no
   connection, timeouts and server errors.
 - API error copy, idempotency keys and permission checks come from `@pharmaceylon/shared`, the

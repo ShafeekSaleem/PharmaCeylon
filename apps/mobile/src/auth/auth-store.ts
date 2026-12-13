@@ -41,6 +41,11 @@ export type AuthStoreDeps = {
   authApi: AuthApi;
   storage: AuthStorage;
   session: AuthSession;
+  /**
+   * Runs at sign-out with a working access token, before the session is revoked (M2 #398 Phase 3:
+   * the phone takes its push token back). Its failure never stops the sign-out.
+   */
+  beforeSignOut?: (accessToken: string) => Promise<void>;
 };
 
 export const SESSION_ENDED_NOTICE = "Your session has ended. Sign in again.";
@@ -48,7 +53,7 @@ export const SESSION_ENDED_NOTICE = "Your session has ended. Sign in again.";
 const isRefused = (error: unknown) =>
   error instanceof ApiError && (error.status === 401 || error.status === 403);
 
-export function createAuthStore({ authApi, storage, session }: AuthStoreDeps) {
+export function createAuthStore({ authApi, storage, session, beforeSignOut }: AuthStoreDeps) {
   let state: AuthState = { status: "loading", firstName: null, notice: null };
   const listeners = new Set<() => void>();
   let refreshing: Promise<boolean> | null = null;
@@ -170,6 +175,7 @@ export function createAuthStore({ authApi, storage, session }: AuthStoreDeps) {
             accessToken = tokens.accessToken;
             revokeWith = tokens.refreshToken;
           }
+          if (beforeSignOut) await beforeSignOut(accessToken).catch(() => {});
           try {
             await authApi.logout(accessToken, revokeWith);
           } catch (error) {

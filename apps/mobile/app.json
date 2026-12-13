@@ -22,6 +22,12 @@
         {
           "faceIDPermission": "PharmaCeylon uses Face ID to lock the app."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "alerts"
+        }
       ]
     ],
     "experiments": {

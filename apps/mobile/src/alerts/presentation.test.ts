@@ -1,5 +1,13 @@
-import type { NotificationsResponse } from "../api/notifications";
-import { alertActions, alertBody, chipCount, decisionTargetOf, emptyText } from "./presentation";
+import type { NotificationItem, NotificationsResponse } from "../api/notifications";
+import {
+  alertActions,
+  alertBody,
+  chipCount,
+  decisionTargetOf,
+  emptyText,
+  pushNote,
+  withOpened,
+} from "./presentation";
 
 describe("Alerts presentation (M2 #398 Phase 2)", () => {
   const data = { unread: 3, snoozed: 1, archived: 7 } as NotificationsResponse;
@@ -56,5 +64,24 @@ describe("Alerts presentation (M2 #398 Phase 2)", () => {
     ).toBeNull();
     expect(decisionTargetOf({ actions: [{ type: "open", label: "Open", href: "/x" }] })).toBeNull();
     expect(decisionTargetOf({})).toBeNull();
+  });
+});
+
+describe("Alerts and push (M2 #398 Phase 3 part 2)", () => {
+  const item = (id: string) => ({ id }) as NotificationItem;
+
+  it("shows an alert opened from a push first, once", () => {
+    const list = [item("a"), item("b")];
+    expect(withOpened(list, item("c")).map((i) => i.id)).toEqual(["c", "a", "b"]);
+    expect(withOpened(list, item("b"))).toBe(list);
+    expect(withOpened(list, undefined)).toBe(list);
+  });
+
+  it("says why pushes don't reach this phone", () => {
+    expect(pushNote({ state: "on", token: "t" }, true)).toBeNull();
+    expect(pushNote(null, true)).toBeNull();
+    expect(pushNote({ state: "blocked" }, true)).toMatch(/phone's settings/);
+    expect(pushNote({ state: "notBuilt" }, true)).toMatch(/can't get push alerts/);
+    expect(pushNote({ state: "on", token: "t" }, false)).toMatch(/Off for every phone/);
   });
 });

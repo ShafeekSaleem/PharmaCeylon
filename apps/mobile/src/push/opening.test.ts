@@ -1,0 +1,53 @@
+import { createPendingOpen, routeForAlert } from "./opening";
+
+const ID = "0b9f3c1e-2a4d-4c5e-9f00-123456789abc";
+
+describe("opening a push (M2 #398 Phase 3 part 2)", () => {
+  it("keeps a tap until the tabs take it, once", () => {
+    const pending = createPendingOpen();
+    const listener = jest.fn();
+    pending.subscribe(listener);
+    pending.tapped({ key: "push-1", isDefaultAction: true, data: { notificationId: ID } });
+    expect(pending.peek()).toBe(ID);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(pending.take()).toBe(ID);
+    expect(pending.take()).toBeNull();
+    // The launching push is reported again by the listener: it isn't opened twice.
+    pending.tapped({ key: "push-1", isDefaultAction: true, data: { notificationId: ID } });
+    expect(pending.peek()).toBeNull();
+  });
+
+  it("ignores other buttons and pushes that aren't about an alert", () => {
+    const pending = createPendingOpen();
+    pending.tapped({ key: "a", isDefaultAction: false, data: { notificationId: ID } });
+    pending.tapped({ key: "b", isDefaultAction: true, data: { url: "https://x.test" } });
+    expect(pending.peek()).toBeNull();
+  });
+
+  it("drops a waiting tap at sign-out", () => {
+    const pending = createPendingOpen();
+    pending.tapped({ key: "a", isDefaultAction: true, data: { notificationId: ID } });
+    pending.clear();
+    expect(pending.take()).toBeNull();
+  });
+
+  it("opens the decision screen for a decision, and the alert otherwise", () => {
+    const approve = {
+      type: "approve" as const,
+      kind: "transfer.approve",
+      entityId: "tr-1",
+      branchId: "b1",
+    };
+    expect(routeForAlert({ id: ID, archivedAt: null, actions: [approve] })).toEqual({
+      pathname: "/decide",
+      params: { kind: "transfer.approve", id: "tr-1", branch: "b1" },
+    });
+    expect(
+      routeForAlert({ id: ID, archivedAt: "2026-12-14T00:00:00Z", actions: [approve] }),
+    ).toEqual({ pathname: "/alerts", params: { open: ID } });
+    expect(routeForAlert({ id: ID, archivedAt: null, actions: [] })).toEqual({
+      pathname: "/alerts",
+      params: { open: ID },
+    });
+  });
+});

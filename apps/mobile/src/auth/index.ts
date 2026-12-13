@@ -1,16 +1,21 @@
 import { useSyncExternalStore } from "react";
 import { createApiClient } from "../api/client";
 import { resolveApiBaseUrl } from "../api/config";
+import { pushDevice } from "../push";
 import { createAuthApi } from "./auth-api";
 import { type AuthState, createAuthStore } from "./auth-store";
 import * as storage from "./secure-store";
 import * as session from "./session";
 
+const signInClient = createApiClient({ baseUrl: resolveApiBaseUrl() });
+
 /** The app's one auth store. Sign-in calls go through a client with no token or branch. */
 export const authStore = createAuthStore({
-  authApi: createAuthApi(createApiClient({ baseUrl: resolveApiBaseUrl() })),
+  authApi: createAuthApi(signInClient),
   storage,
   session,
+  // The phone stops getting this person's push alerts before the session ends.
+  beforeSignOut: (accessToken) => pushDevice.forget(signInClient, accessToken),
 });
 
 export function useAuth(): AuthState {

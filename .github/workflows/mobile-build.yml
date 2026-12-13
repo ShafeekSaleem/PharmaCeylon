@@ -9,6 +9,10 @@ name: Mobile build
 #   - the API's https address, typed when running the workflow or saved as the repository
 #     variable MOBILE_API_BASE_URL (for example https://api.example.com/api/v1)
 #   - optional: the web back office address as MOBILE_WEB_URL, for "Open on the web" links
+#   - optional, for push alerts: secret GOOGLE_SERVICES_JSON holding the google-services.json
+#     file of the Firebase Android app com.pharmaceylon.app, and that Firebase project's FCM V1
+#     service account key uploaded on expo.dev (project › Credentials › Android). Without them the
+#     app builds and works, with no push alerts.
 on:
   workflow_dispatch:
     inputs:
@@ -86,6 +90,25 @@ jobs:
           else
             npx --yes "$EAS_CLI" init --non-interactive --force
           fi
+
+      # Push alerts (M2 #398 Phase 3 part 2): Android delivers them through Firebase, so the
+      # Firebase app's file goes into the build when the secret is there. It is written for this
+      # run only and never committed.
+      - name: Add Firebase for push alerts
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::warning::No GOOGLE_SERVICES_JSON secret, so this build gets no push alerts."
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          if ! jq -e '[.client[]?.client_info.android_client_info.package_name] | index("com.pharmaceylon.app")' google-services.json > /dev/null; then
+            echo "::error::GOOGLE_SERVICES_JSON must be the google-services.json of a Firebase Android app with the package name com.pharmaceylon.app."
+            exit 1
+          fi
+          jq '.expo.android.googleServicesFile = "./google-services.json"' app.json > app.json.tmp
+          mv app.json.tmp app.json
 
       # The preview profile makes an installable APK for internal distribution. On the first run
       # Expo makes and keeps the Android signing key, so later builds update the installed app.

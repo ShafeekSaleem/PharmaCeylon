@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { router, useIsFocused } from "expo-router";
-import { useState } from "react";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -9,6 +9,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from "react-native";
@@ -19,6 +20,8 @@ import {
   chipCount,
   decisionTargetOf,
   emptyText,
+  pushNote,
+  withOpened,
 } from "../../src/alerts/presentation";
 import { api, isNetworkError } from "../../src/api";
 import { webUrl } from "../../src/api/config";
@@ -30,8 +33,12 @@ import {
   markAllAlertsRead,
   type NotificationItem,
   notificationKeys,
+  notificationQuery,
   notificationsQuery,
+  pushPreferenceQuery,
+  setPushEnabled,
 } from "../../src/api/notifications";
+import { pushDevice } from "../../src/push";
 import { useScope } from "../../src/scope";
 import { colors, palette } from "../../src/theme";
 import { FilterChip, Footnote, LoadProblem, OfflineBanner } from "../../src/ui/bits";
@@ -40,8 +47,9 @@ import { ScreenHeader } from "../../src/ui/ScreenHeader";
 
 /**
  * Alerts (M2 #398 Phase 2): the web's notification inbox for the scope picked at the top. Tap an
- * alert to open it on the web, snooze it for an hour or archive it. Approve and reject on an alert
- * come with Approvals (Phase 3).
+ * alert to open it on the web, snooze it for an hour or archive it; an alert asking for a decision
+ * opens the decision screen (Phase 3). A tapped push that isn't a decision opens here, on that
+ * alert (`?open=<id>`), and the switch at the top turns push alerts on or off (Phase 3 part 2).
  */
 export default function AlertsScreen() {
   const { ready, scopeKey } = useScope();
@@ -50,6 +58,27 @@ export default function AlertsScreen() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  // A tapped push opens its alert here. It shows first even when the picked branch hides it.
+  const { open } = useLocalSearchParams<{ open?: string }>();
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const [seenOpen, setSeenOpen] = useState<string | undefined>(undefined);
+  if (open !== seenOpen) {
+    setSeenOpen(open);
+    if (open) {
+      setView("all");
+      setOpenId(open);
+      setPinnedId(open);
+    }
+  }
+  // Cleared once applied, so the same push tapped again opens it again.
+  useEffect(() => {
+    if (open) router.setParams({ open: undefined });
+  }, [open]);
+  const pinned = useQuery({
+    ...notificationQuery(api, pinnedId ?? ""),
+    enabled: Boolean(pinnedId),
+  });
 
   const refetchInterval = useIsFocused() ? LIVE_REFRESH_MS : false;
   const list = useQuery({
@@ -79,6 +108,27 @@ export default function AlertsScreen() {
     onSuccess: changed,
     onError: failed,
   });
+
+  // Opening an alert from a push reads it, as tapping it in the list does.
+  const markedFromPush = useRef<string | null>(null);
+  const pinnedItem = pinned.data;
+  useEffect(() => {
+    if (!pinnedItem || markedFromPush.current === pinnedItem.id) return;
+    markedFromPush.current = pinnedItem.id;
+    if (!pinnedItem.readAt && !pinnedItem.archivedAt) {
+      change.mutate({ id: pinnedItem.id, action: "read" });
+    }
+  }, [pinnedItem, change]);
+
+  const pushPreference = useQuery({ ...pushPreferenceQuery(api), enabled: ready });
+  const pushOn = pushPreference.data?.pushEnabled !== false;
+  const togglePush = useMutation({
+    mutationFn: (on: boolean) => setPushEnabled(api, on),
+    onSuccess: (saved) =>
+      queryClient.setQueryData(notificationKeys.preferences(), { pushEnabled: saved.pushEnabled }),
+    onError: failed,
+  });
+  const note = pushNote(pushDevice.lastSetup(), pushOn);
 
   function toggle(item: NotificationItem) {
     setProblem(null);
@@ -116,6 +166,24 @@ export default function AlertsScreen() {
           />
         ))}
       </ScrollView>
+      {pushPreference.data ? (
+        <View style={styles.pushRow}>
+          <View style={styles.pushText}>
+            <Text style={styles.pushLabel}>Push alerts on this phone</Text>
+            {note ? <Text style={styles.pushNote}>{note}</Text> : null}
+          </View>
+          <Switch
+            accessibilityLabel="Push alerts on this phone"
+            value={togglePush.isPending ? togglePush.variables : pushOn}
+            disabled={togglePush.isPending}
+            onValueChange={(on) => {
+              setProblem(null);
+              togglePush.mutate(on);
+            }}
+            trackColor={{ true: colors.accent }}
+          />
+        </View>
+      ) : null}
       {offline ? <OfflineBanner at={list.dataUpdatedAt} /> : null}
       {problem ? <Text style={styles.problem}>{problem}</Text> : null}
     </View>
@@ -160,7 +228,7 @@ export default function AlertsScreen() {
         </>
       ) : (
         <FlatList
-          data={list.data.items}
+          data={withOpened(list.data.items, openId === pinnedId ? pinned.data : undefined)}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={header}
           contentContainerStyle={styles.list}
@@ -302,6 +370,17 @@ const styles = StyleSheet.create({
   pad: { padding: 16 },
   headerBlock: { gap: 12, paddingBottom: 12 },
   chips: { gap: 8, paddingVertical: 2 },
+  pushRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  pushText: { flex: 1, gap: 2 },
+  pushLabel: { fontSize: 15, fontWeight: "500", color: colors.text },
+  pushNote: { fontSize: 13, color: colors.textMuted, lineHeight: 18 },
   loading: { marginTop: 48 },
   list: { padding: 16 },
   readAll: { minHeight: 40, justifyContent: "center" },

@@ -386,11 +386,18 @@ async function seed() {
     });
   }
   const salesByDay = [65, 54, 71, 48, 62, 79, 57];
+  // "Sales today" compares with yesterday as of the same local time, so yesterday's sales sit
+  // just before this time yesterday. At 14:00 they read as "No activity yesterday" whenever the
+  // test runs before 14:00 in Colombo. Days before that stay at 14:00 local.
+  const yesterdayLocalStart = today.getTime() - 86400000 - 5.5 * 3600000;
+  const sameTimeYesterday = Date.now() - 86400000 - 60_000;
   for (const [daysAgo, count] of salesByDay.entries()) {
     const soldAt =
       daysAgo === 0
         ? new Date()
-        : new Date(today.getTime() - daysAgo * 86400000 + 8.5 * 3600000);
+        : daysAgo === 1 && sameTimeYesterday >= yesterdayLocalStart
+          ? new Date(sameTimeYesterday)
+          : new Date(today.getTime() - daysAgo * 86400000 + 8.5 * 3600000);
     for (let n = 0; n < count; n++) {
       const unitPrice = daysAgo === 0 ? 25 : 18 + ((n * 7 + daysAgo) % 16);
       const amount = unitPrice * 10;
