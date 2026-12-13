@@ -385,6 +385,16 @@
     "source": "apps/api/src/notifications/notifications.controller.ts"
   },
   {
+    "method": "DELETE",
+    "path": "/api/v1/notifications/devices",
+    "source": "apps/api/src/notifications/notifications.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/notifications/devices",
+    "source": "apps/api/src/notifications/notifications.controller.ts"
+  },
+  {
     "method": "PATCH",
     "path": "/api/v1/notifications/preferences",
     "source": "apps/api/src/notifications/notifications.controller.ts"
