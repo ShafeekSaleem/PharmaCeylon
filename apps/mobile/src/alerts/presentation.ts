@@ -1,5 +1,6 @@
 import type { AlertsView, NotificationItem, NotificationsResponse } from "../api/notifications";
 import { type DecisionTarget, isDecisionKind } from "../approvals/decisions";
+import type { PushSetup } from "../push/device";
 
 /** How the Alerts tab writes the inbox (M2 #398 Phase 2), from the approved mockup. */
 
@@ -60,4 +61,33 @@ export function decisionTargetOf(item: Pick<NotificationItem, "actions">): Decis
   if (!action || action.type !== "approve" || !isDecisionKind(action.kind)) return null;
   if (!action.entityId || !action.branchId) return null;
   return { kind: action.kind, entityId: action.entityId, branchId: action.branchId };
+}
+
+/**
+ * The list with an alert opened from a push first, when the picked branch would otherwise hide
+ * it (Phase 3 part 2). An alert already in the list stays where it is.
+ */
+export function withOpened(
+  items: NotificationItem[],
+  opened: NotificationItem | undefined,
+): NotificationItem[] {
+  if (!opened || items.some((item) => item.id === opened.id)) return items;
+  return [opened, ...items];
+}
+
+/** The line under "Push alerts on this phone", when something stops them reaching this phone. */
+export function pushNote(setup: PushSetup | null, pushOn: boolean): string | null {
+  if (!pushOn) return "Off for every phone you sign in on. Your alerts still show here.";
+  switch (setup?.state) {
+    case "blocked":
+      return "Notifications are off for PharmaCeylon in your phone's settings. Turn them on there.";
+    case "notBuilt":
+      return "This copy of the app can't get push alerts. The next build from the cloud can.";
+    case "unsupported":
+      return "Push alerts come to Android phones for now.";
+    case "failed":
+      return "This phone couldn't sign up for push alerts. It tries again next time you open the app.";
+    default:
+      return null;
+  }
 }

@@ -44,6 +44,11 @@ export class UpdateNotificationPreferencesDto {
   @IsBoolean()
   desktopBannerEnabled?: boolean;
 
+  /** M2 #398 Phase 3: pushes to the person's phones, with generic lock-screen words. */
+  @IsOptional()
+  @IsBoolean()
+  pushEnabled?: boolean;
+
   /** The categories whose critical notifications are emailed. Null puts it back to the
    *  default for the person's role. */
   @IsOptional()
