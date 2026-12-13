@@ -1,11 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useAuth } from "@/lib/use-auth";
-import { OpeningStockDrafts } from "../products/import/components/opening-stock-drafts";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  DISPLAY_LOCALE,
+  READINESS_STAGES,
+  READINESS_STAGE_LABELS,
+  READINESS_TASKS,
+  readinessStageProgress,
+  type ReadinessStage,
+} from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import {
   IconAlertTriangle,
@@ -13,38 +18,51 @@ import {
   IconCheckCircle,
   IconChevronRight,
   IconGrid,
-  IconHome,
-  IconPackage,
-  IconSettings,
-  IconShield,
-  IconShoppingCart,
   IconUpload,
-  IconUserPlus,
 } from "@/components/icons";
-import { StatusStrip } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
+import { useAuth } from "@/lib/use-auth";
+import { useRoleAccess } from "@/lib/use-role-access";
 import {
-  confirmSetupTask,
   completeSetupJourney,
+  confirmSetupTask,
+  fetchSetupBranches,
   fetchSetupReadiness,
   notifySetupJourneyChanged,
-  type ReadinessTaskKey,
+  type SetupBranchProgress,
   type SetupReadiness,
 } from "@/lib/setup-readiness-client";
-import { useRoleAccess } from "@/lib/use-role-access";
+import { OpeningStockDrafts } from "../products/import/components/opening-stock-drafts";
 import css from "./get-started.module.css";
-import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
-const TASK_ICONS: Record<ReadinessTaskKey, ReactNode> = {
-  business_branch: <IconHome size={21} />,
-  products: <IconPackage size={21} />,
-  opening_inventory: <IconUpload size={21} />,
-  sales_settings: <IconSettings size={21} />,
-  checkout: <IconShoppingCart size={21} />,
-  enroll_counter: <IconShoppingCart size={21} />,
-  prepare_staff: <IconUserPlus size={21} />,
-  choose_offline_counter: <IconGrid size={21} />,
-  licence_pharmacist: <IconShield size={21} />,
+type Task = SetupReadiness["tasks"][number];
+
+/** What each stage covers, shown on the collapsed stage rows (OB1 board "Get started"). */
+const STAGE_SUMMARY: Record<ReadinessStage, string> = {
+  pharmacy: "Details, licence, pharmacist, how you sell",
+  stock: "Products, opening stock, suppliers, customers",
+  counters: "Install, enroll, test receipt, quick keys",
+  team: "Invite, roles, PIN at a counter",
+  go_live: "Optional extras, go-live check, first sale",
 };
+
+const PRIMARY_ACTION: Partial<Record<Task["key"], string>> = {
+  products: "Set up products",
+  enroll_counter: "Set up counter",
+  licence_pharmacist: "Add details",
+};
+
+function stageOf(task: Task): ReadinessStage {
+  return task.stage ?? READINESS_TASKS[task.key]?.stage ?? "go_live";
+}
+
+/** Steps completed by a decision on this page rather than by something happening elsewhere. */
+function confirmedHere(task: Task): boolean {
+  return (
+    task.key === "sales_settings" ||
+    (task.key === "opening_inventory" && Boolean(task.facts))
+  );
+}
 
 export default function GetStartedPage() {
   const { branchId } = useAuth();
@@ -53,13 +71,16 @@ export default function GetStartedPage() {
 
 function GetStartedContent() {
   const router = useRouter();
+  const { setBranchId } = useAuth();
   const { userRoles } = useRoleAccess();
   const [data, setData] = useState<SetupReadiness | null>(null);
+  const [branches, setBranches] = useState<SetupBranchProgress[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const [picked, setPicked] = useState<ReadinessStage | null>(null);
 
-  const load = () => {
+  useEffect(() => {
     setError(null);
     void fetchSetupReadiness()
       .then(setData)
@@ -70,25 +91,28 @@ function GetStartedContent() {
             : "Unable to load setup progress",
         ),
       );
-  };
-
-  useEffect(load, []);
+    // The picker is a convenience: without it the page still works for this branch.
+    void fetchSetupBranches?.()
+      .then((rows) => setBranches(Array.isArray(rows) ? rows : []))
+      .catch(() => setBranches([]));
+  }, []);
 
   useEffect(() => {
     if (data && !data.journeyEnabled) router.replace("/dashboard");
   }, [data, router]);
 
+  const stages = useMemo(
+    () => (data ? (data.stages ?? readinessStageProgress(data.tasks)) : []),
+    [data],
+  );
   const nextTask = useMemo(
     () => data?.tasks.find((task) => task.key === data.nextTask) ?? null,
     [data],
   );
-  const nextStepNumber = useMemo(
-    () =>
-      data && nextTask
-        ? data.tasks.findIndex((task) => task.key === nextTask.key) + 1
-        : (data?.totalCount ?? 0),
-    [data, nextTask],
-  );
+  const defaultStage: ReadinessStage = nextTask
+    ? stageOf(nextTask)
+    : (stages.find((stage) => !stage.complete)?.key ?? "pharmacy");
+  const stage = picked ?? defaultStage;
 
   async function confirm(task: "sales_settings" | "opening_inventory") {
     setConfirming(task);
@@ -133,286 +157,374 @@ function GetStartedContent() {
     return <div className={css.loading}>Opening your dashboard…</div>;
   }
 
+  const stageIndex = READINESS_STAGES.indexOf(stage);
+  const stageProgress = stages.find((item) => item.key === stage);
+  const stageTasks = data.tasks.filter((task) => stageOf(task) === stage);
+  const stillNeeded = data.tasks.filter(
+    (task) => !task.optional && !task.complete,
+  );
+  const otherBranches = branches.filter(
+    (branch) => branch.branchId !== data.branch.id,
+  );
+
   return (
     <div className={css.page}>
-      <StatusStrip
-        label="Workspace created"
-        emphasis={data.tenant.name}
+      <PageHeader
+        title={
+          data.readyForSales
+            ? `${data.branch.name} is ready to sell`
+            : `Get ${data.branch.name} ready to sell`
+        }
+        description={`${data.tenant.name}${branches.length > 1 ? ` · ${branches.length} branches in setup` : ""} · each step ticks itself from what is really set up`}
         actions={
-          <Link href="/settings/tenant-profile">
-            View business details <IconChevronRight size={15} />
+          <Link href="/dashboard" className={css.secondaryButton}>
+            Explore the dashboard
           </Link>
         }
       />
 
-      <header className={css.hero}>
-        <div>
-          <p className={css.eyebrow}>FIRST-BRANCH SETUP</p>
-          <h1>
-            {data.readyForSales
-              ? `${data.branch.name} is ready for sales`
-              : `Let’s get ${data.branch.name} ready for its first sale`}
-          </h1>
-          <p>
-            {data.readyForSales
-              ? "Your required setup is complete. You can keep refining settings at any time."
-              : "Complete the essentials below. You can explore your workspace anytime."}
-          </p>
-        </div>
-        <Link href="/dashboard" className={css.secondaryButton}>
-          Explore dashboard
-        </Link>
-      </header>
-
       {error ? <Alert variant="error">{error}</Alert> : null}
 
-      <OpeningStockDrafts />
-      <div className={css.layout}>
-        <section className={css.checklistCard}>
-          <div className={css.progressHeader}>
-            <div>
-              <h2>Branch setup</h2>
-              <span>
-                {data.completedCount} of {data.totalCount} essentials complete
-              </span>
-            </div>
-            <strong>{data.percent}%</strong>
-          </div>
-          <div
-            className={css.progressTrack}
-            aria-label={`${data.percent}% complete`}
-          >
-            <i style={{ width: `${data.percent}%` }} />
-          </div>
-
-          <ol className={css.tasks}>
-            {data.tasks.map((task, index) => {
-              // Steps completed by an explicit decision rather than by something happening.
-              // Opening stock joined them: an import posts the units, a person confirms the
-              // figures match the shelves. Counter steps complete from enrollment records (OB1 A2).
-              const explicit =
-                task.key === "sales_settings" ||
-                (task.key === "opening_inventory" && Boolean(task.facts));
-              const optionalRow = Boolean(task.optional);
-              return (
-                <li
-                  key={task.key}
-                  className={`${task.complete ? css.taskComplete : ""} ${task.key === data.nextTask ? css.taskNext : ""}`}
-                >
-                  <span className={css.taskNumber}>
-                    {task.complete ? <IconCheck size={16} /> : index + 1}
-                  </span>
-                  <span className={css.taskIcon}>{TASK_ICONS[task.key]}</span>
-                  <div className={css.taskCopy}>
-                    <strong>{task.title}</strong>
-                    <p>{task.description}</p>
-                    {/* The values behind the decision. Without these, "Confirm" was a button
-                        that asked you to agree to something you were never shown. */}
-                    {!task.complete && task.facts && task.facts.length > 0 && (
-                      <ul className={css.taskFacts}>
-                        {task.facts.map((fact) => (
-                          <li
-                            key={fact.label}
-                            className={
-                              fact.ok === false ? css.taskFactWarn : undefined
-                            }
-                          >
-                            <span>{fact.label}</span>
-                            <strong>{fact.value}</strong>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                  <div className={css.taskActions}>
-                    {optionalRow ? (
-                      <>
-                        <span className={css.pendingBadge}>Optional</span>
-                        {task.complete ? (
-                          <span className={css.completeBadge}>Complete</span>
-                        ) : task.available ? (
-                          <Link href={task.href} className={css.textLink}>
-                            Continue
-                          </Link>
-                        ) : null}
-                      </>
-                    ) : task.complete ? (
-                      <span className={css.completeBadge}>Complete</span>
-                    ) : !task.available ? (
-                      <span className={css.pendingBadge}>
-                        After previous step
-                      </span>
-                    ) : explicit ? (
-                      <>
-                        <Link href={task.href} className={css.textLink}>
-                          {task.key === "opening_inventory"
-                            ? "View batches"
-                            : "Change settings"}
-                        </Link>
-                        <button
-                          type="button"
-                          className={css.primarySmall}
-                          disabled={confirming === task.key}
-                          onClick={() =>
-                            void confirm(
-                              task.key as "sales_settings" | "opening_inventory",
-                            )
-                          }
-                        >
-                          {confirming === task.key
-                            ? "Saving…"
-                            : task.key === "opening_inventory"
-                              ? "These are correct"
-                              : "Looks right"}
-                        </button>
-                      </>
-                    ) : (
-                      <Link href={task.href} className={css.primarySmall}>
-                        {task.key === "products"
-                          ? "Set up products"
-                          : task.key === "enroll_counter"
-                            ? "Set up counter"
-                            : "Continue"}
-                      </Link>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-
-          <footer
-            className={data.readyForSales ? css.readyFooter : css.blockedFooter}
-          >
-            {data.readyForSales ? (
-              <IconCheckCircle size={20} />
-            ) : (
-              <IconAlertTriangle size={20} />
-            )}
-            <div>
-              <strong>
-                {data.readyForSales
-                  ? "Ready for real sales"
-                  : "Not ready for real sales"}
-              </strong>
-              <span>
-                {data.readyForSales
-                  ? "All required checks for this branch are complete."
-                  : "Finish the required setup for this branch before selling."}
-              </span>
-            </div>
-          </footer>
-        </section>
-
-        <aside className={css.sideColumn}>
-          <section className={css.nextCard}>
-            <div className={css.cardHeading}>
-              <p>YOUR NEXT STEP</p>
-              <span>
-                {nextStepNumber}/{data.totalCount}
-              </span>
-            </div>
-            <div
-              className={`${css.nextVisual}${nextTask ? "" : ` ${css.nextVisualDone}`}`}
+      {otherBranches.length > 0 ? (
+        <div role="group" aria-label="Branch" className={css.branchPicker}>
+          <button type="button" aria-pressed="true" className={css.branchOn}>
+            {data.branch.name}{" "}
+            <span>
+              {data.completedCount} of {data.totalCount}
+            </span>
+          </button>
+          {otherBranches.map((branch) => (
+            <button
+              type="button"
+              key={branch.branchId}
+              aria-pressed="false"
+              className={css.branchOff}
+              onClick={() => setBranchId(branch.branchId)}
             >
+              {branch.name}{" "}
               <span>
-                {nextTask ? (
-                  TASK_ICONS[nextTask.key]
-                ) : (
-                  <IconCheckCircle size={29} />
-                )}
+                {branch.isNew ? "new · " : ""}
+                {branch.completedCount} of {branch.totalCount}
               </span>
-              <h2>{nextTask?.title ?? "Setup complete"}</h2>
+            </button>
+          ))}
+          <Link href="/settings/branches" className={css.branchAdd}>
+            + Add a branch
+          </Link>
+        </div>
+      ) : null}
+
+      <div className={css.stages} role="group" aria-label="Setup stages">
+        {stages.map((item, index) => {
+          const on = item.key === stage;
+          const percent = item.total
+            ? Math.round((item.completed / item.total) * 100)
+            : 0;
+          return (
+            <button
+              type="button"
+              key={item.key}
+              aria-pressed={on}
+              className={`${css.stage}${on ? ` ${css.stageOn}` : ""}`}
+              onClick={() => setPicked(item.key)}
+            >
+              <span className={css.stageTitle}>
+                <StepDot
+                  state={
+                    item.complete && item.total > 0
+                      ? "done"
+                      : on
+                        ? "now"
+                        : "todo"
+                  }
+                  n={index + 1}
+                />
+                <b>{item.label}</b>
+              </span>
+              <span className={css.stageCount}>
+                {item.total
+                  ? `${item.completed} of ${item.total} done`
+                  : data.tasks.some((task) => stageOf(task) === item.key)
+                    ? "Optional steps only"
+                    : "Nothing to do yet"}
+              </span>
+              <Bar percent={percent} label={`${item.label} progress`} />
+            </button>
+          );
+        })}
+      </div>
+
+      <div className={css.layout}>
+        <div className={css.mainColumn}>
+          <section
+            className={css.card}
+            aria-label={READINESS_STAGE_LABELS[stage]}
+          >
+            <div className={css.cardHead}>
+              <h2>{READINESS_STAGE_LABELS[stage]}</h2>
               <p>
-                {/* The task list itself is now mode-aware server-side, so this no longer
-                    patches over a generic description with a special case. */}
-                {nextTask
-                  ? nextTask.description
-                  : "Your first branch is ready to serve customers."}
+                Stage {stageIndex + 1} of {READINESS_STAGES.length}
+                {stageProgress && stageProgress.total
+                  ? ` · ${stageProgress.completed} of ${stageProgress.total} done`
+                  : ""}
               </p>
-              {nextTask &&
-              !(
-                nextTask.key === "sales_settings" ||
-                (nextTask.key === "opening_inventory" && nextTask.facts?.length)
-              ) ? (
-                <Link href={nextTask.href} className={css.secondaryButton}>
-                  Continue setup
-                </Link>
-              ) : null}
-              {!nextTask && data.readyForSales ? (
-                <button
-                  type="button"
-                  className={css.finishButton}
-                  disabled={finishing}
-                  onClick={() => void finishSetup()}
-                >
-                  {finishing
-                    ? "Finishing setup…"
-                    : "Finish setup and go to dashboard"}
-                  {!finishing ? <IconChevronRight size={16} /> : null}
-                </button>
-              ) : null}
             </div>
-            <small>
-              {data.readyForSales
-                ? "You can return to Settings whenever your business changes."
-                : "Reference catalog items do not add branch stock."}
-            </small>
+            {stageTasks.length ? (
+              <ol className={css.steps}>
+                {stageTasks.map((task, index) => (
+                  <StepRow
+                    key={task.key}
+                    task={task}
+                    n={index + 1}
+                    isNext={task.key === data.nextTask}
+                    confirming={confirming === task.key}
+                    onConfirm={() =>
+                      void confirm(
+                        task.key as "sales_settings" | "opening_inventory",
+                      )
+                    }
+                  />
+                ))}
+              </ol>
+            ) : (
+              <p className={css.emptyStage}>
+                Nothing to do here yet for {data.branch.name}.
+              </p>
+            )}
           </section>
 
-          <section className={css.optionalCard}>
-            <div className={css.cardHeading}>
-              <p>MAKE IT YOURS</p>
-              <span>Optional</span>
+          {stage === "stock" ? <OpeningStockDrafts /> : null}
+
+          <section
+            className={`${css.card} ${css.otherStages}`}
+            aria-label="Other stages"
+          >
+            <ol>
+              {stages
+                .map((item, index) => ({ item, index }))
+                .filter(({ item }) => item.key !== stage)
+                .map(({ item, index }) => (
+                  <li key={item.key}>
+                    <button type="button" onClick={() => setPicked(item.key)}>
+                      <StepDot
+                        state={
+                          item.complete && item.total > 0 ? "done" : "todo"
+                        }
+                        n={index + 1}
+                      />
+                      <b>{item.label}</b>
+                      <span>{STAGE_SUMMARY[item.key]}</span>
+                      <IconChevronRight size={16} />
+                    </button>
+                  </li>
+                ))}
+            </ol>
+          </section>
+        </div>
+
+        <aside className={css.sideColumn}>
+          <section className={css.card} aria-label="Still needed">
+            <div className={css.sideBody}>
+              {stillNeeded.length ? (
+                <>
+                  <p className={css.eyebrow}>
+                    Still needed before {data.branch.name} can sell
+                  </p>
+                  <ul className={css.needList}>
+                    {stillNeeded.map((task) => (
+                      <li key={task.key}>
+                        <IconAlertTriangle size={16} />
+                        <span>{task.title}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className={css.sideNote}>
+                    Selling stays off at this branch until these are done. Other
+                    branches are not affected.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className={css.eyebrow}>Ready to sell</p>
+                  <p className={css.readyLine}>
+                    <IconCheckCircle size={18} />
+                    Every required step for {data.branch.name} is done.
+                  </p>
+                  {data.readyForSales ? (
+                    <button
+                      type="button"
+                      className={css.primaryButton}
+                      disabled={finishing}
+                      onClick={() => void finishSetup()}
+                    >
+                      {finishing
+                        ? "Finishing setup…"
+                        : "Finish setup and go to dashboard"}
+                    </button>
+                  ) : null}
+                </>
+              )}
             </div>
-            <Link href="/users">
-              <span className={css.optionalIcon}>
-                <IconUserPlus size={21} />
-              </span>
-              <p>
-                <strong>Invite your team</strong>
-                <small>Add members and set roles.</small>
-              </p>
-              <em>{data.optional.teamInvited ? "Done" : "Invite"}</em>
-              <IconChevronRight size={15} />
-            </Link>
-            {!data.optional.logoAdded ? (
-              <Link href="/settings/tenant-profile">
-                <span className={css.optionalIcon}>
-                  <IconUpload size={21} />
-                </span>
-                <p>
-                  <strong>Add your logo</strong>
-                  <small>Brand invoices and receipts.</small>
-                </p>
-                <em>Upload</em>
-                <IconChevronRight size={15} />
-              </Link>
-            ) : null}
-            {data.optional.catalogCoverage.ranged > 0 ? (
-              <Link href="/products/manage?view=needs_category">
-                <span className={css.optionalIcon}>
-                  <IconGrid size={21} />
-                </span>
-                <p>
-                  <strong>Organize your catalog</strong>
-                  <small>
-                    {data.optional.catalogOrganized
-                      ? "Everything you sell is filed under a category."
-                      : `${data.optional.catalogCoverage.unplaced.toLocaleString(DISPLAY_LOCALE)} of ${data.optional.catalogCoverage.ranged.toLocaleString(DISPLAY_LOCALE)} products still need a category.`}
-                  </small>
-                </p>
-                <em>
-                  {data.optional.catalogOrganized
-                    ? "Done"
-                    : `${data.optional.catalogCoverage.percent}%`}
-                </em>
-                <IconChevronRight size={15} />
-              </Link>
-            ) : null}
+          </section>
+
+          <section className={css.card} aria-label="Make it yours">
+            <div className={css.sideBody}>
+              <p className={css.eyebrow}>Make it yours · optional</p>
+              {!data.optional.logoAdded ? (
+                <Link href="/settings/tenant-profile" className={css.extra}>
+                  <IconUpload size={18} />
+                  <span>
+                    <b>Add your logo</b>
+                    <small>Printed on invoices and receipts.</small>
+                  </span>
+                  <IconChevronRight size={15} />
+                </Link>
+              ) : null}
+              {data.optional.catalogCoverage.ranged > 0 ? (
+                <Link
+                  href="/products/manage?view=needs_category"
+                  className={css.extra}
+                >
+                  <IconGrid size={18} />
+                  <span>
+                    <b>Organize your catalog</b>
+                    <small>
+                      {data.optional.catalogOrganized
+                        ? "Everything you sell is filed under a category."
+                        : `${data.optional.catalogCoverage.unplaced.toLocaleString(DISPLAY_LOCALE)} of ${data.optional.catalogCoverage.ranged.toLocaleString(DISPLAY_LOCALE)} products still need a category.`}
+                    </small>
+                  </span>
+                  <IconChevronRight size={15} />
+                </Link>
+              ) : null}
+              {data.optional.logoAdded &&
+              data.optional.catalogCoverage.ranged === 0 ? (
+                <p className={css.sideNote}>Nothing optional left for now.</p>
+              ) : null}
+            </div>
           </section>
         </aside>
       </div>
     </div>
+  );
+}
+
+function StepDot({ state, n }: { state: "done" | "now" | "todo"; n: number }) {
+  if (state === "done")
+    return (
+      <span className={`${css.dot} ${css.dotDone}`} aria-label="Done">
+        <IconCheck size={14} />
+      </span>
+    );
+  return (
+    <span
+      className={`${css.dot} ${state === "now" ? css.dotNow : css.dotTodo}`}
+    >
+      {n}
+    </span>
+  );
+}
+
+function Bar({ percent, label }: { percent: number; label: string }) {
+  return (
+    <span
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={percent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      className={css.bar}
+    >
+      <i style={{ width: `${percent}%` }} />
+    </span>
+  );
+}
+
+function StepRow({
+  task,
+  n,
+  isNext,
+  confirming,
+  onConfirm,
+}: {
+  task: Task;
+  n: number;
+  isNext: boolean;
+  confirming: boolean;
+  onConfirm: () => void;
+}) {
+  const state = task.complete ? "done" : isNext ? "now" : "todo";
+  return (
+    <li className={`${css.step}${isNext ? ` ${css.stepNow}` : ""}`}>
+      <StepDot state={state} n={n} />
+      <div className={css.stepCopy}>
+        <strong>
+          {task.title}
+          {task.optional ? (
+            <span className={css.optionalMark}> · optional</span>
+          ) : null}
+        </strong>
+        <p>{task.description}</p>
+        {/* The values behind the decision. Without these, "Confirm" was a button that asked
+            you to agree to something you were never shown. */}
+        {task.facts && task.facts.length > 0 ? (
+          <ul className={css.facts}>
+            {task.facts.map((fact) => (
+              <li
+                key={fact.label}
+                className={
+                  fact.ok === false
+                    ? css.factWarn
+                    : fact.ok
+                      ? css.factOk
+                      : undefined
+                }
+              >
+                {fact.label} <b>{fact.value}</b>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      <div className={css.stepActions}>
+        {task.complete ? (
+          <>
+            <span className={css.completeBadge}>Complete</span>
+            <Link href={task.href} className={css.textLink}>
+              View
+            </Link>
+          </>
+        ) : !task.available && !task.optional ? (
+          <span className={css.pendingBadge}>After previous step</span>
+        ) : confirmedHere(task) ? (
+          <>
+            <Link href={task.href} className={css.textLink}>
+              {task.key === "opening_inventory"
+                ? "View batches"
+                : "Change settings"}
+            </Link>
+            <button
+              type="button"
+              className={css.primarySmall}
+              disabled={confirming}
+              onClick={onConfirm}
+            >
+              {confirming
+                ? "Saving…"
+                : task.key === "opening_inventory"
+                  ? "These are correct"
+                  : "Looks right"}
+            </button>
+          </>
+        ) : task.available ? (
+          <Link
+            href={task.href}
+            className={task.optional ? css.textLink : css.primarySmall}
+          >
+            {PRIMARY_ACTION[task.key] ?? "Continue"}
+          </Link>
+        ) : null}
+      </div>
+    </li>
   );
 }

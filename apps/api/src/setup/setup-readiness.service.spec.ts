@@ -2,6 +2,7 @@ import { ConflictException } from "@nestjs/common";
 import { SetupReadinessService } from "./setup-readiness.service";
 
 describe("SetupReadinessService", () => {
+  let setupBranch: unknown;
   const tenantId = "00000000-0000-4000-8000-000000000001";
   const branchId = "00000000-0000-4000-8000-000000000002";
 
@@ -28,6 +29,7 @@ describe("SetupReadinessService", () => {
       },
       ...overrides,
     };
+    setupBranch = branch;
     const prisma = {
       branch: {
         findFirst: jest.fn().mockResolvedValue(branch),
@@ -208,6 +210,40 @@ describe("SetupReadinessService", () => {
       ["counters", 0, 1],
       ["team", 0, 0],
       ["go_live", 0, 0],
+    ]);
+  });
+
+  it("lists branches still in setup with their progress (OB1 B1)", async () => {
+    const { service, prisma } = setup();
+    Object.assign(prisma.branch, {
+      findMany: jest.fn().mockResolvedValue([
+        { id: branchId, name: "Matale Main", createdAt: new Date() },
+      ]),
+    });
+    prisma.branch.findFirst
+      .mockResolvedValueOnce({ id: "first-branch" })
+      .mockImplementation(() => Promise.resolve(setupBranch));
+
+    const result = await service.branches(tenantId);
+
+    expect(
+      (prisma.branch as unknown as { findMany: jest.Mock }).findMany,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          tenantId,
+          setupRequired: true,
+          setupCompletedAt: null,
+        }),
+      }),
+    );
+    expect(result).toEqual([
+      expect.objectContaining({
+        branchId,
+        name: "Matale Main",
+        isNew: true,
+        readyForSales: false,
+      }),
     ]);
   });
 
