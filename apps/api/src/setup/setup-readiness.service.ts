@@ -17,9 +17,7 @@ export type { ReadinessTaskKey, SetupReadiness };
 
 /** Steps whose completion is an explicit decision by the owner, not something derived. */
 export type ConfirmableTaskKey =
-  | "opening_inventory"
-  | "sales_settings"
-  | "checkout";
+  "opening_inventory" | "sales_settings" | "checkout";
 
 type SetupReadinessTask = SetupReadiness["tasks"][number];
 type MutableSetupTask = SetupReadinessTask & {
@@ -147,39 +145,43 @@ export class SetupReadinessService {
     );
     const salesSettingsComplete = branch.salesSettingsReviewedAt !== null;
     const desktopPosLive = branch.desktopPosRollout === "live";
-    const enrolledCounters = desktopPosLive
-      ? await this.prisma.terminalEnrollment.count({
+    // OB1 A2: the web till is gone (P7 #53), so every branch sells from enrolled counters and
+    // the counter steps apply whether or not the branch has switched desktop POS live yet.
+    const [enrolledCounters, counterSlots, desktopEvidence, offlineNomination] =
+      await Promise.all([
+        this.prisma.terminalEnrollment.count({
           where: {
             tenantId,
             branchId,
             revokedAt: null,
             terminal: { retiredAt: null },
           },
-        })
-      : 0;
-    const [desktopEvidence, offlineNomination] = desktopPosLive
-      ? await Promise.all([
-          counterEvidence(this.prisma, tenantId, branchId),
-          this.prisma.offlineTerminalNomination.findFirst({
-            // A nomination only counts while the counter it names is still usable: a revoked
-            // enrollment or retired terminal leaves the row behind as history.
-            where: {
-              tenantId,
-              branchId,
-              enrollment: {
-                revokedAt: null,
-                terminal: { retiredAt: null },
-              },
+        }),
+        this.prisma.terminalCounter.count({
+          where: { tenantId, branchId, isActive: true },
+        }),
+        counterEvidence(this.prisma, tenantId, branchId),
+        this.prisma.offlineTerminalNomination.findFirst({
+          // A nomination only counts while the counter it names is still usable: a revoked
+          // enrollment or retired terminal leaves the row behind as history.
+          where: {
+            tenantId,
+            branchId,
+            enrollment: {
+              revokedAt: null,
+              terminal: { retiredAt: null },
             },
-            select: { id: true, terminalId: true, activatedAt: true },
-          }),
-        ])
-      : [{ preparedStaff: 0, testReceipts: 0 }, null];
+          },
+          select: { id: true, terminalId: true, activatedAt: true },
+        }),
+      ]);
+    const plannedCounters = Math.max(
+      branch.plannedCounterCount ?? 1,
+      counterSlots,
+      1,
+    );
     const staffPrepared = desktopEvidence.preparedStaff > 0;
     const offlineCounterChosen = offlineNomination !== null;
-    const checkoutComplete = desktopPosLive
-      ? false
-      : branch.checkoutPreparedAt !== null;
 
     // Two different things: stock exists, and someone has agreed it is right. Only the
     // second completes the step — an import posts thousands of units in one go, and that is
@@ -310,110 +312,64 @@ export class SetupReadinessService {
           },
         ],
       },
-      ...(desktopPosLive
-        ? ([
-            {
-              key: "enroll_counter" as const,
-              title: SETUP_READINESS_DESKTOP_TASKS.enroll_counter.title,
-              description:
-                SETUP_READINESS_DESKTOP_TASKS.enroll_counter.description,
-              complete: enrolledCounters > 0,
-              available: salesSettingsComplete,
-              href: SETUP_READINESS_DESKTOP_TASKS.enroll_counter.href,
-              facts: [
-                {
-                  label: "Enrolled counters",
-                  value: String(enrolledCounters),
-                  ok: enrolledCounters > 0,
-                },
-                {
-                  label: "Planned counters",
-                  value: String(branch.plannedCounterCount ?? 1),
-                  ok: true,
-                },
-              ],
-            },
-            {
-              key: "prepare_staff" as const,
-              title: SETUP_READINESS_DESKTOP_TASKS.prepare_staff.title,
-              description:
-                SETUP_READINESS_DESKTOP_TASKS.prepare_staff.description,
-              complete: staffPrepared,
-              available: enrolledCounters > 0,
-              href: SETUP_READINESS_DESKTOP_TASKS.prepare_staff.href,
-              optional: true,
-              facts: [
-                {
-                  label: "Staff prepared at a counter",
-                  value: staffPrepared
-                    ? String(desktopEvidence.preparedStaff)
-                    : "Not yet",
-                  ok: staffPrepared,
-                },
-                {
-                  label: "Printed test receipt",
-                  value:
-                    desktopEvidence.testReceipts > 0
-                      ? String(desktopEvidence.testReceipts)
-                      : "Not yet",
-                  ok: desktopEvidence.testReceipts > 0,
-                },
-              ],
-            },
-            {
-              key: "choose_offline_counter" as const,
-              title: SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.title,
-              description:
-                SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.description,
-              complete: offlineCounterChosen,
-              available: enrolledCounters > 0,
-              href: SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.href,
-              optional: true,
-              facts: [
-                {
-                  label: "Offline counter nominated",
-                  value: offlineCounterChosen ? "Yes" : "Not yet",
-                  ok: offlineCounterChosen,
-                },
-              ],
-            },
-          ])
-        : [
-            {
-              key: "checkout" as const,
-              title: "Prepare your checkout",
-              description: "The last things PharmaCeylon POS needs before a real sale.",
-              complete: checkoutComplete,
-              available: salesSettingsComplete,
-              // The web till is gone (P7 #53): checkout is rung up on an enrolled counter.
-              href: SETUP_READINESS_DESKTOP_TASKS.enroll_counter.href,
-              facts: [
-                {
-                  label: "Products ready to sell",
-                  value: productCount.toLocaleString(),
-                  ok: productsComplete,
-                },
-                {
-                  label: "Stock on the shelf",
-                  value:
-                    unitsPosted > 0
-                      ? `${unitsPosted.toLocaleString()} units`
-                      : "None yet",
-                  ok: unitsPosted > 0,
-                },
-                {
-                  label: "Staff who can sell here",
-                  value: team.length.toLocaleString(),
-                  ok: team.length > 0,
-                },
-                {
-                  label: "Receipt printing",
-                  value: settings?.posAutoPrintReceipt ? "Automatic" : "Manual",
-                  ok: true,
-                },
-              ],
-            },
-          ]),
+      {
+        key: "enroll_counter" as const,
+        title: SETUP_READINESS_DESKTOP_TASKS.enroll_counter.title,
+        description: SETUP_READINESS_DESKTOP_TASKS.enroll_counter.description,
+        complete: enrolledCounters > 0,
+        available: salesSettingsComplete,
+        href: SETUP_READINESS_DESKTOP_TASKS.enroll_counter.href,
+        facts: [
+          {
+            label: "Counters enrolled",
+            value: `${enrolledCounters} of ${plannedCounters}`,
+            ok: enrolledCounters > 0,
+          },
+        ],
+      },
+      {
+        key: "prepare_staff" as const,
+        title: SETUP_READINESS_DESKTOP_TASKS.prepare_staff.title,
+        description: SETUP_READINESS_DESKTOP_TASKS.prepare_staff.description,
+        complete: staffPrepared,
+        available: enrolledCounters > 0,
+        href: SETUP_READINESS_DESKTOP_TASKS.prepare_staff.href,
+        optional: true,
+        facts: [
+          {
+            label: "Staff prepared at a counter",
+            value: staffPrepared
+              ? String(desktopEvidence.preparedStaff)
+              : "Not yet",
+            ok: staffPrepared,
+          },
+          {
+            label: "Printed test receipt",
+            value:
+              desktopEvidence.testReceipts > 0
+                ? String(desktopEvidence.testReceipts)
+                : "Not yet",
+            ok: desktopEvidence.testReceipts > 0,
+          },
+        ],
+      },
+      {
+        key: "choose_offline_counter" as const,
+        title: SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.title,
+        description:
+          SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.description,
+        complete: offlineCounterChosen,
+        available: enrolledCounters > 0,
+        href: SETUP_READINESS_DESKTOP_TASKS.choose_offline_counter.href,
+        optional: true,
+        facts: [
+          {
+            label: "Offline counter nominated",
+            value: offlineCounterChosen ? "Yes" : "Not yet",
+            ok: offlineCounterChosen,
+          },
+        ],
+      },
     ];
 
     if (desktopPosLive && !stockPosted) {
@@ -430,8 +386,7 @@ export class SetupReadinessService {
     const required = tasks.filter((task) => !task.optional);
     const completedCount = required.filter((task) => task.complete).length;
     const readyForSales =
-      required.every((task) => task.complete) &&
-      (!desktopPosLive || enrolledCounters > 0);
+      required.every((task) => task.complete) && enrolledCounters > 0;
 
     return {
       journeyEnabled: branch.setupRequired,
@@ -455,16 +410,12 @@ export class SetupReadinessService {
         desktopPosLive,
         plannedCounterCount: branch.plannedCounterCount ?? 1,
       },
-      ...(desktopPosLive
-        ? {
-            desktopSetup: {
-              enrolledCounters,
-              staffPrepared,
-              testReceipt: desktopEvidence.testReceipts > 0,
-              offlineCounterChosen,
-            },
-          }
-        : {}),
+      desktopSetup: {
+        enrolledCounters,
+        staffPrepared,
+        testReceipt: desktopEvidence.testReceipts > 0,
+        offlineCounterChosen,
+      },
       tasks,
       optional: {
         teamInvited: team.length > 1,
@@ -560,17 +511,11 @@ export class SetupReadinessService {
         "Setup journey is not enabled for this branch",
       );
     }
-    if (task === "checkout" && current.branch.desktopPosLive) {
+    if (task === "checkout") {
+      // OB1 A2: the web checkout step is gone. A branch is ready to sell once a counter is
+      // enrolled, which is a record, not something to confirm on the web.
       throw new ConflictException(
-        "Desktop counter steps complete from enrollment and staff preparation records; they cannot be confirmed on the web.",
-      );
-    }
-    if (
-      task === "checkout" &&
-      !current.tasks.find((item) => item.key === "sales_settings")?.complete
-    ) {
-      throw new ConflictException(
-        "Review sales settings before confirming checkout",
+        "Counter steps complete from enrollment and staff preparation records; they cannot be confirmed on the web.",
       );
     }
 
@@ -592,9 +537,7 @@ export class SetupReadinessService {
       data:
         task === "sales_settings"
           ? { salesSettingsReviewedAt: changedAt }
-          : task === "opening_inventory"
-            ? { openingStockConfirmedAt: changedAt }
-            : { checkoutPreparedAt: changedAt },
+          : { openingStockConfirmedAt: changedAt },
     });
     await this.audit.log({
       tenantId,
