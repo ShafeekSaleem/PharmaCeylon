@@ -1,0 +1,277 @@
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import { NotificationCategory } from "@prisma/client";
+import {
+  EXPO_PUSH_URL,
+  NotificationPushService,
+  PUSH_CHANNEL_ID,
+  PUSH_WINDOW_MS,
+  isExpoPushToken,
+  pushText,
+} from "./notification-push.service";
+
+const TOKEN = "ExponentPushToken[abcdefgh12345678]";
+const OTHER = "ExponentPushToken[zzzzzzzz87654321]";
+
+describe("pushText (D5: nothing private on the lock screen)", () => {
+  it("names no amount, product or person", () => {
+    expect(pushText([{ requiresAction: true }])).toEqual({
+      title: "PharmaCeylon",
+      body: "Something is waiting for your decision.",
+    });
+    expect(pushText([{ requiresAction: false }]).body).toBe("You have a new alert.");
+    expect(pushText([{ requiresAction: true }, { requiresAction: true }]).body).toBe(
+      "2 things are waiting for your decision.",
+    );
+    expect(
+      pushText([{ requiresAction: true }, { requiresAction: false }, { requiresAction: false }])
+        .body,
+    ).toBe("You have 3 new alerts.");
+  });
+});
+
+describe("isExpoPushToken", () => {
+  it("takes Expo tokens only", () => {
+    expect(isExpoPushToken(TOKEN)).toBe(true);
+    expect(isExpoPushToken("ExpoPushToken[abcdefgh-_12]")).toBe(true);
+    expect(isExpoPushToken("fcm:abc")).toBe(false);
+    expect(isExpoPushToken("ExponentPushToken[short]")).toBe(false);
+    expect(isExpoPushToken(42)).toBe(false);
+  });
+});
+
+type Row = {
+  id: string;
+  tenantId: string;
+  recipientUserId: string;
+  category: NotificationCategory;
+  requiresAction: boolean;
+  readAt: Date | null;
+  archivedAt: Date | null;
+  resolvedAt: Date | null;
+  snoozedUntil: Date | null;
+  pushStatus: string | null;
+};
+
+describe("NotificationPushService", () => {
+  const now = new Date("2026-12-14T04:00:00Z");
+  const row = (over: Partial<Row> = {}): Row => ({
+    id: "n1",
+    tenantId: "t1",
+    recipientUserId: "u1",
+    category: NotificationCategory.transfers,
+    requiresAction: true,
+    readAt: null,
+    archivedAt: null,
+    resolvedAt: null,
+    snoozedUntil: null,
+    pushStatus: null,
+    ...over,
+  });
+
+  function setup(
+    opts: {
+      rows?: Row[];
+      prefs?: Record<string, unknown> | null;
+      devices?: string[];
+      phoneSessions?: number;
+      member?: boolean;
+      tickets?: { status: "ok" | "error"; details?: { error?: string } }[];
+      env?: Record<string, string>;
+    } = {},
+  ) {
+    const prisma = {
+      notification: {
+        findMany: jest.fn().mockResolvedValue(opts.rows ?? []),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      notificationPreference: { findUnique: jest.fn().mockResolvedValue(opts.prefs ?? null) },
+      pushDevice: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue((opts.devices ?? [TOKEN]).map((token) => ({ token }))),
+        upsert: jest.fn().mockResolvedValue({}),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      session: { count: jest.fn().mockResolvedValue(opts.phoneSessions ?? 1) },
+      tenantMembership: {
+        findMany: jest.fn().mockResolvedValue(opts.member === false ? [] : [{ userId: "u1" }]),
+      },
+    };
+    const env = opts.env ?? {};
+    const config = { get: (key: string) => env[key] };
+    const service = new NotificationPushService(prisma as never, config as never);
+    const fetchImpl = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: opts.tickets ?? (opts.devices ?? [TOKEN]).map(() => ({ status: "ok" })),
+      }),
+    });
+    service.fetchImpl = fetchImpl as never;
+    return { prisma, service, fetchImpl };
+  }
+
+  const statusCalls = (prisma: ReturnType<typeof setup>["prisma"]) =>
+    prisma.notification.updateMany.mock.calls
+      .map(([args]) => args)
+      .filter((args) => Array.isArray(args.where.id?.in))
+      .map((args) => ({ ids: args.where.id.in, status: args.data.pushStatus }));
+
+  describe("phones", () => {
+    const phone = { tenantId: "t1", userId: "u1", client: "phone" } as never;
+
+    it("registers a phone session's push token", async () => {
+      const { prisma, service } = setup();
+      await expect(service.registerDevice(phone, TOKEN, "android")).resolves.toEqual({
+        registered: true,
+      });
+      expect(prisma.pushDevice.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { token: TOKEN },
+          create: expect.objectContaining({ tenantId: "t1", userId: "u1", token: TOKEN }),
+        }),
+      );
+    });
+
+    it("refuses a web or counter session, and anything that isn't a push token", async () => {
+      const { service } = setup();
+      await expect(
+        service.registerDevice({ tenantId: "t1", userId: "u1" } as never, TOKEN, "android"),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.registerDevice(phone, "nope", "android")).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it("forgets only the caller's own phone", async () => {
+      const { prisma, service } = setup();
+      await service.forgetDevice(phone, TOKEN);
+      expect(prisma.pushDevice.deleteMany).toHaveBeenCalledWith({
+        where: { token: TOKEN, tenantId: "t1", userId: "u1" },
+      });
+    });
+  });
+
+  describe("sending", () => {
+    it("only looks at new notifications that were never pushed, or whose send was interrupted", async () => {
+      const { prisma, service } = setup();
+      await service.sendNew({ now });
+      const where = prisma.notification.findMany.mock.calls[0][0].where;
+      expect(where.createdAt.gte).toEqual(new Date(now.getTime() - PUSH_WINDOW_MS));
+      expect(where.OR).toEqual([
+        { pushStatus: null },
+        { pushStatus: "sending", pushedAt: { lt: expect.any(Date) } },
+      ]);
+    });
+
+    it("pushes one generic message per phone with the newest notification's id", async () => {
+      const { prisma, service, fetchImpl } = setup({
+        rows: [row({ id: "n1" }), row({ id: "n2", requiresAction: false })],
+        devices: [TOKEN, OTHER],
+      });
+      await expect(service.sendNew({ now })).resolves.toEqual({ sent: 2, skipped: 0, failed: 0 });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchImpl.mock.calls[0];
+      expect(url).toBe(EXPO_PUSH_URL);
+      const body = JSON.parse(init.body);
+      expect(body).toHaveLength(2);
+      expect(body[0]).toEqual({
+        to: TOKEN,
+        title: "PharmaCeylon",
+        body: "You have 2 new alerts.",
+        sound: "default",
+        priority: "high",
+        channelId: PUSH_CHANNEL_ID,
+        data: { notificationId: "n2" },
+      });
+      expect(init.headers.Authorization).toBeUndefined();
+      expect(statusCalls(prisma)).toEqual([{ ids: ["n1", "n2"], status: "sent" }]);
+    });
+
+    it("claims each row so a second server can't push it again", async () => {
+      const { prisma, service, fetchImpl } = setup({ rows: [row()] });
+      prisma.notification.updateMany.mockResolvedValueOnce({ count: 0 });
+      await expect(service.sendNew({ now })).resolves.toEqual({ sent: 0, skipped: 0, failed: 0 });
+      expect(prisma.notification.updateMany.mock.calls[0][0]).toEqual({
+        where: { id: "n1", tenantId: "t1", pushStatus: null },
+        data: { pushStatus: "sending", pushedAt: now },
+      });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("sends Expo's access token when one is set", async () => {
+      const { service, fetchImpl } = setup({ rows: [row()], env: { EXPO_ACCESS_TOKEN: "secret" } });
+      await service.sendNew({ now });
+      expect(fetchImpl.mock.calls[0][1].headers.Authorization).toBe("Bearer secret");
+    });
+
+    it.each([
+      ["push is turned off", { prefs: { pushEnabled: false } }],
+      ["the category is turned off", { prefs: { transfersEnabled: false } }],
+      ["no phone is registered", { devices: [] }],
+      ["no phone is still signed in", { phoneSessions: 0 }],
+      ["the person is no longer a member", { member: false }],
+    ])("skips when %s", async (_label, opts) => {
+      const { prisma, service, fetchImpl } = setup({ rows: [row()], ...opts });
+      await expect(service.sendNew({ now })).resolves.toEqual({ sent: 0, skipped: 1, failed: 0 });
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(statusCalls(prisma)).toEqual([{ ids: ["n1"], status: "skipped" }]);
+    });
+
+    it("skips what was already read, archived, resolved or snoozed, and pushes the rest", async () => {
+      const { prisma, service, fetchImpl } = setup({
+        rows: [
+          row({ id: "read", readAt: now }),
+          row({ id: "archived", archivedAt: now }),
+          row({ id: "resolved", resolvedAt: now }),
+          row({ id: "snoozed", snoozedUntil: new Date(now.getTime() + 60_000) }),
+          row({ id: "open" }),
+        ],
+      });
+      await expect(service.sendNew({ now })).resolves.toEqual({ sent: 1, skipped: 4, failed: 0 });
+      expect(JSON.parse(fetchImpl.mock.calls[0][1].body)[0].body).toBe(
+        "Something is waiting for your decision.",
+      );
+      expect(statusCalls(prisma)).toEqual([
+        { ids: ["read", "archived", "resolved", "snoozed"], status: "skipped" },
+        { ids: ["open"], status: "sent" },
+      ]);
+    });
+
+    it("forgets phones Expo says no longer take pushes", async () => {
+      const { prisma, service } = setup({
+        rows: [row()],
+        devices: [TOKEN, OTHER],
+        tickets: [{ status: "ok" }, { status: "error", details: { error: "DeviceNotRegistered" } }],
+      });
+      await expect(service.sendNew({ now })).resolves.toEqual({ sent: 1, skipped: 0, failed: 0 });
+      expect(prisma.pushDevice.deleteMany).toHaveBeenCalledWith({
+        where: { tenantId: "t1", token: { in: [OTHER] } },
+      });
+    });
+
+    it("marks the send failed when no phone took it", async () => {
+      const { prisma, service } = setup({ rows: [row()] });
+      (service.fetchImpl as jest.Mock).mockResolvedValue({ ok: false, status: 500 });
+      await expect(service.sendNew({ now })).resolves.toEqual({ sent: 0, skipped: 0, failed: 1 });
+      expect(statusCalls(prisma)).toEqual([{ ids: ["n1"], status: "failed" }]);
+    });
+
+    it("marks a person's items failed when looking them up breaks, and carries on", async () => {
+      const { prisma, service } = setup({
+        rows: [row({ id: "a" }), row({ id: "b", recipientUserId: "u2" })],
+      });
+      prisma.notificationPreference.findUnique.mockRejectedValueOnce(new Error("db down"));
+      prisma.tenantMembership.findMany.mockResolvedValue([{ userId: "u1" }, { userId: "u2" }]);
+      await expect(service.sendNew({ now })).resolves.toEqual({ sent: 1, skipped: 0, failed: 1 });
+    });
+
+    it("is off under tests unless an interval is set", () => {
+      expect(setup().service.intervalMs()).toBe(0);
+      expect(setup({ env: { NOTIFICATION_PUSH_INTERVAL_MS: "5000" } }).service.intervalMs()).toBe(
+        5000,
+      );
+      expect(setup({ env: { NOTIFICATION_PUSH_INTERVAL_MS: "0" } }).service.intervalMs()).toBe(0);
+    });
+  });
+});

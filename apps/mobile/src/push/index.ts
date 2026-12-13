@@ -1,0 +1,80 @@
+import Constants from "expo-constants";
+import * as Notifications from "expo-notifications";
+import { AndroidImportance } from "expo-notifications";
+import { Platform } from "react-native";
+import { createPushDevice, PUSH_CHANNEL_ID, type PushNative } from "./device";
+import { createPendingOpen } from "./opening";
+
+/**
+ * The phone's push alerts (M2 #398 Phase 3 part 2), wired to the real phone. The logic lives in
+ * `device.ts` and `opening.ts`, which are tested without one.
+ */
+
+function easProjectId(): string | null {
+  const extra = Constants.expoConfig?.extra as { eas?: { projectId?: unknown } } | undefined;
+  const id = extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+  return typeof id === "string" && id.length > 0 ? id : null;
+}
+
+const native: PushNative = {
+  platform: Platform.OS,
+  projectId: easProjectId(),
+  async createChannel() {
+    await Notifications.setNotificationChannelAsync(PUSH_CHANNEL_ID, {
+      name: "Alerts",
+      description: "Approvals waiting for you and alerts from your pharmacy.",
+      importance: AndroidImportance.HIGH,
+    });
+  },
+  async permission() {
+    const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+    return { status, canAskAgain };
+  },
+  async askPermission() {
+    return (await Notifications.requestPermissionsAsync()).status;
+  },
+  async expoToken(projectId) {
+    return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  },
+};
+
+/** This phone's push token, registered after unlock and taken back at sign-out. */
+export const pushDevice = createPushDevice(native);
+
+/** A tapped push waiting for the tabs. */
+export const pendingOpen = createPendingOpen();
+
+function onTap(response: Notifications.NotificationResponse) {
+  pendingOpen.tapped({
+    key: response.notification.request.identifier,
+    isDefaultAction: response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER,
+    data: response.notification.request.content.data,
+  });
+}
+
+/**
+ * Called once when the app starts. A push that arrives while the app is open still shows, and
+ * the alerts are fetched again; a tap is kept until the app is unlocked.
+ */
+export function startPushListeners(onArrived: () => void): () => void {
+  if (Platform.OS !== "android") return () => {};
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+  const launched = Notifications.getLastNotificationResponse();
+  if (launched) onTap(launched);
+  const tapped = Notifications.addNotificationResponseReceivedListener(onTap);
+  const arrived = Notifications.addNotificationReceivedListener(() => onArrived());
+  return () => {
+    tapped.remove();
+    arrived.remove();
+  };
+}
+
+export { pushNotificationId, type PushSetup } from "./device";
+export { routeForAlert } from "./opening";

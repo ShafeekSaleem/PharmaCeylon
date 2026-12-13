@@ -563,6 +563,7 @@ model Tenant {
   appearance              TenantAppearance?
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
+  pushDevices             PushDevice[]
   notificationRefreshes   NotificationRefresh[]
   notificationDigests     NotificationDigest[]
   dashboardLayouts        DashboardLayout[]
@@ -1652,6 +1653,7 @@ model AppUser {
   heldSales                HeldSale[]               @relation("HeldSaleHolder")
   notifications            Notification[]
   notificationPreferences  NotificationPreference[]
+  pushDevices              PushDevice[]
   notificationRefreshes    NotificationRefresh[]
   notificationDigests      NotificationDigest[]
   dashboardLayouts         DashboardLayout[]
@@ -1753,6 +1755,10 @@ model Notification {
   criticalSince   DateTime?            @map("critical_since")
   /// Critical email sends tried; failed ones are retried up to 3 times.
   emailAttempts   Int                  @default(0) @map("email_attempts")
+  /// M2 #398 Phase 3: the phone push for this notification. Null = not looked at yet;
+  /// "sending", "sent", "skipped" (no phone, push off, or already seen) or "failed".
+  pushStatus      String?              @map("push_status") @db.VarChar(16)
+  pushedAt        DateTime?            @map("pushed_at")
   createdAt       DateTime             @default(now()) @map("created_at")
   updatedAt       DateTime             @updatedAt @map("updated_at")
 
@@ -1765,6 +1771,7 @@ model Notification {
   @@index([tenantId, recipientUserId, readAt])
   @@index([tenantId, branchId, category])
   @@index([tenantId, entityType, entityId])
+  @@index([pushStatus, createdAt])
   @@map("notification")
 }
 
@@ -1792,6 +1799,9 @@ model NotificationPreference {
   emailDigestTime      String   @default("20:00") @map("email_digest_time") @db.VarChar(5)
   /// N1 review: "daily" (at emailDigestTime) or "weekly" (Mondays 07:00, the week before).
   emailDigestFrequency String   @default("daily") @map("email_digest_frequency") @db.VarChar(8)
+  /// M2 #398 Phase 3: alerts pushed to the person's phones (the PharmaCeylon app). The lock
+  /// screen shows generic words only, never amounts or names (D5).
+  pushEnabled          Boolean  @default(true) @map("push_enabled")
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
@@ -1801,6 +1811,25 @@ model NotificationPreference {
   @@unique([tenantId, userId])
   @@index([tenantId])
   @@map("notification_preference")
+}
+
+/// M2 #398 Phase 3: a phone that receives push alerts for one person. The token is the Expo
+/// push token the phone registered after sign-in; it is removed at sign-out, and when Expo
+/// reports the phone no longer takes pushes.
+model PushDevice {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  token      String   @unique @db.VarChar(255)
+  platform   String   @db.VarChar(16)
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId])
+  @@map("push_device")
 }
 
 /// N1 #391 (D3): one row per person per pharmacy day whose daily summary was sent (or tried),

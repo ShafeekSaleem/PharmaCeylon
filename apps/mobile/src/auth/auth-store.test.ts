@@ -20,7 +20,10 @@ function tokens(n: number, fullName = "Nimal Perera"): AuthTokens {
   };
 }
 
-function setup(stored: { refreshToken?: string; lockOn?: boolean; firstName?: string } = {}) {
+function setup(
+  stored: { refreshToken?: string; lockOn?: boolean; firstName?: string } = {},
+  beforeSignOut?: (accessToken: string) => Promise<void>,
+) {
   const store = {
     refreshToken: stored.refreshToken ?? null,
     lockOn: stored.lockOn ?? false,
@@ -50,7 +53,7 @@ function setup(stored: { refreshToken?: string; lockOn?: boolean; firstName?: st
     refresh: jest.fn(),
     logout: jest.fn(async () => undefined),
   } as unknown as jest.Mocked<AuthApi>;
-  const auth = createAuthStore({ authApi, storage, session });
+  const auth = createAuthStore({ authApi, storage, session, beforeSignOut });
   return { auth, authApi, storage, session, store, getAccess: () => accessToken };
 }
 
@@ -183,6 +186,22 @@ describe("auth store (M2 #398 Phase 1)", () => {
     await auth.signIn("nimal@example.com", "pw");
     await auth.signOut();
     expect(store.refreshToken).toBeNull();
+    expect(auth.getState().status).toBe("signedOut");
+  });
+
+  it("takes the push token back before the session is revoked, and a failure there never blocks sign-out", async () => {
+    const order: string[] = [];
+    const beforeSignOut = jest.fn(async (token: string) => {
+      order.push(`forget ${token}`);
+      throw new Error("offline");
+    });
+    const { auth, authApi } = setup({}, beforeSignOut);
+    authApi.login.mockResolvedValue(tokens(1));
+    authApi.logout.mockImplementation(async () => void order.push("logout"));
+    await auth.start();
+    await auth.signIn("nimal@example.com", "pw");
+    await auth.signOut();
+    expect(order).toEqual(["forget access-1", "logout"]);
     expect(auth.getState().status).toBe("signedOut");
   });
 });

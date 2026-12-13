@@ -17,7 +17,7 @@ import {
   workTaskId,
   type BranchClock,
 } from "./notification-actions";
-import { NotificationsService } from "./notifications.service";
+import { branchScope, NotificationsService } from "./notifications.service";
 
 /**
  * N1 #391 (PR 3): what a person does with their own notifications beyond read and dismiss:
@@ -166,6 +166,25 @@ export class NotificationInboxService {
       }
     }
     return { done, failed };
+  }
+
+  /**
+   * M2 #398 Phase 3: one of the caller's notifications, for the phone opening a push. Like the
+   * list with "All branches": a notice at a branch the person no longer works at stays hidden.
+   */
+  async one(user: RequestUser, id: string) {
+    const branchIds = (user.branchRoles ?? []).map((entry) => entry.branchId);
+    const row = await this.prisma.notification.findFirst({
+      where: {
+        id,
+        tenantId: user.tenantId,
+        recipientUserId: user.userId,
+        ...branchScope(undefined, branchIds),
+      },
+      include: { branch: { select: { id: true, name: true, code: true } } },
+    });
+    if (!row) throw new NotFoundException("Notification not found");
+    return { ...row, actions: notificationActions(row) };
   }
 
   private present(row: Notification) {

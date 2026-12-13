@@ -1,9 +1,11 @@
 import { Feather } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
-import { Tabs } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { router, Tabs } from "expo-router";
+import { useEffect, useSyncExternalStore } from "react";
 import { type ColorValue, StyleSheet, Text, View } from "react-native";
 import { api, myPermissionsQuery } from "../../src/api";
-import { unreadCountQuery } from "../../src/api/notifications";
+import { notificationQuery, unreadCountQuery } from "../../src/api/notifications";
+import { pendingOpen, pushDevice, routeForAlert } from "../../src/push";
 import { visibleTabs } from "../../src/navigation/tabs";
 import { ScopeProvider, useScope } from "../../src/scope";
 import { colors, palette } from "../../src/theme";
@@ -37,6 +39,7 @@ function AppTabs() {
   const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
   const unread = useQuery({ ...unreadCountQuery(api, scopeKey), enabled: ready }).data ?? 0;
   const tabs = visibleTabs(permissions.data?.keys ?? []);
+  usePushAlerts(ready);
 
   if (error && !ready) {
     return (
@@ -86,6 +89,31 @@ function AppTabs() {
       <Tabs.Screen name="decide" options={{ href: null, tabBarStyle: { display: "none" } }} />
     </Tabs>
   );
+}
+
+/**
+ * Push alerts (M2 #398 Phase 3 part 2). Once the app is unlocked and the branches are known, this
+ * phone gives its push token to the API (Android asks for permission the first time). A push that
+ * was tapped is opened here: a decision opens the decision screen, anything else opens the Alerts
+ * tab on that alert. If the alert can't be read, the Alerts tab opens.
+ */
+function usePushAlerts(ready: boolean) {
+  const queryClient = useQueryClient();
+  const tapped = useSyncExternalStore(pendingOpen.subscribe, pendingOpen.peek, pendingOpen.peek);
+
+  useEffect(() => {
+    if (ready) void pushDevice.register(api);
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready || !tapped) return;
+    const id = pendingOpen.take();
+    if (!id) return;
+    queryClient
+      .fetchQuery(notificationQuery(api, id))
+      .then((item) => router.navigate(routeForAlert(item)))
+      .catch(() => router.navigate("/alerts"));
+  }, [ready, tapped, queryClient]);
 }
 
 const styles = StyleSheet.create({

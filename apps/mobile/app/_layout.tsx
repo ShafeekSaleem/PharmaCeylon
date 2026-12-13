@@ -9,6 +9,7 @@ import { authStore, useAuth } from "../src/auth";
 import { createBackgroundLock } from "../src/auth/app-lock";
 import { restoreCache, startPersisting } from "../src/offline/cache";
 import { fileCacheStorage } from "../src/offline/file-storage";
+import { pendingOpen, startPushListeners } from "../src/push";
 import { colors } from "../src/theme";
 
 /**
@@ -27,6 +28,14 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, []);
 
+  // Push alerts (Phase 3): one arriving while the app is open refreshes the alerts; a tap waits
+  // in `pendingOpen` until the app is unlocked.
+  useEffect(
+    () =>
+      startPushListeners(() => void queryClient.invalidateQueries({ queryKey: ["notifications"] })),
+    [queryClient],
+  );
+
   // The offline copy (Phase 2): read back only for a kept sign-in opening on the unlock screen,
   // kept up to date while signed in, and deleted on sign-out. Nothing fetched for one person may
   // show to the next.
@@ -37,6 +46,7 @@ export default function RootLayout() {
       persisting.current?.stop();
       persisting.current = null;
       restored.current = false;
+      pendingOpen.clear();
       queryClient.clear();
       void fileCacheStorage.remove().catch(() => {});
       return;

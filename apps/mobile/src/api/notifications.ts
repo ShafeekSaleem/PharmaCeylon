@@ -68,6 +68,8 @@ export const notificationKeys = {
   all: () => ["notifications"] as const,
   list: (scopeKey: string, view: AlertsView) => ["notifications", "list", scopeKey, view] as const,
   unread: (scopeKey: string) => ["notifications", "unread", scopeKey] as const,
+  one: (id: string) => ["notifications", "one", id] as const,
+  preferences: () => ["notifications", "preferences"] as const,
 };
 
 export function notificationsQuery(client: ApiClient, scopeKey: string, view: AlertsView) {
@@ -102,4 +104,39 @@ export function changeAlert(client: ApiClient, id: string, action: AlertAction):
 /** Mark every alert in the picked scope read. */
 export function markAllAlertsRead(client: ApiClient): Promise<unknown> {
   return client.patch("/notifications/read-all");
+}
+
+/**
+ * One alert, read signed in when a push is opened (Phase 3 part 2). Sent with no branch, so the
+ * alert opens whichever branch is picked.
+ */
+export function notificationQuery(client: ApiClient, id: string) {
+  return queryOptions<NotificationItem>({
+    queryKey: notificationKeys.one(id),
+    queryFn: ({ signal }) =>
+      client.get<NotificationItem>(`/notifications/${encodeURIComponent(id)}`, {
+        branchId: null,
+        signal,
+      }),
+  });
+}
+
+/** The part of Settings › Notifications the phone uses: whether pushes reach this person. */
+export type PushPreference = { pushEnabled?: boolean };
+
+export function pushPreferenceQuery(client: ApiClient) {
+  return queryOptions<PushPreference>({
+    queryKey: notificationKeys.preferences(),
+    queryFn: ({ signal }) =>
+      client.get<PushPreference>("/notifications/preferences", { branchId: null, signal }),
+  });
+}
+
+/** Turns push alerts on or off for every phone this person signs in on. */
+export function setPushEnabled(client: ApiClient, pushEnabled: boolean): Promise<PushPreference> {
+  return client.patch<PushPreference>(
+    "/notifications/preferences",
+    { pushEnabled },
+    { branchId: null },
+  );
 }
