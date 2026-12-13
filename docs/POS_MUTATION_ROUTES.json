@@ -946,6 +946,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/setup/readiness/sales-review/confirm",
+    "source": "apps/api/src/setup/setup.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/staff-invitations/:token/accept",
     "source": "apps/api/src/admin/staff-invitations.controller.ts"
   },

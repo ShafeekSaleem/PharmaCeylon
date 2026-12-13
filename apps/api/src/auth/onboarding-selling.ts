@@ -63,10 +63,12 @@ export function onboardingCounterPolicy(draft: OnboardingDraft): CounterPolicy {
 /** The way a new sale starts: the owner's choice when it is one they ticked, else the
  * first ticked method, else cash. */
 export function onboardingDefaultPayment(draft: OnboardingDraft): string {
+  // Counters start a sale on cash or card only (`effectiveDefaultPaymentMethod`), so a wallet
+  // or credit choice would be stored and then quietly ignored.
   const ticked = draft.paymentMethods ?? [];
-  if (draft.defaultPaymentMethod && ticked.includes(draft.defaultPaymentMethod))
-    return draft.defaultPaymentMethod;
-  return ticked[0] ?? "cash";
+  return draft.defaultPaymentMethod === "card" && ticked.includes("card")
+    ? "card"
+    : "cash";
 }
 
 /** Licence expiry as a date, or null. Refuses impossible dates such as 2027-02-30. */

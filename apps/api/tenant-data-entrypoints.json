@@ -259,6 +259,11 @@
       "reason": "Public readiness executes only SELECT 1 and cannot access tenant rows."
     },
     {
+      "path": "src/setup/sales-review.service.ts",
+      "mode": "tenant-filtered-row-lock",
+      "reason": "OB1 #428 Review how you sell: one SELECT ... FOR UPDATE on the caller's own branch row, bound by the authenticated tenant_id and a branch the caller may manage, so two people confirming sections at once cannot overwrite each other's confirmations."
+    },
+    {
       "path": "src/prisma/rls-canary-startup.validator.ts",
       "mode": "startup-validation",
       "reason": "Reads PostgreSQL role and RLS catalog state; it does not read domain rows."
