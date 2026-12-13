@@ -55,6 +55,7 @@ const PRIMARY_ACTION: Partial<Record<Task["key"], string>> = {
   invite_team: "Invite people",
   import_suppliers: "Import",
   import_customers: "Import",
+  quick_keys: "Choose",
   prepare_staff: "See who is ready",
 };
 

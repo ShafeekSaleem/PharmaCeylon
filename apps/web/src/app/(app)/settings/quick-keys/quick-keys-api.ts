@@ -23,11 +23,19 @@ export type QuickKeysView = {
   updatedAt: string | null;
 };
 
+/** OB1 C4: a starter key, with why it was picked. */
+export type QuickKeySuggestion = QuickKeyView & {
+  why: "best_seller" | "counter_favourite" | "in_stock";
+  soldLast30Days?: number;
+};
+
 const base = (branchId: string) => `/tenant/branches/${branchId}/quick-keys`;
 
 /** UI1 #205, decision 2: a branch's quick keys (`tenant/branches/:branchId/quick-keys`). */
 export const quickKeysApi = {
   get: (branchId: string) => apiJson<QuickKeysView>(base(branchId)),
+  /** OB1 C4: up to six products to start from; nothing is saved. */
+  suggested: (branchId: string) => apiJson<QuickKeySuggestion[]>(`${base(branchId)}/suggested`),
   /** An unsaved list, described as the counter would show it. */
   describe: (branchId: string, productIds: string[]) =>
     apiJson<QuickKeysView>(`${base(branchId)}?draft=${productIds.join(",")}`),

@@ -197,3 +197,48 @@ describe("counterQuickKeys", () => {
     ]);
   });
 });
+
+describe("starter quick keys (OB1 C4)", () => {
+  it("puts best sellers first, then counter favourites, then what the branch holds, skipping keys already set and unsellable products", async () => {
+    const products = [
+      product(1),
+      product(2, { name: "Paracetamol 500mg" }),
+      product(3, { name: "Cetirizine 10mg" }),
+      product(4),
+      product(5),
+      product(6),
+      product(7),
+      product(8),
+    ];
+    const { service, prisma } = setup({
+      row: { productIds: [p(5)], version: 1, updatedAt: new Date() },
+      products,
+      // Product 8 has no sellable stock, so it is left out however it was picked.
+      batches: [1, 2, 3, 4, 6, 7].map((n) => batch(n, "10.00", 20)),
+    });
+    (prisma as unknown as { $queryRaw: jest.Mock }).$queryRaw = jest
+      .fn()
+      .mockResolvedValueOnce([
+        { productId: p(5), sold: 90 },
+        { productId: p(1), sold: 40 },
+        { productId: p(8), sold: 30 },
+      ])
+      .mockResolvedValueOnce([{ productId: p(6) }, { productId: p(4) }, { productId: p(7) }]);
+    prisma.product.findMany = jest.fn(async ({ where }: { where: { id: { in?: string[]; notIn?: string[] } } }) =>
+      where.id.in
+        ? products.filter((x) => where.id.in!.includes(x.id))
+        : products.filter((x) => /paracetamol|cetirizine/i.test(x.name) && !where.id.notIn!.includes(x.id)),
+    ) as never;
+
+    const keys = await service.suggest(tenantId, branchId);
+    expect(keys.map((k) => [k.key, k.productId, k.why])).toEqual([
+      [1, p(1), "best_seller"],
+      [2, p(2), "counter_favourite"],
+      [3, p(3), "counter_favourite"],
+      [4, p(6), "in_stock"],
+      [5, p(4), "in_stock"],
+      [6, p(7), "in_stock"],
+    ]);
+    expect(keys[0]?.soldLast30Days).toBe(40);
+  });
+});
