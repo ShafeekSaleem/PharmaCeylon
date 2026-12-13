@@ -33,6 +33,12 @@ export class CreateStaffInvitationDto {
   @MaxLength(256)
   fullName!: string;
 
+  /** OB1 B4: typed in its own box, never with the name. Checked by `normalizeSriLankaPhone`. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phone?: string;
+
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })

@@ -32,6 +32,7 @@ export * from "./offline-sale-sync";
 export * from "./sales-recovery-queues";
 export * from "./setup-readiness";
 export * from "./sales-review";
+export * from "./team-setup";
 export * from "./purchase-order-delivery";
 export * from "./stock-request";
 export * from "./loyalty";

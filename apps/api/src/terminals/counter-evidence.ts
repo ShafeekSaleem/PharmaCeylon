@@ -30,7 +30,7 @@ export async function counterEvidence(
       where: { tenantId, branchId, enrollment: activeEnrollment },
     }),
   ]);
-  let preparedStaff = 0;
+  let preparedStaffIds: string[] = [];
   if (preparations.length) {
     const users = await client.appUser.findMany({
       where: {
@@ -42,11 +42,17 @@ export async function counterEvidence(
       select: { id: true, posPinVersion: true },
     });
     const current = new Map(users.map((u) => [u.id, u.posPinVersion]));
-    preparedStaff = new Set(
-      preparations
-        .filter((p) => current.get(p.staffUserId) === p.pinVersion)
-        .map((p) => p.staffUserId),
-    ).size;
+    preparedStaffIds = [
+      ...new Set(
+        preparations
+          .filter((p) => current.get(p.staffUserId) === p.pinVersion)
+          .map((p) => p.staffUserId),
+      ),
+    ];
   }
-  return { preparedStaff, testReceipts };
+  return {
+    preparedStaff: preparedStaffIds.length,
+    preparedStaffIds,
+    testReceipts,
+  };
 }

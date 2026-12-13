@@ -625,6 +625,8 @@ model Branch {
   /// OB1 B2: when each "Review how you sell" section was confirmed (`SalesReviewRecord` in
   /// @pharmaceylon/shared). `salesSettingsReviewedAt` is set once every section is.
   salesReview             Json?                     @map("sales_review")
+  /// OB1 B4: the owner said they work alone here, so the team step needs no invitations.
+  worksAloneAt            DateTime?                 @map("works_alone_at")
   /// When someone confirmed the opening stock figures match the shelves. Posting stock is a
   /// fact; agreeing it is correct is a decision, and only the second one means the branch is
   /// ready to sell from it — an import of 1,400 units shouldn't tick this off by itself.
@@ -1954,6 +1956,8 @@ model StaffInvitation {
   tenantId        String    @map("tenant_id") @db.Uuid
   email           String
   fullName        String    @map("full_name")
+  /// OB1 B4: typed in its own field on the invite; copied to the account when accepted.
+  phone           String?   @db.VarChar(32)
   tokenHash       String    @unique @map("token_hash")
   expiresAt       DateTime  @map("expires_at")
   acceptedAt      DateTime? @map("accepted_at")

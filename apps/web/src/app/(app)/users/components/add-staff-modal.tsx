@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { normalizeSriLankaPhone } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import { IconMail, IconShield, IconX } from "@/components/icons";
 import { FormField, Modal, ModalButton, ModalFooter } from "@/components/ui";
@@ -34,6 +35,7 @@ export function AddStaffModal({ open, onClose, onCreated }: Props) {
   const [step, setStep] = useState<1 | 2>(1);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [rows, setRows] = useState<AssignRow[]>([emptyRow()]);
   const [branches, setBranches] = useState<TenantBranch[]>([]);
   const [step1Error, setStep1Error] = useState<string | null>(null);
@@ -45,6 +47,7 @@ export function AddStaffModal({ open, onClose, onCreated }: Props) {
     setStep(1);
     setFullName("");
     setEmail("");
+    setPhone("");
     setRows([emptyRow()]);
     setStep1Error(null);
     setSaveError(null);
@@ -53,6 +56,11 @@ export function AddStaffModal({ open, onClose, onCreated }: Props) {
 
   function goNext() {
     if (!fullName.trim()) return setStep1Error("Full name is required");
+    if (phone.trim()) {
+      const checked = normalizeSriLankaPhone(phone);
+      if (!checked.ok) return setStep1Error(checked.message);
+      setPhone(checked.value);
+    }
     if (!EMAIL_RE.test(email.trim())) return setStep1Error("Enter a valid email");
     setStep1Error(null);
     setStep(2);
@@ -83,6 +91,7 @@ export function AddStaffModal({ open, onClose, onCreated }: Props) {
       await createStaffInvitation({
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
+        ...(phone.trim() ? { phone: phone.trim() } : {}),
         assignments: validRows.flatMap((row) => {
           const roleRow = roles.find((role) => role.key === row.roleKey);
           if (!roleRow) return [];
@@ -148,6 +157,16 @@ export function AddStaffModal({ open, onClose, onCreated }: Props) {
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Kamal Silva"
+          />
+          <FormField
+            label="Phone number"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="077 345 6789"
+            hint="Optional. Shown on the staff list so you can reach them."
           />
           <FormField
             label="Email"

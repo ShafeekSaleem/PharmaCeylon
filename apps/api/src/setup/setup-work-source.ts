@@ -27,7 +27,6 @@ export type SetupWorkRow = Readonly<{
 
 /** Steps a person agrees to on the get-started page rather than somewhere else. */
 const CONFIRMED_ON_GET_STARTED = new Set([
-  "sales_settings",
   "opening_inventory",
   "checkout",
 ]);

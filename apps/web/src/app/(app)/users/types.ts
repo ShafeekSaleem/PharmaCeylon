@@ -31,6 +31,7 @@ export type StaffInvitation = {
   id: string;
   email: string;
   fullName: string;
+  phone?: string | null;
   expiresAt: string;
   createdAt: string;
   roles: Array<{

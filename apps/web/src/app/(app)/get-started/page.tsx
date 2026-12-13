@@ -52,6 +52,8 @@ const PRIMARY_ACTION: Partial<Record<Task["key"], string>> = {
   enroll_counter: "Set up counter",
   licence_pharmacist: "Add details",
   sales_settings: "Review",
+  invite_team: "Invite people",
+  prepare_staff: "See who is ready",
 };
 
 function stageOf(task: Task): ReadinessStage {

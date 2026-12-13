@@ -1,0 +1,407 @@
+/* Team step, OB1 B4. Matches the approved board, with one row per person and separate Name,
+   Phone number and Email boxes (owner's change). UI1 tokens only, so light and dark follow
+   tokens.css. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--ui-text);
+}
+
+.loading {
+  display: grid;
+  min-height: 50vh;
+  place-items: center;
+  color: var(--ui-text-muted);
+}
+
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.layout > .card {
+  flex: 3 1 640px;
+  min-width: 0;
+}
+
+.side {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card {
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  overflow: hidden;
+}
+
+.aloneBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border: 1px solid var(--ui-ok-line);
+  border-radius: 10px;
+  background: var(--ui-ok-soft);
+  color: var(--ui-ok-ink);
+  font-weight: 500;
+}
+
+.aloneBanner span {
+  flex: 1 1 300px;
+}
+
+/* Add people: one grid row per person. */
+.add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.add h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.add p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+
+.entryHead,
+.entryFields {
+  display: grid;
+  grid-template-columns:
+    minmax(140px, 1.2fr) minmax(120px, 1fr) minmax(160px, 1.3fr)
+    minmax(120px, 0.9fr) 34px;
+  gap: 8px;
+  align-items: center;
+}
+
+.entryHead {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+}
+
+.entryFields input,
+.entryFields select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 8px;
+  background: var(--ui-field);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.entryFields input:focus-visible,
+.entryFields select:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 0;
+  border-color: var(--ui-accent);
+}
+
+.rowError {
+  margin: 4px 0 0;
+  color: var(--ui-danger-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.addActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.iconButton {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+}
+
+.iconButton:hover:not(:disabled) {
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text);
+}
+
+.iconButton:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* The list of people. */
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.table th {
+  padding: 9px 12px;
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.table td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--ui-line);
+  vertical-align: middle;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: 16px;
+}
+
+.actionCell {
+  padding-right: 16px;
+  text-align: right;
+}
+
+.person {
+  display: flex;
+  flex-direction: column;
+}
+
+.person small {
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+}
+
+.tag,
+.tagInfo,
+.tagWarn,
+.tagDanger {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tag {
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-2);
+}
+
+.tagInfo {
+  background: var(--ui-info-soft);
+  color: var(--ui-info-ink);
+}
+
+.tagWarn {
+  background: var(--ui-warn-soft);
+  color: var(--ui-warn-ink);
+}
+
+.tagDanger {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+.muted {
+  color: var(--ui-text-muted);
+  font-size: 13px;
+}
+
+.ok {
+  color: var(--ui-ok-ink);
+  font-weight: 600;
+}
+
+.sendBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.sendBar > span {
+  flex: 1;
+}
+
+/* Side cards. */
+.sideBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 20px;
+}
+
+.sideBody p {
+  margin: 0;
+}
+
+.eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.roleList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.bar {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--ui-surface-sunken);
+  overflow: hidden;
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--ui-accent);
+}
+
+/* Buttons and links. */
+.primaryButton,
+.secondaryButton,
+.quietButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primaryButton {
+  border: 0;
+  background: var(--ui-accent);
+  color: var(--ui-accent-ink);
+  font-weight: 600;
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--ui-accent-hover);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled,
+.linkButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.secondaryButton,
+.secondaryButton:visited {
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-surface);
+  color: var(--ui-text-2);
+  font-weight: 500;
+}
+
+.secondaryButton:hover:not(:disabled) {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.quietButton {
+  padding: 0 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.linkButton,
+.textLink,
+.textLink:visited {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-accent);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.linkButton:hover:not(:disabled),
+.textLink:hover {
+  color: var(--ui-accent-hover);
+}
+
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible,
+.quietButton:focus-visible,
+.linkButton:focus-visible,
+.textLink:focus-visible,
+.iconButton:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .entryHead {
+    display: none;
+  }
+
+  .entryFields {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .entryFields button {
+    justify-self: end;
+  }
+}
