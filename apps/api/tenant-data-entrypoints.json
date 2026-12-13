@@ -354,6 +354,11 @@
       "reason": "Locks one supplier_invoice row by bound tenant_id and id (FOR UPDATE) before recording a payment against it from the supplier page."
     },
     {
+      "path": "src/data-import/data-import.service.ts",
+      "mode": "tenant-filtered-row-lock",
+      "reason": "OB1 #428 supplier and customer import undo: one SELECT ... FOR UPDATE on a data_import row bound by the authenticated tenant_id, import id and kind, so undo cannot run twice or race a save."
+    },
+    {
       "path": "src/dashboard/daily-work.service.ts",
       "mode": "tenant-filtered-read-model",
       "reason": "Read-only workflow union. Every source binds tenant_id and active branch; permissions and self-approval controls are resolved from ActorAccess. Page and counts use one snapshot."

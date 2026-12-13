@@ -579,6 +579,7 @@ model Tenant {
   loyaltyTierChanges      CustomerTierChange[]
   loyaltySales            LoyaltySale[]
   loyaltyRedemptionCodes  LoyaltyRedemptionCode[]
+  dataImports             DataImport[]
 
   @@map("tenant")
 }
@@ -1675,6 +1676,7 @@ model AppUser {
   loyaltyLedgerEntries     LoyaltyLedgerEntry[]     @relation("LoyaltyLedgerActor")
   loyaltyTierChanges       CustomerTierChange[]     @relation("CustomerTierChangeActor")
   loyaltyRedemptionCodes   LoyaltyRedemptionCode[]  @relation("LoyaltyRedemptionRequester")
+  dataImportsCreated       DataImport[]             @relation("DataImportCreator")
 
   @@unique([tenantId, id])
   @@index([tenantId])
@@ -1713,15 +1715,15 @@ model PasswordResetToken {
  * tenant access boundary and allows the same person to join multiple tenants.
  */
 model TenantMembership {
-  id        String   @id @default(uuid()) @db.Uuid
-  tenantId  String   @map("tenant_id") @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  isActive  Boolean  @default(true) @map("is_active")
-  joinedAt  DateTime @default(now()) @map("joined_at")
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  isActive   Boolean  @default(true) @map("is_active")
+  joinedAt   DateTime @default(now()) @map("joined_at")
   /// OB1 B5: first steps for this person here (`FirstStepsRecord` in @pharmaceylon/shared):
   /// which "learn where things are" steps they opened, and whether they hid the list.
   firstSteps Json?    @map("first_steps")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
 
   tenant                  Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user                    AppUser                  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -4779,4 +4781,28 @@ model CustomerTierChange {
 
   @@index([tenantId, memberId, createdAt(sort: Desc)])
   @@map("customer_tier_change")
+}
+
+/// OB1 C: one supplier or customer import, kept so it can be listed and undone for
+/// `DATA_IMPORT_UNDO_DAYS` if nothing has used its records since.
+model DataImport {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  kind       String    @db.VarChar(20)
+  fileName   String    @map("file_name") @db.VarChar(255)
+  created    Int
+  merged     Int
+  skipped    Int
+  /// Ids of the records this import created (not the ones it merged into).
+  createdIds Json      @map("created_ids")
+  createdBy  String    @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at")
+  undoneAt   DateTime? @map("undone_at")
+  undoneBy   String?   @map("undone_by") @db.Uuid
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  creator AppUser @relation("DataImportCreator", fields: [createdBy], references: [id])
+
+  @@index([tenantId, kind, createdAt(sort: Desc)])
+  @@map("data_import")
 }

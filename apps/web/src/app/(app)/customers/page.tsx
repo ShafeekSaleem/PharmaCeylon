@@ -14,12 +14,7 @@ import {
   type LoyaltyTierView,
 } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import {
-  IconDownload,
-  IconPlus,
-  IconSearch,
-  IconUsers,
-} from "@/components/icons";
+import { IconDownload, IconPlus, IconSearch, IconUpload, IconUsers } from "@/components/icons";
 import {
   ActionButton,
   ActiveFilterBanner,
@@ -336,6 +331,11 @@ function CustomersPageContent() {
                 disabled={rows.length === 0}
               >
                 <IconDownload size={15} /> Export CSV
+              </ActionButton>
+            ) : null}
+            {managesCustomers ? (
+              <ActionButton variant="secondary" onClick={() => router.push("/customers/import")}>
+                <IconUpload size={15} /> Import
               </ActionButton>
             ) : null}
             {canCreate ? (

@@ -5,6 +5,7 @@ import { ThrottlerModule } from "@nestjs/throttler";
 import { AdminModule } from "./admin/admin.module";
 import { AnalyticsModule } from "./analytics/analytics.module";
 import { AuditModule } from "./audit/audit.module";
+import { DataImportModule } from "./data-import/data-import.module";
 import { StockModule } from "./inventory/stock/stock.module";
 import { AuthModule } from "./auth/auth.module";
 import { CatalogModule } from "./catalog/catalog.module";
@@ -57,6 +58,7 @@ import { MobileModule } from "./mobile/mobile.module";
     SecurityModule,
     PricingModule,
     AuditModule,
+    DataImportModule,
     StockModule,
     AuthModule,
     TenantModule,

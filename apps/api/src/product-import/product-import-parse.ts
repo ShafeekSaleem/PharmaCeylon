@@ -22,10 +22,17 @@ export type ParsedSheet = {
  * against the mapping the user confirmed. `cellDates` still gives us real Dates for genuine
  * date cells, which are formatted to ISO rather than being stringified by locale.
  */
-export function parseSheet(buffer: Buffer, filename?: string): ParsedSheet {
+export function parseSheet(
+  buffer: Buffer,
+  filename?: string,
+  options: { csvAsText?: boolean } = {},
+): ParsedSheet {
   const isCsv = (filename ?? "").toLowerCase().endsWith(".csv");
+  // `csvAsText` keeps every CSV cell exactly as typed, so a phone number like 0712345678
+  // keeps its leading 0 instead of being read as the number 712345678.
+  const asText = options.csvAsText === true;
   const wb = isCsv
-    ? XLSX.read(buffer, { type: "buffer", raw: false, cellDates: true })
+    ? XLSX.read(buffer, { type: "buffer", raw: asText, cellDates: !asText })
     : XLSX.read(buffer, { type: "buffer", cellDates: true });
 
   const sheetName = wb.SheetNames[0];
