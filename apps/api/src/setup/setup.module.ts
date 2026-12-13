@@ -1,6 +1,8 @@
 import { Module } from "@nestjs/common";
 import { ProductsModule } from "../products/products.module";
 import { SetupController } from "./setup.controller";
+import { FirstStepsController } from "./first-steps.controller";
+import { FirstStepsService } from "./first-steps.service";
 import { SetupReadinessService } from "./setup-readiness.service";
 import { SalesReviewService } from "./sales-review.service";
 import { LicenceTaskSource } from "./licence-task.source";
@@ -10,10 +12,11 @@ import { READINESS_TASK_SOURCES } from "./readiness-task-source";
 
 @Module({
   imports: [ProductsModule],
-  controllers: [SetupController],
+  controllers: [SetupController, FirstStepsController],
   providers: [
     SetupReadinessService,
     SalesReviewService,
+    FirstStepsService,
     LicenceTaskSource,
     TeamSetupService,
     TeamTaskSource,
