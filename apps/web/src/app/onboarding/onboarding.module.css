@@ -1164,3 +1164,72 @@
   color: var(--pc-muted-fg);
   cursor: default;
 }
+
+/* OB1 A1: licence hint and named counter slots */
+.sectionHint {
+  margin: -0.35rem 0 0;
+  color: var(--pc-muted-fg);
+  font-size: 0.78rem;
+}
+.counterList {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+.counterList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.counterList input {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-input-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+}
+.counterList input:focus {
+  border-color: var(--pc-primary);
+  box-shadow: 0 0 0 3px var(--pc-focus-ring);
+  outline: none;
+}
+.counterList input[aria-invalid="true"] {
+  border-color: var(--pc-danger);
+}
+.counterList small {
+  flex: 1 1 100%;
+  padding-left: 2rem;
+  color: var(--pc-danger);
+  font-size: 0.72rem;
+}
+.counterNumber {
+  width: 1.4rem;
+  color: var(--pc-muted-fg);
+  text-align: right;
+}
+.counterRemove,
+.counterAdd {
+  height: 36px;
+  padding: 0 0.75rem;
+  border-radius: var(--pc-radius-sm);
+  background: transparent;
+  color: var(--pc-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.counterRemove {
+  border: 1px solid var(--pc-border);
+  color: var(--pc-muted-fg);
+}
+.counterAdd {
+  margin-top: 0.5rem;
+  border: 1px dashed var(--pc-border);
+}

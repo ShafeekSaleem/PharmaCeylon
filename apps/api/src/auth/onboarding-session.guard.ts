@@ -1,7 +1,15 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from "@nestjs/common";
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
 import type { Request } from "express";
 import { ONBOARDING_COOKIE } from "./cookies";
-import { OwnerRegistrationService, VerifiedOwnerSession } from "./owner-registration.service";
+import {
+  OwnerRegistrationService,
+  VerifiedOwnerSession,
+} from "./owner-registration.service";
 
 export type OnboardingRequest = Request & {
   cookies?: Record<string, string>;

@@ -47,11 +47,16 @@ export type AuthUserView = {
 };
 
 /** M2 #398 D1: the phone app is for owners and managers only for now. */
-export const PHONE_APP_ROLES: ReadonlySet<RoleName> = new Set([RoleName.owner, RoleName.manager]);
+export const PHONE_APP_ROLES: ReadonlySet<RoleName> = new Set([
+  RoleName.owner,
+  RoleName.manager,
+]);
 export const PHONE_APP_REFUSED_MESSAGE =
   "The PharmaCeylon phone app is for owners and managers. Use the web back office or the counter app.";
 
-function mayUsePhoneApp(branchRoles: ReadonlyArray<{ role: RoleName }>): boolean {
+function mayUsePhoneApp(
+  branchRoles: ReadonlyArray<{ role: RoleName }>,
+): boolean {
   return branchRoles.some((entry) => PHONE_APP_ROLES.has(entry.role));
 }
 
@@ -532,7 +537,10 @@ export class AuthService {
   }
 
   /** Revokes sessions for one pharmacy membership without signing the person out of others. */
-  async revokeTenantSessions(tenantId: string, userId: string): Promise<{ counterSessionsEnded: number }> {
+  async revokeTenantSessions(
+    tenantId: string,
+    userId: string,
+  ): Promise<{ counterSessionsEnded: number }> {
     const ended = await this.prisma.$transaction(async (tx) => {
       await tx.session.updateMany({
         where: { tenantId, userId, revokedAt: null },
@@ -686,16 +694,25 @@ export class AuthService {
     const bindings = counterIds.length
       ? // tenant-scope: system-auth — ids come from this user's own sessions; staffUserId pins them.
         await this.prisma.terminalStaffSession.findMany({
-          where: { id: { in: counterIds }, staffUserId: userId, closedAt: null },
+          where: {
+            id: { in: counterIds },
+            staffUserId: userId,
+            closedAt: null,
+          },
           select: {
             id: true,
             openedAt: true,
-            counter: { select: { label: true, branch: { select: { name: true } } } },
+            counter: {
+              select: { label: true, branch: { select: { name: true } } },
+            },
           },
         })
       : [];
     const byId = new Map(bindings.map((b) => [b.id, b]));
-    type Listed = Omit<(typeof sessions)[number], "counterSessionId" | "client"> & {
+    type Listed = Omit<
+      (typeof sessions)[number],
+      "counterSessionId" | "client"
+    > & {
       kind: "browser" | "counter" | "phone";
       counter: { label: string; branchName: string; signedInAt: Date } | null;
     };
@@ -743,7 +760,12 @@ export class AuthService {
       // counter locks. Shift and cash stay as they are.
       if (revoked.count === 1 && session?.counterSessionId)
         await tx.terminalStaffSession.updateMany({
-          where: { id: session.counterSessionId, tenantId, staffUserId: userId, closedAt: null },
+          where: {
+            id: session.counterSessionId,
+            tenantId,
+            staffUserId: userId,
+            closedAt: null,
+          },
           data: { closedAt: new Date() },
         });
       return revoked;
@@ -756,10 +778,14 @@ export class AuthService {
     await this.auditService.log({
       tenantId,
       actorUserId: userId,
-      eventName: session?.counterSessionId ? "auth.counter_session_revoked" : "auth.session_revoked",
+      eventName: session?.counterSessionId
+        ? "auth.counter_session_revoked"
+        : "auth.session_revoked",
       entityName: "session",
       entityId: sessionId,
-      ...(session?.counterSessionId ? { payload: { counterSessionId: session.counterSessionId } } : {}),
+      ...(session?.counterSessionId
+        ? { payload: { counterSessionId: session.counterSessionId } }
+        : {}),
     });
   }
 
@@ -828,7 +854,9 @@ export class AuthService {
   /** M2 #398: a phone login lasts a week without use. The phone's lock guards it in between, and
    *  each refresh rotates it, so a phone in daily use stays signed in. */
   getPhoneRefreshTtlSeconds(): number {
-    return Number(this.configService.get("JWT_PHONE_REFRESH_TTL_SECONDS", 604800));
+    return Number(
+      this.configService.get("JWT_PHONE_REFRESH_TTL_SECONDS", 604800),
+    );
   }
 
   /** A PIN-opened counter login lasts a working day without use, not the two weeks a password buys. */
@@ -1023,6 +1051,8 @@ function cryptoRandomUuid(): string {
   return randomUUID();
 }
 
-function toSessionClient(value: string | null | undefined): SessionClient | null {
+function toSessionClient(
+  value: string | null | undefined,
+): SessionClient | null {
   return value === "phone" ? "phone" : null;
 }

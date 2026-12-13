@@ -1,4 +1,10 @@
-import { IsNotEmpty, IsOptional, IsString, MaxLength, Matches } from "class-validator";
+import {
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Matches,
+} from "class-validator";
 
 /** Email is intentionally absent — it's globally unique and resolves tenant on login, so
  *  self-service email change needs a verification flow that's out of scope here. */

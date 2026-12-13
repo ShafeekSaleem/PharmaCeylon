@@ -51,13 +51,30 @@ export class SaveOnboardingDraftDto {
   /** W7 BranchHours document; null leaves routine hours to be configured later. */
   @IsOptional() @IsObject() branchHours?: Record<string, unknown> | null;
   @IsOptional() @IsInt() @Min(1) @Max(100) plannedCounterCount?: number;
+  /** OB1 A1: one name per counter the branch will run. Each becomes a counter slot
+   * (`terminal_counter`) at provisioning, ready to be enrolled from Get started. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  counterNames?: string[];
+  /** OB1 A1: licence and pharmacist for the first branch. All optional; Get started keeps
+   * them on the list until they are filled in. */
+  @IsOptional() @IsString() @MaxLength(64) pharmacyLicenceNo?: string;
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: "pharmacyLicenceExpiry must be a date (YYYY-MM-DD)",
+  })
+  pharmacyLicenceExpiry?: string;
+  @IsOptional() @IsString() @MaxLength(120) responsiblePharmacist?: string;
+  @IsOptional() @IsString() @MaxLength(32) pharmacistSlmcNo?: string;
   @IsOptional() @IsString() @MaxLength(6) branchPhoneCountryCode?: string;
   @IsOptional() @IsString() @MaxLength(32) branchPhone?: string;
   @IsOptional() @IsBoolean() useBusinessPhone?: boolean;
 
   @IsOptional() @IsIn(["fresh", "migrating"]) migrationMode?:
-    | "fresh"
-    | "migrating";
+    "fresh" | "migrating";
   /**
    * "What does your pharmacy sell" — labels from ONBOARDING_DEPARTMENT_GROUPS. Applied at
    * provisioning so a shop selling shampoo and baby food has those departments switched on
@@ -75,5 +92,9 @@ export class SaveOnboardingDraftDto {
   @ArrayMaxSize(8)
   @IsIn(["cash", "card", "mobile_wallet", "credit"], { each: true })
   paymentMethods?: string[];
+  /** Way to pay a new sale starts as; must be one of `paymentMethods`. */
+  @IsOptional()
+  @IsIn(["cash", "card", "mobile_wallet", "credit"])
+  defaultPaymentMethod?: string;
   @IsOptional() @IsString() @MaxLength(24) dateFormat?: string;
 }

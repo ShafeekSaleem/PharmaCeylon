@@ -1,5 +1,11 @@
 import { Transform } from "class-transformer";
-import { IsEmail, IsIn, IsOptional, IsString, MinLength } from "class-validator";
+import {
+  IsEmail,
+  IsIn,
+  IsOptional,
+  IsString,
+  MinLength,
+} from "class-validator";
 
 /** M2 #398: the clients that name themselves at login. Browsers and counters send nothing. */
 export const SESSION_CLIENTS = ["phone"] as const;
@@ -7,7 +13,9 @@ export type SessionClient = (typeof SESSION_CLIENTS)[number];
 
 export class LoginDto {
   @IsEmail()
-  @Transform(({ value }) => (typeof value === "string" ? value.trim().toLowerCase() : value))
+  @Transform(({ value }) =>
+    typeof value === "string" ? value.trim().toLowerCase() : value,
+  )
   email!: string;
 
   @IsString()

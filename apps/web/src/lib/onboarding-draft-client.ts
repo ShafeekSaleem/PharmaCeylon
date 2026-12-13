@@ -26,6 +26,13 @@ export type OnboardingDraft = {
   branchTimezone?: string;
   branchHours?: BranchHours | null;
   plannedCounterCount?: number;
+  /** OB1 A1: one name per counter; each becomes a counter slot at provisioning. */
+  counterNames?: string[];
+  pharmacyLicenceNo?: string;
+  /** YYYY-MM-DD */
+  pharmacyLicenceExpiry?: string;
+  responsiblePharmacist?: string;
+  pharmacistSlmcNo?: string;
   branchPhoneCountryCode?: string;
   branchPhone?: string;
   useBusinessPhone?: boolean;
@@ -34,6 +41,7 @@ export type OnboardingDraft = {
   sellsDepartments?: string[];
   receiptDisplayName?: string;
   paymentMethods?: string[];
+  defaultPaymentMethod?: string;
   dateFormat?: string;
 };
 

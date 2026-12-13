@@ -10,7 +10,11 @@ export type UserContext = {
   fullName: string;
   isActive: boolean;
   tokenVersion: number;
-  branchRoles: Array<{ branchId: string; role: RoleName; roleId: string | null }>;
+  branchRoles: Array<{
+    branchId: string;
+    role: RoleName;
+    roleId: string | null;
+  }>;
 };
 
 type CacheEntry = {
@@ -62,7 +66,10 @@ export class UserContextService {
     const user = await this.prisma.appUser.findUnique({
       where: { id: userId },
       include: {
-        tenantMemberships: { where: { tenantId, isActive: true }, select: { id: true } },
+        tenantMemberships: {
+          where: { tenantId, isActive: true },
+          select: { id: true },
+        },
         userBranchRoles: {
           where: { tenantId },
           select: { branchId: true, role: true, roleId: true },
