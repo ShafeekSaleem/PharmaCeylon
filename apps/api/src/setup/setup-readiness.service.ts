@@ -1,10 +1,15 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import {
+  READINESS_TASKS,
   SETUP_READINESS_DESKTOP_TASKS,
+  orderReadinessTasks,
+  readinessStageProgress,
   type ReadinessTaskKey,
   type SetupReadiness,
 } from "@pharmaceylon/shared";
@@ -12,6 +17,10 @@ import { AuditService } from "../audit/audit.service";
 import { ProductOrganizeService } from "../products/product-organize.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { counterEvidence } from "../terminals/counter-evidence";
+import {
+  READINESS_TASK_SOURCES,
+  type ReadinessTaskSource,
+} from "./readiness-task-source";
 
 export type { ReadinessTaskKey, SetupReadiness };
 
@@ -46,6 +55,9 @@ export class SetupReadinessService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly organize: ProductOrganizeService,
+    @Optional()
+    @Inject(READINESS_TASK_SOURCES)
+    private readonly sources: ReadinessTaskSource[] = [],
   ) {}
 
   async get(tenantId: string, branchId: string): Promise<SetupReadiness> {
@@ -380,6 +392,26 @@ export class SetupReadinessService {
       stockTask.href = "/products/import?mode=stage";
     }
 
+    // OB1 A3: tasks other modules add (licence and pharmacist first; MC1 and N1 next).
+    const sourced = (
+      await Promise.all(
+        (this.sources ?? []).map((source) =>
+          source.tasks({ tenantId, branchId }),
+        ),
+      )
+    ).flat();
+    for (const task of sourced) {
+      if (!tasks.some((existing) => existing.key === task.key))
+        tasks.push(task);
+    }
+    const ordered = orderReadinessTasks(tasks).map((task) => {
+      const meta = READINESS_TASKS[task.key];
+      return meta
+        ? { ...task, stage: meta.stage, roles: meta.roles, gates: meta.gates }
+        : task;
+    });
+    tasks.splice(0, tasks.length, ...ordered);
+
     // Optional, so it is computed after the gating tasks and never affects readyForSales.
     const catalogCoverage = await this.organize.coverage(tenantId);
 
@@ -417,6 +449,7 @@ export class SetupReadinessService {
         offlineCounterChosen,
       },
       tasks,
+      stages: readinessStageProgress(tasks),
       optional: {
         teamInvited: team.length > 1,
         logoAdded: Boolean(branch.tenant.logoUrl),

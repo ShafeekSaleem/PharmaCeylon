@@ -155,6 +155,62 @@ describe("SetupReadinessService", () => {
     expect((await service.get(tenantId, branchId)).readyForSales).toBe(true);
   });
 
+  it("adds tasks from sources, orders tasks by stage and reports stage progress (OB1 A3)", async () => {
+    const { prisma } = setup({ salesSettingsReviewedAt: new Date() });
+    const source = {
+      tasks: jest.fn().mockResolvedValue([
+        {
+          key: "licence_pharmacist",
+          title: "Add the pharmacy licence and pharmacist",
+          description: "",
+          complete: false,
+          available: true,
+          href: "/settings/branches",
+          optional: true,
+        },
+      ]),
+    };
+    const service = new SetupReadinessService(
+      prisma as never,
+      { log: jest.fn() } as never,
+      {
+        coverage: jest.fn().mockResolvedValue({
+          ranged: 0,
+          categorized: 0,
+          unplaced: 0,
+          percent: 100,
+        }),
+      } as never,
+      [source],
+    );
+
+    const result = await service.get(tenantId, branchId);
+
+    expect(source.tasks).toHaveBeenCalledWith({ tenantId, branchId });
+    expect(result.tasks.map((task) => task.key)).toEqual([
+      "business_branch",
+      "sales_settings",
+      "licence_pharmacist",
+      "products",
+      "opening_inventory",
+      "enroll_counter",
+      "choose_offline_counter",
+      "prepare_staff",
+    ]);
+    expect(
+      result.tasks.find((task) => task.key === "licence_pharmacist"),
+    ).toMatchObject({ stage: "pharmacy", gates: "go_live" });
+    // An optional sourced task never gates selling.
+    expect(result.totalCount).toBe(5);
+    expect(result.stages?.map((stage) => [stage.key, stage.completed, stage.total])).toEqual([
+      ["pharmacy", 2, 2],
+      ["stock", 1, 2],
+      ["counters", 0, 1],
+      ["team", 0, 0],
+      ["go_live", 0, 0],
+    ]);
+  });
+
   it("refuses to confirm the retired web checkout step", async () => {
     const { service, prisma } = setup({ salesSettingsReviewedAt: new Date() });
 
