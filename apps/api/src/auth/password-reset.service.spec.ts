@@ -47,12 +47,8 @@ describe("PasswordResetService", () => {
         }),
       ),
     };
-    email = {
-      sendPasswordReset: jest.fn(),
-    } as unknown as jest.Mocked<VerificationEmailService>;
-    auth = {
-      revokeAllSessions: jest.fn(),
-    } as unknown as jest.Mocked<AuthService>;
+    email = { sendPasswordReset: jest.fn() } as unknown as jest.Mocked<VerificationEmailService>;
+    auth = { revokeAllSessions: jest.fn() } as unknown as jest.Mocked<AuthService>;
     audit = { log: jest.fn() } as unknown as jest.Mocked<AuditService>;
     mockedBcrypt.hash.mockResolvedValue("new-hash" as never);
 
@@ -94,9 +90,7 @@ describe("PasswordResetService", () => {
     it("answers identically for an unknown address and sends nothing", async () => {
       prisma.appUser.findUnique.mockResolvedValue(null);
 
-      await expect(
-        service.request({ email: "nobody@pharma.lk" }),
-      ).resolves.toEqual({
+      await expect(service.request({ email: "nobody@pharma.lk" })).resolves.toEqual({
         ok: true,
       });
       expect(email.sendPasswordReset).not.toHaveBeenCalled();

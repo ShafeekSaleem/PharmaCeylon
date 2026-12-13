@@ -12,23 +12,15 @@ describe("VerificationEmailService desktop app copy (W3 #65)", () => {
     EMAIL_FROM: "PharmaCeylon <no-reply@example.com>",
     PUBLIC_WEB_URL: "https://app.example.com",
   };
-  const config = {
-    get: (key: string) => settings[key],
-  } as unknown as ConfigService;
+  const config = { get: (key: string) => settings[key] } as unknown as ConfigService;
   let fetchMock: jest.Mock;
 
   beforeEach(() => {
-    fetchMock = jest
-      .fn()
-      .mockResolvedValue({ ok: true, status: 200, text: async () => "" });
+    fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => "" });
     global.fetch = fetchMock as unknown as typeof fetch;
   });
 
-  const sentBody = () =>
-    JSON.parse(fetchMock.mock.calls[0][1].body as string) as {
-      text: string;
-      html: string;
-    };
+  const sentBody = () => JSON.parse(fetchMock.mock.calls[0][1].body as string) as { text: string; html: string };
 
   it("tells a new owner that counters run on PharmaCeylon POS", async () => {
     await new VerificationEmailService(config).sendOwnerVerification({

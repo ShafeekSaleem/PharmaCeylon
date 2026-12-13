@@ -23,11 +23,7 @@ import { WorkspaceProvisioningService } from "./workspace-provisioning.service";
     UploadsModule,
     CatalogModule,
   ],
-  controllers: [
-    AuthController,
-    OwnerRegistrationController,
-    OnboardingDraftController,
-  ],
+  controllers: [AuthController, OwnerRegistrationController, OnboardingDraftController],
   providers: [
     AuthService,
     OwnerRegistrationService,

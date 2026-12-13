@@ -136,8 +136,7 @@ export class AuthController {
     @Req() req: CookieAwareRequest,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken =
-      dto?.refreshToken ?? req.cookies?.[REFRESH_COOKIE] ?? null;
+    const refreshToken = dto?.refreshToken ?? req.cookies?.[REFRESH_COOKIE] ?? null;
     await this.authService.logout(refreshToken);
     clearAuthCookies(res, readCookieEnv(this.configService));
   }
@@ -168,10 +167,7 @@ export class AuthController {
   }
 
   @Patch("me/profile")
-  updateMyProfile(
-    @CurrentUser() user: RequestUser,
-    @Body() dto: UpdateMyProfileDto,
-  ) {
+  updateMyProfile(@CurrentUser() user: RequestUser, @Body() dto: UpdateMyProfileDto) {
     return this.authService.updateMyProfile(user.userId, dto);
   }
 
@@ -201,11 +197,7 @@ export class AuthController {
     @CurrentUser() user: RequestUser,
     @Param("sessionId", ParseUUIDPipe) sessionId: string,
   ) {
-    return this.authService.revokeMySession(
-      user.tenantId,
-      user.userId,
-      sessionId,
-    );
+    return this.authService.revokeMySession(user.tenantId, user.userId, sessionId);
   }
 
   /** Hard-revokes every session (including this one) — the frontend should redirect to
@@ -260,11 +252,7 @@ function requestMeta(req: Request) {
   const ua = req.headers["user-agent"];
   const xff = req.headers["x-forwarded-for"];
   const ip =
-    (typeof xff === "string"
-      ? xff.split(",")[0]?.trim()
-      : Array.isArray(xff)
-        ? xff[0]
-        : null) ??
+    (typeof xff === "string" ? xff.split(",")[0]?.trim() : Array.isArray(xff) ? xff[0] : null) ??
     req.ip ??
     null;
   return {

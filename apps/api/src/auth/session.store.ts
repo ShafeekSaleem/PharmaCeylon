@@ -106,10 +106,7 @@ export class SessionStore {
     });
   }
 
-  async revokeById(
-    sessionId: string,
-    reason: SessionRevokeReason,
-  ): Promise<void> {
+  async revokeById(sessionId: string, reason: SessionRevokeReason): Promise<void> {
     // tenant-scope: system-auth — sessionId comes from a signed refresh token.
     await this.prisma.session.updateMany({
       where: { id: sessionId, revokedAt: null },
@@ -122,10 +119,7 @@ export class SessionStore {
    * refresh token is presented again (replay/theft) — wiping the family
    * forces re-authentication for every device in that chain.
    */
-  async revokeFamily(
-    familyId: string,
-    reason: SessionRevokeReason,
-  ): Promise<number> {
+  async revokeFamily(familyId: string, reason: SessionRevokeReason): Promise<number> {
     // tenant-scope: system-auth — familyId comes from a verified refresh session.
     const result = await this.prisma.session.updateMany({
       where: { familyId, revokedAt: null },
@@ -139,10 +133,7 @@ export class SessionStore {
     return result.count;
   }
 
-  async revokeAllForUser(
-    userId: string,
-    reason: SessionRevokeReason,
-  ): Promise<number> {
+  async revokeAllForUser(userId: string, reason: SessionRevokeReason): Promise<number> {
     // tenant-scope: system-auth — callers supply a verified globally unique user identity.
     const result = await this.prisma.session.updateMany({
       where: { userId, revokedAt: null },

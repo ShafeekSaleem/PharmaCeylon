@@ -51,11 +51,13 @@ it.each([
 it("persists structured hours and counter count in a resumable draft, with no stock writes", async () => {
   const prisma = {
     ownerRegistration: {
-      findUnique: jest.fn().mockResolvedValue({
-        onboardingDraft: { currentStep: 1 },
-        email: "owner@it.test",
-        phone: null,
-      }),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({
+          onboardingDraft: { currentStep: 1 },
+          email: "owner@it.test",
+          phone: null,
+        }),
       update: jest.fn().mockResolvedValue({}),
     },
   };

@@ -72,9 +72,7 @@ describe("AuthService", () => {
             updateMany: prisma.session.updateMany,
           },
           appUser: { update: prisma.appUser.update },
-          terminalStaffSession: {
-            updateMany: prisma.terminalStaffSession.updateMany,
-          },
+          terminalStaffSession: { updateMany: prisma.terminalStaffSession.updateMany },
         }),
       ),
     };
@@ -243,10 +241,7 @@ describe("AuthService", () => {
     function mockIssue() {
       mockedBcrypt.compare.mockResolvedValue(true as never);
       mockedBcrypt.hash.mockResolvedValue("hashed" as never);
-      prisma.session.create.mockResolvedValue({
-        id: "session-1",
-        familyId: "family-1",
-      });
+      prisma.session.create.mockResolvedValue({ id: "session-1", familyId: "family-1" });
       (jwtService.signAsync as jest.Mock)
         .mockResolvedValueOnce("signed-refresh")
         .mockResolvedValueOnce("signed-access");
@@ -264,9 +259,7 @@ describe("AuthService", () => {
 
       expect(result.refreshTtlSeconds).toBe(604800);
       expect(prisma.session.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ client: "phone" }),
-        }),
+        expect.objectContaining({ data: expect.objectContaining({ client: "phone" }) }),
       );
       // M2 #398 Phase 3: the access token says it is the phone, so counter jobs can refuse it.
       expect(jwtService.signAsync).toHaveBeenCalledWith(
@@ -279,16 +272,11 @@ describe("AuthService", () => {
       prisma.appUser.findUnique.mockResolvedValue(baseUser);
       mockIssue();
 
-      const result = await service.login({
-        email: "demo@pharma.com",
-        password: "password123",
-      });
+      const result = await service.login({ email: "demo@pharma.com", password: "password123" });
 
       expect(result.refreshTtlSeconds).toBe(1209600);
       expect(prisma.session.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ client: null }),
-        }),
+        expect.objectContaining({ data: expect.objectContaining({ client: null }) }),
       );
       expect(jwtService.signAsync).toHaveBeenCalledWith(
         expect.not.objectContaining({ client: expect.anything() }),
@@ -299,22 +287,12 @@ describe("AuthService", () => {
     it("refuses a phone login for someone who is not an owner or manager, after the password", async () => {
       prisma.appUser.findUnique.mockResolvedValue({
         ...baseUser,
-        userBranchRoles: [
-          {
-            tenantId: "tenant-id",
-            branchId: "branch-1",
-            role: RoleName.cashier,
-          },
-        ],
+        userBranchRoles: [{ tenantId: "tenant-id", branchId: "branch-1", role: RoleName.cashier }],
       });
       mockedBcrypt.compare.mockResolvedValue(true as never);
 
       await expect(
-        service.login({
-          email: "demo@pharma.com",
-          password: "password123",
-          client: "phone",
-        }),
+        service.login({ email: "demo@pharma.com", password: "password123", client: "phone" }),
       ).rejects.toThrow(PHONE_APP_REFUSED_MESSAGE);
       expect(mockedBcrypt.compare).toHaveBeenCalled();
       expect(prisma.session.create).not.toHaveBeenCalled();
@@ -341,10 +319,7 @@ describe("AuthService", () => {
       sessionStore.matchToken.mockResolvedValue(true);
       prisma.appUser.findUnique.mockResolvedValue(baseUser);
       mockedBcrypt.hash.mockResolvedValue("hashed" as never);
-      prisma.session.create.mockResolvedValue({
-        id: "session-2",
-        familyId: "family-1",
-      });
+      prisma.session.create.mockResolvedValue({ id: "session-2", familyId: "family-1" });
       (jwtService.signAsync as jest.Mock)
         .mockResolvedValueOnce("rotated-refresh")
         .mockResolvedValueOnce("rotated-access");
@@ -353,9 +328,7 @@ describe("AuthService", () => {
 
       expect(result.refreshTtlSeconds).toBe(604800);
       expect(prisma.session.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ client: "phone" }),
-        }),
+        expect.objectContaining({ data: expect.objectContaining({ client: "phone" }) }),
       );
     });
 
@@ -396,26 +369,8 @@ describe("AuthService", () => {
     it("lists a phone login as a phone", async () => {
       const at = new Date("2026-12-12T03:00:00Z");
       prisma.session.findMany.mockResolvedValue([
-        {
-          id: "s-phone",
-          userAgent: "okhttp",
-          ipAddress: null,
-          createdAt: at,
-          lastUsedAt: at,
-          expiresAt: at,
-          counterSessionId: null,
-          client: "phone",
-        },
-        {
-          id: "s-web",
-          userAgent: "Chrome",
-          ipAddress: null,
-          createdAt: at,
-          lastUsedAt: at,
-          expiresAt: at,
-          counterSessionId: null,
-          client: null,
-        },
+        { id: "s-phone", userAgent: "okhttp", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: null, client: "phone" },
+        { id: "s-web", userAgent: "Chrome", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: null, client: null },
       ]);
 
       const sessions = await service.listMySessions("user-id");
@@ -488,9 +443,7 @@ describe("AuthService", () => {
 
       await service.login({ email: "demo@pharma.com", password: "pw" });
 
-      expect(
-        prisma.session.create.mock.calls[0][0].data.counterSessionId,
-      ).toBeNull();
+      expect(prisma.session.create.mock.calls[0][0].data.counterSessionId).toBeNull();
       expect(
         (jwtService.signAsync as jest.Mock).mock.calls[1][0],
       ).not.toHaveProperty("counterSessionId");
@@ -567,9 +520,7 @@ describe("AuthService", () => {
         counterSessionId: "work-session-1",
       } as any);
       sessionStore.matchToken.mockResolvedValue(true);
-      userContext.openCounterSession.mockResolvedValue({
-        branchId: "branch-1",
-      });
+      userContext.openCounterSession.mockResolvedValue({ branchId: "branch-1" });
       prisma.appUser.findUnique.mockResolvedValue(baseUser);
       mockedBcrypt.hash.mockResolvedValue("hashed" as never);
       prisma.session.create.mockResolvedValue({
@@ -765,17 +716,11 @@ describe("AuthService", () => {
       prisma.appUser.update.mockResolvedValue({});
       prisma.terminalStaffSession.updateMany.mockResolvedValue({ count: 2 });
 
-      await expect(
-        service.revokeTenantSessions("tenant-id", "user-id"),
-      ).resolves.toEqual({
+      await expect(service.revokeTenantSessions("tenant-id", "user-id")).resolves.toEqual({
         counterSessionsEnded: 2,
       });
       expect(prisma.terminalStaffSession.updateMany).toHaveBeenCalledWith({
-        where: {
-          tenantId: "tenant-id",
-          staffUserId: "user-id",
-          closedAt: null,
-        },
+        where: { tenantId: "tenant-id", staffUserId: "user-id", closedAt: null },
         data: { closedAt: expect.any(Date) },
       });
     });
@@ -783,40 +728,12 @@ describe("AuthService", () => {
     it("lists a counter login with its counter, and hides one whose counter binding ended", async () => {
       const at = new Date("2026-12-07T03:00:00Z");
       prisma.session.findMany.mockResolvedValue([
-        {
-          id: "s-web",
-          userAgent: "Chrome",
-          ipAddress: null,
-          createdAt: at,
-          lastUsedAt: at,
-          expiresAt: at,
-          counterSessionId: null,
-        },
-        {
-          id: "s-open",
-          userAgent: "PharmaCeylon POS",
-          ipAddress: null,
-          createdAt: at,
-          lastUsedAt: at,
-          expiresAt: at,
-          counterSessionId: "ws-open",
-        },
-        {
-          id: "s-ended",
-          userAgent: "PharmaCeylon POS",
-          ipAddress: null,
-          createdAt: at,
-          lastUsedAt: at,
-          expiresAt: at,
-          counterSessionId: "ws-ended",
-        },
+        { id: "s-web", userAgent: "Chrome", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: null },
+        { id: "s-open", userAgent: "PharmaCeylon POS", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: "ws-open" },
+        { id: "s-ended", userAgent: "PharmaCeylon POS", ipAddress: null, createdAt: at, lastUsedAt: at, expiresAt: at, counterSessionId: "ws-ended" },
       ]);
       prisma.terminalStaffSession.findMany.mockResolvedValue([
-        {
-          id: "ws-open",
-          openedAt: at,
-          counter: { label: "Counter 1", branch: { name: "Main" } },
-        },
+        { id: "ws-open", openedAt: at, counter: { label: "Counter 1", branch: { name: "Main" } } },
       ]);
 
       const sessions = await service.listMySessions("user-id");
@@ -825,29 +742,18 @@ describe("AuthService", () => {
         ["s-web", "browser"],
         ["s-open", "counter"],
       ]);
-      expect(sessions[1].counter).toEqual({
-        label: "Counter 1",
-        branchName: "Main",
-        signedInAt: at,
-      });
+      expect(sessions[1].counter).toEqual({ label: "Counter 1", branchName: "Main", signedInAt: at });
       expect(sessions[0]).not.toHaveProperty("counterSessionId");
     });
 
     it("signing out a counter login remotely ends its counter binding", async () => {
-      prisma.session.findFirst.mockResolvedValue({
-        counterSessionId: "ws-open",
-      });
+      prisma.session.findFirst.mockResolvedValue({ counterSessionId: "ws-open" });
       prisma.session.updateMany.mockResolvedValue({ count: 1 });
 
       await service.revokeMySession("tenant-id", "user-id", "s-open");
 
       expect(prisma.terminalStaffSession.updateMany).toHaveBeenCalledWith({
-        where: {
-          id: "ws-open",
-          tenantId: "tenant-id",
-          staffUserId: "user-id",
-          closedAt: null,
-        },
+        where: { id: "ws-open", tenantId: "tenant-id", staffUserId: "user-id", closedAt: null },
         data: { closedAt: expect.any(Date) },
       });
       expect(auditService.log).toHaveBeenCalledWith(
