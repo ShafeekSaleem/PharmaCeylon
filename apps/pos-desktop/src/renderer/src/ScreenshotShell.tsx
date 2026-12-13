@@ -31,6 +31,11 @@ import { OfflineCounter } from "./OfflineCounter";
 import { Returns } from "./Returns";
 import { installReturnsFixture, returnsShotState, type ReturnsShotState } from "./ScreenshotReturns";
 import { installStockFixture, stockShot } from "./ScreenshotStock";
+import {
+  CounterTestShot,
+  counterTestShot,
+  installCounterTestFixture,
+} from "./ScreenshotCounterTest";
 import { Stock } from "./Stock";
 import { Sell } from "./Sell";
 import {
@@ -197,7 +202,11 @@ if (returnsShot) installReturnsFixture();
 const stockShotOn = stockShot(window.location.search);
 if (stockShotOn) installStockFixture();
 
+const counterTestOn = counterTestShot(window.location.search);
+if (counterTestOn) installCounterTestFixture();
+
 export function ScreenshotShell() {
+  if (counterTestOn) return <CounterTestShot base={state} />;
   if (offline) return <OfflineShot otherTill={offline.otherTill} />;
   if (cashShot) return <CashShot state={cashShot} />;
   if (returnsShot) return <ReturnsShot state={returnsShot} />;

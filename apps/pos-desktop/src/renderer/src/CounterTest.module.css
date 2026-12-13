@@ -1,0 +1,125 @@
+/* OB1 D1: "Test this counter", step 4 of first-run setup (the approved PosFirstRunTest board). */
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--pos-line);
+  border-radius: 10px;
+  background: var(--pos-surface);
+}
+
+.now {
+  border-color: var(--pos-primary);
+  background: var(--pos-primary-soft);
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--pos-line-strong);
+}
+
+.mark :global(.pos-ic) {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.6;
+}
+
+.mark.ok {
+  border: 0;
+  background: var(--pos-ok-soft);
+  color: var(--pos-ok-ink);
+}
+
+.mark.now {
+  border: 2px solid var(--pos-primary);
+}
+
+.mark.skipped {
+  border-style: dashed;
+}
+
+.mark.problem {
+  border: 0;
+  background: var(--pos-warn-soft);
+  color: var(--pos-warn-ink);
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.body b {
+  font-size: 13.5px;
+}
+
+.body small {
+  font-size: 12.5px;
+  color: var(--pos-text-3);
+}
+
+.check[data-state="problem"] .body small {
+  color: var(--pos-warn-ink);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.printer {
+  min-width: 180px;
+}
+
+.scan {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  max-width: 360px;
+}
+
+.scan > :global(.pos-ic) {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--pos-primary);
+}
+
+.scan input {
+  flex: 1;
+  height: 34px;
+}
+
+.help {
+  margin-top: 2px;
+}
+
+/* "2 of 4 checked" fills the footer, so Continue sits at its right edge. */
+.count {
+  flex: 1;
+  font-size: 13px;
+  color: var(--pos-text-3);
+}
