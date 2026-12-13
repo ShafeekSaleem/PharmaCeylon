@@ -27,6 +27,12 @@ RUN turbo prune api --docker
 # while Prisma loads its config, but no database connection is opened by
 # `prisma generate` or the Nest build.
 FROM base AS builder
+# node-gyp needs Python, make and a C++ compiler for native packages that ship
+# no prebuilt binaries (better-sqlite3-multiple-ciphers, a test-only dependency).
+# The runtime image starts from base, so these tools never reach it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
 
 ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/pharmaceylon
 
