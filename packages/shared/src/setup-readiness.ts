@@ -17,7 +17,10 @@ export type ReadinessTaskKey =
   /** OB1 A3: NMRA licence and responsible pharmacist on the branch (optional). */
   | "licence_pharmacist"
   /** OB1 B4: everyone who works here is invited and has accepted, or the owner works alone. */
-  | "invite_team";
+  | "invite_team"
+  /** OB1 C: suppliers and customers brought over from another system (optional). */
+  | "import_suppliers"
+  | "import_customers";
 
 /**
  * OB1 A3: the five stages of Get started, in order. Every task belongs to one, so the hub can
@@ -107,6 +110,18 @@ export const READINESS_TASKS: Readonly<
   choose_offline_counter: {
     key: "choose_offline_counter",
     stage: "counters",
+    roles: ["owner", "manager"],
+    gates: "none",
+  },
+  import_suppliers: {
+    key: "import_suppliers",
+    stage: "stock",
+    roles: ["owner", "manager"],
+    gates: "none",
+  },
+  import_customers: {
+    key: "import_customers",
+    stage: "stock",
     roles: ["owner", "manager"],
     gates: "none",
   },

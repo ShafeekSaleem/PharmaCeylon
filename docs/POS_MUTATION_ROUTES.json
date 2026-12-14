@@ -291,6 +291,36 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/data-import/customers/:importId/undo",
+    "source": "apps/api/src/data-import/customer-import.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/data-import/customers/check",
+    "source": "apps/api/src/data-import/customer-import.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/data-import/customers/save",
+    "source": "apps/api/src/data-import/customer-import.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/data-import/suppliers/:importId/undo",
+    "source": "apps/api/src/data-import/supplier-import.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/data-import/suppliers/check",
+    "source": "apps/api/src/data-import/supplier-import.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/data-import/suppliers/save",
+    "source": "apps/api/src/data-import/supplier-import.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/inventory/adjustment-requests",
     "source": "apps/api/src/inventory/inventory.controller.ts"
   },

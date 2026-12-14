@@ -34,6 +34,7 @@ export * from "./setup-readiness";
 export * from "./sales-review";
 export * from "./team-setup";
 export * from "./first-steps";
+export * from "./data-import";
 export * from "./purchase-order-delivery";
 export * from "./stock-request";
 export * from "./loyalty";

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
-import { IconBox, IconDownload, IconPlus, IconSearch } from "@/components/icons";
+import { IconBox, IconDownload, IconPlus, IconSearch, IconUpload } from "@/components/icons";
 import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
@@ -255,6 +255,15 @@ function SuppliersContent() {
             >
               Export
             </ActionButton>
+            {canWrite ? (
+              <ActionButton
+                variant="secondary"
+                icon={<IconUpload size={15} />}
+                onClick={() => router.push("/suppliers/import")}
+              >
+                Import
+              </ActionButton>
+            ) : null}
             {canWrite ? (
               <ActionButton icon={<IconPlus size={16} />} onClick={() => setCreateOpen(true)}>
                 New supplier
