@@ -37,7 +37,8 @@ installing the app from Google Play, because the two are signed differently.
    or English (United States).
 2. **App content**: fill in every declaration (section 6 has suggested answers).
 3. **Main store listing**: text from section 4; graphics from `docs/mobile/play-store/` plus at
-   least two phone screenshots taken from a preview build.
+   least two phone screenshots taken from a preview build. Take them on Today, Daily work or
+   Alerts: Approvals and the decision screen block screenshots and come out blank.
 4. **Testing › Internal testing**: create a release, upload the `.aab`, add yourself as a tester,
    and install from the opt-in link. Check sign-in, the phone lock, Today, approvals and a push
    alert on a real phone.

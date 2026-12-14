@@ -35,6 +35,7 @@ import {
   waitingText,
 } from "../../src/approvals/presentation";
 import { checkWithPhone } from "../../src/auth/phone-lock";
+import { useBlockScreenshots } from "../../src/privacy/screen-capture";
 import { useScope } from "../../src/scope";
 import { colors, palette, tones } from "../../src/theme";
 import { BottomSheet } from "../../src/ui/BottomSheet";
@@ -57,6 +58,8 @@ function param(value: string | string[] | undefined): string {
  * a connection, and the server checks permission, self-approval and staleness again.
  */
 export default function DecideScreen() {
+  // Approval screens show amounts and names; keep them out of screenshots (Phase 4).
+  useBlockScreenshots("decide");
   const params = useLocalSearchParams<{ kind: string; id: string; branch: string; who?: string }>();
   const kind = param(params.kind);
   const target: DecisionTarget | null = isDecisionKind(kind)

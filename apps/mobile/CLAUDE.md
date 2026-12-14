@@ -119,6 +119,12 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   with a phone session still signed in, push on (`pushEnabled`) and the category on. The push
   carries only the notification's id; a tap waits for unlock, reads `GET /notifications/:id`,
   and opens the decision screen for a decision or the Alerts tab on that alert (`?open=`).
+- Screenshots (Phase 4): Approvals and the decision screen call `useBlockScreenshots(key)` from
+  `src/privacy/screen-capture.ts`, which blocks screenshots, screen recording and the app
+  switcher preview only while that screen is focused (tab screens stay mounted). Give each
+  screen its own key. `expo-screen-capture` also asks for photo-reading permissions for its
+  screenshot listener; app.json's `android.blockedPermissions` keeps them out, so don't use the
+  listener or drop that list without updating the data safety answers.
 - Crash reports (Phase 4) go to Sentry only when the build has `EXPO_PUBLIC_SENTRY_DSN`. They
   carry no signed-in person, screenshots or tracing, and `src/crash/scrub.ts` strips request
   contents, query strings and console lines and masks amounts, numbers and emails. Keep it that
