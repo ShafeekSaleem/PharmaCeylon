@@ -18,7 +18,7 @@ export const fetchSetupReadiness = () =>
   apiJson<SetupReadiness>("/setup/readiness");
 
 export const confirmSetupTask = (
-  task: "sales_settings" | "opening_inventory" | "checkout",
+  task: "sales_settings" | "opening_inventory",
 ) =>
   apiJson<SetupReadiness>("/setup/readiness/confirm", {
     method: "POST",

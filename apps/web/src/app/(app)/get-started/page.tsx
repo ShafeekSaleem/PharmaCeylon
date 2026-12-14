@@ -88,9 +88,7 @@ function GetStartedContent() {
     [data, nextTask],
   );
 
-  async function confirm(
-    task: "sales_settings" | "opening_inventory" | "checkout",
-  ) {
+  async function confirm(task: "sales_settings" | "opening_inventory") {
     setConfirming(task);
     setError(null);
     try {
@@ -189,10 +187,9 @@ function GetStartedContent() {
             {data.tasks.map((task, index) => {
               // Steps completed by an explicit decision rather than by something happening.
               // Opening stock joined them: an import posts the units, a person confirms the
-              // figures match the shelves. The checkout confirm applies on not-live branches only.
+              // figures match the shelves. Counter steps complete from enrollment records (OB1 A2).
               const explicit =
                 task.key === "sales_settings" ||
-                (!data.branch.desktopPosLive && task.key === "checkout") ||
                 (task.key === "opening_inventory" && Boolean(task.facts));
               const optionalRow = Boolean(task.optional);
               return (
@@ -246,11 +243,9 @@ function GetStartedContent() {
                     ) : explicit ? (
                       <>
                         <Link href={task.href} className={css.textLink}>
-                          {task.key === "checkout"
-                            ? "Set up a counter"
-                            : task.key === "opening_inventory"
-                              ? "View batches"
-                              : "Change settings"}
+                          {task.key === "opening_inventory"
+                            ? "View batches"
+                            : "Change settings"}
                         </Link>
                         <button
                           type="button"
@@ -258,10 +253,7 @@ function GetStartedContent() {
                           disabled={confirming === task.key}
                           onClick={() =>
                             void confirm(
-                              task.key as
-                                | "sales_settings"
-                                | "opening_inventory"
-                                | "checkout",
+                              task.key as "sales_settings" | "opening_inventory",
                             )
                           }
                         >
@@ -269,9 +261,7 @@ function GetStartedContent() {
                             ? "Saving…"
                             : task.key === "opening_inventory"
                               ? "These are correct"
-                              : task.key === "checkout"
-                                ? "Ready to sell"
-                                : "Looks right"}
+                              : "Looks right"}
                         </button>
                       </>
                     ) : (
@@ -341,7 +331,6 @@ function GetStartedContent() {
               {nextTask &&
               !(
                 nextTask.key === "sales_settings" ||
-                (nextTask.key === "checkout" && !data.branch.desktopPosLive) ||
                 (nextTask.key === "opening_inventory" && nextTask.facts?.length)
               ) ? (
                 <Link href={nextTask.href} className={css.secondaryButton}>

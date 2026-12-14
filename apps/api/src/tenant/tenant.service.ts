@@ -234,6 +234,9 @@ export class TenantService {
             responsiblePharmacist: dto.responsiblePharmacist?.trim() || null,
             pharmacistSlmcNo: dto.pharmacistSlmcNo?.trim() || null,
             timezone: dto.timezone?.trim() || "Asia/Colombo",
+            // OB1 A2: every new branch starts its own Get started checklist and waits for it
+            // before selling (decision 3). Branches that existed before keep selling.
+            setupRequired: true,
           },
         });
         await tx.userBranchRole.createMany({

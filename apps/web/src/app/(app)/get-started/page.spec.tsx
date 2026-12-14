@@ -198,37 +198,30 @@ describe("GetStartedPage — live branch setup readiness (W8 #70)", () => {
   });
 });
 
-describe("GetStartedPage — not-live checkout", () => {
-  it("keeps legacy not-live checkout confirm actions", async () => {
+describe("GetStartedPage — not-live branch (OB1 A2)", () => {
+  it("sends a branch that is not live to enroll a counter, with no web checkout confirm", async () => {
     (fetchSetupReadiness as jest.Mock).mockResolvedValue({
       ...liveReadyBase,
       readyForSales: false,
       completedCount: 4,
       totalCount: 5,
       percent: 80,
-      desktopSetup: undefined,
       branch: { ...liveReadyBase.branch, desktopPosLive: false },
-      nextTask: "checkout",
+      nextTask: "enroll_counter",
       tasks: [
         ...liveReadyBase.tasks.slice(0, 4),
-        {
-          key: "checkout",
-          title: "Try a test sale",
-          description: "The last things PharmaCeylon POS needs before a real sale.",
-          complete: false,
-          available: true,
-          href: "/settings/counters",
-        },
+        { ...liveDesktopTasks[0], complete: false, available: true },
+        { ...liveDesktopTasks[1], complete: false, available: false },
+        { ...liveDesktopTasks[2], complete: false, available: false },
       ],
     });
     render(<GetStartedPage />);
     expect(
-      await screen.findByRole("button", { name: "Ready to sell" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Set up a counter" })).toHaveAttribute(
-      "href",
-      "/settings/counters",
-    );
+      await screen.findByRole("link", { name: "Set up counter" }),
+    ).toHaveAttribute("href", "/settings/counters");
+    expect(
+      screen.queryByRole("button", { name: "Ready to sell" }),
+    ).not.toBeInTheDocument();
   });
 });
 

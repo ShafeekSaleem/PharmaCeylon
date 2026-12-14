@@ -61,6 +61,7 @@ describe("SetupReadinessService", () => {
           .mockResolvedValue([{ id: "batch-1", needsExpiryReview: false }]),
       },
       terminalEnrollment: { count: jest.fn().mockResolvedValue(0) },
+      terminalCounter: { count: jest.fn().mockResolvedValue(0) },
       terminalStaffPreparation: { findMany: jest.fn().mockResolvedValue([]) },
       terminalTestReceipt: { count: jest.fn().mockResolvedValue(0) },
       appUser: { findMany: jest.fn().mockResolvedValue([]) },
@@ -93,11 +94,12 @@ describe("SetupReadinessService", () => {
   }
 
   it("derives product and opening-stock completion from operational records", async () => {
-    const { service } = setup({
+    const { service, prisma } = setup({
       salesSettingsReviewedAt: new Date(),
       openingStockConfirmedAt: new Date(),
       checkoutPreparedAt: new Date(),
     });
+    prisma.terminalEnrollment.count.mockResolvedValue(1);
 
     const result = await service.get(tenantId, branchId);
 
@@ -123,6 +125,43 @@ describe("SetupReadinessService", () => {
     expect(
       result.tasks.find((task) => task.key === "opening_inventory")?.complete,
     ).toBe(false);
+  });
+
+  it("asks every branch to enroll a counter, with no web checkout step (OB1 A2)", async () => {
+    const { service, prisma } = setup({
+      desktopPosRollout: "not_live",
+      plannedCounterCount: 2,
+      salesSettingsReviewedAt: new Date(),
+      openingStockConfirmedAt: new Date(),
+      // Set by the old web checkout step; it no longer makes a branch ready.
+      checkoutPreparedAt: new Date(),
+    });
+    prisma.terminalCounter.count.mockResolvedValue(3);
+
+    const result = await service.get(tenantId, branchId);
+
+    expect(result.tasks.map((task) => task.key)).not.toContain("checkout");
+    const enroll = result.tasks.find((task) => task.key === "enroll_counter")!;
+    expect(enroll.optional).toBeUndefined();
+    expect(enroll.facts).toContainEqual({
+      label: "Counters enrolled",
+      value: "0 of 3",
+      ok: false,
+    });
+    expect(result.readyForSales).toBe(false);
+    expect(result.nextTask).toBe("enroll_counter");
+
+    prisma.terminalEnrollment.count.mockResolvedValue(1);
+    expect((await service.get(tenantId, branchId)).readyForSales).toBe(true);
+  });
+
+  it("refuses to confirm the retired web checkout step", async () => {
+    const { service, prisma } = setup({ salesSettingsReviewedAt: new Date() });
+
+    await expect(
+      service.confirm(tenantId, branchId, "owner-1", "checkout"),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.branch.updateMany).not.toHaveBeenCalled();
   });
 
   it("blocks checkout until every required task is complete", async () => {
@@ -472,6 +511,14 @@ describe("SetupReadinessService — setupMode routes the journey", () => {
         }),
       },
       batch: { findMany: jest.fn().mockResolvedValue([]) },
+      terminalEnrollment: { count: jest.fn().mockResolvedValue(0) },
+      terminalCounter: { count: jest.fn().mockResolvedValue(0) },
+      terminalStaffPreparation: { findMany: jest.fn().mockResolvedValue([]) },
+      terminalTestReceipt: { count: jest.fn().mockResolvedValue(0) },
+      appUser: { findMany: jest.fn().mockResolvedValue([]) },
+      offlineTerminalNomination: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
     };
     const audit = { log: jest.fn().mockResolvedValue(undefined) };
     // Catalog coverage sits in the optional block and never gates readiness — stubbed so
@@ -611,6 +658,14 @@ describe("SetupReadinessService — opening stock is confirmed, not inferred", (
           { id: "b1", needsExpiryReview: false },
           { id: "b2", needsExpiryReview: true },
         ]),
+      },
+      terminalEnrollment: { count: jest.fn().mockResolvedValue(0) },
+      terminalCounter: { count: jest.fn().mockResolvedValue(0) },
+      terminalStaffPreparation: { findMany: jest.fn().mockResolvedValue([]) },
+      terminalTestReceipt: { count: jest.fn().mockResolvedValue(0) },
+      appUser: { findMany: jest.fn().mockResolvedValue([]) },
+      offlineTerminalNomination: {
+        findFirst: jest.fn().mockResolvedValue(null),
       },
     };
     const audit = { log: jest.fn().mockResolvedValue(undefined) };
