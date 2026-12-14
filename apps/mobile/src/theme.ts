@@ -25,6 +25,8 @@ export const palette = {
   backdrop: "rgba(15,23,42,0.32)",
   gradientStart: "#0d9488",
   gradientEnd: "#0891b2",
+  /** The days before today in Today's sales chart. */
+  chartBar: "#a7dcd4",
 } as const;
 
 /** The amber and red chips from the mockups (issues, late tasks, the offline banner). */

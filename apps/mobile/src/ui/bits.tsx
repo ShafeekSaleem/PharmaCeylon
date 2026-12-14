@@ -20,10 +20,17 @@ export function useNow(everyMs = 30_000): number {
   return now;
 }
 
-export function UpdatedLabel({ at }: { at: number }) {
+/** "Updated 2 min ago"; `light` is the white version on Today's teal band. */
+export function UpdatedLabel({ at, light = false }: { at: number; light?: boolean }) {
   const now = useNow();
   if (!at) return null;
-  return <Text style={styles.updated}>{updatedText(at, now)}</Text>;
+  if (!light) return <Text style={styles.updated}>{updatedText(at, now)}</Text>;
+  return (
+    <View style={styles.updatedRow}>
+      <Feather name="refresh-cw" size={13} color={colors.accentInk} />
+      <Text style={[styles.updated, styles.updatedLight]}>{updatedText(at, now)}</Text>
+    </View>
+  );
 }
 
 /** Shown when the phone can't reach PharmaCeylon and the tab is showing its kept copy. */
@@ -51,10 +58,15 @@ export function LoadProblem({ message, onRetry }: { message: string; onRetry: ()
 
 export type Tone = "warn" | "danger" | "plain";
 
-/** A small rounded label: amber for something to look at, red for late. */
-export function Pill({ tone, text }: { tone: Tone; text: string }) {
+type FeatherName = React.ComponentProps<typeof Feather>["name"];
+
+/** A small rounded label: amber for something to look at, red for late, with an optional icon. */
+export function Pill({ tone, text, icon }: { tone: Tone; text: string; icon?: FeatherName }) {
+  const ink =
+    tone === "warn" ? tones.warnInk : tone === "danger" ? tones.dangerInk : colors.textMuted;
   return (
     <View style={[styles.pill, tone === "warn" && styles.warn, tone === "danger" && styles.danger]}>
+      {icon ? <Feather name={icon} size={13} color={ink} /> : null}
       <Text
         style={[
           styles.pillText,
@@ -132,6 +144,8 @@ export const cardStyle = {
 
 const styles = StyleSheet.create({
   updated: { fontSize: 13, color: colors.textMuted },
+  updatedRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  updatedLight: { color: colors.accentInk, opacity: 0.9 },
   offline: {
     flexDirection: "row",
     alignItems: "center",
@@ -150,6 +164,9 @@ const styles = StyleSheet.create({
   link: { fontSize: 15, fontWeight: "600", color: colors.accent },
   pill: {
     alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,

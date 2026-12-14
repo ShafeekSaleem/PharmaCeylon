@@ -2,6 +2,7 @@ import {
   clockText,
   durationText,
   formatMoney,
+  greeting,
   headerDate,
   initialsOf,
   plural,
@@ -55,5 +56,14 @@ describe("Phase 2 text (M2 #398)", () => {
   it("counts things", () => {
     expect(plural(1, "task")).toBe("1 task");
     expect(plural(3, "branch", "branches")).toBe("3 branches");
+  });
+});
+
+describe("greeting", () => {
+  it("greets by the time of day and the first name", () => {
+    expect(greeting("Nimal Perera", new Date(2026, 11, 14, 9, 0))).toBe("Good morning, Nimal");
+    expect(greeting("Nimal Perera", new Date(2026, 11, 14, 14, 30))).toBe("Good afternoon, Nimal");
+    expect(greeting("Nimal", new Date(2026, 11, 14, 19, 0))).toBe("Good evening, Nimal");
+    expect(greeting(null, new Date(2026, 11, 14, 9, 0))).toBe("Good morning");
   });
 });

@@ -1,15 +1,18 @@
+import { Feather } from "@expo/vector-icons";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { router, useFocusEffect, useIsFocused } from "expo-router";
+import { setStatusBarStyle } from "expo-status-bar";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { useIsFocused } from "expo-router";
-import { api, isNetworkError } from "../../src/api";
+import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
 import {
   dailyWorkQuery,
   LIVE_REFRESH_MS,
@@ -17,8 +20,17 @@ import {
   todayBranchQuery,
 } from "../../src/api/dashboard";
 import type { TenantBranch } from "../../src/api/permissions";
+import { useDecidedRecently } from "../../src/approvals/decided";
+import { DECISION_KINDS, KIND_WORDS } from "../../src/approvals/decisions";
+import {
+  type ApprovalRow,
+  chipCounts,
+  splitApprovals,
+  waitingText,
+} from "../../src/approvals/presentation";
+import { visibleTabs } from "../../src/navigation/tabs";
 import { useScope } from "../../src/scope";
-import { colors, palette } from "../../src/theme";
+import { colors, palette, tones } from "../../src/theme";
 import {
   branchIssues,
   salesLine,
@@ -38,20 +50,36 @@ import {
   UpdatedLabel,
   useNow,
 } from "../../src/ui/bits";
-import { formatMoney, plural } from "../../src/ui/format";
-import { ScreenHeader } from "../../src/ui/ScreenHeader";
+import {
+  barHeights,
+  dayLabel,
+  dayTitle,
+  mergeTrends,
+  salesTrendQuery,
+  TREND_REFRESH_MS,
+  type TrendPoint,
+  weekChange,
+  weekChangeText,
+} from "../../src/today/trend";
+import { formatMoney, greeting, plural } from "../../src/ui/format";
+import { HERO_OVERLAP, ScreenHeader } from "../../src/ui/ScreenHeader";
 
 /**
  * Today (M2 #398 Phase 2): the day's sales, counters, stock and late tasks for the branch picked
  * at the top, or for every branch the person runs. Read-only; reports and settings stay on the web.
+ *
+ * The new look (Dec 14 mockups): a teal band with a greeting, a 7-day sales chart in the first
+ * card, a card for approvals waiting, and icons on the figures and branches.
  */
 export default function TodayScreen() {
-  const { ready, overview, shownBranches, workSource, branchId } = useScope();
+  const { ready, overview, shownBranches, workSource, branchId, me, scopeKey } = useScope();
   const mode = overview ? "overview" : "branch";
   const now = useNow();
   const [refreshing, setRefreshing] = useState(false);
   // Only the tab on screen keeps reading every minute; the others catch up when opened.
-  const refetchInterval = useIsFocused() ? LIVE_REFRESH_MS : false;
+  const focused = useIsFocused();
+  const refetchInterval = focused ? LIVE_REFRESH_MS : false;
+  useLightStatusBar();
 
   const branchQueries = useQueries({
     queries: shownBranches.map((branch) => ({
@@ -66,6 +94,31 @@ export default function TodayScreen() {
     refetchInterval,
   });
 
+  const trendQueries = useQueries({
+    queries: shownBranches.map((branch) => ({
+      ...salesTrendQuery(api, branch.id),
+      enabled: ready,
+      refetchInterval: focused ? TREND_REFRESH_MS : (false as const),
+    })),
+  });
+  const trend = mergeTrends(trendQueries.map((query) => query.data));
+
+  const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
+  const showApprovals = visibleTabs(permissions.data?.keys ?? []).includes("approvals");
+  const approvalSource = workSource ?? { kind: "branch" as const, branchId: "" };
+  const approvals = useQuery({
+    ...dailyWorkQuery(api, approvalSource, "approvals"),
+    enabled: ready && workSource !== null && showApprovals,
+    refetchInterval,
+  });
+  const decided = useDecidedRecently();
+  const decidedIds = new Set(decided.map((entry) => entry.entityId));
+  const waiting = approvals.data
+    ? splitApprovals(approvals.data.items, approvalSource).rows.filter(
+        (row) => !decidedIds.has(row.target.entityId),
+      )
+    : [];
+
   const queries = [...branchQueries, work];
   const loaded = queries.filter((query) => query.data !== undefined);
   const offline = queries.some((query) => isNetworkError(query.error));
@@ -79,14 +132,21 @@ export default function TodayScreen() {
 
   async function refresh() {
     setRefreshing(true);
-    await Promise.allSettled(queries.map((query) => query.refetch()));
+    await Promise.allSettled(
+      [...queries, ...trendQueries, approvals].map((query) => query.refetch()),
+    );
     setRefreshing(false);
   }
 
   return (
     <View style={styles.root}>
-      <ScreenHeader title="Today" status={oldest ? <UpdatedLabel at={oldest} /> : null} />
+      <ScreenHeader
+        hero
+        title={greeting(me?.fullName)}
+        status={oldest ? <UpdatedLabel at={oldest} light /> : null}
+      />
       <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.body}
         refreshControl={
           <RefreshControl
@@ -101,21 +161,27 @@ export default function TodayScreen() {
         {!ready || (nothingYet && !firstError) ? (
           <ActivityIndicator color={colors.accent} style={styles.loading} />
         ) : nothingYet ? (
-          <LoadProblem
-            message={
-              firstError instanceof Error && firstError.message
-                ? firstError.message
-                : "Couldn't load today's figures."
-            }
-            onRetry={() => void refresh()}
-          />
+          <View style={cardStyle}>
+            <LoadProblem
+              message={
+                firstError instanceof Error && firstError.message
+                  ? firstError.message
+                  : "Couldn't load today's figures."
+              }
+              onRetry={() => void refresh()}
+            />
+          </View>
         ) : (
           <>
             <SalesCard
+              key={scopeKey}
               totals={totals}
               overview={overview}
               anySales={snapshots.some((snapshot) => snapshot?.sales)}
+              trend={trend}
             />
+
+            {showApprovals && waiting.length ? <ApprovalsCard rows={waiting} now={now} /> : null}
 
             <SectionTitle>{overview ? "Branches" : "This branch"}</SectionTitle>
             {shownBranches.map((branch, index) => (
@@ -141,19 +207,62 @@ export default function TodayScreen() {
   );
 }
 
+/** White status bar icons over the teal band while Today is in front. */
+function useLightStatusBar() {
+  useFocusEffect(
+    useCallback(() => {
+      setStatusBarStyle("light");
+      return () => setStatusBarStyle("dark");
+    }, []),
+  );
+}
+
+type FeatherName = React.ComponentProps<typeof Feather>["name"];
+
 function SalesCard({
   totals,
   overview,
   anySales,
+  trend,
 }: {
   totals: ReturnType<typeof todayTotals>;
   overview: boolean;
   anySales: boolean;
+  /** The last 7 days, or `null` when this person can't see sales trends. */
+  trend: TrendPoint[] | null;
 }) {
+  // A past day picked on the chart; `null` shows today.
+  const [picked, setPicked] = useState<number | null>(null);
+  const points = trend && trend.length ? trend : null;
+  const pastDay = points && picked !== null && picked < points.length - 1 ? points[picked] : null;
+  const change = points ? weekChange(points) : null;
+  const heights = points ? barHeights(points) : [];
+  const weekTotal = points ? points.reduce((sum, point) => sum + point.value, 0) : 0;
+
   return (
-    <View style={cardStyle}>
-      <Text style={styles.cardLabel}>Sales today</Text>
-      {anySales ? (
+    <View style={[cardStyle, styles.salesCard]}>
+      <View style={styles.salesTop}>
+        <Feather name="trending-up" size={18} color={colors.accent} />
+        <Text style={styles.cardLabel}>
+          {pastDay ? `Sales on ${dayTitle(pastDay.date)}` : "Sales today"}
+        </Text>
+        {change !== null ? (
+          <Text
+            style={[styles.change, change < 0 && styles.changeDown]}
+            numberOfLines={1}
+            accessibilityLabel={`Last 7 days: ${weekChangeText(change)}`}
+          >
+            {weekChangeText(change)}
+          </Text>
+        ) : null}
+      </View>
+
+      {pastDay ? (
+        <>
+          <Text style={styles.bigNumber}>{formatMoney(pastDay.value)}</Text>
+          <Text style={styles.muted}>Last 7 days: {formatMoney(weekTotal)}</Text>
+        </>
+      ) : anySales ? (
         <>
           <Text style={styles.bigNumber}>{formatMoney(totals.total)}</Text>
           <Text style={styles.muted}>{salesLine(totals, overview)}</Text>
@@ -161,22 +270,110 @@ function SalesCard({
       ) : (
         <Text style={styles.muted}>Your role doesn&apos;t show sales here.</Text>
       )}
-      <View style={styles.divider} />
-      <View style={styles.grid}>
-        <View style={styles.cell}>
-          <Text style={styles.cellLabel}>Average sale</Text>
-          <Text style={styles.cellValue}>
-            {totals.average === null ? "No sales yet" : formatMoney(totals.average)}
-          </Text>
+
+      {points ? (
+        <View accessibilityLabel="Sales, last 7 days. Pick a day to see its sales.">
+          <View style={styles.chart}>
+            {points.map((point, index) => {
+              const isLast = index === points.length - 1;
+              const on = picked === null ? isLast : picked === index;
+              return (
+                <Pressable
+                  key={point.date}
+                  style={styles.barSlot}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${isLast ? "Today" : dayTitle(point.date)}, ${formatMoney(point.value)}`}
+                  onPress={() => setPicked(isLast ? null : index)}
+                >
+                  <View
+                    style={[
+                      styles.bar,
+                      { height: `${heights[index] ?? 0}%` },
+                      on ? styles.barOn : styles.barOff,
+                    ]}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={styles.dayRow}>
+            {points.map((point, index) => {
+              const isLast = index === points.length - 1;
+              const on = picked === null ? isLast : picked === index;
+              return (
+                <Text key={point.date} style={[styles.dayText, on && styles.dayTextOn]}>
+                  {dayLabel(point.date, isLast)}
+                </Text>
+              );
+            })}
+          </View>
         </View>
-        <View style={styles.cell}>
-          <Text style={styles.cellLabel}>Counters open</Text>
-          <Text style={styles.cellValue}>
-            {totals.counters ? `${totals.counters.open} of ${totals.counters.total}` : "Not shown"}
-          </Text>
-        </View>
+      ) : (
+        <View style={styles.divider} />
+      )}
+
+      <View style={styles.tiles}>
+        <Tile icon="shopping-bag" label="Sales today" value={String(totals.count)} />
+        <Tile
+          icon="credit-card"
+          label="Average sale"
+          value={totals.average === null ? "No sales yet" : formatMoney(totals.average)}
+        />
+        <Tile
+          icon="monitor"
+          label="Counters open"
+          value={
+            totals.counters ? `${totals.counters.open} of ${totals.counters.total}` : "Not shown"
+          }
+        />
       </View>
     </View>
+  );
+}
+
+function Tile({ icon, label, value }: { icon: FeatherName; label: string; value: string }) {
+  return (
+    <View style={styles.tile}>
+      <Feather name={icon} size={18} color={colors.accent} />
+      <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+        {value}
+      </Text>
+      <Text style={styles.tileLabel}>{label}</Text>
+    </View>
+  );
+}
+
+/** "6 approvals need your decision", with the kinds, opening the Approvals tab. */
+function ApprovalsCard({ rows, now }: { rows: ApprovalRow[]; now: number }) {
+  const counts = chipCounts(rows);
+  const kinds = DECISION_KINDS.filter((kind) => counts[kind] > 0)
+    .map((kind) => plural(counts[kind], KIND_WORDS[kind].noun))
+    .join(", ");
+  const oldest = rows.reduce(
+    (first, row) => (row.item.createdAt < first ? row.item.createdAt : first),
+    rows[0]!.item.createdAt,
+  );
+  const wait = waitingText(oldest, now);
+  const title = `${plural(rows.length, "approval")} ${rows.length === 1 ? "needs" : "need"} your decision`;
+
+  return (
+    <Pressable
+      style={[cardStyle, styles.approvals]}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${kinds}`}
+      onPress={() => router.navigate("/approvals")}
+    >
+      <View style={styles.iconBox}>
+        <Feather name="shield" size={22} color={colors.accent} />
+      </View>
+      <View style={styles.approvalsText}>
+        <Text style={styles.approvalsTitle}>{title}</Text>
+        <Text style={styles.muted}>{kinds}</Text>
+        {wait.long ? <Text style={styles.oldest}>Oldest {wait.text.toLowerCase()}</Text> : null}
+      </View>
+      <Feather name="chevron-right" size={20} color={colors.textMuted} />
+    </Pressable>
   );
 }
 
@@ -197,9 +394,12 @@ function BranchCard({
 }) {
   if (!snapshot) {
     return (
-      <View style={cardStyle}>
-        <Text style={styles.branchName}>{branch.name}</Text>
-        <Text style={styles.muted}>Not loaded yet.</Text>
+      <View style={[cardStyle, styles.branchCard]}>
+        <BranchIcon />
+        <View style={styles.branchBody}>
+          <Text style={styles.branchName}>{branch.name}</Text>
+          <Text style={styles.muted}>Not loaded yet.</Text>
+        </View>
       </View>
     );
   }
@@ -214,50 +414,116 @@ function BranchCard({
 
   return (
     <View style={[cardStyle, styles.branchCard]}>
-      <View style={styles.branchTop}>
-        <Text style={styles.branchName} numberOfLines={1}>
-          {branch.name}
-        </Text>
-        {snapshot.sales ? (
-          <Text style={styles.branchTotal}>{formatMoney(snapshot.sales.total)}</Text>
+      <BranchIcon />
+      <View style={styles.branchBody}>
+        <View style={styles.branchTop}>
+          <Text style={styles.branchName} numberOfLines={1}>
+            {branch.name}
+          </Text>
+          {snapshot.sales ? (
+            <Text style={styles.branchTotal}>{formatMoney(snapshot.sales.total)}</Text>
+          ) : null}
+        </View>
+        {overview && snapshot.sales ? (
+          <View style={styles.shareRow}>
+            <View style={styles.track}>
+              <View style={[styles.fill, { width: `${share}%` }]} />
+            </View>
+            <Text style={styles.shareText}>{share}% of sales</Text>
+          </View>
+        ) : null}
+        {facts.length ? <Text style={styles.muted}>{facts.join(" · ")}</Text> : null}
+        {snapshot.failed.length ? (
+          <Text style={styles.muted}>Some figures couldn&apos;t load. Pull down to try again.</Text>
+        ) : null}
+        {issues.length ? (
+          <View style={styles.chips}>
+            {issues.map((issue) => (
+              <Pill
+                key={issue.text}
+                tone={issue.tone}
+                text={issue.text}
+                icon={issue.tone === "danger" ? "clock" : "alert-triangle"}
+              />
+            ))}
+          </View>
         ) : null}
       </View>
-      {overview && snapshot.sales ? (
-        <View style={styles.shareRow}>
-          <View style={styles.track}>
-            <View style={[styles.fill, { width: `${share}%` }]} />
-          </View>
-          <Text style={styles.shareText}>{share}% of sales</Text>
-        </View>
-      ) : null}
-      {facts.length ? <Text style={styles.muted}>{facts.join(" · ")}</Text> : null}
-      {snapshot.failed.length ? (
-        <Text style={styles.muted}>Some figures couldn&apos;t load. Pull down to try again.</Text>
-      ) : null}
-      {issues.length ? (
-        <View style={styles.chips}>
-          {issues.map((issue) => (
-            <Pill key={issue.text} tone={issue.tone} text={issue.text} />
-          ))}
-        </View>
-      ) : null}
+    </View>
+  );
+}
+
+function BranchIcon() {
+  return (
+    <View style={[styles.iconBox, styles.branchIcon]}>
+      <Feather name="home" size={20} color={colors.accent} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
-  body: { padding: 16, gap: 12 },
-  loading: { marginTop: 48 },
+  scroll: { marginTop: -HERO_OVERLAP },
+  body: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
+  loading: { marginTop: HERO_OVERLAP + 24 },
+  salesCard: {
+    borderRadius: 20,
+    boxShadow: "0 1px 2px rgba(15,23,42,0.06), 0 4px 16px rgba(15,23,42,0.08)",
+  },
+  salesTop: { flexDirection: "row", alignItems: "center", gap: 6 },
   cardLabel: { fontSize: 14, fontWeight: "600", color: colors.textMuted },
+  change: {
+    marginLeft: "auto",
+    flexShrink: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    overflow: "hidden",
+    backgroundColor: palette.successSoft,
+    color: palette.success,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  changeDown: { backgroundColor: tones.warnBg, color: tones.warnInk },
   bigNumber: { fontSize: 30, fontWeight: "700", color: colors.text, marginTop: 4 },
   muted: { fontSize: 14, color: colors.textMuted, lineHeight: 20, marginTop: 2 },
   divider: { height: 1, backgroundColor: colors.line, marginVertical: 12 },
-  grid: { flexDirection: "row", gap: 12 },
-  cell: { flex: 1 },
-  cellLabel: { fontSize: 13, color: colors.textMuted },
-  cellValue: { fontSize: 17, fontWeight: "600", color: colors.text, marginTop: 2 },
-  branchCard: { gap: 8 },
+  chart: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 8,
+    height: 112,
+    marginTop: 12,
+    paddingBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  barSlot: { flex: 1, height: "100%", justifyContent: "flex-end" },
+  bar: { borderTopLeftRadius: 6, borderTopRightRadius: 6, borderRadius: 3 },
+  barOn: { backgroundColor: colors.accent },
+  barOff: { backgroundColor: palette.chartBar },
+  dayRow: { flexDirection: "row", gap: 8, marginTop: 6, marginBottom: 12 },
+  dayText: { flex: 1, textAlign: "center", fontSize: 12, color: colors.textMuted },
+  dayTextOn: { color: colors.accent, fontWeight: "700" },
+  tiles: { flexDirection: "row", gap: 8 },
+  tile: { flex: 1, backgroundColor: palette.info, borderRadius: 12, padding: 10, gap: 4 },
+  tileValue: { fontSize: 15, fontWeight: "600", color: colors.text },
+  tileLabel: { fontSize: 12, color: colors.textMuted },
+  iconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: palette.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  approvals: { flexDirection: "row", alignItems: "center", gap: 14, borderRadius: 20 },
+  approvalsText: { flex: 1 },
+  approvalsTitle: { fontSize: 16, fontWeight: "600", color: colors.text },
+  oldest: { fontSize: 13, color: tones.warnInk, marginTop: 2 },
+  branchCard: { flexDirection: "row", gap: 12, borderRadius: 20 },
+  branchIcon: { width: 40, height: 40, borderRadius: 12 },
+  branchBody: { flex: 1, gap: 8 },
   branchTop: { flexDirection: "row", alignItems: "baseline", gap: 12 },
   branchName: { flex: 1, fontSize: 16, fontWeight: "600", color: colors.text },
   branchTotal: { fontSize: 16, fontWeight: "600", color: colors.text },

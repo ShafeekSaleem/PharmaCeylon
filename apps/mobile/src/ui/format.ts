@@ -14,6 +14,14 @@ export function initialsOf(fullName: string | null | undefined): string {
   return (first + last).toUpperCase();
 }
 
+/** "Good afternoon, Nimal" at the top of Today, by the phone's clock. */
+export function greeting(fullName: string | null | undefined, date: Date = new Date()): string {
+  const hour = date.getHours();
+  const part = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const first = (fullName ?? "").trim().split(/\s+/)[0];
+  return first ? `${part}, ${first}` : part;
+}
+
 /** "Saturday 12 December", the header date in the mockups. */
 export function headerDate(date: Date): string {
   return date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });

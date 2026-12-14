@@ -1,7 +1,21 @@
-import type { ReactNode } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { type ReactNode, useEffect, useState } from "react";
+import {
+  Animated,
+  Easing,
+  Modal,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, palette } from "../theme";
+
+/** How long the gray background takes to fade in. */
+export const SHEET_FADE_MS = 200;
+/** How long the white sheet takes to slide up. Closing takes a little less. */
+export const SHEET_SLIDE_MS = 280;
+const CLOSE_MS = 200;
 
 type Props = {
   visible: boolean;
@@ -10,35 +24,90 @@ type Props = {
   children: ReactNode;
 };
 
-/** The white sheet over a dimmed screen from the mockups. */
+/**
+ * The white sheet over a dimmed screen from the mockups. The gray background fades in where it is
+ * and only the sheet slides up from the bottom (the Modal's own slide moved both together).
+ */
 export function BottomSheet({ visible, onClose, children }: Props) {
   const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
+  const [shown, setShown] = useState(visible);
+  const [sheetHeight, setSheetHeight] = useState(0);
+  const [fade] = useState(() => new Animated.Value(0));
+  // 0 is open, 1 is fully below the screen.
+  const [drop] = useState(() => new Animated.Value(1));
+
+  if (visible && !shown) setShown(true);
+
+  useEffect(() => {
+    if (!shown) return;
+    const animation = visible
+      ? Animated.parallel([
+          Animated.timing(fade, {
+            toValue: 1,
+            duration: SHEET_FADE_MS,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(drop, {
+            toValue: 0,
+            duration: SHEET_SLIDE_MS,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ])
+      : Animated.parallel([
+          Animated.timing(fade, { toValue: 0, duration: CLOSE_MS, useNativeDriver: true }),
+          Animated.timing(drop, {
+            toValue: 1,
+            duration: CLOSE_MS,
+            easing: Easing.in(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ]);
+    animation.start(({ finished }) => {
+      if (finished && !visible) setShown(false);
+    });
+    return () => animation.stop();
+  }, [visible, shown, fade, drop]);
+
+  const translateY = drop.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, sheetHeight || screenHeight],
+  });
+
   return (
     <Modal
-      visible={visible}
+      visible={shown}
       transparent
-      animationType="slide"
+      animationType="none"
       statusBarTranslucent
       onRequestClose={onClose ?? (() => undefined)}
     >
       <View style={styles.root}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          accessibilityLabel={onClose ? "Close" : undefined}
-          onPress={onClose}
-          disabled={!onClose}
-        />
-        <View style={[styles.sheet, { paddingBottom: 24 + insets.bottom }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: fade }]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityLabel={onClose ? "Close" : undefined}
+            onPress={onClose}
+            disabled={!onClose}
+          />
+        </Animated.View>
+        <Animated.View
+          onLayout={(event) => setSheetHeight(event.nativeEvent.layout.height)}
+          style={[styles.sheet, { paddingBottom: 24 + insets.bottom, transform: [{ translateY }] }]}
+        >
           <View style={styles.grip} />
           {children}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, justifyContent: "flex-end", backgroundColor: palette.backdrop },
+  root: { flex: 1, justifyContent: "flex-end" },
+  backdrop: { backgroundColor: palette.backdrop },
   sheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: 28,
