@@ -18,6 +18,7 @@ import {
   IconCheckCircle,
   IconChevronRight,
   IconGrid,
+  IconSparkles,
   IconUpload,
 } from "@/components/icons";
 import { PageHeader } from "@/components/ui";
@@ -392,10 +393,14 @@ function GetStartedContent() {
                   <IconChevronRight size={15} />
                 </Link>
               ) : null}
-              {data.optional.logoAdded &&
-              data.optional.catalogCoverage.ranged === 0 ? (
-                <p className={css.sideNote}>Nothing optional left for now.</p>
-              ) : null}
+              <Link href="/get-started/extras" className={css.extra}>
+                <IconSparkles size={18} />
+                <span>
+                  <b>Optional extras</b>
+                  <small>Loyalty points, customer credit and email.</small>
+                </span>
+                <IconChevronRight size={15} />
+              </Link>
             </div>
           </section>
         </aside>
