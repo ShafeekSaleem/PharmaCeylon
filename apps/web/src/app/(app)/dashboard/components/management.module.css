@@ -434,3 +434,90 @@
     font-size: min(8cqw, 29px);
   }
 }
+.board.extended {
+  height: auto;
+  grid-template-rows: auto;
+}
+.extended .pair {
+  grid-auto-rows: clamp(245px, 31dvh, 360px);
+}
+.board dialog:has(.editor) {
+  width: min(575px, 95vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.editor input[type="search"] {
+  display: block;
+  width: 100%;
+  margin: 0.85em 0;
+  padding: 0.7em;
+  background: var(--surface);
+  border: var(--edge);
+  border-radius: 0.55em;
+  color: inherit;
+  font: inherit;
+}
+.choice,
+.controls,
+.preview {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.choice {
+  border-bottom: var(--edge);
+  flex-wrap: wrap;
+  padding: 0.55em 0;
+}
+.board .choice label {
+  flex: 1;
+  min-width: 175px;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.editor small,
+.row small {
+  display: block;
+  color: var(--pc-muted-fg);
+  font-weight: 400;
+  font-size: 0.92em;
+  margin-top: 0.25em;
+}
+.editor button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.editor button[aria-pressed="true"],
+.controls button:last-child {
+  background: var(--accent);
+  color: var(--pc-btn-primary-text);
+}
+.preview {
+  margin-top: 0.45em;
+  font-size: 0.9em;
+}
+.preview span {
+  background: var(--soft);
+  border-radius: 0.45em;
+  padding: 0.55em;
+  flex: 1;
+}
+.preview span:first-child {
+  flex: 1.46;
+}
+.controls {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  padding: 1em 0;
+  flex-wrap: wrap;
+}
+.controls button:first-child {
+  margin-right: auto;
+}
+@media (max-width: 1080px) {
+  .extended .pair {
+    grid-auto-rows: auto;
+  }
+}
