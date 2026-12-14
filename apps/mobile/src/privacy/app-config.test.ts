@@ -23,3 +23,13 @@ describe("Android permissions in app.json", () => {
     );
   });
 });
+
+/**
+ * Dec 14 review: Android's own backup would copy the app's files, the offline copy of the
+ * pharmacy's figures included, into the phone's Google backup. A new phone signs in fresh anyway.
+ */
+describe("Android backup in app.json", () => {
+  it("keeps the app's files out of the phone's Google backup", () => {
+    expect((appJson.expo.android as { allowBackup?: boolean }).allowBackup).toBe(false);
+  });
+});

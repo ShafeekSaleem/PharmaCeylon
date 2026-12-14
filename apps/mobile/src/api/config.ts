@@ -15,15 +15,47 @@ export function resolveApiBaseUrl(
   return (value && value.length > 0 ? value : DEV_API_BASE_URL).replace(/\/+$/, "");
 }
 
+let serverWebUrl: string | null = null;
+const webUrlListeners = new Set<() => void>();
+
 /**
- * The web back office, for "Open on the web" links to screens the app doesn't have (set
- * `EXPO_PUBLIC_WEB_URL` per build). `null` when it isn't set: the app then shows no web links.
+ * The web back office's address as the server gives it (`GET /mobile/app-status`, from its
+ * `PUBLIC_WEB_URL`). Only an https address is kept, so a link can never open anything else.
+ */
+export function setServerWebUrl(value: string | null | undefined): void {
+  const next = httpsOrigin(value);
+  if (next === serverWebUrl) return;
+  serverWebUrl = next;
+  for (const listener of webUrlListeners) listener();
+}
+
+export function subscribeWebUrl(listener: () => void): () => void {
+  webUrlListeners.add(listener);
+  return () => webUrlListeners.delete(listener);
+}
+
+function httpsOrigin(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === "https:" && !url.username && !url.password ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The web back office, for "Open on the web" links to screens the app doesn't have: the build's
+ * own `EXPO_PUBLIC_WEB_URL` when it has one, otherwise the address the server gave. `null` when
+ * neither is known: the app then shows no web links.
  */
 export function resolveWebBaseUrl(
   configured: string | undefined = process.env.EXPO_PUBLIC_WEB_URL,
+  fromServer: string | null = serverWebUrl,
 ): string | null {
   const value = configured?.trim().replace(/\/+$/, "");
-  return value && value.length > 0 ? value : null;
+  return value && value.length > 0 ? value : fromServer;
 }
 
 /**

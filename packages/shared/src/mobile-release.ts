@@ -6,6 +6,12 @@
  */
 export type MobileAppStatusView = Readonly<{
   minimumVersion: string | null;
+  /**
+   * The web back office's address (the server's `PUBLIC_WEB_URL`), for the app's "Open on the
+   * web" links when the build itself names none. `null` when it isn't an https address. Older
+   * servers leave it out.
+   */
+  webUrl?: string | null;
 }>;
 
 /** The Play Store page of the Android app (package com.pharmaceylon.app). */

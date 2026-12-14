@@ -18,6 +18,7 @@ export class MobileReleaseController {
   constructor(config: ConfigService) {
     const { view, problems } = readMobileAppStatus({
       MOBILE_MIN_VERSION: config.get<string>("MOBILE_MIN_VERSION"),
+      PUBLIC_WEB_URL: config.get<string>("PUBLIC_WEB_URL"),
     });
     for (const problem of problems)
       this.logger.warn(`Mobile app status: ${problem}`);

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -23,10 +23,10 @@ import {
   withOpened,
 } from "../../src/alerts/presentation";
 import { api, isNetworkError } from "../../src/api";
-import { webUrl } from "../../src/api/config";
 import { LIVE_REFRESH_MS } from "../../src/api/dashboard";
 import {
   type AlertAction,
+  alertPagesQuery,
   type AlertsView,
   changeAlert,
   markAllAlertsRead,
@@ -40,7 +40,7 @@ import {
 import { pushDevice } from "../../src/push";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
-import { FilterChip, Footnote, LoadProblem, OfflineBanner } from "../../src/ui/bits";
+import { FilterChip, Footnote, LoadProblem, OfflineBanner, useWebUrl } from "../../src/ui/bits";
 import { shortWhen } from "../../src/ui/format";
 import { ScreenHeader } from "../../src/ui/ScreenHeader";
 
@@ -82,13 +82,15 @@ export default function AlertsScreen() {
   });
 
   const refetchInterval = useIsFocused() ? LIVE_REFRESH_MS : false;
-  const list = useQuery({
-    ...notificationsQuery(api, scopeKey, view),
+  const list = useInfiniteQuery({
+    ...alertPagesQuery(api, scopeKey, view),
     enabled: ready,
     refetchInterval,
   });
+  const firstPage = list.data?.pages[0];
+  const items = list.data?.pages.flatMap((page) => page.items);
   const counts = useQuery({ ...notificationsQuery(api, scopeKey, "all"), enabled: ready });
-  const summary = list.data ?? counts.data;
+  const summary = firstPage ?? counts.data;
   const offline = isNetworkError(list.error) && list.data !== undefined;
 
   const changed = () => void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
@@ -214,7 +216,7 @@ export default function AlertsScreen() {
           <View style={styles.pad}>{header}</View>
           <ActivityIndicator color={colors.accent} style={styles.loading} />
         </>
-      ) : !list.data ? (
+      ) : !items ? (
         <>
           <View style={styles.pad}>{header}</View>
           <LoadProblem
@@ -228,7 +230,7 @@ export default function AlertsScreen() {
         </>
       ) : (
         <FlatList
-          data={withOpened(list.data.items, openId === pinnedId ? pinned.data : undefined)}
+          data={withOpened(items, openId === pinnedId ? pinned.data : undefined)}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={header}
           contentContainerStyle={styles.list}
@@ -253,7 +255,25 @@ export default function AlertsScreen() {
           )}
           ListEmptyComponent={<Text style={styles.empty}>{emptyText(view)}</Text>}
           ListFooterComponent={
-            <Footnote text="Tap an alert to open, snooze or archive it. Push alerts on your lock screen leave out amounts and names." />
+            <>
+              {list.hasNextPage ? (
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.older}
+                  disabled={list.isFetchingNextPage}
+                  onPress={() => void list.fetchNextPage()}
+                >
+                  {list.isFetchingNextPage ? (
+                    <ActivityIndicator color={colors.accent} />
+                  ) : (
+                    <Text style={styles.link}>
+                      Show older alerts ({(firstPage?.filteredTotal ?? 0) - items.length} more)
+                    </Text>
+                  )}
+                </Pressable>
+              ) : null}
+              <Footnote text="Tap an alert to open, snooze or archive it. Push alerts on your lock screen leave out amounts and names." />
+            </>
           }
         />
       )}
@@ -279,7 +299,7 @@ function AlertRow({
   const unread = !item.readAt && !item.archivedAt;
   const body = alertBody(item);
   const actions = alertActions(item);
-  const url = webUrl(item.actionHref);
+  const url = useWebUrl(item.actionHref);
   const decision = item.archivedAt ? null : decisionTargetOf(item);
 
   return (
@@ -388,6 +408,7 @@ const useStyles = makeStyles(({ colors, palette }) => ({
   list: { padding: 16 },
   readAll: { minHeight: 40, justifyContent: "center" },
   link: { fontSize: 14, fontWeight: "600", color: colors.accent },
+  older: { minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: 8 },
   problem: { fontSize: 14, color: palette.danger, lineHeight: 20 },
   row: { borderBottomWidth: 1, borderBottomColor: colors.line },
   rowUnread: { backgroundColor: colors.surface },

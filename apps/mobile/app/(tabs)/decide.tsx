@@ -74,6 +74,36 @@ export default function DecideScreen() {
   );
 }
 
+/** Items shown before "Show all", so the decision buttons stay near the top. */
+const FIRST_LINES = 8;
+
+/** Every item of the document (Dec 14 review): a long order opens fully on the phone. */
+function ItemLines({ lines }: { lines: string[] }) {
+  const styles = useStyles();
+  const [all, setAll] = useState(false);
+  const shown = all ? lines : lines.slice(0, FIRST_LINES);
+  return (
+    <Section title={`Items (${lines.length})`}>
+      {shown.map((line, index) => (
+        <Text key={`${index}-${line}`} style={styles.line}>
+          {line}
+        </Text>
+      ))}
+      {lines.length > FIRST_LINES ? (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.moreLines}
+          onPress={() => setAll((open) => !open)}
+        >
+          <Text style={styles.moreLinesText}>
+            {all ? "Show fewer" : `Show all ${lines.length} items`}
+          </Text>
+        </Pressable>
+      ) : null}
+    </Section>
+  );
+}
+
 function goBack() {
   if (router.canGoBack()) router.back();
   else router.replace("/approvals");
@@ -354,18 +384,7 @@ function Details({
         </Section>
       ) : null}
 
-      {data.lines.length ? (
-        <Section title={`Items (${data.lines.length})`}>
-          {data.lines.slice(0, 8).map((line, index) => (
-            <Text key={`${index}-${line}`} style={styles.line}>
-              {line}
-            </Text>
-          ))}
-          {data.lines.length > 8 ? (
-            <Text style={styles.muted}>and {data.lines.length - 8} more on the web</Text>
-          ) : null}
-        </Section>
-      ) : null}
+      {data.lines.length ? <ItemLines lines={data.lines} /> : null}
 
       {data.facts.length || !decided ? (
         <Section title="Details">
@@ -649,6 +668,8 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
     letterSpacing: 0.5,
   },
   line: { fontSize: 15, color: colors.text, lineHeight: 22 },
+  moreLines: { minHeight: 44, justifyContent: "center", marginTop: 4 },
+  moreLinesText: { fontSize: 15, fontWeight: "600", color: colors.accent },
   fact: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
   factLabel: { fontSize: 14, color: colors.textMuted },
   factValue: { flex: 1, fontSize: 14, color: colors.text, textAlign: "right" },

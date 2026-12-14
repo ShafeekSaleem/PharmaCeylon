@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { ApiClient } from "./client";
 
 /**
@@ -67,6 +67,8 @@ export const ALERTS_PAGE_SIZE = 50;
 export const notificationKeys = {
   all: () => ["notifications"] as const,
   list: (scopeKey: string, view: AlertsView) => ["notifications", "list", scopeKey, view] as const,
+  pages: (scopeKey: string, view: AlertsView) =>
+    ["notifications", "pages", scopeKey, view] as const,
   unread: (scopeKey: string) => ["notifications", "unread", scopeKey] as const,
   one: (id: string) => ["notifications", "one", id] as const,
   preferences: () => ["notifications", "preferences"] as const,
@@ -80,6 +82,29 @@ export function notificationsQuery(client: ApiClient, scopeKey: string, view: Al
         query: { status: view, take: ALERTS_PAGE_SIZE, skip: 0 },
         signal,
       }),
+  });
+}
+
+/** Where the next page of the inbox starts, or `undefined` once every alert is loaded. */
+export function nextAlertsSkip(page: NotificationsResponse): number | undefined {
+  const next = page.skip + page.items.length;
+  return page.items.length > 0 && next < page.filteredTotal ? next : undefined;
+}
+
+/**
+ * The Alerts tab's list, a page at a time (Dec 14 review): "Show older alerts" reads the next
+ * page, so alerts past the newest page can still be opened from the phone.
+ */
+export function alertPagesQuery(client: ApiClient, scopeKey: string, view: AlertsView) {
+  return infiniteQueryOptions({
+    queryKey: notificationKeys.pages(scopeKey, view),
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      client.get<NotificationsResponse>("/notifications", {
+        query: { status: view, take: ALERTS_PAGE_SIZE, skip: pageParam },
+        signal,
+      }),
+    getNextPageParam: nextAlertsSkip,
   });
 }
 

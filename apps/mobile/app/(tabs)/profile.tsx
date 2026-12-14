@@ -7,7 +7,6 @@ import { Linking, Pressable, ScrollView, Switch, Text, View } from "react-native
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { pushNote } from "../../src/alerts/presentation";
 import { api } from "../../src/api";
-import { webUrl } from "../../src/api/config";
 import {
   notificationKeys,
   type PushPreference,
@@ -29,7 +28,7 @@ import { makeStyles, useTheme } from "../../src/theme";
 import { themeChoice, useThemeChoice } from "../../src/theme-choice";
 import { BottomSheet } from "../../src/ui/BottomSheet";
 import { Button } from "../../src/ui/Button";
-import { useCardStyle } from "../../src/ui/bits";
+import { useCardStyle, useWebUrl } from "../../src/ui/bits";
 import { initialsOf } from "../../src/ui/format";
 import { openPlayStore } from "../../src/update/UpdateGate";
 
@@ -53,7 +52,7 @@ export default function ProfileScreen() {
   const [signingOut, setSigningOut] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [version] = useState(() => Constants.expoConfig?.version ?? null);
-  const privacyUrl = webUrl("/privacy/phone-app");
+  const privacyUrl = useWebUrl("/privacy/phone-app");
 
   const prefs = useQuery({ ...pushPreferenceQuery(api), enabled: ready });
   const change = useMutation({
