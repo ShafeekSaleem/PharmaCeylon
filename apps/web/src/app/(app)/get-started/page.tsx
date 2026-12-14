@@ -406,6 +406,14 @@ function GetStartedContent() {
                 </span>
                 <IconChevronRight size={15} />
               </Link>
+              <Link href="/practice" className={css.extra}>
+                <IconSparkles size={18} />
+                <span>
+                  <b>Practice pharmacy</b>
+                  <small>Try selling and receiving on sample data first.</small>
+                </span>
+                <IconChevronRight size={15} />
+              </Link>
             </div>
           </section>
         </aside>
