@@ -1,3 +1,5 @@
+> **Superseded (OB1 #428, Dec 2026).** This is the design record of W8, kept for history. Setup now follows the OB1 onboarding redesign: the owner's guide is in the app at `/help/setup-guide`, and the code is the reference for current behaviour (for example, planned counters now become named counter slots, and every new branch gets its own Get started list).
+
 # W8 onboarding hours and opening-stock drafts
 
 The branch step can collect W7 structured routine hours (weekly/24-hour/overnight ranges and
