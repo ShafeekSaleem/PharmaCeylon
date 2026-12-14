@@ -1501,6 +1501,107 @@ try {
       await context.close();
     },
   );
+
+  // OB1 #428: an owner tries the practice pharmacy, finds page help on "?", reads the setup
+  // guide, and the go-live check's switch follows what the server says about the branch.
+  await journey(
+    "OB1: practice pharmacy, page help and the go-live check",
+    async () => {
+      const { page, context, errors } = await signedIn(OWNER, MAIN);
+      const activePractices = () =>
+        prisma.tenant.count({
+          where: { practiceOfTenantId: tenant.id, isActive: true },
+        });
+
+      await open(page, "/practice");
+      const create = page.getByRole("button", { name: "Set up practice pharmacy" });
+      if (await create.isVisible().catch(() => false)) {
+        await create.click();
+      }
+      const enter = page.getByRole("button", { name: "Open practice pharmacy" }).first();
+      await enter.waitFor({ timeout: 60_000 });
+      await page.waitForFunction(
+        () =>
+          [...document.querySelectorAll("button")].some(
+            (b) => b.textContent === "Open practice pharmacy" && !b.disabled,
+          ),
+        undefined,
+        { timeout: 60_000 },
+      );
+      assert.equal(await activePractices(), 1, "one practice pharmacy");
+      await enter.click();
+      await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
+      const leave = page.getByRole("button", { name: "Back to my pharmacy" });
+      await leave.waitFor();
+
+      // Page help: "?" opens the customers topics, typing "?" in a field doesn't.
+      await open(page, "/customers");
+      await page.getByRole("searchbox").or(page.getByRole("textbox")).first().press("?");
+      assert.equal(
+        await page.getByRole("heading", { name: /^Help ·/ }).count(),
+        0,
+        "? typed into a field leaves help closed",
+      );
+      await page.locator("main").click({ position: { x: 5, y: 5 } }).catch(() => {});
+      await page.keyboard.press("?");
+      await page.getByRole("heading", { name: "Help · Customers" }).waitFor();
+      await shot(page, "ob1-help");
+      await page.getByRole("link", { name: "Full setup guide" }).click();
+      await page.getByRole("heading", { name: "Setup guide" }).waitFor();
+      assert.equal(
+        await page.getByRole("heading", { name: /^Help ·/ }).count(),
+        0,
+        "following a help link closes the panel",
+      );
+
+      await leave.click();
+      await page.waitForURL(/\/(get-started|dashboard)/, { timeout: 30_000 });
+      await leave.waitFor({ state: "hidden" });
+
+      // Go-live check at Kandy, set back to setup for the check: the switch is enabled
+      // exactly when the server says the branch can go live.
+      await prisma.branch.updateMany({
+        where: { tenantId: tenant.id, id: KANDY },
+        data: { desktopPosRollout: "not_live", desktopPosLiveAt: null },
+      });
+      try {
+        await page.evaluate(
+          (b) => localStorage.setItem("pharmaceylon_branch_id", b),
+          KANDY,
+        );
+        const report = page.waitForResponse(
+          (r) => r.url().includes("/setup/go-live") && r.request().method() === "GET",
+        );
+        await open(page, "/get-started/go-live");
+        const body = await (await report).json();
+        await page.getByRole("heading", { name: "Must pass" }).waitFor();
+        const toggle = page.getByRole("button", { name: /^Switch .* live$/ });
+        assert.equal(await toggle.isEnabled(), body.canGoLive === true);
+        await shot(page, "ob1-go-live");
+      } finally {
+        await prisma.branch.updateMany({
+          where: { tenantId: tenant.id, id: KANDY },
+          data: {
+            desktopPosRollout: "live",
+            desktopPosLiveAt: new Date(Date.now() - 86_400_000),
+          },
+        });
+      }
+
+      // The owner deletes the practice pharmacy, which retires its tenant.
+      await page.evaluate(
+        (b) => localStorage.setItem("pharmaceylon_branch_id", b),
+        MAIN,
+      );
+      await open(page, "/practice");
+      await page.getByRole("button", { name: "Delete practice pharmacy" }).click();
+      await page.getByRole("button", { name: "Yes, delete" }).click();
+      await page.getByRole("button", { name: "Set up practice pharmacy" }).waitFor();
+      assert.equal(await activePractices(), 0, "practice pharmacy retired");
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
 } finally {
   writeFileSync(resolve(out, "results.json"), JSON.stringify(results, null, 2));
   await browser?.close();
