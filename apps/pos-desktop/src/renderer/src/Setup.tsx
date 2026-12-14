@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import type {
   ApiReachability,
   AppInfo,
@@ -6,6 +12,7 @@ import type {
   DeviceState,
   ReadinessReport,
 } from "../../shared/ipc-contract";
+import { markCounterTestPending } from "./counter-test-model";
 import { Icon } from "./Icon";
 import full from "./Fullscreen.module.css";
 import { KeyHint } from "./KeyHint";
@@ -403,7 +410,7 @@ function EnrollPanel({ state, onState }: Props) {
   if (state.branches.length === 0)
     return (
       <div className={styles.form}>
-        <StepHead step="Step 3 of 4" title="Choose the counter" />
+        <StepHead step="Step 3 of 5" title="Choose the counter" />
         <div className={cx(ui.note, ui.noteWarn)}>
           <Icon name="alert-triangle" />
           <div>
@@ -430,7 +437,7 @@ function EnrollPanel({ state, onState }: Props) {
   return (
     <form className={styles.form} onSubmit={enroll} ref={form}>
       <StepHead
-        step="Step 3 of 4"
+        step="Step 3 of 5"
         title="Choose the counter"
         text={`Signed in as ${state.operator?.fullName ?? "you"}. This ties the computer to one counter at one branch, and only works at the computer itself, not over a remote connection.`}
       />
@@ -656,7 +663,88 @@ function EnrollPanel({ state, onState }: Props) {
   );
 }
 
-function StepHead({
+/** OB1 D1: the five first-run steps, shared by setup and "Test this counter". */
+export const SETUP_STEPS = [
+  "Server address",
+  "Sign in",
+  "Choose the counter",
+  "Test this counter",
+  "Staff sign in",
+] as const;
+
+/** The left-hand list of first-run steps, with the one being done marked. */
+export function SetupRail({
+  state,
+  current,
+  onChangeServer,
+  note,
+}: {
+  state: DeviceState;
+  /** 1–5: the step being done; earlier ones show as done. */
+  current: number;
+  onChangeServer?: () => void;
+  note: ReactNode;
+}) {
+  const enrollment = state.enrollment;
+  const details: Record<(typeof SETUP_STEPS)[number], string> = {
+    "Server address":
+      state.serverUrl ?? "Where this pharmacy's PharmaCeylon server is",
+    "Sign in": state.operator
+      ? state.operator.fullName
+      : enrollment?.enrolledByName ?? "A manager, or someone with a code",
+    "Choose the counter":
+      enrollment && current > 3
+        ? `${enrollment.branchName} · ${enrollment.counterLabel ?? enrollment.label}`
+        : "Branch, counter and this computer's name",
+    "Test this counter": "Printer, drawer, scanner, offline",
+    "Staff sign in": "Each seller once, to set a PIN",
+  };
+  return (
+    <div className={styles.steps}>
+      <div className={ui.eyebrow}>Setup steps</div>
+      <ol className={styles.list}>
+        {SETUP_STEPS.map((title, index) => {
+          const n = index + 1;
+          const done = n < current;
+          return (
+            <li
+              key={title}
+              className={cx(done && styles.done, n === current && styles.now)}
+              aria-current={n === current ? "step" : undefined}
+            >
+              <i>{done ? <Icon name="check" /> : n}</i>
+              <div>
+                <b>{title}</b>
+                <small
+                  className={
+                    n === 1 && state.serverUrl ? ui.mono : undefined
+                  }
+                >
+                  {details[title]}
+                </small>
+              </div>
+              {n === 1 && done && onChangeServer && (
+                <button
+                  type="button"
+                  className={cx(ui.btn, ui.ghost, ui.sm)}
+                  onClick={onChangeServer}
+                >
+                  Change
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <div className={cx(ui.note, styles.after)}>
+        <Icon name="info" />
+        <div>{note}</div>
+      </div>
+    </div>
+  );
+}
+
+export function StepHead({
   step,
   title,
   text,
@@ -756,29 +844,6 @@ export function SetupScreen({
   );
   const atComputer = atTheComputer(state);
 
-  const steps = [
-    {
-      title: "Server address",
-      detail: state.serverUrl ?? "Where this pharmacy's PharmaCeylon server is",
-      mono: Boolean(state.serverUrl),
-    },
-    {
-      title: "Sign in",
-      detail: state.operator
-        ? state.operator.fullName
-        : "A manager, or someone with a code",
-    },
-    {
-      title: "Choose the counter",
-      detail: "Branch, counter and this computer's name",
-    },
-    {
-      title: "Staff sign in",
-      detail:
-        "Each person signs in here once while online to prepare their PIN",
-    },
-  ];
-
   return (
     <section className={full.screen} aria-label="Set up this counter">
       <div className={full.wrap}>
@@ -790,51 +855,21 @@ export function SetupScreen({
           </p>
         </div>
         <div className={cx(full.card, styles.card)}>
-          <div className={styles.steps}>
-            <div className={ui.eyebrow}>Setup steps</div>
-            <ol className={styles.list}>
-              {steps.map((step, index) => {
-                const n = index + 1;
-                const done = n < current;
-                return (
-                  <li
-                    key={step.title}
-                    className={cx(
-                      done && styles.done,
-                      n === current && styles.now,
-                    )}
-                  >
-                    <i>{done ? <Icon name="check" /> : n}</i>
-                    <div>
-                      <b>{step.title}</b>
-                      <small className={step.mono ? ui.mono : undefined}>
-                        {step.detail}
-                      </small>
-                    </div>
-                    {n === 1 &&
-                      done &&
-                      state.serverUrlEditable &&
-                      !state.operator && (
-                        <button
-                          type="button"
-                          className={cx(ui.btn, ui.ghost, ui.sm)}
-                          onClick={() => setEditingServer(true)}
-                        >
-                          Change
-                        </button>
-                      )}
-                  </li>
-                );
-              })}
-            </ol>
-            <div className={cx(ui.note, styles.after)}>
-              <Icon name="info" />
-              <div>
-                <b>Afterwards:</b> print a test receipt on the This counter page.
-                The owner chooses the offline backup counter on the web.
-              </div>
-            </div>
-          </div>
+          <SetupRail
+            state={state}
+            current={current}
+            onChangeServer={
+              state.serverUrlEditable && !state.operator
+                ? () => setEditingServer(true)
+                : undefined
+            }
+            note={
+              <>
+                <b>Next:</b> a few quick checks of the printer, cash drawer and
+                scanner before anyone sells here.
+              </>
+            }
+          />
 
           <div className={styles.pane}>
             <EnrollmentNotice state={state} />
@@ -863,7 +898,7 @@ export function SetupScreen({
             ) : current === 1 ? (
               <div className={styles.form}>
                 <StepHead
-                  step="Step 1 of 4"
+                  step="Step 1 of 5"
                   title="Server address"
                   text="The address of this pharmacy's PharmaCeylon server. Your manager or support has it."
                 />
@@ -876,14 +911,22 @@ export function SetupScreen({
             ) : current === 2 ? (
               <div className={styles.form}>
                 <StepHead
-                  step="Step 2 of 4"
+                  step="Step 2 of 5"
                   title="Sign in"
                   text="Sign in with your own PharmaCeylon account. A branch manager can enroll this computer directly; anyone else needs a one-time code from a manager."
                 />
                 <SignInForm state={state} onState={onState} />
               </div>
             ) : (
-              <EnrollPanel state={state} onState={onState} />
+              <EnrollPanel
+                state={state}
+                onState={(next) => {
+                  // OB1 D1: a counter enrolled here gets "Test this counter" before staff sign in.
+                  if (next.enrollment)
+                    markCounterTestPending(next.enrollment.enrollmentId);
+                  onState(next);
+                }}
+              />
             )}
           </div>
         </div>

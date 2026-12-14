@@ -28,6 +28,8 @@ import { Returns } from "./Returns";
 import { Sell } from "./Sell";
 import { Stock } from "./Stock";
 import { SetupScreen } from "./Setup";
+import { CounterTestScreen } from "./CounterTest";
+import { counterTestPending } from "./counter-test-model";
 import { Rail, ServerBlock, StatusBar, TitleBar, type Page } from "./Shell";
 import shell from "./Shell.module.css";
 import { invoke } from "./invoke";
@@ -70,6 +72,8 @@ export function App() {
   const [readiness, setReadiness] = useState<ReadinessReport | null>(null);
   const [api, setApi] = useState<ApiReachability | null>(null);
   const [device, setDevice] = useState<DeviceState | null>(null);
+  /** OB1 D1: the enrollment whose "Test this counter" was finished in this session. */
+  const [testedEnrollment, setTestedEnrollment] = useState<string | null>(null);
   const [deviceFailed, setDeviceFailed] = useState(false);
   /** The printer shown in the status bar: Windows' first. Undefined until the list arrives. */
   const [printer, setPrinter] = useState<Printer | null | undefined>(undefined);
@@ -381,6 +385,11 @@ export function App() {
   );
   const criticalNotice = bannerNotice(notices.view, { saleOpen, hidden: bannerHidden });
   let body;
+  const testing =
+    active &&
+    !session &&
+    testedEnrollment !== device.enrollment?.enrollmentId &&
+    counterTestPending(device.enrollment?.enrollmentId);
   if (!active)
     body = (
       <SetupScreen
@@ -389,6 +398,18 @@ export function App() {
         api={api}
         info={info}
         readiness={readiness}
+      />
+    );
+  else if (testing)
+    // OB1 D1: a counter enrolled here runs its first checks before staff sign in.
+    body = (
+      <CounterTestScreen
+        state={device}
+        api={api}
+        readiness={readiness}
+        onDone={() =>
+          setTestedEnrollment(device.enrollment?.enrollmentId ?? null)
+        }
       />
     );
   else if (offlineMode?.mode === "offline")
