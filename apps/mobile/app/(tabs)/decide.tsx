@@ -136,7 +136,8 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
   const offline = isNetworkError(decision.error);
   const ownBlocked =
     data !== undefined &&
-    !mayApproveOwn(me?.id, data.raisedBy.id, permissions.data?.canSelfApprove ?? false);
+    (data.selfBlocked === true ||
+      !mayApproveOwn(me?.id, data.raisedBy.id, permissions.data?.canSelfApprove ?? false));
 
   function decided(next: Outcome, loaded: LoadedDecision) {
     decidedStore.add({
@@ -197,7 +198,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
       footer={
         outcome ? (
           <Button label="Back to approvals" onPress={goBack} />
-        ) : data ? (
+        ) : data && (data.canReject || (!ownBlocked && !data.waitsOnWeb)) ? (
           <Footer
             data={data}
             offline={offline}
@@ -401,7 +402,16 @@ function Details({
       {!decided ? (
         <View style={styles.notes}>
           {ownBlocked ? (
-            <Note icon="user-x" text="You raised this, so someone else has to approve it." />
+            <Note
+              icon="user-x"
+              text={
+                data.kind === "stocktake.approve"
+                  ? "You counted this, so someone else has to approve it."
+                  : "You raised this, so someone else has to approve it."
+              }
+            />
+          ) : data.waitsOnWeb ? (
+            <Note icon="monitor" text={data.waitsOnWeb} />
           ) : raisedBy ? (
             <Note icon="users" text="Someone else raised this, so you can decide it." />
           ) : null}
@@ -484,7 +494,7 @@ function Footer({
           <Text style={styles.rejectText}>Reject</Text>
         </Pressable>
       ) : null}
-      {ownBlocked ? null : (
+      {ownBlocked || data.waitsOnWeb ? null : (
         <View style={styles.approveWrap}>
           <Button label="Approve" busy={approving} disabled={offline || busy} onPress={onApprove} />
         </View>
@@ -536,6 +546,32 @@ function RejectForm({
   const [note, setNote] = useState("");
   const reason = rejectReasonText(choice, note);
   const noun = KIND_WORDS[data.kind].noun;
+  const confirm = data.rejectConfirm;
+
+  if (confirm) {
+    return (
+      <View style={styles.sheet}>
+        <Text style={styles.sheetTitle}>{confirm.title}</Text>
+        <Text style={styles.muted}>{confirm.body}</Text>
+        <View style={styles.sheetActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={() => onReject(null)}
+            style={[styles.rejectFilled, busy && styles.dim]}
+          >
+            {busy ? (
+              <ActivityIndicator color={colors.accentInk} />
+            ) : (
+              <Text style={styles.rejectFilledText}>{confirm.action}</Text>
+            )}
+          </Pressable>
+          <Button label="Keep it waiting" variant="text" onPress={onClose} />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.sheet}>

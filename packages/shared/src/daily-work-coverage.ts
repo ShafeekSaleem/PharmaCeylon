@@ -35,6 +35,9 @@ export const MOBILE_NATIVE_DECISION_KINDS: readonly DailyWorkKind[] = [
   "purchase_order.approve",
   "transfer.approve",
   "held_adjustment.approve",
+  "supplier_cash_payout.approve",
+  "stocktake.approve",
+  "held_delivery.approve",
 ];
 
 export const DAILY_WORK_SURFACE_COVERAGE: Readonly<Record<DailyWorkKind, DailyWorkSurfaceCoverage>> =

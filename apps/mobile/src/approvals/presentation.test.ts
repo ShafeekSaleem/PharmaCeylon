@@ -32,14 +32,16 @@ describe("Approvals presentation (M2 #398 Phase 3)", () => {
     item("po:1", "purchase_order.approve", 2),
     item("refund:2", "sale_refund.approve", 30),
     item("delivery:3", "held_delivery.approve", 1),
+    item("return:5", "goods_return.approve", 1),
     item("task:4", "stock.reorder", 1, false),
   ];
 
-  it("keeps the four phone decisions and counts the rest as web-only", () => {
+  it("keeps the phone decisions and counts the rest as web-only", () => {
     const { rows, webOnly } = splitApprovals(items, source);
     expect(rows.map((row) => row.target)).toEqual([
       { kind: "purchase_order.approve", entityId: "1", branchId: "b1" },
       { kind: "sale_refund.approve", entityId: "2", branchId: "b1" },
+      { kind: "held_delivery.approve", entityId: "3", branchId: "b1" },
     ]);
     expect(webOnly).toBe(1);
     expect(webOnlyText(webOnly)).toMatch(/^1 more approval is on the web/);
@@ -49,18 +51,19 @@ describe("Approvals presentation (M2 #398 Phase 3)", () => {
   it("counts and filters by chip", () => {
     const { rows } = splitApprovals(items, source);
     const counts = chipCounts(rows);
-    expect(counts.all).toBe(2);
+    expect(counts.all).toBe(3);
     expect(counts["purchase_order.approve"]).toBe(1);
+    expect(counts["held_delivery.approve"]).toBe(1);
     expect(counts["transfer.approve"]).toBe(0);
     expect(filterRows(rows, "sale_refund.approve")).toHaveLength(1);
-    expect(filterRows(rows, "all")).toHaveLength(2);
+    expect(filterRows(rows, "all")).toHaveLength(3);
   });
 
   it("shows long waits after a day", () => {
     expect(waitingText(new Date(now - 2 * HOUR).toISOString(), now).long).toBe(false);
     expect(waitingText(new Date(now - 25 * HOUR).toISOString(), now).long).toBe(true);
     const { rows } = splitApprovals(items, source);
-    expect(waitingSummary(rows, now)).toMatch(/^2 waiting · oldest /);
+    expect(waitingSummary(rows, now)).toMatch(/^3 waiting · oldest /);
     expect(waitingSummary([], now)).toBe("Nothing waiting");
   });
 

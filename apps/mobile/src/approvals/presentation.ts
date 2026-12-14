@@ -27,7 +27,7 @@ export type ApprovalRow = { item: DailyWorkItem; target: DecisionTarget };
 
 /**
  * The approvals in a Daily work list, split into the ones the phone decides and a count of the
- * others (held deliveries, returns, stocktakes and the like), which stay on the web.
+ * others (supplier returns, prepared deliveries and the like), which stay on the web.
  */
 export function splitApprovals(
   items: DailyWorkItem[],
@@ -88,7 +88,7 @@ export function waitingSummary(rows: ApprovalRow[], now: number = Date.now()): s
 /** "2 more approvals are on the web." for kinds the phone doesn't decide. */
 export function webOnlyText(count: number): string | null {
   if (count <= 0) return null;
-  return `${plural(count, "more approval")} ${count === 1 ? "is" : "are"} on the web: deliveries, returns, stocktakes and payouts are decided there.`;
+  return `${plural(count, "more approval")} ${count === 1 ? "is" : "are"} on the web: supplier returns and prepared deliveries are decided there.`;
 }
 
 /** The reasons offered on Reject, from the mockup. "Other" needs a note. */

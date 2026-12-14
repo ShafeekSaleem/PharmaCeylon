@@ -2,10 +2,12 @@ import type { ApiClient } from "../api/client";
 import {
   createApprovalIds,
   entityIdOf,
+  heldDeliveryReasons,
   loadDecision,
   methodWords,
   NoLongerWaitingError,
   purchaseOrderTotal,
+  stocktakeBlocker,
 } from "./decisions";
 
 const review = { expectedVersion: 3, expectedDigest: "abc" };
@@ -155,5 +157,212 @@ describe("Approval decisions (M2 #398 Phase 3)", () => {
         { kind: "purchase_order.approve", entityId: "p1", branchId: "b1" },
       ),
     ).rejects.toBeInstanceOf(NoLongerWaitingError);
+  });
+
+  it("approves a cash payout with its review, and cancels it without a reason", async () => {
+    const { client, get, post } = fakeClient({
+      id: "s1",
+      payoutNumber: "SCP-0004",
+      status: "prepared",
+      supplier: { name: "Hemas" },
+      purchaseOrder: { poNumber: "PO-0031" },
+      amount: "12500.00",
+      paidOn: "2026-12-14",
+      approvalReview: review,
+      requester: { id: "u2", fullName: "Nimal" },
+      requestedAt: "2026-12-14T08:00:00.000Z",
+    });
+    const decision = await loadDecision(
+      { client, approvalIdFor },
+      { kind: "supplier_cash_payout.approve", entityId: "s1", branchId: "b1" },
+    );
+    expect(get).toHaveBeenCalledWith("/purchasing/cash-payouts/s1", {
+      branchId: "b1",
+      signal: undefined,
+    });
+    expect(decision.subject).toBe("Cash payout to Hemas");
+    expect(decision.raisedBy).toEqual({ id: "u2", name: "Nimal" });
+    expect(decision.facts.map((fact) => fact.label)).toEqual([
+      "Supplier",
+      "Purchase order",
+      "Paid on",
+    ]);
+    expect(decision.rejectConfirm?.action).toBe("Cancel payout");
+    await decision.approve();
+    expect(post).toHaveBeenCalledWith(
+      "/purchasing/cash-payouts/s1/approve",
+      { approvalId: "approval-1", ...review },
+      { branchId: "b1" },
+    );
+    await expect(decision.reject("ignored")).resolves.toBe(
+      "SCP-0004 cancelled. No money was paid.",
+    );
+    expect(post).toHaveBeenLastCalledWith("/purchasing/cash-payouts/s1/cancel", undefined, {
+      branchId: "b1",
+    });
+  });
+
+  it("treats an approved payout as no longer waiting", async () => {
+    const { client } = fakeClient({
+      id: "s1",
+      status: "approved",
+      approvalReview: review,
+    });
+    await expect(
+      loadDecision(
+        { client, approvalIdFor },
+        {
+          kind: "supplier_cash_payout.approve",
+          entityId: "s1",
+          branchId: "b1",
+        },
+      ),
+    ).rejects.toBeInstanceOf(NoLongerWaitingError);
+  });
+
+  const stocktakeLines = [
+    {
+      countedQty: 10,
+      adjustedVariance: 0,
+      countStatus: "counted",
+      product: { name: "Panadol" },
+      batch: { batchNo: "P1" },
+    },
+    {
+      countedQty: 7,
+      adjustedVariance: -3,
+      countStatus: "counted",
+      reviewReason: "Broken strips",
+      product: { name: "Amoxil 250mg" },
+      batch: { batchNo: "A2" },
+    },
+  ];
+
+  it("approves a reviewed stocktake and lists only the lines that differ", async () => {
+    const { client, post } = fakeClient({
+      id: "k1",
+      stocktakeNumber: "ST-0009",
+      status: "under_review",
+      title: "Front shelves",
+      counter: { id: "u4", fullName: "Sunil" },
+      submittedAt: "2026-12-14T07:00:00.000Z",
+      approvalReview: review,
+      selfApprovalBlocked: false,
+      lines: stocktakeLines,
+      lineCount: 2,
+      varianceLineCount: 1,
+      varianceValueApprox: -450,
+    });
+    const decision = await loadDecision(
+      { client, approvalIdFor },
+      { kind: "stocktake.approve", entityId: "k1", branchId: "b1" },
+    );
+    expect(decision.lines).toEqual(["Amoxil 250mg (A2) -3: Broken strips"]);
+    expect(decision.raisedBy).toEqual({ id: "u4", name: "Sunil" });
+    expect(decision.canReject).toBe(false);
+    expect(decision.waitsOnWeb).toBeUndefined();
+    expect(decision.selfBlocked).toBe(false);
+    await decision.approve();
+    expect(post).toHaveBeenCalledWith(
+      "/stocktakes/k1/approve",
+      { approvalId: "approval-1", ...review },
+      { branchId: "b1" },
+    );
+  });
+
+  it("sends a stocktake to the web until its review is ready", async () => {
+    const { client, post } = fakeClient({
+      id: "k2",
+      status: "submitted",
+      approvalReview: null,
+      selfApprovalBlocked: true,
+      lines: stocktakeLines,
+    });
+    const decision = await loadDecision(
+      { client, approvalIdFor },
+      { kind: "stocktake.approve", entityId: "k2", branchId: "b1" },
+    );
+    expect(decision.waitsOnWeb).toMatch(/Start the review on the web/);
+    expect(decision.selfBlocked).toBe(true);
+    await expect(decision.approve()).rejects.toBeInstanceOf(NoLongerWaitingError);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("says what is left before a stocktake can be approved", () => {
+    const counted = {
+      countedQty: 5,
+      adjustedVariance: 0,
+      countStatus: "counted",
+    };
+    expect(stocktakeBlocker({ status: "under_review", lines: [counted] })).toBeNull();
+    expect(
+      stocktakeBlocker({
+        status: "under_review",
+        lines: [{ ...counted, countedQty: null }],
+      }),
+    ).toMatch(/not counted/);
+    expect(
+      stocktakeBlocker({
+        status: "under_review",
+        lines: [{ ...counted, countStatus: "recount_requested" }],
+      }),
+    ).toMatch(/recount/);
+    expect(
+      stocktakeBlocker({
+        status: "under_review",
+        lines: [{ ...counted, adjustedVariance: 2, reviewReason: " " }],
+      }),
+    ).toMatch(/reason/);
+  });
+
+  it("finds a held delivery in the waiting list and needs a reason to reject it", async () => {
+    const { client, get, post } = fakeClient([
+      {
+        id: "d1",
+        status: "awaiting_approval",
+        approvalReview: review,
+        reasons: ["over_delivery", "price_variance"],
+        detail: "Two extra boxes",
+        requester: { id: "u5", fullName: "Ruwan" },
+        purchaseOrder: {
+          id: "p9",
+          poNumber: "PO-0040",
+          supplier: { name: "Hemas" },
+        },
+        delivery: { lines: [{}, {}], supplierDeliveryNote: "DN-77" },
+      },
+    ]);
+    const decision = await loadDecision(
+      { client, approvalIdFor },
+      { kind: "held_delivery.approve", entityId: "d1", branchId: "b1" },
+    );
+    expect(get).toHaveBeenCalledWith("/purchasing/held-deliveries?status=awaiting_approval", {
+      branchId: "b1",
+      signal: undefined,
+    });
+    expect(decision.subject).toBe("Held delivery for PO-0040");
+    expect(decision.href).toBe("/purchasing?po=p9&held=d1");
+    expect(decision.rejectNeedsReason).toBe(true);
+    expect(decision.facts[0]).toEqual({
+      label: "Why it was held",
+      value: "More than ordered · Above the agreed price",
+    });
+    await decision.approve();
+    expect(post).toHaveBeenCalledWith(
+      "/purchasing/held-deliveries/d1/accept",
+      { approvalId: "approval-1", ...review },
+      { branchId: "b1" },
+    );
+    await decision.reject("Not needed");
+    expect(post).toHaveBeenLastCalledWith(
+      "/purchasing/held-deliveries/d1/reject",
+      { reason: "Not needed" },
+      { branchId: "b1" },
+    );
+  });
+
+  it("names why a delivery was held", () => {
+    expect(heldDeliveryReasons(["over_delivery"])).toBe("More than ordered");
+    expect(heldDeliveryReasons([])).toBeNull();
   });
 });
