@@ -110,6 +110,9 @@ export const MUTATION_ACTIONS = Object.freeze({
   "PATCH /api/v1/notifications/counter/sync": "personalization",
   "PATCH /api/v1/notifications/preferences": "personalization",
   "PATCH /api/v1/notifications/read-all": "personalization",
+  // M2 #398: a phone registers and removes its own push token.
+  "POST /api/v1/notifications/devices": "personalization",
+  "DELETE /api/v1/notifications/devices": "personalization",
   "PUT /api/v1/onboarding": "management",
   "POST /api/v1/onboarding/complete": "management",
   "DELETE /api/v1/onboarding/logo": "management",

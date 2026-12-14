@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Query,
   Req,
 } from "@nestjs/common";
@@ -20,6 +22,8 @@ import { BulkNotificationsDto, SnoozeNotificationDto } from "./dto/notification-
 import { CounterNotificationsSyncDto } from "./dto/counter-notifications.dto";
 import { NotificationCounterService } from "./notification-counter.service";
 import { NotificationInboxService } from "./notification-inbox.service";
+import { NotificationPushService } from "./notification-push.service";
+import { ForgetPushDeviceDto, PushDeviceDto } from "./dto/push-device.dto";
 import { UpdateNotificationPreferencesDto } from "./dto/update-notification-preferences.dto";
 import { NotificationsService } from "./notifications.service";
 
@@ -29,6 +33,7 @@ export class NotificationsController {
     private readonly notifications: NotificationsService,
     private readonly inbox: NotificationInboxService,
     private readonly counter: NotificationCounterService,
+    private readonly push: NotificationPushService,
   ) {}
 
   /**
@@ -163,5 +168,24 @@ export class NotificationsController {
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     return this.inbox.unsnooze(user, id);
+  }
+
+  /** M2 #398 Phase 3: the phone app registers its push token after sign-in. Phones only. */
+  @Post("devices")
+  registerDevice(@CurrentUser() user: RequestUser, @Body() dto: PushDeviceDto) {
+    return this.push.registerDevice(user, dto.token, dto.platform);
+  }
+
+  /** M2 #398 Phase 3: sign-out on the phone; removes only the caller's own token. */
+  @Delete("devices")
+  forgetDevice(@CurrentUser() user: RequestUser, @Body() dto: ForgetPushDeviceDto) {
+    return this.push.forgetDevice(user, dto.token);
+  }
+
+  /** M2 #398 Phase 3: one notification, for the phone opening a push. Declared last so the
+   *  named routes above are matched first. */
+  @Get(":id")
+  one(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
+    return this.inbox.one(user, id);
   }
 }

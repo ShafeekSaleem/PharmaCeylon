@@ -132,4 +132,26 @@ describe("NotificationInboxService (N1 #391)", () => {
       BadRequestException,
     );
   });
+
+  describe("one (M2 #398 Phase 3)", () => {
+    it("reads one of the caller's own notices, at a branch they still work at, with its actions", async () => {
+      const { prisma, service } = setup(alert);
+      await expect(service.one(user, "n-1")).resolves.toMatchObject({ id: "n-1", actions: expect.any(Array) });
+      expect(prisma.notification.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: "n-1",
+            tenantId: "tenant-1",
+            recipientUserId: "user-1",
+            OR: [{ branchId: null }, { branchId: { in: ["b-1"] } }],
+          },
+        }),
+      );
+    });
+
+    it("is not found for anyone else's notice", async () => {
+      const { service } = setup(null);
+      await expect(service.one(user, "n-9")).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
 });
