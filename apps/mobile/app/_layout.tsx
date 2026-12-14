@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, StyleSheet, View } from "react-native";
+import { ActivityIndicator, AppState, useColorScheme, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createQueryClient } from "../src/api";
 import { authStore, useAuth } from "../src/auth";
@@ -11,7 +11,8 @@ import { startCrashReporting, withCrashReporting } from "../src/crash";
 import { restoreCache, startPersisting } from "../src/offline/cache";
 import { fileCacheStorage } from "../src/offline/file-storage";
 import { pendingOpen, startPushListeners } from "../src/push";
-import { colors } from "../src/theme";
+import { makeStyles, resolveTheme, ThemeContext, useTheme } from "../src/theme";
+import { themeChoice, useThemeChoice } from "../src/theme-choice";
 import { UpdateGate } from "../src/update/UpdateGate";
 
 // Crash reporting (Phase 4) starts before anything else, so a crash at launch is reported too.
@@ -23,6 +24,22 @@ startCrashReporting();
  * unlock screen, and only an unlocked person reaches the tabs.
  */
 function RootLayout() {
+  // Light or dark (Dec 14): the choice on the profile page, or the phone's own setting.
+  const choice = useThemeChoice();
+  const system = useColorScheme();
+  const theme = resolveTheme(choice, system);
+  useEffect(() => void themeChoice.load(), []);
+
+  return (
+    <ThemeContext value={theme}>
+      <AppRoot />
+    </ThemeContext>
+  );
+}
+
+function AppRoot() {
+  const styles = useStyles();
+  const { colors, scheme } = useTheme();
   const [queryClient] = useState(createQueryClient);
   const { status } = useAuth();
 
@@ -107,7 +124,7 @@ function RootLayout() {
             </Stack>
           )}
         </UpdateGate>
-        <StatusBar style="dark" />
+        <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       </QueryClientProvider>
     </SafeAreaProvider>
   );
@@ -115,11 +132,11 @@ function RootLayout() {
 
 export default withCrashReporting(RootLayout);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   splash: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surface,
   },
-});
+}));

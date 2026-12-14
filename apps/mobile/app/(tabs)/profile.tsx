@@ -1,0 +1,453 @@
+import { Feather } from "@expo/vector-icons";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Constants from "expo-constants";
+import { router } from "expo-router";
+import { type ReactNode, useState } from "react";
+import { Linking, Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { pushNote } from "../../src/alerts/presentation";
+import { api } from "../../src/api";
+import { webUrl } from "../../src/api/config";
+import {
+  notificationKeys,
+  type PushPreference,
+  pushPreferenceQuery,
+  setPreferences,
+} from "../../src/api/notifications";
+import { authStore } from "../../src/auth";
+import { LOCK_AFTER_BACKGROUND_MS } from "../../src/auth/app-lock";
+import {
+  ALERT_KINDS,
+  kindChange,
+  kindOn,
+  lockAfterText,
+  THEME_OPTIONS,
+} from "../../src/profile/settings";
+import { pushDevice } from "../../src/push";
+import { ALL_BRANCHES, useScope } from "../../src/scope";
+import { makeStyles, useTheme } from "../../src/theme";
+import { themeChoice, useThemeChoice } from "../../src/theme-choice";
+import { BottomSheet } from "../../src/ui/BottomSheet";
+import { Button } from "../../src/ui/Button";
+import { useCardStyle } from "../../src/ui/bits";
+import { initialsOf } from "../../src/ui/format";
+import { openPlayStore } from "../../src/update/UpdateGate";
+
+type FeatherName = React.ComponentProps<typeof Feather>["name"];
+
+/**
+ * The profile page (Dec 14 mockups), opened from the initials at the top of every tab: the branch
+ * shown first, light or dark, which alerts reach this person, the app lock, the version, the
+ * privacy policy and Sign out.
+ */
+export default function ProfileScreen() {
+  const styles = useStyles();
+  const cardStyle = useCardStyle();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const { me, label, options, scope, setScope, ready } = useScope();
+  const choice = useThemeChoice();
+  const [showScope, setShowScope] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [version] = useState(() => Constants.expoConfig?.version ?? null);
+  const privacyUrl = webUrl("/privacy/phone-app");
+
+  const prefs = useQuery({ ...pushPreferenceQuery(api), enabled: ready });
+  const change = useMutation({
+    mutationFn: (next: Partial<PushPreference>) => setPreferences(api, next),
+    onMutate: () => setProblem(null),
+    onSuccess: (saved) => queryClient.setQueryData(notificationKeys.preferences(), saved),
+    onError: () => setProblem("Couldn't save that. Check the connection and try again."),
+  });
+  // While a change is saving, show it as made.
+  const shown: PushPreference | undefined = change.isPending
+    ? { ...prefs.data, ...change.variables }
+    : prefs.data;
+  const pushOn = shown?.pushEnabled !== false;
+
+  function goBack() {
+    if (router.canGoBack()) router.back();
+    else router.navigate("/");
+  }
+
+  return (
+    <View style={styles.root}>
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={goBack}
+          style={styles.back}
+        >
+          <Feather name="arrow-left" size={24} color={colors.text} />
+        </Pressable>
+        <Text style={styles.headerTitle} accessibilityRole="header">
+          Profile and settings
+        </Text>
+      </View>
+
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 24 }]}>
+        <View style={[cardStyle, styles.person]}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{initialsOf(me?.fullName)}</Text>
+          </View>
+          <View style={styles.personText}>
+            <Text style={styles.name} numberOfLines={1}>
+              {me?.fullName ?? "Your account"}
+            </Text>
+            {me?.email ? (
+              <Text style={styles.muted} numberOfLines={1}>
+                {me.email}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+
+        <Section title="Branch shown first">
+          <Row
+            icon="map-pin"
+            label={ready ? label : "Loading your branches"}
+            hint={options.length > 1 ? "Today and the other tabs open on this" : undefined}
+            onPress={options.length > 1 ? () => setShowScope(true) : undefined}
+          />
+        </Section>
+
+        <Section title="Appearance">
+          <View style={styles.segments} accessibilityRole="radiogroup">
+            {THEME_OPTIONS.map((option) => {
+              const on = option.choice === choice;
+              return (
+                <Pressable
+                  key={option.choice}
+                  style={[styles.segment, on && styles.segmentOn]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  onPress={() => void themeChoice.pick(option.choice)}
+                >
+                  <Feather
+                    name={
+                      option.choice === "dark"
+                        ? "moon"
+                        : option.choice === "light"
+                          ? "sun"
+                          : "smartphone"
+                    }
+                    size={16}
+                    color={on ? colors.accentInk : colors.textMuted}
+                  />
+                  <Text style={[styles.segmentText, on && styles.segmentTextOn]}>
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {choice === "system" ? (
+            <Text style={styles.note}>Follows your phone&apos;s light or dark setting.</Text>
+          ) : null}
+        </Section>
+
+        <Section title="Alerts">
+          {shown ? (
+            <>
+              <SwitchRow
+                icon="bell"
+                label="Push alerts on this phone"
+                hint={pushNote(pushDevice.lastSetup(), pushOn) ?? undefined}
+                value={pushOn}
+                disabled={change.isPending}
+                onChange={(on) => change.mutate({ pushEnabled: on })}
+              />
+              {ALERT_KINDS.map((kind) => (
+                <SwitchRow
+                  key={kind.id}
+                  label={kind.label}
+                  hint={kind.hint}
+                  value={kindOn(shown, kind.switches)}
+                  disabled={change.isPending}
+                  onChange={(on) => change.mutate(kindChange(kind.switches, on))}
+                />
+              ))}
+              <Text style={styles.note}>
+                These are the same switches as Settings › Notifications on the web, so they change
+                your alerts there too.
+              </Text>
+            </>
+          ) : prefs.isError ? (
+            <Text style={styles.note}>Couldn&apos;t load your alert settings.</Text>
+          ) : (
+            <Text style={styles.note}>Loading your alert settings…</Text>
+          )}
+          {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+        </Section>
+
+        <Section title="Security">
+          <Row
+            icon="lock"
+            label={`Locks after ${lockAfterText(LOCK_AFTER_BACKGROUND_MS)} in the background`}
+            hint="Unlock with your fingerprint, face or PIN"
+          />
+        </Section>
+
+        <Section title="About">
+          <Row icon="info" label={version ? `Version ${version}` : "PharmaCeylon"} />
+          <Row
+            icon="download"
+            label="Check for updates"
+            hint="Opens PharmaCeylon in the Play Store"
+            onPress={() => void openPlayStore()}
+          />
+          {privacyUrl ? (
+            <Row
+              icon="shield"
+              label="Privacy policy"
+              onPress={() => void Linking.openURL(privacyUrl)}
+            />
+          ) : null}
+        </Section>
+
+        <Pressable
+          style={[cardStyle, styles.signOut]}
+          accessibilityRole="button"
+          onPress={() => setConfirmSignOut(true)}
+        >
+          <Feather name="log-out" size={20} color={colors.text} />
+          <Text style={styles.signOutText}>Sign out</Text>
+        </Pressable>
+      </ScrollView>
+
+      <BottomSheet visible={showScope} onClose={() => setShowScope(false)}>
+        <Text style={styles.sheetTitle}>Show first</Text>
+        {options.map((option) => {
+          const selected = option.scope === scope;
+          return (
+            <Pressable
+              key={option.scope}
+              style={[styles.option, selected && styles.optionSelected]}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                setScope(option.scope);
+                setShowScope(false);
+              }}
+            >
+              <Feather
+                name={option.scope === ALL_BRANCHES ? "layers" : "map-pin"}
+                size={18}
+                color={colors.accent}
+              />
+              <Text style={[styles.optionText, selected && styles.optionTextSelected]}>
+                {option.label}
+              </Text>
+              {selected ? <Feather name="check" size={20} color={colors.accent} /> : null}
+            </Pressable>
+          );
+        })}
+      </BottomSheet>
+
+      <BottomSheet visible={confirmSignOut} onClose={() => setConfirmSignOut(false)}>
+        <Text style={styles.sheetTitle}>Sign out of PharmaCeylon?</Text>
+        <Text style={styles.sheetNote}>
+          Signing out removes your sign-in and the saved figures from this phone. You can also sign
+          this phone out from Settings on the web back office.
+        </Text>
+        <View style={styles.sheetButtons}>
+          <Button
+            label="Sign out"
+            busy={signingOut}
+            onPress={() => {
+              setSigningOut(true);
+              void authStore.signOut().finally(() => {
+                setSigningOut(false);
+                setConfirmSignOut(false);
+              });
+            }}
+          />
+          <Button label="Cancel" variant="text" onPress={() => setConfirmSignOut(false)} />
+        </View>
+      </BottomSheet>
+    </View>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const styles = useStyles();
+  const cardStyle = useCardStyle();
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{title.toUpperCase()}</Text>
+      <View style={[cardStyle, styles.sectionCard]}>{children}</View>
+    </View>
+  );
+}
+
+function Row({
+  icon,
+  label,
+  hint,
+  onPress,
+}: {
+  icon: FeatherName;
+  label: string;
+  hint?: string;
+  onPress?: () => void;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const content = (
+    <>
+      <View style={styles.rowIcon}>
+        <Feather name={icon} size={18} color={colors.accent} />
+      </View>
+      <View style={styles.rowText}>
+        <Text style={styles.rowLabel}>{label}</Text>
+        {hint ? <Text style={styles.rowHint}>{hint}</Text> : null}
+      </View>
+      {onPress ? <Feather name="chevron-right" size={20} color={colors.textMuted} /> : null}
+    </>
+  );
+  if (!onPress) return <View style={styles.row}>{content}</View>;
+  return (
+    <Pressable style={styles.row} accessibilityRole="button" onPress={onPress}>
+      {content}
+    </Pressable>
+  );
+}
+
+function SwitchRow({
+  icon,
+  label,
+  hint,
+  value,
+  disabled,
+  onChange,
+}: {
+  icon?: FeatherName;
+  label: string;
+  hint?: string;
+  value: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  return (
+    <View style={styles.row}>
+      {icon ? (
+        <View style={styles.rowIcon}>
+          <Feather name={icon} size={18} color={colors.accent} />
+        </View>
+      ) : null}
+      <View style={styles.rowText}>
+        <Text style={styles.rowLabel}>{label}</Text>
+        {hint ? <Text style={styles.rowHint}>{hint}</Text> : null}
+      </View>
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        disabled={disabled}
+        onValueChange={onChange}
+        trackColor={{ true: colors.accent }}
+      />
+    </View>
+  );
+}
+
+const useStyles = makeStyles(({ colors, palette, tones }) => ({
+  root: { flex: 1, backgroundColor: colors.canvas },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  back: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  headerTitle: { fontSize: 20, fontWeight: "700", color: colors.text },
+  body: { padding: 16, gap: 20 },
+  person: { flexDirection: "row", alignItems: "center", gap: 14, borderRadius: 20 },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: { color: colors.accentInk, fontWeight: "700", fontSize: 20 },
+  personText: { flex: 1 },
+  name: { fontSize: 18, fontWeight: "700", color: colors.text },
+  muted: { fontSize: 14, color: colors.textMuted, marginTop: 2 },
+  section: { gap: 8 },
+  sectionTitle: {
+    fontSize: 12,
+    fontWeight: "600",
+    letterSpacing: 0.6,
+    color: colors.textMuted,
+    marginLeft: 4,
+  },
+  sectionCard: { paddingVertical: 4, borderRadius: 20 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 8 },
+  rowIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: palette.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowText: { flex: 1 },
+  rowLabel: { fontSize: 16, color: colors.text },
+  rowHint: { fontSize: 13, color: colors.textMuted, marginTop: 2, lineHeight: 18 },
+  segments: {
+    flexDirection: "row",
+    gap: 4,
+    padding: 4,
+    marginVertical: 8,
+    borderRadius: 14,
+    backgroundColor: palette.info,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  segmentOn: { backgroundColor: colors.accent },
+  segmentText: { fontSize: 15, fontWeight: "600", color: colors.textMuted },
+  segmentTextOn: { color: colors.accentInk },
+  note: { fontSize: 13, color: colors.textMuted, lineHeight: 18, marginVertical: 8 },
+  problem: { fontSize: 14, color: tones.dangerInk, marginBottom: 8 },
+  signOut: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    minHeight: 56,
+    borderRadius: 20,
+  },
+  signOutText: { fontSize: 16, fontWeight: "600", color: colors.text },
+  sheetTitle: { fontSize: 20, fontWeight: "700", color: colors.text, marginBottom: 12 },
+  sheetNote: { fontSize: 14, color: colors.textMuted, lineHeight: 20, marginBottom: 16 },
+  sheetButtons: { gap: 8 },
+  option: {
+    minHeight: 56,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  optionSelected: { backgroundColor: palette.accentSoft },
+  optionText: { flex: 1, fontSize: 16, color: colors.text },
+  optionTextSelected: { fontWeight: "700", color: colors.accent },
+}));

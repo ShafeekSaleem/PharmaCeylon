@@ -3,15 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
 import { decidedStore } from "../../src/approvals/decided";
@@ -37,10 +29,10 @@ import {
 import { checkWithPhone } from "../../src/auth/phone-lock";
 import { useBlockScreenshots } from "../../src/privacy/screen-capture";
 import { useScope } from "../../src/scope";
-import { colors, palette, tones } from "../../src/theme";
+import { makeStyles, useTheme } from "../../src/theme";
 import { BottomSheet } from "../../src/ui/BottomSheet";
 import { Button } from "../../src/ui/Button";
-import { cardStyle, LoadProblem, useNow, WebLink } from "../../src/ui/bits";
+import { useCardStyle, LoadProblem, useNow, WebLink } from "../../src/ui/bits";
 import { clockText } from "../../src/ui/format";
 
 /** One approval id per document version for the life of the app, as on the web. */
@@ -88,6 +80,9 @@ function goBack() {
 }
 
 function Decision({ target, who }: { target: DecisionTarget; who: string | null }) {
+  const cardStyle = useCardStyle();
+  const styles = useStyles();
+  const { colors, tones } = useTheme();
   const queryClient = useQueryClient();
   const { me } = useScope();
   const now = useNow();
@@ -251,6 +246,8 @@ function Frame({
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.root}>
@@ -279,6 +276,8 @@ function Frame({
 }
 
 function StatusBanner({ outcome }: { outcome: Outcome }) {
+  const styles = useStyles();
+  const { palette, tones } = useTheme();
   const approved = outcome.kind === "approved";
   return (
     <View style={[styles.banner, approved ? styles.bannerOk : styles.bannerNo]}>
@@ -309,6 +308,9 @@ function Details({
   ownBlocked: boolean;
   decided: boolean;
 }) {
+  const cardStyle = useCardStyle();
+  const styles = useStyles();
+  const { colors } = useTheme();
   const words = KIND_WORDS[data.kind];
   const raisedBy = data.raisedBy.name ?? who;
   const waited = data.raisedAt ? waitingText(data.raisedAt, now) : null;
@@ -406,6 +408,7 @@ function Details({
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
@@ -421,6 +424,8 @@ function Note({
   icon: React.ComponentProps<typeof Feather>["name"];
   text: string;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <View style={styles.note}>
       <Feather name={icon} size={16} color={colors.textMuted} />
@@ -446,6 +451,7 @@ function Footer({
   onApprove: () => void;
   onReject: () => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.footerRow}>
       {data.canReject ? (
@@ -505,6 +511,8 @@ function RejectForm({
   onReject: (reason: string | null) => void;
   onClose: () => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const [choice, setChoice] = useState<RejectChoice | null>(null);
   const [note, setNote] = useState("");
   const reason = rejectReasonText(choice, note);
@@ -564,7 +572,7 @@ function RejectForm({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette, tones }) => ({
   root: { flex: 1, backgroundColor: colors.canvas },
   header: {
     flexDirection: "row",
@@ -703,4 +711,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   rejectFilledText: { fontSize: 16, fontWeight: "600", color: colors.accentInk },
-});
+}));

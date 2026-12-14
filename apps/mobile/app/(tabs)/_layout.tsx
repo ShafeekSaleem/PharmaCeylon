@@ -2,13 +2,13 @@ import { Feather } from "@expo/vector-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Tabs } from "expo-router";
 import { useEffect, useSyncExternalStore } from "react";
-import { type ColorValue, StyleSheet, Text, View } from "react-native";
+import { type ColorValue, Text, View } from "react-native";
 import { api, myPermissionsQuery } from "../../src/api";
 import { notificationQuery, unreadCountQuery } from "../../src/api/notifications";
 import { pendingOpen, pushDevice, routeForAlert } from "../../src/push";
 import { visibleTabs } from "../../src/navigation/tabs";
 import { ScopeProvider, useScope } from "../../src/scope";
-import { colors, palette } from "../../src/theme";
+import { makeStyles, useTheme } from "../../src/theme";
 
 export default function TabsLayout() {
   return (
@@ -22,6 +22,7 @@ type IconName = React.ComponentProps<typeof Feather>["name"];
 
 function tabIcon(name: IconName) {
   return function TabIcon({ color, focused }: { color: ColorValue; focused: boolean }) {
+    const styles = useStyles();
     return (
       <View style={[styles.pill, focused && styles.pillActive]}>
         <Feather name={name} size={22} color={typeof color === "string" ? color : undefined} />
@@ -35,6 +36,8 @@ function tabIcon(name: IconName) {
  * they picked (`GET /tenant/my-permissions`). The API still checks every request.
  */
 function AppTabs() {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const { branchId, ready, error, scopeKey } = useScope();
   const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
   const unread = useQuery({ ...unreadCountQuery(api, scopeKey), enabled: ready }).data ?? 0;
@@ -87,6 +90,7 @@ function AppTabs() {
         }}
       />
       <Tabs.Screen name="decide" options={{ href: null, tabBarStyle: { display: "none" } }} />
+      <Tabs.Screen name="profile" options={{ href: null, tabBarStyle: { display: "none" } }} />
     </Tabs>
   );
 }
@@ -116,7 +120,7 @@ function usePushAlerts(ready: boolean) {
   }, [ready, tapped, queryClient]);
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette }) => ({
   bar: {
     height: 80,
     paddingTop: 8,
@@ -129,4 +133,4 @@ const styles = StyleSheet.create({
   badge: { backgroundColor: colors.accent, color: colors.accentInk, fontSize: 11 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   errorText: { color: palette.danger, fontSize: 15, textAlign: "center", lineHeight: 22 },
-});
+}));

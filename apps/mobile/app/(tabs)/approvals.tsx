@@ -8,7 +8,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -29,9 +28,9 @@ import {
 } from "../../src/approvals/presentation";
 import { useBlockScreenshots } from "../../src/privacy/screen-capture";
 import { useScope } from "../../src/scope";
-import { colors, palette, tones } from "../../src/theme";
+import { makeStyles, useTheme } from "../../src/theme";
 import {
-  cardStyle,
+  useCardStyle,
   FilterChip,
   Footnote,
   LoadProblem,
@@ -48,6 +47,8 @@ import { ScreenHeader } from "../../src/ui/ScreenHeader";
  * Approve asks for the phone's fingerprint, face or PIN first. Other approvals stay on the web.
  */
 export default function ApprovalsScreen() {
+  const styles = useStyles();
+  const { colors, tones } = useTheme();
   // Approval screens show amounts and names; keep them out of screenshots (Phase 4).
   useBlockScreenshots("approvals");
   const { ready, workSource, overview } = useScope();
@@ -196,6 +197,9 @@ function ApprovalCard({
   showBranch: boolean;
   onOpen: () => void;
 }) {
+  const cardStyle = useCardStyle();
+  const styles = useStyles();
+  const { colors } = useTheme();
   const words = KIND_WORDS[row.target.kind];
   const wait = waitingText(row.item.createdAt, now);
   return (
@@ -236,6 +240,8 @@ function ApprovalCard({
 }
 
 function DecidedRow({ entry }: { entry: DecidedEntry }) {
+  const styles = useStyles();
+  const { palette } = useTheme();
   const approved = entry.outcome === "approved";
   return (
     <View style={styles.decided}>
@@ -254,7 +260,7 @@ function DecidedRow({ entry }: { entry: DecidedEntry }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette, tones }) => ({
   root: { flex: 1, backgroundColor: colors.canvas },
   pad: { padding: 16 },
   headerBlock: { gap: 12, paddingBottom: 12 },
@@ -304,4 +310,4 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.line,
   },
   decidedText: { flex: 1, fontSize: 14, color: colors.text },
-});
+}));

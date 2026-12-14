@@ -6,7 +6,7 @@
     "icon": "./assets/icon.png",
     "scheme": "pharmaceylon",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "assetBundlePatterns": ["**/*"],
     "ios": {
       "supportsTablet": true,

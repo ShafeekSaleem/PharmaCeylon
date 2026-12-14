@@ -1,8 +1,8 @@
 import { Feather } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
 import { webUrl } from "../api/config";
-import { colors, palette, tones } from "../theme";
+import { makeStyles, useTheme, ON_HERO } from "../theme";
 import { clockText, updatedText } from "./format";
 
 /**
@@ -22,12 +22,13 @@ export function useNow(everyMs = 30_000): number {
 
 /** "Updated 2 min ago"; `light` is the white version on Today's teal band. */
 export function UpdatedLabel({ at, light = false }: { at: number; light?: boolean }) {
+  const styles = useStyles();
   const now = useNow();
   if (!at) return null;
   if (!light) return <Text style={styles.updated}>{updatedText(at, now)}</Text>;
   return (
     <View style={styles.updatedRow}>
-      <Feather name="refresh-cw" size={13} color={colors.accentInk} />
+      <Feather name="refresh-cw" size={13} color={ON_HERO} />
       <Text style={[styles.updated, styles.updatedLight]}>{updatedText(at, now)}</Text>
     </View>
   );
@@ -35,6 +36,8 @@ export function UpdatedLabel({ at, light = false }: { at: number; light?: boolea
 
 /** Shown when the phone can't reach PharmaCeylon and the tab is showing its kept copy. */
 export function OfflineBanner({ at }: { at: number }) {
+  const styles = useStyles();
+  const { tones } = useTheme();
   return (
     <View style={styles.offline} accessibilityRole="alert">
       <Feather name="wifi-off" size={18} color={tones.warnInk} />
@@ -45,6 +48,8 @@ export function OfflineBanner({ at }: { at: number }) {
 
 /** A tab with nothing kept and no connection, or another failure, with a way to try again. */
 export function LoadProblem({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <View style={styles.problem}>
       <Feather name="cloud-off" size={32} color={colors.textMuted} />
@@ -62,6 +67,8 @@ type FeatherName = React.ComponentProps<typeof Feather>["name"];
 
 /** A small rounded label: amber for something to look at, red for late, with an optional icon. */
 export function Pill({ tone, text, icon }: { tone: Tone; text: string; icon?: FeatherName }) {
+  const styles = useStyles();
+  const { colors, tones } = useTheme();
   const ink =
     tone === "warn" ? tones.warnInk : tone === "danger" ? tones.dangerInk : colors.textMuted;
   return (
@@ -92,6 +99,7 @@ export function FilterChip({
   selected: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
   const text = count === null || count === undefined ? label : `${label} ${count}`;
   return (
     <Pressable
@@ -107,6 +115,7 @@ export function FilterChip({
 }
 
 export function SectionTitle({ children }: { children: string }) {
+  const styles = useStyles();
   return <Text style={styles.section}>{children.toUpperCase()}</Text>;
 }
 
@@ -115,6 +124,7 @@ export function SectionTitle({ children }: { children: string }) {
  * address set (`EXPO_PUBLIC_WEB_URL`).
  */
 export function WebLink({ path, label = "Open on the web" }: { path: string; label?: string }) {
+  const styles = useStyles();
   const url = webUrl(path);
   if (!url) return null;
   return (
@@ -126,6 +136,7 @@ export function WebLink({ path, label = "Open on the web" }: { path: string; lab
 
 /** The grey note at the foot of a tab, with its web link when there is one. */
 export function Footnote({ text, path }: { text: string; path?: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.footnote}>
       <Text style={styles.footnoteText}>{text}</Text>
@@ -134,18 +145,22 @@ export function Footnote({ text, path }: { text: string; path?: string }) {
   );
 }
 
-export const cardStyle = {
-  backgroundColor: colors.surface,
-  borderRadius: 16,
-  borderWidth: 1,
-  borderColor: colors.line,
-  padding: 16,
-} as const;
+/** The white (or, in dark mode, navy) card every screen uses. */
+export function useCardStyle() {
+  return useStyles().card;
+}
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette, tones }) => ({
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 16,
+  },
   updated: { fontSize: 13, color: colors.textMuted },
   updatedRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  updatedLight: { color: colors.accentInk, opacity: 0.9 },
+  updatedLight: { color: ON_HERO, opacity: 0.9 },
   offline: {
     flexDirection: "row",
     alignItems: "center",
@@ -200,4 +215,4 @@ const styles = StyleSheet.create({
   },
   footnote: { alignItems: "center", gap: 6, paddingVertical: 16, paddingHorizontal: 12 },
   footnoteText: { fontSize: 13, color: colors.textMuted, textAlign: "center", lineHeight: 19 },
-});
+}));

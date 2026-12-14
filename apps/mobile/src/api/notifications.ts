@@ -121,8 +121,22 @@ export function notificationQuery(client: ApiClient, id: string) {
   });
 }
 
-/** The part of Settings › Notifications the phone uses: whether pushes reach this person. */
-export type PushPreference = { pushEnabled?: boolean };
+/**
+ * The parts of Settings › Notifications the phone uses: whether pushes reach this person, and the
+ * kinds of alert they get. The kinds are the same switches as on the web, so a change here holds
+ * on every device. A switch that was never set reads as on.
+ */
+export type PushPreference = {
+  pushEnabled?: boolean;
+  inventoryEnabled?: boolean;
+  expiryEnabled?: boolean;
+  purchasingEnabled?: boolean;
+  transfersEnabled?: boolean;
+  stocktakesEnabled?: boolean;
+  salesEnabled?: boolean;
+};
+
+export type PreferenceSwitch = Exclude<keyof PushPreference, "pushEnabled">;
 
 export function pushPreferenceQuery(client: ApiClient) {
   return queryOptions<PushPreference>({
@@ -134,9 +148,13 @@ export function pushPreferenceQuery(client: ApiClient) {
 
 /** Turns push alerts on or off for every phone this person signs in on. */
 export function setPushEnabled(client: ApiClient, pushEnabled: boolean): Promise<PushPreference> {
-  return client.patch<PushPreference>(
-    "/notifications/preferences",
-    { pushEnabled },
-    { branchId: null },
-  );
+  return setPreferences(client, { pushEnabled });
+}
+
+/** Changes some of the switches, and returns all of them as saved. */
+export function setPreferences(
+  client: ApiClient,
+  change: Partial<PushPreference>,
+): Promise<PushPreference> {
+  return client.patch<PushPreference>("/notifications/preferences", change, { branchId: null });
 }

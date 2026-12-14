@@ -3,15 +3,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { setStatusBarStyle } from "expo-status-bar";
 import { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
 import {
   dailyWorkQuery,
@@ -30,7 +22,7 @@ import {
 } from "../../src/approvals/presentation";
 import { visibleTabs } from "../../src/navigation/tabs";
 import { useScope } from "../../src/scope";
-import { colors, palette, tones } from "../../src/theme";
+import { makeStyles, useTheme } from "../../src/theme";
 import {
   branchIssues,
   salesLine,
@@ -41,7 +33,7 @@ import {
   todayTotals,
 } from "../../src/today/summary";
 import {
-  cardStyle,
+  useCardStyle,
   Footnote,
   LoadProblem,
   OfflineBanner,
@@ -72,6 +64,9 @@ import { HERO_OVERLAP, ScreenHeader } from "../../src/ui/ScreenHeader";
  * card, a card for approvals waiting, and icons on the figures and branches.
  */
 export default function TodayScreen() {
+  const cardStyle = useCardStyle();
+  const styles = useStyles();
+  const { colors } = useTheme();
   const { ready, overview, shownBranches, workSource, branchId, me, scopeKey } = useScope();
   const mode = overview ? "overview" : "branch";
   const now = useNow();
@@ -209,11 +204,12 @@ export default function TodayScreen() {
 
 /** White status bar icons over the teal band while Today is in front. */
 function useLightStatusBar() {
+  const { scheme } = useTheme();
   useFocusEffect(
     useCallback(() => {
       setStatusBarStyle("light");
-      return () => setStatusBarStyle("dark");
-    }, []),
+      return () => setStatusBarStyle(scheme === "dark" ? "light" : "dark");
+    }, [scheme]),
   );
 }
 
@@ -231,6 +227,9 @@ function SalesCard({
   /** The last 7 days, or `null` when this person can't see sales trends. */
   trend: TrendPoint[] | null;
 }) {
+  const cardStyle = useCardStyle();
+  const styles = useStyles();
+  const { colors } = useTheme();
   // A past day picked on the chart; `null` shows today.
   const [picked, setPicked] = useState<number | null>(null);
   const points = trend && trend.length ? trend : null;
@@ -333,6 +332,8 @@ function SalesCard({
 }
 
 function Tile({ icon, label, value }: { icon: FeatherName; label: string; value: string }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <View style={styles.tile}>
       <Feather name={icon} size={18} color={colors.accent} />
@@ -346,6 +347,9 @@ function Tile({ icon, label, value }: { icon: FeatherName; label: string; value:
 
 /** "6 approvals need your decision", with the kinds, opening the Approvals tab. */
 function ApprovalsCard({ rows, now }: { rows: ApprovalRow[]; now: number }) {
+  const cardStyle = useCardStyle();
+  const styles = useStyles();
+  const { colors } = useTheme();
   const counts = chipCounts(rows);
   const kinds = DECISION_KINDS.filter((kind) => counts[kind] > 0)
     .map((kind) => plural(counts[kind], KIND_WORDS[kind].noun))
@@ -392,6 +396,8 @@ function BranchCard({
   overview: boolean;
   now: number;
 }) {
+  const cardStyle = useCardStyle();
+  const styles = useStyles();
   if (!snapshot) {
     return (
       <View style={[cardStyle, styles.branchCard]}>
@@ -454,6 +460,8 @@ function BranchCard({
 }
 
 function BranchIcon() {
+  const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <View style={[styles.iconBox, styles.branchIcon]}>
       <Feather name="home" size={20} color={colors.accent} />
@@ -461,14 +469,14 @@ function BranchIcon() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette, tones }) => ({
   root: { flex: 1, backgroundColor: colors.canvas },
   scroll: { marginTop: -HERO_OVERLAP },
   body: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
   loading: { marginTop: HERO_OVERLAP + 24 },
   salesCard: {
     borderRadius: 20,
-    boxShadow: "0 1px 2px rgba(15,23,42,0.06), 0 4px 16px rgba(15,23,42,0.08)",
+    boxShadow: palette.shadow,
   },
   salesTop: { flexDirection: "row", alignItems: "center", gap: 6 },
   cardLabel: { fontSize: 14, fontWeight: "600", color: colors.textMuted },
@@ -532,4 +540,4 @@ const styles = StyleSheet.create({
   fill: { height: 6, borderRadius: 3, backgroundColor: colors.accent },
   shareText: { fontSize: 13, color: colors.textMuted, minWidth: 84, textAlign: "right" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-});
+}));

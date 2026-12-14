@@ -8,7 +8,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  StyleSheet,
   Switch,
   Text,
   View,
@@ -40,7 +39,7 @@ import {
 } from "../../src/api/notifications";
 import { pushDevice } from "../../src/push";
 import { useScope } from "../../src/scope";
-import { colors, palette } from "../../src/theme";
+import { makeStyles, useTheme } from "../../src/theme";
 import { FilterChip, Footnote, LoadProblem, OfflineBanner } from "../../src/ui/bits";
 import { shortWhen } from "../../src/ui/format";
 import { ScreenHeader } from "../../src/ui/ScreenHeader";
@@ -52,6 +51,8 @@ import { ScreenHeader } from "../../src/ui/ScreenHeader";
  * alert (`?open=<id>`), and the switch at the top turns push alerts on or off (Phase 3 part 2).
  */
 export default function AlertsScreen() {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const { ready, scopeKey } = useScope();
   const queryClient = useQueryClient();
   const [view, setView] = useState<AlertsView>("all");
@@ -124,8 +125,7 @@ export default function AlertsScreen() {
   const pushOn = pushPreference.data?.pushEnabled !== false;
   const togglePush = useMutation({
     mutationFn: (on: boolean) => setPushEnabled(api, on),
-    onSuccess: (saved) =>
-      queryClient.setQueryData(notificationKeys.preferences(), { pushEnabled: saved.pushEnabled }),
+    onSuccess: (saved) => queryClient.setQueryData(notificationKeys.preferences(), saved),
     onError: failed,
   });
   const note = pushNote(pushDevice.lastSetup(), pushOn);
@@ -274,6 +274,8 @@ function AlertRow({
   onToggle: () => void;
   onAction: (action: AlertAction) => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const unread = !item.readAt && !item.archivedAt;
   const body = alertBody(item);
   const actions = alertActions(item);
@@ -353,6 +355,7 @@ function ActionButton({
   disabled: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -365,7 +368,7 @@ function ActionButton({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette }) => ({
   root: { flex: 1, backgroundColor: colors.canvas },
   pad: { padding: 16 },
   headerBlock: { gap: 12, paddingBottom: 12 },
@@ -419,4 +422,4 @@ const styles = StyleSheet.create({
   actionText: { fontSize: 14, fontWeight: "600", color: colors.text },
   dim: { opacity: 0.6 },
   empty: { fontSize: 15, color: colors.textMuted, textAlign: "center", paddingVertical: 32 },
-});
+}));

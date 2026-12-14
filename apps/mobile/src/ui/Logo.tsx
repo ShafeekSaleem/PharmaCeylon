@@ -1,9 +1,11 @@
 import { Feather } from "@expo/vector-icons";
-import { StyleSheet, Text, View } from "react-native";
-import { colors, palette } from "../theme";
+import { Text, View } from "react-native";
+import { makeStyles, useTheme } from "../theme";
 
 /** The PharmaCeylon mark from the mockups: a teal rounded square, with the name beside it. */
 export function Logo({ size = 40, showName = true }: { size?: number; showName?: boolean }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <View style={styles.row} accessibilityRole="image" accessibilityLabel="PharmaCeylon">
       <View style={[styles.mark, { width: size, height: size, borderRadius: size * 0.28 }]}>
@@ -14,7 +16,7 @@ export function Logo({ size = 40, showName = true }: { size?: number; showName?:
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette }) => ({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   mark: {
     backgroundColor: palette.gradientStart,
@@ -22,4 +24,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   name: { fontSize: 20, fontWeight: "700", color: colors.accent },
-});
+}));

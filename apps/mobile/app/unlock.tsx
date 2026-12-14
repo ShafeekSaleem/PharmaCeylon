@@ -1,10 +1,10 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { authStore, useAuth } from "../src/auth";
 import { checkWithPhone, openScreenLockSettings } from "../src/auth/phone-lock";
-import { colors, palette } from "../src/theme";
+import { makeStyles, useTheme } from "../src/theme";
 import { Button } from "../src/ui/Button";
 import { Logo } from "../src/ui/Logo";
 
@@ -13,6 +13,8 @@ import { Logo } from "../src/ui/Logo";
  * draws its own fingerprint, face or PIN prompt; the app only learns whether it passed.
  */
 export default function UnlockScreen() {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const { firstName } = useAuth();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ message: string; noScreenLock: boolean } | null>(null);
@@ -95,7 +97,7 @@ export default function UnlockScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette }) => ({
   safe: { flex: 1, backgroundColor: colors.surface, paddingHorizontal: 24 },
   top: { alignItems: "center", marginTop: 56, gap: 8 },
   title: { fontSize: 24, fontWeight: "700", color: colors.text, marginTop: 16 },
@@ -126,4 +128,4 @@ const styles = StyleSheet.create({
   switch: { alignItems: "center", paddingVertical: 20 },
   switchText: { fontSize: 15, color: colors.textMuted },
   link: { color: colors.accent, fontWeight: "600" },
-});
+}));

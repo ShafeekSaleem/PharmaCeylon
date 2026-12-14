@@ -3,11 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Linking, StyleSheet, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { createApiClient } from "../api/client";
 import { resolveApiBaseUrl } from "../api/config";
-import { colors, palette } from "../theme";
+import { makeStyles, useTheme } from "../theme";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
 import {
@@ -19,7 +19,8 @@ import {
 
 const statusClient = createApiClient({ baseUrl: resolveApiBaseUrl() });
 
-async function openPlayStore() {
+/** Opens PharmaCeylon in the Play Store app, or its web page when that app can't open. */
+export async function openPlayStore() {
   try {
     await Linking.openURL(PLAY_STORE_APP_URL);
   } catch {
@@ -29,6 +30,8 @@ async function openPlayStore() {
 
 /** Shows the app, or "Update PharmaCeylon" when this version is below the server's minimum. */
 export function UpdateGate({ children }: { children: ReactNode }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const { data } = useQuery(appStatusQuery(statusClient));
   const [currentVersion] = useState(() => Constants.expoConfig?.version ?? null);
   if (!updateRequired(data, currentVersion)) return <>{children}</>;
@@ -58,7 +61,7 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette }) => ({
   safe: { flex: 1, backgroundColor: colors.surface, paddingHorizontal: 24 },
   top: { alignItems: "center", marginTop: 56, gap: 12 },
   title: { fontSize: 24, fontWeight: "700", color: colors.text, marginTop: 16 },
@@ -78,4 +81,4 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   actions: { paddingBottom: 32 },
-});
+}));
