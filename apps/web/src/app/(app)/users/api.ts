@@ -31,6 +31,8 @@ export function fetchStaffInvitations(): Promise<StaffInvitation[]> {
 export function createStaffInvitation(input: {
   email: string;
   fullName: string;
+  /** Its own field, never typed together with the name (OB1 B4). */
+  phone?: string;
   assignments: Array<{ branchId: string; role: string; roleId?: string }>;
 }): Promise<{ id: string; expiresAt: string }> {
   return apiJson("/admin/users/invitations", {

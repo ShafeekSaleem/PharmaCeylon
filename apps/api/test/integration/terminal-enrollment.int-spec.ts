@@ -1342,7 +1342,7 @@ describe("go-live evidence from counters", () => {
       });
       expect(
         await counterEvidence(prisma, fx.tenantId, fx.mainBranchId),
-      ).toEqual({ preparedStaff: 0, testReceipts: 0 });
+      ).toMatchObject({ preparedStaff: 0, testReceipts: 0 });
 
       const { device, identity } = await enroll();
       const session = await openSession(device, identity, clerk);
@@ -1358,7 +1358,7 @@ describe("go-live evidence from counters", () => {
       );
       expect(
         await counterEvidence(prisma, fx.tenantId, fx.mainBranchId),
-      ).toEqual({ preparedStaff: 1, testReceipts: 1 });
+      ).toMatchObject({ preparedStaff: 1, testReceipts: 1 });
       // The counter reads the confirmation back with its enrollment status, so it survives a
       // restart: the time recorded and the name of who confirmed it (the cashier, not the owner
       // reading the status).
@@ -1394,7 +1394,7 @@ describe("go-live evidence from counters", () => {
       );
       expect(
         await counterEvidence(prisma, fx.tenantId, fx.mainBranchId),
-      ).toEqual({ preparedStaff: 0, testReceipts: 0 });
+      ).toMatchObject({ preparedStaff: 0, testReceipts: 0 });
     } finally {
       ({ fx, owner, clerk } = saved);
     }

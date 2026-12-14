@@ -7,6 +7,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { RoleName } from "@prisma/client";
+import { normalizeSriLankaPhone } from "@pharmaceylon/shared";
 import * as bcrypt from "bcrypt";
 import { createHash, randomBytes } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
@@ -38,6 +39,7 @@ export class StaffInvitationsService {
         id: true,
         email: true,
         fullName: true,
+        phone: true,
         expiresAt: true,
         createdAt: true,
         roles: {
@@ -62,6 +64,12 @@ export class StaffInvitationsService {
     const email = dto.email.trim().toLowerCase();
     const fullName = dto.fullName.trim();
     if (!fullName) throw new BadRequestException("Full name is required");
+    let phone: string | null = null;
+    if (dto.phone?.trim()) {
+      const checked = normalizeSriLankaPhone(dto.phone);
+      if (!checked.ok) throw new BadRequestException(checked.message);
+      phone = checked.value;
+    }
     const assignments = await this.validateAssignments(
       tenantId,
       actorIsOwner,
@@ -90,6 +98,7 @@ export class StaffInvitationsService {
         tenantId,
         email,
         fullName,
+        phone,
         tokenHash: hashToken(rawToken),
         expiresAt: new Date(Date.now() + INVITATION_TTL_MS),
         invitedByUserId: actorUserId,
@@ -113,6 +122,7 @@ export class StaffInvitationsService {
       id: invitation.id,
       email,
       fullName,
+      phone,
       expiresAt: invitation.expiresAt,
     };
   }
@@ -245,6 +255,7 @@ export class StaffInvitationsService {
             lastTenantId: invitation.tenantId,
             email: invitation.email,
             fullName,
+            phone: invitation.phone,
             passwordHash: passwordHash!,
           },
         }));

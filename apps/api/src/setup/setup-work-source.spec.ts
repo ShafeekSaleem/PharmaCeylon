@@ -63,15 +63,19 @@ describe("setupWorkRows", () => {
   });
 
   it("sends steps that are agreed on the get-started page there, not to the settings behind them", () => {
-    const rows = setupWorkRows(
-      readiness([task("sales_settings"), task("opening_inventory"), task("checkout")]),
-      branchId,
-    );
+    const rows = setupWorkRows(readiness([task("opening_inventory"), task("checkout")]), branchId);
     expect(rows.map((r) => [r.href, r.action])).toEqual([
       ["/get-started", "Open setup"],
       ["/get-started", "Open setup"],
-      ["/get-started", "Open setup"],
     ]);
+  });
+
+  it("sends sales settings to its own review page (OB1 B2)", () => {
+    const rows = setupWorkRows(
+      readiness([task("sales_settings", { href: "/get-started/how-you-sell" })]),
+      branchId,
+    );
+    expect(rows.map((r) => [r.href, r.action])).toEqual([["/get-started/how-you-sell", "Continue setup"]]);
   });
 
   it("is empty once the journey is finished, however the steps read", () => {

@@ -15,7 +15,9 @@ export type ReadinessTaskKey =
   /** Desktop live optional: branch offline-terminal nomination chosen. */
   | "choose_offline_counter"
   /** OB1 A3: NMRA licence and responsible pharmacist on the branch (optional). */
-  | "licence_pharmacist";
+  | "licence_pharmacist"
+  /** OB1 B4: everyone who works here is invited and has accepted, or the owner works alone. */
+  | "invite_team";
 
 /**
  * OB1 A3: the five stages of Get started, in order. Every task belongs to one, so the hub can
@@ -107,6 +109,12 @@ export const READINESS_TASKS: Readonly<
     stage: "counters",
     roles: ["owner", "manager"],
     gates: "none",
+  },
+  invite_team: {
+    key: "invite_team",
+    stage: "team",
+    roles: ["owner"],
+    gates: "selling",
   },
   prepare_staff: {
     key: "prepare_staff",
@@ -209,7 +217,7 @@ export const SETUP_READINESS_DESKTOP_TASKS = {
     title: "Prepare staff for the counter",
     description:
       "Each seller signs in on an enrolled counter while online and enters their PIN there.",
-    href: "/users",
+    href: "/get-started/team",
     optional: true as const,
   },
   choose_offline_counter: {
@@ -234,6 +242,7 @@ export const SETUP_TASK_DAILY_WORK_KIND: Readonly<
   sales_settings: "setup.sales_settings",
   enroll_counter: "setup.enroll_counter",
   checkout: "setup.checkout",
+  invite_team: "setup.invite_team",
 };
 
 /** Progress per stage for a list of tasks; stages with no tasks are still listed. */
