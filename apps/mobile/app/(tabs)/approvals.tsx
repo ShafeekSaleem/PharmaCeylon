@@ -27,6 +27,7 @@ import {
   waitingText,
   webOnlyText,
 } from "../../src/approvals/presentation";
+import { useBlockScreenshots } from "../../src/privacy/screen-capture";
 import { useScope } from "../../src/scope";
 import { colors, palette, tones } from "../../src/theme";
 import {
@@ -47,6 +48,8 @@ import { ScreenHeader } from "../../src/ui/ScreenHeader";
  * Approve asks for the phone's fingerprint, face or PIN first. Other approvals stay on the web.
  */
 export default function ApprovalsScreen() {
+  // Approval screens show amounts and names; keep them out of screenshots (Phase 4).
+  useBlockScreenshots("approvals");
   const { ready, workSource, overview } = useScope();
   const [chip, setChip] = useState<ApprovalChip>("all");
   const [refreshing, setRefreshing] = useState(false);
