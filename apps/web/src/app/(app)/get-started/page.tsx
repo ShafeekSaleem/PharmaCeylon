@@ -296,6 +296,24 @@ function GetStartedContent() {
 
           {stage === "stock" ? <OpeningStockDrafts /> : null}
 
+          {stage === "go_live" ? (
+            <section className={css.card} aria-label="Go-live check">
+              <div className={css.sideBody}>
+                <p className={css.eyebrow}>Go-live check</p>
+                <p className={css.sideNote}>
+                  Before the first real sale, check counters, staff, stock and
+                  your pharmacist in one place, then switch {data.branch.name}{" "}
+                  live.
+                </p>
+                <div>
+                  <Link href="/get-started/go-live" className={css.primaryButton}>
+                    Run the go-live check
+                  </Link>
+                </div>
+              </div>
+            </section>
+          ) : null}
+
           <section
             className={`${css.card} ${css.otherStages}`}
             aria-label="Other stages"

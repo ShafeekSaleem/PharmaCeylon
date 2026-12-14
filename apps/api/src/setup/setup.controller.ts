@@ -16,6 +16,7 @@ import { SalesReviewService } from "./sales-review.service";
 import { TeamSetupService } from "./team.service";
 import { WorksAloneDto } from "./dto/works-alone.dto";
 import { SetupReadinessService } from "./setup-readiness.service";
+import { GoLiveService } from "./go-live.service";
 
 @Controller("setup")
 @RequirePermission("tenant.management")
@@ -24,7 +25,25 @@ export class SetupController {
     private readonly readiness: SetupReadinessService,
     private readonly salesReview: SalesReviewService,
     private readonly team: TeamSetupService,
+    private readonly goLiveCheck: GoLiveService,
   ) {}
+
+  /** OB1 D3: the go-live check, read from the system each time. */
+  @Get("go-live")
+  goLiveReport(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+  ) {
+    ensureOwner(user);
+    return this.goLiveCheck.report(user, branchId);
+  }
+
+  /** OB1 D3: re-checks, then switches the branch live (owner only, audited). */
+  @Post("go-live")
+  goLive(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
+    ensureOwner(user);
+    return this.goLiveCheck.goLive(user, branchId);
+  }
 
   /** OB1 B4: who works at this branch and who is still to accept. */
   @Get("readiness/team")
