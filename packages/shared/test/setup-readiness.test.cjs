@@ -13,7 +13,7 @@ test("desktop setup tasks pin stable keys for W8 onboarding", () => {
   );
   assert.equal(
     SETUP_READINESS_DESKTOP_TASKS.prepare_staff.href,
-    "/users",
+    "/get-started/team",
   );
   assert.equal(SETUP_READINESS_DESKTOP_TASKS.prepare_staff.optional, true);
   assert.equal(
