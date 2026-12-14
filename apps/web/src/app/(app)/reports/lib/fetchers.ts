@@ -52,6 +52,13 @@ function scopeQs(scope: Scope, isOwner: boolean): string {
   return isOwner && scope === "tenant" ? "&scope=tenant" : "";
 }
 
+/** OB1 E1: has anything been sold, stocked or ordered in this scope yet? */
+export type ReportActivity = { sales: boolean; stock: boolean; purchases: boolean };
+
+export function fetchReportActivity(scope: Scope, isOwner: boolean) {
+  return apiJson<ReportActivity>(`/reports/activity?v=1${scopeQs(scope, isOwner)}`);
+}
+
 export function fetchSalesSummary(days: number, scope: Scope, isOwner: boolean, dims?: SalesDimensions) {
   return apiJson<SalesSummary>(`/reports/sales-summary?days=${days}${scopeQs(scope, isOwner)}${dimensionsQs(dims)}`);
 }

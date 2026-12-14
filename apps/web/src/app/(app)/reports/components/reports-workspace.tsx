@@ -9,6 +9,7 @@ import { FilterBar } from "./filter-bar";
 import { ReportSelect } from "./report-select";
 import { ComingSoonPanel } from "./coming-soon-panel";
 import { SyncFreshnessNotice } from "./sync-freshness-notice";
+import { ReportsStart } from "./reports-start";
 import { SalesSection } from "../sections/sales-section";
 import { ProductSalesSection } from "../sections/product-sales-section";
 import { CategorySalesSection } from "../sections/category-sales-section";
@@ -43,7 +44,7 @@ import { registersForPicker } from "../../sales/register-options";
 import { shiftOptionLabel, shiftsForPicker } from "../../sales/shift-options";
 import type { SalesHistoryOptions } from "../../sales/types";
 import { DIMENSION_REPORTS, REPORT_CHANNEL_LABELS, type SalesDimensions } from "../lib/sales-dimensions";
-import { fetchCommercialCategories, fetchSuppliersForFilter } from "../lib/fetchers";
+import { fetchCommercialCategories, fetchReportActivity, fetchSuppliersForFilter, type ReportActivity } from "../lib/fetchers";
 import type { CategoryGroupBy, CommercialCategoryRow, ExportPayload, MovementTypeFilterKey } from "../lib/types";
 import css from "../reports.module.css";
 
@@ -183,6 +184,25 @@ export function ReportsWorkspace() {
     () => [{ value: "all", label: "All suppliers" }, ...expirySuppliers.map((s) => ({ value: s.id, label: s.name }))],
     [expirySuppliers],
   );
+
+  // OB1 E1: a pharmacy with nothing sold, stocked or ordered in this scope sees ways to start
+  // instead of every report drawn empty. Keyed by scope so a stale answer never shows.
+  const activityKey = `${scope}:${isOwner}:${branchId ?? ""}`;
+  const [activity, setActivity] = useState<{ key: string; value: ReportActivity } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchReportActivity(scope, isOwner)
+      .then((value) => {
+        if (!cancelled) setActivity({ key: activityKey, value });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activityKey, scope, isOwner]);
+  const currentActivity = activity?.key === activityKey ? activity.value : null;
+  const nothingRecorded =
+    currentActivity != null && !currentActivity.sales && !currentActivity.stock && !currentActivity.purchases;
 
   useEffect(() => {
     fetchCommercialCategories().then(setExpiryCategories).catch(() => {});
@@ -433,7 +453,7 @@ export function ReportsWorkspace() {
         onPrint={handlePrint}
       />
 
-      {SYNC_SENSITIVE_CATEGORIES.has(category) && !(activeCategory.comingSoon || activeReport?.comingSoon) ? (
+      {!nothingRecorded && SYNC_SENSITIVE_CATEGORIES.has(category) && !(activeCategory.comingSoon || activeReport?.comingSoon) ? (
         <SyncFreshnessNotice
           days={period}
           scope={scope}
@@ -442,7 +462,9 @@ export function ReportsWorkspace() {
         />
       ) : null}
 
-      {activeCategory.comingSoon || activeReport?.comingSoon ? (
+      {nothingRecorded ? (
+        <ReportsStart wholePharmacy={isOwner && scope === "tenant"} />
+      ) : activeCategory.comingSoon || activeReport?.comingSoon ? (
         <ComingSoonPanel label={activeReport?.label ?? activeCategory.label} />
       ) : report === "sales-summary" ? (
         <SalesSection key={report} scope={scope} isOwner={isOwner} branchId={branchId} days={period} onNavigate={navigate} onExportData={setExportPayload} dims={dims} />
