@@ -932,7 +932,7 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
 function num(n?: number | null) {
   return n == null
     ? "—"
-    : n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    : n.toLocaleString(DISPLAY_LOCALE, { maximumFractionDigits: 0 });
 }
 function money(n?: number | null) {
   return n == null ? "—" : "LKR " + num(n);
