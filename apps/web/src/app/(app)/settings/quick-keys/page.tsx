@@ -11,8 +11,17 @@ import { useAuth } from "@/lib/use-auth";
 import type { Product } from "../../products/types";
 import css from "../settings.module.css";
 import qk from "./quick-keys.module.css";
-import { quickKeysApi, type QuickKeyView, type QuickKeysView } from "./quick-keys-api";
-import { addKey, MAX_QUICK_KEYS, moveKey, problemText, removeKey, sameKeys } from "./quick-keys-model";
+import { quickKeysApi, type QuickKeySuggestion, type QuickKeyView, type QuickKeysView } from "./quick-keys-api";
+import {
+  addKey,
+  fillWith,
+  MAX_QUICK_KEYS,
+  moveKey,
+  problemText,
+  removeKey,
+  sameKeys,
+  suggestionWhy,
+} from "./quick-keys-model";
 
 const message = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback;
@@ -82,6 +91,19 @@ function QuickKeys({ branchId }: { branchId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [suggested, setSuggested] = useState<QuickKeySuggestion[]>([]);
+
+  // OB1 C4: starter keys, from what this branch sells and holds. A failure only hides the card.
+  useEffect(() => {
+    let cancelled = false;
+    quickKeysApi.suggested(branchId).then(
+      (list) => !cancelled && setSuggested(Array.isArray(list) ? list : []),
+      () => !cancelled && setSuggested([]),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [branchId]);
 
   const load = useCallback(() => {
     setError(null);
@@ -98,6 +120,7 @@ function QuickKeys({ branchId }: { branchId: string }) {
 
   const savedIds = useMemo(() => saved?.keys.map((k) => k.productId) ?? [], [saved]);
   const dirty = saved !== null && !sameKeys(draft, savedIds);
+  const offer = draft.length < MAX_QUICK_KEYS ? suggested.filter((s) => !draft.includes(s.productId)) : [];
 
   // An unsaved list is described by the server, so each key shows its price and stock as the
   // counter would, before it is saved.
@@ -227,6 +250,47 @@ function QuickKeys({ branchId }: { branchId: string }) {
               );
             })}
           </ol>
+        </section>
+      )}
+      {saved && offer.length > 0 && (
+        <section className={qk.card} aria-label="Suggested keys">
+          <div className={qk.suggestHead}>
+            <div>
+              <b>{draft.length ? "Fill the empty keys" : "Start with these"}</b>
+              <p className={qk.muted}>
+                Picked from what this branch sells and holds, never prescription or controlled items. Nothing is saved
+                until you press Save quick keys.
+              </p>
+            </div>
+            <ActionButton
+              variant="secondary"
+              onClick={() => setDraft((d) => fillWith(d, offer.map((s) => s.productId)))}
+            >
+              {draft.length ? "Use these for the empty keys" : "Use these"}
+            </ActionButton>
+          </div>
+          <ul className={qk.list}>
+            {offer.slice(0, MAX_QUICK_KEYS - draft.length).map((s) => (
+              <li key={s.productId} className={qk.suggestRow}>
+                <div className={qk.product}>
+                  <b>{s.strength && !s.name.includes(s.strength) ? `${s.name} ${s.strength}` : s.name}</b>
+                  <small>{suggestionWhy(s)}</small>
+                </div>
+                <span className={qk.right}>
+                  {s.sellingPrice ? `LKR ${formatAmount(Number(s.sellingPrice))}` : <span className={qk.muted}>—</span>}
+                </span>
+                <span>{s.available} in stock</span>
+                <button
+                  type="button"
+                  className={qk.linkBtn}
+                  onClick={() => setDraft((d) => addKey(d, s.productId))}
+                  aria-label={`Add ${s.name} to the next key`}
+                >
+                  Add
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {notice && (

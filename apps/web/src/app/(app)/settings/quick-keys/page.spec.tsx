@@ -21,9 +21,10 @@ jest.mock("@/lib/use-auth", () => ({
   }),
 }));
 jest.mock("./quick-keys-api", () => ({
-  quickKeysApi: { get: jest.fn(), describe: jest.fn(), save: jest.fn(), search: jest.fn() },
+  quickKeysApi: { get: jest.fn(), describe: jest.fn(), save: jest.fn(), search: jest.fn(), suggested: jest.fn() },
 }));
 const api = quickKeysApi as jest.Mocked<typeof quickKeysApi>;
+const MAX_KEYS = 6;
 
 const key = (n: number, name: string, extra: Partial<QuickKeyView> = {}): QuickKeyView => ({
   key: n,
@@ -52,6 +53,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   api.get.mockResolvedValue(saved);
   api.search.mockResolvedValue({ items: [], total: 0, skip: 0, take: 8 });
+  api.suggested.mockResolvedValue([]);
 });
 
 async function renderPage() {
@@ -133,5 +135,29 @@ describe("quick keys model", () => {
     expect(removeKey(["a", "b", "c"], 1)).toEqual(["a", "c"]);
     expect(addKey(["a"], "a")).toEqual(["a"]);
     expect(addKey(["a", "b", "c", "d", "e", "f"], "g")).toHaveLength(6);
+  });
+
+  it("offers starter keys for the empty slots and puts them on the keys without saving (OB1 C4)", async () => {
+    api.suggested.mockResolvedValue([
+      { ...key(1, "Panadol 500mg Tablets"), why: "best_seller", soldLast30Days: 214 },
+      { ...key(4, "Jeevanee ORS Sachet"), why: "counter_favourite" },
+      { ...key(5, "Elastoplast Fabric Plasters"), why: "in_stock" },
+    ]);
+    api.describe.mockImplementation(async (_b, ids) => ({
+      ...saved,
+      keys: ids.map((id, i) => key(i + 1, id === "p-4" ? "Jeevanee ORS Sachet" : id === "p-5" ? "Elastoplast Fabric Plasters" : `Key ${id}`)),
+    }));
+    await renderPage();
+    const card = await screen.findByRole("region", { name: "Suggested keys" });
+    // Panadol is already on Ctrl 1, so only the other two are offered.
+    expect(within(card).queryByText("Panadol 500mg Tablets")).not.toBeInTheDocument();
+    expect(within(card).getByText("Often asked for at the counter")).toBeInTheDocument();
+    expect(within(card).getByText("In stock here")).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Use these for the empty keys" }));
+    await waitFor(() => expect(rows()).toHaveLength(MAX_KEYS));
+    expect(rows()[3]).toHaveTextContent("Jeevanee ORS Sachet");
+    expect(rows()[4]).toHaveTextContent("Elastoplast Fabric Plasters");
+    expect(api.save).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Suggested keys" })).not.toBeInTheDocument();
   });
 });

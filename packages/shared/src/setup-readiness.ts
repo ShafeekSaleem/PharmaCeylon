@@ -20,7 +20,9 @@ export type ReadinessTaskKey =
   | "invite_team"
   /** OB1 C: suppliers and customers brought over from another system (optional). */
   | "import_suppliers"
-  | "import_customers";
+  | "import_customers"
+  /** OB1 C4: the branch's quick keys, from starter suggestions (optional). */
+  | "quick_keys";
 
 /**
  * OB1 A3: the five stages of Get started, in order. Every task belongs to one, so the hub can
@@ -122,6 +124,12 @@ export const READINESS_TASKS: Readonly<
   import_customers: {
     key: "import_customers",
     stage: "stock",
+    roles: ["owner", "manager"],
+    gates: "none",
+  },
+  quick_keys: {
+    key: "quick_keys",
+    stage: "counters",
     roles: ["owner", "manager"],
     gates: "none",
   },

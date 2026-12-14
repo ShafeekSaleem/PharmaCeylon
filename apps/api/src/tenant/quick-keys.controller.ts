@@ -27,6 +27,16 @@ export class QuickKeysController {
     return this.quickKeys.get(user.tenantId, branchId, ids);
   }
 
+  /** OB1 C4: starter keys for a branch that has none yet (or room for more). Nothing is saved. */
+  @RequirePermission("tenant.branches_view")
+  @Get("suggested")
+  suggested(
+    @CurrentUser() user: RequestUser,
+    @Param("branchId", ParseUUIDPipe) branchId: string,
+  ) {
+    return this.quickKeys.suggest(user.tenantId, branchId);
+  }
+
   @RequirePermission("tenant.branches_manage")
   @Put()
   update(

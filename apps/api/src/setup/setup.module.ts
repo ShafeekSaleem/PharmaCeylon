@@ -9,6 +9,7 @@ import { LicenceTaskSource } from "./licence-task.source";
 import { TeamSetupService } from "./team.service";
 import { TeamTaskSource } from "./team-task.source";
 import { ImportTaskSource } from "./import-task.source";
+import { QuickKeysTaskSource } from "./quick-keys-task.source";
 import { READINESS_TASK_SOURCES } from "./readiness-task-source";
 
 @Module({
@@ -22,13 +23,24 @@ import { READINESS_TASK_SOURCES } from "./readiness-task-source";
     TeamSetupService,
     TeamTaskSource,
     ImportTaskSource,
+    QuickKeysTaskSource,
     // OB1 A3: every task source, in one list. Add a module's source here.
     {
       provide: READINESS_TASK_SOURCES,
       useFactory: (
-        ...sources: Array<LicenceTaskSource | TeamTaskSource | ImportTaskSource>
+        ...sources: Array<
+          | LicenceTaskSource
+          | TeamTaskSource
+          | ImportTaskSource
+          | QuickKeysTaskSource
+        >
       ) => sources,
-      inject: [LicenceTaskSource, TeamTaskSource, ImportTaskSource],
+      inject: [
+        LicenceTaskSource,
+        TeamTaskSource,
+        ImportTaskSource,
+        QuickKeysTaskSource,
+      ],
     },
   ],
   exports: [SetupReadinessService],

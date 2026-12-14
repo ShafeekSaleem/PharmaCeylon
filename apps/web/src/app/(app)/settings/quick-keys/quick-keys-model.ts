@@ -35,3 +35,20 @@ export function problemText(problem: QuickKeyProblem | null): string | null {
       return null;
   }
 }
+
+/** Why a starter key was suggested, in words for the settings page. */
+export function suggestionWhy(s: { why: string; soldLast30Days?: number }): string {
+  switch (s.why) {
+    case "best_seller":
+      return s.soldLast30Days ? `Sold ${s.soldLast30Days} in the last 30 days` : "One of this branch's best sellers";
+    case "counter_favourite":
+      return "Often asked for at the counter";
+    default:
+      return "In stock here";
+  }
+}
+
+/** Puts suggestions on the empty keys, in order, after the keys already chosen. */
+export function fillWith(ids: readonly string[], suggested: readonly string[]): string[] {
+  return suggested.reduce<string[]>((list, id) => addKey(list, id), [...ids]);
+}
