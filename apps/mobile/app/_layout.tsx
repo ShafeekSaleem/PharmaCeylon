@@ -12,6 +12,7 @@ import { restoreCache, startPersisting } from "../src/offline/cache";
 import { fileCacheStorage } from "../src/offline/file-storage";
 import { pendingOpen, startPushListeners } from "../src/push";
 import { colors } from "../src/theme";
+import { UpdateGate } from "../src/update/UpdateGate";
 
 // Crash reporting (Phase 4) starts before anything else, so a crash at launch is reported too.
 startCrashReporting();
@@ -81,28 +82,31 @@ function RootLayout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        {status === "loading" ? (
-          <View style={styles.splash}>
-            <ActivityIndicator color={colors.accent} size="large" />
-          </View>
-        ) : (
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: colors.canvas },
-            }}
-          >
-            <Stack.Protected guard={status === "signedOut" || status === "needsLockSetup"}>
-              <Stack.Screen name="sign-in" />
-            </Stack.Protected>
-            <Stack.Protected guard={status === "locked"}>
-              <Stack.Screen name="unlock" />
-            </Stack.Protected>
-            <Stack.Protected guard={status === "unlocked"}>
-              <Stack.Screen name="(tabs)" />
-            </Stack.Protected>
-          </Stack>
-        )}
+        {/* The update policy (Phase 4): a version below the server's minimum asks to be updated. */}
+        <UpdateGate>
+          {status === "loading" ? (
+            <View style={styles.splash}>
+              <ActivityIndicator color={colors.accent} size="large" />
+            </View>
+          ) : (
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: colors.canvas },
+              }}
+            >
+              <Stack.Protected guard={status === "signedOut" || status === "needsLockSetup"}>
+                <Stack.Screen name="sign-in" />
+              </Stack.Protected>
+              <Stack.Protected guard={status === "locked"}>
+                <Stack.Screen name="unlock" />
+              </Stack.Protected>
+              <Stack.Protected guard={status === "unlocked"}>
+                <Stack.Screen name="(tabs)" />
+              </Stack.Protected>
+            </Stack>
+          )}
+        </UpdateGate>
         <StatusBar style="dark" />
       </QueryClientProvider>
     </SafeAreaProvider>

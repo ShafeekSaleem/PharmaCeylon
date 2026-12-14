@@ -9,13 +9,31 @@ name: Mobile build
 #   - the API's https address, typed when running the workflow or saved as the repository
 #     variable MOBILE_API_BASE_URL (for example https://api.example.com/api/v1)
 #   - optional: the web back office address as MOBILE_WEB_URL, for "Open on the web" links
+#   - optional, for crash reports (Phase 4): the Sentry project's DSN as the repository variable
+#     MOBILE_SENTRY_DSN. For readable stack traces, also the variables SENTRY_ORG and
+#     SENTRY_PROJECT, plus SENTRY_AUTH_TOKEN saved on expo.dev as a secret environment variable for
+#     the preview and production environments (never in GitHub). Without the DSN the app sends no
+#     crash reports.
 #   - optional, for push alerts: secret GOOGLE_SERVICES_JSON holding the google-services.json
 #     file of the Firebase Android app com.pharmaceylon.app, and that Firebase project's FCM V1
 #     service account key uploaded on expo.dev (project › Credentials › Android). Without them the
 #     app builds and works, with no push alerts.
+#
+# Two kinds of build (Phase 4):
+#   - preview: an APK to install straight on a phone from the build page (testing).
+#   - production: an Android App Bundle (.aab) for the Play Store. Download it from the build page
+#     and upload it in the Play Console; see docs/mobile/PLAY_STORE_RELEASE.md. Each production
+#     build gets the next version code from Expo automatically.
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: "preview: an APK to install on a phone. production: an App Bundle for the Play Store."
+        type: choice
+        options:
+          - preview
+          - production
+        default: preview
       api_base_url:
         description: "API address the app talks to (https, ending in /api/v1). Blank uses MOBILE_API_BASE_URL."
         required: false
@@ -44,6 +62,10 @@ jobs:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       API_BASE_URL: ${{ inputs.api_base_url || vars.MOBILE_API_BASE_URL }}
       WEB_URL: ${{ inputs.web_url || vars.MOBILE_WEB_URL }}
+      PROFILE: ${{ inputs.profile || 'preview' }}
+      SENTRY_DSN: ${{ vars.MOBILE_SENTRY_DSN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -70,14 +92,35 @@ jobs:
               *) echo "::error::The web address must start with https://."; exit 1 ;;
             esac
           fi
+          case "$PROFILE" in
+            preview|production) ;;
+            *) echo "::error::The build kind must be preview or production."; exit 1 ;;
+          esac
+          if [ -n "$SENTRY_DSN" ]; then
+            case "$SENTRY_DSN" in
+              https://*) ;;
+              *) echo "::error::MOBILE_SENTRY_DSN must be the https:// DSN from the Sentry project."; exit 1 ;;
+            esac
+          else
+            echo "::warning::No MOBILE_SENTRY_DSN variable, so this build sends no crash reports."
+          fi
 
       # Expo inlines EXPO_PUBLIC_* values when it builds, and a cloud build only sees the
-      # profile's env, so the addresses go into the preview profile for this run only.
+      # profile's env, so the addresses go into the chosen profile for this run only. Source maps
+      # go to Sentry only when its organisation and project are named; the token comes from the
+      # profile's environment on expo.dev.
       - name: Point the build at your API
         run: |
-          jq --arg api "$API_BASE_URL" --arg web "$WEB_URL" '
-            .build.preview.env.EXPO_PUBLIC_API_BASE_URL = $api
-            | if $web == "" then . else .build.preview.env.EXPO_PUBLIC_WEB_URL = $web end
+          jq --arg p "$PROFILE" --arg api "$API_BASE_URL" --arg web "$WEB_URL" \
+            --arg dsn "$SENTRY_DSN" --arg org "$SENTRY_ORG" --arg project "$SENTRY_PROJECT" '
+            .build[$p].env.EXPO_PUBLIC_API_BASE_URL = $api
+            | if $web == "" then . else .build[$p].env.EXPO_PUBLIC_WEB_URL = $web end
+            | if $dsn == "" then . else .build[$p].env.EXPO_PUBLIC_SENTRY_DSN = $dsn end
+            | if $org == "" or $project == "" then . else
+                .build[$p].env.SENTRY_ORG = $org
+                | .build[$p].env.SENTRY_PROJECT = $project
+                | .build[$p].env.SENTRY_DISABLE_AUTO_UPLOAD = "false"
+              end
           ' eas.json > eas.json.tmp
           mv eas.json.tmp eas.json
 
@@ -110,17 +153,26 @@ jobs:
           jq '.expo.android.googleServicesFile = "./google-services.json"' app.json > app.json.tmp
           mv app.json.tmp app.json
 
-      # The preview profile makes an installable APK for internal distribution. On the first run
-      # Expo makes and keeps the Android signing key, so later builds update the installed app.
+      # The preview profile makes an installable APK for internal distribution; production makes the
+      # App Bundle the Play Store takes. On the first run Expo makes and keeps the Android signing
+      # key, so later builds update the installed app.
       - name: Start the Android build
         run: |
           set -o pipefail
-          npx --yes "$EAS_CLI" build --platform android --profile preview --non-interactive --no-wait 2>&1 | tee build.log
+          npx --yes "$EAS_CLI" build --platform android --profile "$PROFILE" --non-interactive --no-wait 2>&1 | tee build.log
           link="$(grep -Eo 'https://expo\.dev/[^ ]+/builds/[A-Za-z0-9-]+' build.log | tail -n 1 || true)"
           {
-            echo "## Android build started"
+            echo "## Android $PROFILE build started"
             echo
-            if [ -n "$link" ]; then
+            if [ "$PROFILE" = "production" ]; then
+              if [ -n "$link" ]; then
+                echo "Build page: $link"
+              else
+                echo "The build was sent to Expo. Open expo.dev, go to the pharmaceylon project, and pick the newest Android build."
+              fi
+              echo
+              echo "When it finishes, download the .aab file from the build page and upload it in the Play Console as a new release. docs/mobile/PLAY_STORE_RELEASE.md has the steps."
+            elif [ -n "$link" ]; then
               echo "Open this on your phone: $link"
               echo
               echo "When the build finishes (often 10 to 20 minutes), the page shows Install. Android may ask you to allow installs from your browser the first time."

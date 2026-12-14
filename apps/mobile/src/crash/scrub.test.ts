@@ -2,7 +2,10 @@ import type { ErrorEvent } from "@sentry/react-native";
 import { crashReportingDsn } from "./index";
 import { maskText, pathOnly, scrubBreadcrumb, scrubEvent } from "./scrub";
 
-jest.mock("@sentry/react-native", () => ({ init: jest.fn(), wrap: (c: unknown) => c }));
+jest.mock("@sentry/react-native", () => ({
+  init: jest.fn(),
+  wrap: (c: unknown) => c,
+}));
 
 describe("crash report scrubbing (M2 Phase 4)", () => {
   it("masks amounts, phone numbers, ids and email addresses, and keeps short numbers", () => {
@@ -36,13 +39,18 @@ describe("crash report scrubbing (M2 Phase 4)", () => {
           {
             type: "ApiError",
             value: "Total 12500.50 is over the limit",
-            stacktrace: { frames: [{ filename: "app.js", vars: { total: 12500 } }] },
+            stacktrace: {
+              frames: [{ filename: "app.js", vars: { total: 12500 } }],
+            },
           },
         ],
       },
       breadcrumbs: [
         { category: "console", message: "token abc" },
-        { category: "navigation", data: { from: "/alerts?open=42", to: "/decide?id=9" } },
+        {
+          category: "navigation",
+          data: { from: "/alerts?open=42", to: "/decide?id=9" },
+        },
       ],
     } as unknown as ErrorEvent;
 
@@ -51,10 +59,14 @@ describe("crash report scrubbing (M2 Phase 4)", () => {
     expect(scrubbed.user).toBeUndefined();
     expect(scrubbed.extra).toBeUndefined();
     expect(scrubbed.server_name).toBeUndefined();
-    expect(scrubbed.request).toEqual({ url: "https://api.example.com/api/v1/sales" });
+    expect(scrubbed.request).toEqual({
+      url: "https://api.example.com/api/v1/sales",
+    });
     expect(scrubbed.message).toBe("Customer #");
     expect(scrubbed.exception?.values?.[0].value).toBe("Total # is over the limit");
-    expect(scrubbed.exception?.values?.[0].stacktrace?.frames?.[0]).toEqual({ filename: "app.js" });
+    expect(scrubbed.exception?.values?.[0].stacktrace?.frames?.[0]).toEqual({
+      filename: "app.js",
+    });
     expect(scrubbed.breadcrumbs).toEqual([
       {
         type: undefined,
@@ -75,7 +87,7 @@ describe("crash report scrubbing (M2 Phase 4)", () => {
           method: "POST",
           url: "https://api.example.com/api/v1/refunds/77/reject?x=1",
           status_code: 409,
-          request_body: "{\"reason\":\"Customer asked\"}",
+          request_body: '{"reason":"Customer asked"}',
         },
       }),
     ).toEqual({

@@ -27,6 +27,11 @@
       "reason": "Liveness is database-free; readiness executes SELECT 1 without reading tenant data."
     },
     {
+      "path": "src/mobile/mobile-release.controller.ts",
+      "mode": "no-tenant-data",
+      "reason": "M2 #398 Phase 4: returns the phone app's minimum version from server configuration so an outdated phone asks to be updated before sign-in. Reads no database and no tenant data."
+    },
+    {
       "path": "src/terminals/desktop-release.controller.ts",
       "mode": "no-tenant-data",
       "reason": "W3 #65: returns the one published PharmaCeylon POS installer from server configuration for the sign-in page. Reads no database and no tenant data."
