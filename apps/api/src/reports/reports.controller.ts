@@ -12,6 +12,7 @@ import { CardAttemptsReportService } from "./card-attempts-report.service";
 import { RefundAuthorizationsReportService } from "./refund-authorizations-report.service";
 import { OfflineActivityReportService } from "./offline-activity-report.service";
 import { StockDiscrepancyReportService } from "./stock-discrepancy-report.service";
+import { ReportActivityService } from "./report-activity.service";
 
 const CATEGORY_GROUP_BY_VALUES: CategoryReportGroupBy[] = [
   "commercial",
@@ -43,6 +44,7 @@ export class ReportsController {
     private readonly refundAuthorizations: RefundAuthorizationsReportService,
     private readonly offlineActivity: OfflineActivityReportService,
     private readonly stockDiscrepancies: StockDiscrepancyReportService,
+    private readonly reportActivity: ReportActivityService,
   ) {}
 
   private isOwner(user: RequestUser): boolean {
@@ -51,6 +53,17 @@ export class ReportsController {
 
   private tenantScope(user: RequestUser, scope?: string): boolean {
     return this.isOwner(user) && (scope === "tenant" || scope === "all");
+  }
+
+  /** OB1 E1: whether anything has been recorded yet, so a new pharmacy sees ways to start. */
+  @RequirePermission("reports.view")
+  @Get("activity")
+  activity(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Query("scope") scope?: string,
+  ) {
+    return this.reportActivity.activity(user.tenantId, this.tenantScope(user, scope) ? null : branchId);
   }
 
   @RequirePermission("reports.view")

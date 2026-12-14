@@ -9,6 +9,7 @@ import { CardAttemptsReportService } from "./card-attempts-report.service";
 import { RefundAuthorizationsReportService } from "./refund-authorizations-report.service";
 import { OfflineActivityReportService } from "./offline-activity-report.service";
 import { StockDiscrepancyReportService } from "./stock-discrepancy-report.service";
+import { ReportActivityService } from "./report-activity.service";
 
 @Module({
   imports: [CatalogModule],
@@ -22,6 +23,7 @@ import { StockDiscrepancyReportService } from "./stock-discrepancy-report.servic
     RefundAuthorizationsReportService,
     OfflineActivityReportService,
     StockDiscrepancyReportService,
+    ReportActivityService,
   ],
 })
 export class ReportsModule {}
