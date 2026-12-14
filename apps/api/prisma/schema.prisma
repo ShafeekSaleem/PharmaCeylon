@@ -1718,6 +1718,9 @@ model TenantMembership {
   userId    String   @map("user_id") @db.Uuid
   isActive  Boolean  @default(true) @map("is_active")
   joinedAt  DateTime @default(now()) @map("joined_at")
+  /// OB1 B5: first steps for this person here (`FirstStepsRecord` in @pharmaceylon/shared):
+  /// which "learn where things are" steps they opened, and whether they hid the list.
+  firstSteps Json?    @map("first_steps")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   tenant                  Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)

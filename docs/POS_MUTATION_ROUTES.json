@@ -936,6 +936,16 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/setup/first-steps/hidden",
+    "source": "apps/api/src/setup/first-steps.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/setup/first-steps/seen",
+    "source": "apps/api/src/setup/first-steps.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/setup/readiness/complete",
     "source": "apps/api/src/setup/setup.controller.ts"
   },

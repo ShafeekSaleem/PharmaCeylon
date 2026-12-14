@@ -374,6 +374,11 @@
       "reason": "Locks stocktakes by bound tenant, branch and document before approval/posting; all child reads, approval evidence, StockService effects and success audit share the caller transaction."
     },
     {
+      "path": "src/setup/first-steps.service.ts",
+      "mode": "tenant-filtered-row-lock",
+      "reason": "OB1 #428 first steps by role: one SELECT ... FOR UPDATE on the caller's own tenant_membership row, bound by the authenticated tenant_id and user_id, so ticking two steps at once keeps both."
+    },
+    {
       "path": "src/inventory/adjustment.service.ts",
       "mode": "scoped-domain-lock",
       "reason": "Locks exact tenant/branch held requests for approval and execution; deliveries lock their scoped PO before the held row."

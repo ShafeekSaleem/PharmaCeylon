@@ -31,6 +31,7 @@ import { OwnerDashboard } from "./roles/owner-dashboard";
 import { PharmacistDashboard } from "./roles/pharmacist-dashboard";
 import { catalogForRole } from "./widgets/registry";
 import css from "./dashboard.module.css";
+import { FirstStepsCard } from "./components/first-steps-card";
 
 export default function DashboardPage() {
   const { branchId, user } = useAuth();
@@ -124,6 +125,8 @@ function DashboardWorkspace() {
           saving: layout.saving,
         }}
       />
+
+      <FirstStepsCard />
 
       {setupComplete ? (
         <StatusStrip
