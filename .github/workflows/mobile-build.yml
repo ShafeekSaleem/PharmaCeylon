@@ -72,6 +72,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "22"
+          cache: npm
 
       - name: Check the setup
         run: |
@@ -123,6 +124,14 @@ jobs:
               end
           ' eas.json > eas.json.tmp
           mv eas.json.tmp eas.json
+
+      # Expo reads app.json's plugins (expo-router, Sentry, notifications) from node_modules before it
+      # can link the project or start a build, so the app's packages are installed first. Scripts
+      # are skipped because only the packages' config plugins are needed here; Expo's cloud does
+      # its own full install for the build itself.
+      - name: Install the app's packages
+        working-directory: .
+        run: npm ci -w mobile --ignore-scripts --no-audit --no-fund
 
       # app.json has no Expo project id yet. This links the project named "pharmaceylon" on the
       # token's account, creating it on the first run, so nobody has to run `eas init` locally.
