@@ -10,6 +10,7 @@ import { useDashboardRefresh } from "../hooks/use-dashboard-refresh";
 import { dashboardHref } from "../lib/pos-links";
 import { formatCompactAxis } from "./simple-charts";
 import { DashboardWidgetLink } from "./dashboard-panel";
+import board from "./management.module.css";
 import css from "./sales-trend-card.module.css";
 
 export type TrendDays = 7 | 14 | 30;
@@ -18,6 +19,8 @@ export type DailySales = {
   label: string;
   value: number;
   previousValue?: number;
+  visits?: number;
+  completed?: number;
 };
 
 const RANGES: TrendDays[] = [7, 14, 30];
@@ -72,11 +75,15 @@ export function quietSince(
 export function SalesTrendCard({
   analyticsBranchId,
   fallback,
+  overview = false,
+  onOverviewSeries,
   compact = false,
   branches,
   refresh = 0,
 }: {
   analyticsBranchId: string | null;
+  overview?: boolean;
+  onOverviewSeries?: (points: DailySales[]) => void;
   compact?: boolean;
   /** The page's own 7-day trend, shown until (or if) the range read lands. */
   fallback: DailySales[];
@@ -155,6 +162,8 @@ export function SalesTrendCard({
             const aggregate = pointsByDay.get(date);
             pointsByDay.set(date, {
               ...point,
+              visits: (aggregate?.visits ?? 0) + (point.visits ?? 0),
+              completed: (aggregate?.completed ?? 0) + (point.completed ?? 0),
               value: (aggregate?.value ?? 0) + point.value,
               previousValue:
                 point.previousValue !== undefined &&
@@ -189,6 +198,10 @@ export function SalesTrendCard({
   ]);
 
   const current = result?.key === requestKey ? result : null;
+  useEffect(() => {
+    if (!selection && current)
+      onOverviewSeries?.(current.points?.slice(-7) ?? []);
+  }, [current, selection, onOverviewSeries]);
   const failed = current?.points === null;
   const shown = current?.points ?? (days === 7 ? fallback : []);
   const hasComparison =
@@ -229,6 +242,135 @@ export function SalesTrendCard({
         `/reports?category=sales&report=sales-summary&scope=branch&days=${days}`,
       );
 
+  if (overview) {
+    const x = (i: number) => 62 + (502 * i) / Math.max(1, shown.length - 1);
+    const y = (v: number) => 130 - scale(v) * 1.08;
+    const curve = (previous: boolean) =>
+      shown
+        .map((d, i) => {
+          const val = (p: DailySales) =>
+            y(previous ? p.previousValue! : p.value);
+          const mid = (x(i - 1) + x(i)) / 2;
+          return i
+            ? `C${mid},${val(shown[i - 1])} ${mid},${val(d)} ${x(i)},${val(d)}`
+            : `M${x(i)},${val(d)}`;
+        })
+        .join(" ");
+    const path = curve(false);
+    return (
+      <>
+        <header>
+          <i>
+            <IconBarChart size={18} />
+          </i>
+          <h2>Sales trend</h2>
+          {branches && (
+            <select
+              aria-label="Trend branch"
+              value={selection}
+              onChange={(e) => setSelectedBranch(e.target.value)}
+            >
+              <option value="">All branches</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            aria-label="Trend range"
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value) as TrendDays)}
+          >
+            {RANGES.map((n) => (
+              <option key={n} value={n}>
+                Last {n} days
+              </option>
+            ))}
+          </select>
+        </header>
+        {!shown.length ? (
+          <p>
+            {failed
+              ? "Sales trend unavailable"
+              : current
+                ? "No recorded sales"
+                : "Loading sales…"}
+          </p>
+        ) : (
+          <svg
+            className={board.chart}
+            viewBox="0 0 600 156"
+            role="img"
+            aria-label={shown
+              .map((p) => p.label + " " + formatMoney(p.value))
+              .join(", ")}
+          >
+            <defs>
+              <linearGradient id={titleId} x2="0" y2="1">
+                <stop stopColor="currentColor" stopOpacity=".25" />
+                <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <g key={i}>
+                <path d={`M44,${130 - 27 * i}H570`} stroke="var(--pc-border)" />
+                <text x="37" textAnchor="end" y={133 - 27 * i}>
+                  {formatCompactAxis(floor + ((ceiling - floor) * i) / 4)}
+                </text>
+              </g>
+            ))}
+            <path d={path + " L564,130 L62,130Z"} fill={`url(#${titleId})`} />
+            {hasComparison && (
+              <path
+                d={curve(true)}
+                fill="none"
+                stroke="var(--pc-muted-fg)"
+                strokeDasharray="4 4"
+              />
+            )}
+            <path
+              d={path}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+            />
+            {shown.map((p, i) => (
+              <g key={i} textAnchor="middle">
+                <title>
+                  {p.label} · {formatMoney(p.value)}
+                </title>
+                <circle
+                  cx={x(i)}
+                  cy={y(p.value)}
+                  r="3.5"
+                  fill="currentColor"
+                  stroke="var(--pc-card-bg)"
+                />
+                {showValues && (
+                  <text x={x(i)} y={y(p.value) - 9} fontWeight="bold">
+                    {formatCompactAxis(p.value)}
+                  </text>
+                )}
+                {(i === shown.length - 1 ||
+                  (i % labelEvery === 0 &&
+                    i <= shown.length - 1 - labelEvery)) && (
+                  <text x={x(i)} y="150">
+                    {dayBarLabel(p, i === shown.length - 1, days)}
+                  </text>
+                )}
+              </g>
+            ))}
+          </svg>
+        )}
+        <p>
+          ━ Net sales {hasComparison && ` · ┄ Previous ${days} days`} · Today so
+          far
+        </p>
+      </>
+    );
+  }
   return (
     <section
       className={`${css.card} ${compact ? css.compact : ""}`}

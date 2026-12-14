@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AllBranchesOverview } from "./components/all-branches-overview";
+import {
+  AllBranchesOverview,
+  ManagementOverview,
+} from "./components/all-branches-overview";
 import { isDailyWorkBranchesOverviewEligible } from "./lib/daily-work-eligibility";
 import { useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/alert";
@@ -36,13 +39,37 @@ import { FirstStepsCard } from "./components/first-steps-card";
 export default function DashboardPage() {
   const { branchId, user } = useAuth();
   const params = useSearchParams();
+  const { userRoles } = useRoleAccess();
+  const role = resolvePrimaryDashboardRole(userRoles);
+  if (
+    branchId &&
+    (role === "owner" || role === "manager") &&
+    !params.get("work") &&
+    !params.get("setup") &&
+    !params.get("invitation") &&
+    params.get("scope") !== "branches" &&
+    params.get("layout") !== "widgets"
+  ) {
+    return (
+      <div className={css.page}>
+        <ManagementOverview
+          current
+          key={`${user?.tenantId}:${user?.id}:${branchId}`}
+        />
+      </div>
+    );
+  }
   if (
     params.get("scope") === "branches" &&
     !params.get("work") &&
     branchId &&
     isDailyWorkBranchesOverviewEligible(user?.branchRoles)
   ) {
-    return <div className={css.page}><AllBranchesOverview key={`${user?.tenantId}:${user?.id}`} /></div>;
+    return (
+      <div className={css.page}>
+        <AllBranchesOverview key={`${user?.tenantId}:${user?.id}`} />
+      </div>
+    );
   }
   return (
     <DashboardWorkspace
@@ -54,6 +81,7 @@ export default function DashboardPage() {
 function DashboardWorkspace() {
   const { userRoles } = useRoleAccess();
   const { permissionKeys } = usePermissions();
+  const paramsForWidgets = useSearchParams().get("layout") === "widgets";
   const data = useDashboardData({ followBranch: true });
   const viewRole = useMemo(
     () => resolvePrimaryDashboardRole(userRoles),
@@ -103,6 +131,9 @@ function DashboardWorkspace() {
   );
   return (
     <div className={css.page}>
+      {paramsForWidgets ? (
+        <Link href="/dashboard">← Back to overview</Link>
+      ) : null}
       <DashboardHeader
         role={viewRole}
         branchLabel={data.branchName}
@@ -189,8 +220,8 @@ function DashboardWorkspace() {
 
       {showLegacyFailedSections ? (
         <Alert variant="warning">
-          Couldn&apos;t load: {Array.from(data.failedSections).join(", ")}.
-          The figures below may be incomplete —{" "}
+          Couldn&apos;t load: {Array.from(data.failedSections).join(", ")}. The
+          figures below may be incomplete —{" "}
           <button
             type="button"
             className={css.inlineLinkBtn}
@@ -253,10 +284,19 @@ function DashboardWorkspace() {
         onClose={() => setAddWidgetOpen(false)}
         catalog={catalog.filter(({ key }) => {
           if (key === "owner.loyalty") {
-            return permissionKeys.includes("reports.view") || permissionKeys.includes("loyalty.configure");
+            return (
+              permissionKeys.includes("reports.view") ||
+              permissionKeys.includes("loyalty.configure")
+            );
           }
-          if (key === "owner.supplier-payments-due") return permissionKeys.includes("reports.view");
-          return !["owner.pending-approvals", "manager.pending-approvals", "owner.business-overview", "manager.business-overview"].includes(key);
+          if (key === "owner.supplier-payments-due")
+            return permissionKeys.includes("reports.view");
+          return ![
+            "owner.pending-approvals",
+            "manager.pending-approvals",
+            "owner.business-overview",
+            "manager.business-overview",
+          ].includes(key);
         })}
         activeKeys={activeKeys}
         onAdd={(key) => {

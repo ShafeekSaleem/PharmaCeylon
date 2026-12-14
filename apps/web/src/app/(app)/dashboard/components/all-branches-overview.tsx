@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,37 +12,47 @@ import {
 import {
   apiJson,
   fetchTenantBranches,
-  fetchTenantDisplayName,
   type TenantBranch,
 } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
 import { branchDateKey } from "@/lib/branch-date";
 import { withBranch } from "@/lib/api-branch";
 import { usePermissions } from "@/lib/permissions";
-import { formatMoney } from "@/app/(app)/inventory/utils";
+import type { StockListResponse } from "../../inventory/types";
 import {
+  IconActivity,
+  IconBanknote,
   IconBarChart,
+  IconBox,
+  IconCalendar,
+  IconChevronRight,
+  IconClipboardList,
+  IconFilter,
+  IconInfo,
   IconPackage,
-  IconMapPin,
   IconReceipt,
+  IconRefresh,
+  IconTarget,
   IconUsers,
+  IconTruck,
+  IconX,
 } from "@/components/icons";
-import { lastHeardText } from "../../settings/counters/counter-status";
+
 import { useDailyWork } from "../hooks/use-daily-work";
 import {
-  COUNTER_HEALTH_LABEL,
+  COUNTER_HEALTH_WARN,
   counterStatusRows,
   unsyncedSalesTotal,
   type CounterStatusRow,
 } from "../lib/counter-status";
-import { DashboardWidgetLink } from "./dashboard-panel";
+
 import { PaginationControls } from "./pagination-controls";
-import { DayChange, Figure } from "./dashboard-figure";
+
 import type { CustomerBreakdown } from "../hooks/use-customer-breakdown";
 import type { PurchaseOrderListItem } from "@/app/(app)/purchasing/types";
 import { dashboardHref } from "../lib/pos-links";
-import { SalesTrendCard } from "./sales-trend-card";
-import css from "./branch-overview.module.css";
+import { type DailySales, SalesTrendCard } from "./sales-trend-card";
+import css from "./management.module.css";
 
 const PAGE_SIZE = 4;
 
@@ -62,6 +72,9 @@ type SupplierPayables = {
 
 type BranchSnapshot = TenantBranch & {
   sales: Sales | null;
+  stockValue: string | null;
+  dead: number | null;
+  lowItems: StockListResponse["items"];
   stock: DashboardStockMetrics | null;
   nearExpiry: number | null;
   customers: CustomerBreakdown["activity"] | null;
@@ -73,33 +86,57 @@ async function loadBranch(
   branch: TenantBranch,
   signal: AbortSignal,
   includeDeliveries: boolean,
+  current: boolean,
+  reports: boolean,
 ): Promise<BranchSnapshot> {
   const options = { signal, headers: { "x-branch-id": branch.id } };
   const scoped = (path: string) => withBranch(path, branch.id);
-  const [sales, stock, counters, journal, customers, expiry, orders] =
-    await Promise.allSettled([
-      apiJson<Sales>("/dashboard/performance-today", options),
-      apiJson<DashboardStockMetrics>("/dashboard/stock-metrics", options),
-      apiJson<TerminalCounterView[]>("/terminals/counters", options),
-      apiJson<CounterJournalSyncStatus>(
-        "/terminals/offline-journal/sync-status",
-        options,
-      ),
-      apiJson<CustomerBreakdown>(
-        scoped("/analytics/customer-breakdown"),
-        options,
-      ),
-      apiJson<Array<{ qtyOnHand: number; expired: boolean }>>(
-        "/inventory/batches?nearExpiryDays=30&includeZero=false",
-        options,
-      ),
-      includeDeliveries
-        ? apiJson<PurchaseOrderListItem[]>(
-            "/purchasing/purchase-orders",
-            options,
-          )
-        : Promise.resolve(null),
-    ]);
+  const [
+    sales,
+    stock,
+    counters,
+    journal,
+    customers,
+    expiry,
+    summary,
+    dead,
+    low,
+    orders,
+  ] = await Promise.allSettled([
+    apiJson<Sales>("/dashboard/performance-today", options),
+    apiJson<DashboardStockMetrics>("/dashboard/stock-metrics", options),
+    apiJson<TerminalCounterView[]>("/terminals/counters", options),
+    apiJson<CounterJournalSyncStatus>(
+      "/terminals/offline-journal/sync-status",
+      options,
+    ),
+    apiJson<CustomerBreakdown>(
+      scoped("/analytics/customer-breakdown"),
+      options,
+    ),
+    apiJson<Array<{ qtyOnHand: number; expired: boolean }>>(
+      "/inventory/batches?nearExpiryDays=30&includeZero=false",
+      options,
+    ),
+    current
+      ? apiJson<{ stockValue: string | null }>(
+          "/inventory/summary?period=this_month",
+          options,
+        )
+      : null,
+    current && reports
+      ? apiJson<{ items: unknown[] }>("/reports/dead-stock?days=90", options)
+      : null,
+    current
+      ? apiJson<StockListResponse>(
+          "/inventory/stock-by-product?ledgerOnly=1&status=low&take=2",
+          options,
+        )
+      : null,
+    includeDeliveries
+      ? apiJson<PurchaseOrderListItem[]>("/purchasing/purchase-orders", options)
+      : Promise.resolve(null),
+  ]);
   const deliveryDates =
     orders.status === "fulfilled" && orders.value
       ? orders.value.flatMap(({ status, expectedOn }) =>
@@ -111,6 +148,13 @@ async function loadBranch(
   const today = deliveryDates === null ? "" : branchDateKey(branch.timezone);
   return {
     ...branch,
+    stockValue:
+      summary.status === "fulfilled"
+        ? (summary.value?.stockValue ?? null)
+        : null,
+    dead:
+      dead.status === "fulfilled" ? (dead.value?.items.length ?? null) : null,
+    lowItems: low.status === "fulfilled" ? (low.value?.items ?? []) : [],
     sales: sales.status === "fulfilled" ? sales.value : null,
     stock: stock.status === "fulfilled" ? stock.value : null,
     nearExpiry:
@@ -139,87 +183,25 @@ async function loadBranch(
   };
 }
 
-function Comparison({ today, previous }: { today: number; previous: number }) {
-  if (previous === 0) return <span title="No activity yesterday">—</span>;
-  const delta = (today - previous) / Math.abs(previous);
-  return (
-    <span className={delta >= 0 ? css.positiveText : css.negativeText}>
-      {new Intl.NumberFormat(DISPLAY_LOCALE, {
-        style: "percent",
-        maximumFractionDigits: 1,
-        signDisplay: "exceptZero",
-      }).format(delta)}
-    </span>
-  );
-}
-
-function BranchCounters({ row }: { row: BranchSnapshot }) {
-  const [requestedPage, setPage] = useState(0);
-  const counters = row.counters ?? [];
-  const perPage = 3;
-  const pageCount = Math.ceil(counters.length / perPage);
-  const page = Math.min(requestedPage, Math.max(0, pageCount - 1));
-  const offset = page * perPage;
-  return (
-    <article className={css.branchCounterCard}>
-      <h3 className={css.branchCounterHeading}>
-        <span className={css.icon} aria-hidden="true">
-          <IconMapPin size={15} />
-        </span>
-        {row.name}
-      </h3>
-      {row.counters === null ? (
-        <p className={css.detail}>Counter status unavailable</p>
-      ) : counters.length ? (
-        <ul className={css.branchCounters}>
-          {counters.slice(offset, offset + perPage).map((counter) => (
-            <li key={counter.registerId}>
-              <div>
-                <strong>{counter.label}</strong>
-                <div className={css.detail}>
-                  {counter.lastSyncAt == null
-                    ? "No check-in"
-                    : lastHeardText(counter.lastSyncAt, row.timezone)}
-                </div>
-              </div>
-              <span
-                className={`${css.counterPill} ${css[counter.health] ?? ""}`}
-              >
-                <span className={css.dot} aria-hidden />
-                {counter.health === "quiet"
-                  ? "Check-in delayed"
-                  : COUNTER_HEALTH_LABEL[counter.health]}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className={css.detail}>No active counters</p>
-      )}
-      <PaginationControls
-        page={page}
-        pageCount={pageCount}
-        onPrev={() => setPage(page - 1)}
-        onNext={() => setPage(page + 1)}
-        rangeLabel={`${offset + 1}–${Math.min(offset + perPage, counters.length)} of ${counters.length} counters`}
-      />
-    </article>
-  );
-}
-
 export function AllBranchesOverview() {
+  return <ManagementOverview />;
+}
+export function ManagementOverview({ current = false }: { current?: boolean }) {
   const { branchId, user, setBranchId } = useAuth();
   const { permissionKeys } = usePermissions();
   const router = useRouter();
   const [rows, setRows] = useState<BranchSnapshot[]>([]);
-  const [pharmacy, setPharmacy] = useState("");
+  const [updated, setUpdated] = useState<Date | null>(null);
+  const reports = permissionKeys.includes("reports.view");
   const [refresh, setRefresh] = useState(0);
   const [payables, setPayables] = useState<SupplierPayables | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [sort, setSort] = useState<"sales" | "stock" | "overdue">("sales");
+  const [sort, setSort] = useState<"sales" | "target" | "visits" | "change">(
+    "sales",
+  );
   const [requestedPage, setRequestedPage] = useState(0);
-  const [requestedCounterPage, setRequestedCounterPage] = useState(0);
+  const [reverse, setReverse] = useState(false);
   const assigned = useMemo(
     () =>
       new Set(
@@ -230,6 +212,7 @@ export function AllBranchesOverview() {
     [user],
   );
   const ownerReport =
+    !current &&
     permissionKeys.includes("reports.view") &&
     assigned.size > 0 &&
     [...assigned].every((id) =>
@@ -239,11 +222,12 @@ export function AllBranchesOverview() {
     ) &&
     user?.branchRoles.every((entry) => assigned.has(entry.branchId));
   const showDeliveries =
+    !current &&
     !ownerReport &&
     permissionKeys.includes("purchasing.view") &&
     Boolean(user?.branchRoles.some(({ role }) => role === "manager"));
   const work = useDailyWork(branchId, String(refresh), "all", PAGE_SIZE, {
-    scope: "branches",
+    scope: current ? undefined : "branches",
     deadline: "due",
   });
 
@@ -261,14 +245,11 @@ export function AllBranchesOverview() {
         })
         .catch(() => {});
     }
-    void fetchTenantDisplayName()
-      .then((name) => {
-        if (!abort.signal.aborted) setPharmacy(name);
-      })
-      .catch(() => {});
     void fetchTenantBranches()
       .then(async (branches) => {
-        const visible = branches.filter(({ id }) => assigned.has(id));
+        const visible = branches.filter(({ id }) =>
+          current ? id === branchId : assigned.has(id),
+        );
         const result: BranchSnapshot[] = [];
         for (
           let offset = 0;
@@ -280,12 +261,21 @@ export function AllBranchesOverview() {
               visible
                 .slice(offset, offset + PAGE_SIZE)
                 .map((branch) =>
-                  loadBranch(branch, abort.signal, showDeliveries),
+                  loadBranch(
+                    branch,
+                    abort.signal,
+                    showDeliveries,
+                    current,
+                    reports,
+                  ),
                 ),
             )),
           );
         }
-        if (!abort.signal.aborted) setRows(result);
+        if (!abort.signal.aborted) {
+          setRows(result);
+          setUpdated(new Date());
+        }
       })
       .catch(() => {
         if (!abort.signal.aborted) setFailed(true);
@@ -294,443 +284,770 @@ export function AllBranchesOverview() {
         if (!abort.signal.aborted) setLoading(false);
       });
     return () => abort.abort();
-  }, [assigned, ownerReport, showDeliveries, refresh]);
+  }, [
+    assigned,
+    ownerReport,
+    showDeliveries,
+    refresh,
+    current,
+    branchId,
+    reports,
+  ]);
 
-  const counts = work.error ? undefined : work.data?.counts;
-  const workByBranch = new Map(
-    (work.error ? [] : (work.data?.branches ?? [])).map((row) => [
-      row.branchId,
-      row,
-    ]),
-  );
-  const rankValue = (row: BranchSnapshot) => {
-    if (sort === "stock") return row.stock?.out ?? -Infinity;
-    if (sort === "overdue") {
-      const summary = workByBranch.get(row.id);
-      return summary?.status === "ok" ? summary.counts.overdue : -Infinity;
-    }
-    return row.sales?.sales ?? -Infinity;
+  const [series, setSeries] = useState<DailySales[]>([]);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [detail, setDetail] = useState("");
+  const key = `overview:v1:${user?.tenantId}:${user?.id}:${current ? "branch" : "all"}`;
+  const [hidden, setHidden] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? "[]");
+      if (Array.isArray(saved)) setHidden(saved);
+    } catch {}
+  }, [key]);
+  function save(next: string[]) {
+    setHidden(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {}
+  }
+  const first = rows[0];
+  const sum = (get: (r: BranchSnapshot) => number | null | undefined) =>
+    rows.length && rows.every((r) => get(r) != null)
+      ? rows.reduce((a, r) => a + get(r)!, 0)
+      : null;
+  const sales = sum((r) => r.sales?.sales),
+    previous = sum((r) => r.sales?.previousSales),
+    completed = sum((r) => r.sales?.completed),
+    priorCount = sum((r) => r.sales?.previousCompleted);
+  const visits = sum((r) => r.customers?.total),
+    priorVisits = sum(
+      (r) => r.customers?.yesterdayToNow ?? r.customers?.yesterdayTotal,
+    );
+  const avg = completed && sales != null ? sales / completed : null;
+  const priorAvg =
+    priorCount && previous != null ? previous / priorCount : null;
+  const targets = rows.filter((r) => target(r) != null);
+  const met = targets.filter((r) => target(r)! >= 100).length;
+  const counters = rows.flatMap((r) => r.counters ?? []);
+  const pending = unsyncedSalesTotal(counters);
+  const warnings = counters.filter((c) =>
+    COUNTER_HEALTH_WARN.has(c.health),
+  ).length;
+  const workUrl = current
+    ? "/dashboard?work=branch"
+    : "/dashboard?work=branches";
+  const columns = {
+    sales: "Sales (LKR)",
+    change: "vs yesterday",
+    target: "Daily target",
+    visits: "Visits",
   };
-  const ranked = [...rows].sort(
-    (a, b) => rankValue(b) - rankValue(a) || a.name.localeCompare(b.name),
-  );
-  const maxSales = Math.max(1, ...ranked.map((row) => row.sales?.sales ?? 0));
-  const counterRows = rows.flatMap((row) => row.counters ?? []);
-  const delayed = counterRows.filter((row) => row.health === "quiet").length;
-  const unsynced = unsyncedSalesTotal(counterRows);
-  const sales = rows.flatMap((row) => row.sales ?? []);
-  const sum = (
-    key: "sales" | "completed" | "previousSales" | "previousCompleted",
-  ) => sales.reduce((total, row) => total + row[key], 0);
-  const customers = rows.flatMap((row) => row.customers ?? []);
-  const stock = rows.flatMap((row) => row.stock ?? []);
-  const expiry = rows.flatMap((row) => row.nearExpiry ?? []);
-  const deliveries = showDeliveries
-    ? rows.flatMap((row) => row.deliveries ?? [])
-    : [];
-  const coverage = (count: number) =>
-    count < rows.length ? ` · ${count} of ${rows.length} branches` : "";
-  const salesDetail =
-    sales.length < rows.length
-      ? `Data for ${sales.length} of ${rows.length} branches`
-      : "Sales unavailable";
-  const pageCount = Math.ceil(rows.length / PAGE_SIZE);
-  const page = Math.min(requestedPage, Math.max(0, pageCount - 1));
-  const counterPage = Math.min(
-    requestedCounterPage,
-    Math.max(0, pageCount - 1),
-  );
-  const start = page * PAGE_SIZE;
-  const counterStart = counterPage * PAGE_SIZE;
-  const openBranch = (id: string) => {
+  function rank(r: BranchSnapshot) {
+    return {
+      sales: r.sales?.sales,
+      change: delta(r.sales?.sales, r.sales?.previousSales),
+      target: target(r),
+      visits: r.customers?.total,
+    }[sort];
+  }
+  const ranked = [...rows].sort((a, b) => {
+    const x = rank(a),
+      y = rank(b);
+    return x == null
+      ? Number(y != null)
+      : y == null
+        ? -1
+        : (reverse ? x - y : y - x) || a.name.localeCompare(b.name);
+  });
+  const top = [...rows].sort(
+    (a, b) => (b.sales?.sales ?? 0) - (a.sales?.sales ?? 0),
+  )[0];
+  const pageCount = Math.ceil(rows.length / PAGE_SIZE),
+    page = Math.min(requestedPage, Math.max(0, pageCount - 1)),
+    start = page * PAGE_SIZE;
+  function open(id: string, href = "/dashboard") {
     if (id !== branchId) setBranchId(id);
-    router.push("/dashboard");
-  };
-  const priorities = work.data;
-  const covered =
-    rows.length > 0 &&
-    rows.every((row) => workByBranch.get(row.id)?.status === "ok");
-
+    router.push(href);
+  }
+  function show(name: string) {
+    setDetail(name);
+    dialog.current?.showModal();
+  }
+  const stock = [
+    {
+      label: "Out of stock",
+      get: (r: BranchSnapshot) => r.stock?.out,
+      href: "/inventory?view=out",
+      icon: IconBox,
+      action: "Find stock",
+    },
+    {
+      label: "Low stock",
+      get: (r: BranchSnapshot) => r.stock?.low,
+      href: "/inventory?view=low",
+      icon: IconPackage,
+      action: "Review order",
+    },
+    {
+      label: "Expiring in 30 days",
+      get: (r: BranchSnapshot) => r.nearExpiry,
+      href: "/inventory/batches?nearExpiryDays=30",
+      icon: IconCalendar,
+      action: "View batches",
+    },
+    ...(current && reports
+      ? [
+          {
+            label: "Dead stock",
+            get: (r: BranchSnapshot) => r.dead,
+            href: "/reports?category=inventory&report=stock-health&scope=branch",
+            icon: IconBox,
+            action: "Review",
+          },
+        ]
+      : []),
+  ];
+  const selected = stock.find((s) => s.label === detail);
+  const options = [
+    current ? "Sales insights" : "Branch performance",
+    "Today’s priorities",
+    "Sales trend",
+    "Inventory health",
+    "Counters",
+  ];
+  const actions: ReactNode[] = [];
+  const worst = rows
+    .map((r) => ({ r, pct: delta(r.sales?.sales, r.sales?.previousSales) }))
+    .filter((x) => x.pct != null && x.pct <= -20)
+    .sort((a, b) => a.pct! - b.pct!)[0];
+  const urgentCount = work.data?.items.filter((i) => i.overdue).length ?? 0;
+  if (!current && worst && !urgentCount)
+    actions.push(
+      <Action
+        key="drop"
+        icon={<IconActivity />}
+        title={worst.r.name + " sales down " + percent(-worst.pct!)}
+        note={
+          target(worst.r) == null
+            ? "Compared with yesterday"
+            : percent(target(worst.r)) + " of daily target"
+        }
+        onClick={() => open(worst.r.id)}
+        label="Investigate"
+        danger
+      />,
+    );
+  if (work.error)
+    actions.push(
+      <Action
+        key="retry"
+        icon={<IconInfo />}
+        title="Priorities unavailable"
+        note="Check daily work"
+        onClick={work.reload}
+        label="Retry"
+        danger
+      />,
+    );
+  else
+    for (const item of work.data?.items ?? []) {
+      const href = dashboardHref(item.href);
+      const id = item.branchId ?? branchId;
+      const task = (
+        <Action
+          key={id + ":" + item.id}
+          icon={item.category === "inventory" ? <IconBox /> : item.category === "purchasing" ? <IconReceipt /> : item.category === "transfers" ? <IconTruck /> : <IconClipboardList />}
+          title={item.title}
+          note={[
+            item.overdue ? "Overdue" : "Due today",
+            current ? null : item.branchName,
+            item.detail,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          danger={item.overdue}
+          label={href && !item.blocked ? item.action : "View request"}
+          onClick={() => (href && id ? open(id, href) : router.push(workUrl))}
+        />
+      );
+      actions.push(task);
+    }
+  for (const i of current ? [0, 1, 2] : [1, 0, 2]) {
+    const s = stock[i],
+      n = sum(s.get),
+      Icon = s.icon;
+    if (!n) continue;
+    const titles = [
+      n === 1 ? "product out of stock" : "products out of stock",
+      n === 1 ? "product below reorder level" : "products below reorder level",
+      n === 1
+        ? "batch expires within 30 days"
+        : "batches expire within 30 days",
+    ];
+    const notes = [
+      "Check availability at other branches",
+      first?.lowItems
+        .map((x) => x.product.name + " · " + x.availableQty + " left")
+        .join(", ") || "Review replenishment",
+      "Review remaining units",
+    ];
+    actions.push(
+      <Action
+        key={s.label}
+        icon={<Icon />}
+        title={n + " " + titles[i]}
+        note={
+          current
+            ? notes[i]
+            : "Across " +
+              rows.filter((r) => s.get(r)).length +
+              " affected branches"
+        }
+        label={current ? s.action : "Review"}
+        danger={i === 0}
+        onClick={() => (current ? router.push(s.href) : show(s.label))}
+      />,
+    );
+  }
+  const due = sum((r) => r.deliveries?.due),
+    overdue = sum((r) => r.deliveries?.overdue);
+  const change = delta(sales, previous);
+  const performance = current ? (
+    <section>
+      <Heading icon={<IconActivity />} title="Sales insights">
+        {reports && (
+          <Link href="/reports?category=sales&report=sales-summary&scope=branch">
+            Sales report
+          </Link>
+        )}
+      </Heading>
+      {sales == null || previous == null ? (
+        <p>Sales unavailable</p>
+      ) : (
+        <>
+          <strong className={css.headline}>
+            {change == null
+              ? "No sales yesterday at this time"
+              : change === 0
+                ? "Sales unchanged"
+                : `Sales ${change < 0 ? "fell" : "rose"} ${percent(Math.abs(change))} vs yesterday`}
+          </strong>
+          {[previous, sales].map((n, i) => (
+            <div key={i} className={css.bar}>
+              {i ? "Today" : "Yesterday"}
+              <Meter
+                value={
+                  (100 * Math.abs(n)) /
+                  Math.max(1, Math.abs(sales), Math.abs(previous))
+                }
+              />
+              <b>{money(n)}</b>
+            </div>
+          ))}
+          <aside>
+            <IconInfo size={16} />
+            {visits != null && priorVisits != null
+              ? `Visits went from ${priorVisits} to ${visits}. `
+              : ""}
+            Compared at the same time yesterday.
+          </aside>
+        </>
+      )}
+    </section>
+  ) : (
+    <section>
+      <Heading icon={<IconBarChart />} title="Branch performance">
+        {reports && (
+          <Link href="/reports?category=sales&report=branch-sales">
+            Compare branches
+          </Link>
+        )}
+      </Heading>
+      <div className={css.table}>
+        <table>
+          <thead>
+            <tr>
+              <th>Branch</th>
+              {(Object.keys(columns) as (keyof typeof columns)[]).map((k) => (
+                <th
+                  key={k}
+                  aria-sort={
+                    sort !== k ? "none" : reverse ? "ascending" : "descending"
+                  }
+                >
+                  <button
+                    onClick={() => {
+                      setSort(k);
+                      setReverse(sort === k && !reverse);
+                      setRequestedPage(0);
+                    }}
+                  >
+                    {columns[k]}
+                    {sort === k ? (reverse ? " ↑" : " ↓") : ""}
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ranked.slice(start, start + PAGE_SIZE).map((r) => (
+              <tr key={r.id}>
+                <td>
+                  <button onClick={() => open(r.id)}>{r.name}</button>
+                </td>
+                <td>{num(r.sales?.sales)}</td>
+                <td>
+                  <Change
+                    value={delta(r.sales?.sales, r.sales?.previousSales)}
+                  />
+                </td>
+                <td>
+                  <div className={css.inline}>
+                    {percent(target(r))}
+                    {target(r) != null && <Meter value={target(r)!} />}
+                  </div>
+                </td>
+                <td>{num(r.customers?.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {pageCount > 1 ? (
+        <PaginationControls
+          page={page}
+          pageCount={pageCount}
+          onPrev={() => setRequestedPage(page - 1)}
+          onNext={() => setRequestedPage(page + 1)}
+          rangeLabel={`${start + 1}–${Math.min(start + PAGE_SIZE, rows.length)} of ${rows.length} branches`}
+        />
+      ) : top && sales != null && sales > 0 ? (
+        <aside>
+          <IconInfo size={16} />
+          {top.name} accounts for {percent((100 * top.sales!.sales) / sales)} of
+          sales today.
+        </aside>
+      ) : (
+        <aside>Sales compared at the same time yesterday.</aside>
+      )}
+    </section>
+  );
+  const priorities = (
+    <section>
+      <Heading title="Today’s priorities" icon={<IconClipboardList />}>
+        <Link href={workUrl}>
+          Daily work{work.data?.total ? " · " + work.data.total : ""}
+        </Link>
+      </Heading>
+      {actions.slice(0, 3)}
+      {!actions.length && (
+        <p>
+          {loading || work.loading
+            ? "Loading priorities…"
+            : rows.some((r) => !r.stock || r.nearExpiry == null)
+              ? "Inventory data incomplete"
+              : "No urgent items. Open Daily work for upcoming tasks."}
+        </p>
+      )}
+    </section>
+  );
+  const widgets = [
+    performance,
+    priorities,
+    <section key="trend">
+      {first && (
+        <SalesTrendCard
+          overview
+          onOverviewSeries={setSeries}
+          branches={current ? undefined : rows}
+          analyticsBranchId={current ? branchId : null}
+          refresh={refresh}
+          fallback={[]}
+        />
+      )}
+    </section>,
+    <section key="stock">
+      <Heading title="Inventory health" icon={<IconPackage />} />
+      {current && first?.stockValue != null && (
+        <aside>
+          Stock value <strong>{money(Number(first.stockValue))}</strong>
+        </aside>
+      )}
+      {stock.map(({ label, get, href, icon: Icon }, i) => (
+        <button
+          className={css.row}
+          key={label}
+          onClick={() => (current ? router.push(href) : show(label))}
+        >
+          <Icon size={16} />
+          {label}
+          <b
+            className={sum(get) && i < 3 ? (i === 0 ? css.bad : css.warn) : ""}
+          >
+            {num(sum(get))}
+          </b>
+          <IconChevronRight size={15} />
+        </button>
+      ))}
+      {payables && payables.payablesOutstanding > 0 && (
+        <button className={css.row} onClick={() => router.push("/suppliers")}>
+          <span>
+            Outstanding payables · {payables.payablesSupplierCount} suppliers
+            company-wide
+          </span>
+          <b>{money(payables.payablesOutstanding)}</b>
+        </button>
+      )}
+      {showDeliveries && due != null && (
+        <button className={css.row} onClick={() => show("Deliveries")}>
+          <span>{due} due today</span>
+          <b>{overdue} overdue deliveries</b>
+        </button>
+      )}
+    </section>,
+  ];
+  const order = current ? [1, 0, 2, 3] : [0, 1, 2, 3];
+  const groups = [order.slice(0, 2), order.slice(2)]
+    .map((group) => group.filter((k) => !hidden.includes(options[k])))
+    .filter((group) => group.length);
   return (
-    <>
-      <header className={css.overviewHeader}>
+    <div
+      className={css.board}
+      style={
+        {
+          "--rows": [
+            "auto",
+            "auto",
+            ...groups.map(() => "minmax(0,1fr)"),
+            hidden.includes("Counters") ? "" : "auto",
+          ].join(" "),
+        } as React.CSSProperties
+      }
+    >
+      <header>
         <div>
-          <h1>All branches overview</h1>
-          <p className={css.detail}>
-            Today ·{" "}
-            {rows.length
-              ? `${rows.length} ${ownerReport ? "accessible" : "assigned"} branches`
-              : "Accessible branches"}
+          <h1>
+            {current
+              ? (first?.name ?? "Branch") + " overview"
+              : "All branches overview"}
+            {!current && rows.length > 0 && (
+              <small>
+                {" "}
+                · {rows.length} {ownerReport ? "accessible" : "assigned"}{" "}
+                branches
+              </small>
+            )}
+          </h1>
+          <p>
+            {failed
+              ? "Couldn’t refresh branches"
+              : loading
+                ? "Refreshing…"
+                : !first
+                  ? "No accessible branches"
+                  : updated?.toLocaleDateString(DISPLAY_LOCALE, {
+                      weekday: "long",
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    }) +
+                    " · Updated " +
+                    updated?.toLocaleTimeString(DISPLAY_LOCALE, {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+            {first && sales == null ? " · Sales incomplete" : ""}
           </p>
         </div>
         <button
-          type="button"
-          className={css.action}
-          onClick={() => setRefresh((value) => value + 1)}
+          onClick={() => {
+            setRefresh((x) => x + 1);
+            setSeries([]);
+          }}
           disabled={loading}
         >
-          Refresh
+          <IconRefresh size={15} /> Refresh
+        </button>
+        <button onClick={() => show("Customise")}>
+          <IconFilter size={15} /> Customise
         </button>
       </header>
-      {loading && !rows.length ? <p role="status">Loading branches…</p> : null}
-      {failed ? (
-        <p role="alert">Couldn’t load branch metrics. Refresh to try again.</p>
-      ) : null}
-      <section className={css.figures} aria-label="All branches key figures">
-        <Figure
-          title="Sales today"
-          icon={<IconBarChart size={16} />}
-          value={sales.length ? formatMoney(sum("sales")) : "—"}
-          detail={
-            sales.length ? (
-              <>
-                <div>
-                  {sum("completed").toLocaleString(DISPLAY_LOCALE)} completed
-                  sales{coverage(sales.length)}
-                </div>
-                <DayChange
-                  title="Compares sales as of the same local time yesterday"
-                  today={sum("sales")}
-                  yesterday={sum("previousSales")}
-                />
-              </>
-            ) : (
-              salesDetail
-            )
-          }
+      <div className={css.metrics}>
+        <Metric
+          series={series.map((p) => p.value)}
+          title="Net sales today"
+          icon={<IconReceipt />}
+          value={money(sales)}
+          change={delta(sales, previous)}
         />
-        <Figure
-          title="Customers today"
-          icon={<IconUsers size={16} />}
-          value={
-            customers.length
-              ? customers
-                  .reduce((total, item) => total + item.total, 0)
-                  .toLocaleString(DISPLAY_LOCALE)
-              : "—"
-          }
-          detail={
-            customers.length ? (
-              <>
-                <div title="Customers are counted separately at each branch.">
-                  Branch visits{coverage(customers.length)}
-                </div>
-                <DayChange
-                  today={customers.reduce(
-                    (total, item) => total + item.total,
-                    0,
-                  )}
-                  yesterday={customers.reduce(
-                    (total, item) => total + item.yesterdayTotal,
-                    0,
-                  )}
-                />
-              </>
-            ) : (
-              "Customer activity unavailable"
-            )
-          }
+        <Metric
+          series={series.map((p) => p.visits ?? 0)}
+          title="Visits"
+          icon={<IconUsers />}
+          value={num(visits)}
+          change={delta(visits, priorVisits)}
         />
-        <Figure
-          title="Stock"
-          icon={<IconPackage size={16} />}
-          value={
-            stock.length
-              ? `${stock.reduce((total, item) => total + item.low, 0).toLocaleString(DISPLAY_LOCALE)} low stock`
-              : "—"
-          }
-          detail={
-            <>
-              {stock.length ? <div>Counted per branch</div> : null}
-              {stock.length < rows.length ? (
-                <div>Stock coverage{coverage(stock.length)}</div>
-              ) : null}
-              {expiry.length
-                ? `${expiry.reduce((total, count) => total + count, 0)} near expiry (30 days)${coverage(expiry.length)}`
-                : "Expiry data unavailable"}
-            </>
-          }
+        <Metric
+          series={series.map((p) => (p.completed ? p.value / p.completed : 0))}
+          title="Average sale"
+          icon={<IconBanknote />}
+          value={money(avg)}
+          change={current ? undefined : delta(avg, priorAvg)}
+          note={num(completed) + " completed sales"}
         />
-        <Figure
-          title="Suppliers"
-          icon={<IconReceipt size={16} />}
+        <Metric
+          title={current ? "Daily target" : "Branches at target"}
+          icon={<IconTarget />}
           value={
-            ownerReport && payables
-              ? formatMoney(payables.payablesOutstanding)
-              : deliveries.length
-                ? `${deliveries.reduce((total, item) => total + item.due, 0)} due today`
+            current
+              ? percent(target(first))
+              : targets.length
+                ? met + " / " + targets.length
                 : "—"
           }
-          detail={
-            ownerReport && payables
-              ? `Outstanding payables · ${payables.payablesSupplierCount} suppliers company-wide`
-              : deliveries.length
-                ? `${deliveries.reduce((total, item) => total + item.overdue, 0)} overdue deliveries${coverage(deliveries.length)}`
-                : "Supplier figures unavailable"
+          note={
+            current
+              ? !first?.sales
+                ? "Target unavailable"
+                : first.sales.dailyTarget
+                  ? money(first.sales.dailyTarget) + " target"
+                  : "No target set"
+              : targets.length + " of " + rows.length + " reporting targets"
+          }
+          progress={
+            current
+              ? target(first)
+              : targets.length
+                ? (100 * met) / targets.length
+                : null
           }
         />
-      </section>
-      <div className={css.allOverviewGrid}>
-        <section
-          className={css.overviewListPanel}
-          aria-labelledby="branches-priorities"
-        >
-          <header className={css.header}>
-            <div>
-              <h2 id="branches-priorities">Today’s priorities</h2>
-              <p>
-                {counts
-                  ? `${counts.overdue} overdue · ${counts.approvals} awaiting decisions${covered ? "" : " · partial coverage"}`
-                  : "Across accessible branches"}
-              </p>
-            </div>
-            <div className={css.priorityActions}>
-              <DashboardWidgetLink href="/dashboard?work=branches">
-                Open Daily work
-              </DashboardWidgetLink>
-              {counts?.approvals ? (
-                <DashboardWidgetLink href="/dashboard?work=branches&filter=approvals">
-                  Pending approvals
-                </DashboardWidgetLink>
-              ) : null}
-            </div>
-          </header>
-          {work.error ? (
-            <p className={css.message} role="alert">
-              Couldn’t load priorities.{" "}
-              <button onClick={work.reload}>Try again</button>
-            </p>
-          ) : priorities?.items.length ? (
-            <ul className={css.overviewPriorities}>
-              {priorities.items.map((item) => (
-                <li key={`${item.branchId}:${item.id}`}>
-                  <div>
-                    <strong>{item.title}</strong>
-                    <div className={css.detail}>
-                      {[item.branchName, item.detail]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  </div>
-                  <div className={css.priorityActions}>
-                    <span className={item.overdue ? css.late : css.soon}>
-                      {item.overdue ? "Overdue" : "Due today"}
-                    </span>
-                    {dashboardHref(item.href) ? (
-                      <Link
-                        className={css.textLink}
-                        href={dashboardHref(item.href)!}
-                        onClick={() => {
-                          if (item.branchId && item.branchId !== branchId) {
-                            setBranchId(item.branchId);
-                          }
-                        }}
-                      >
-                        {item.blocked ? "View request" : item.action} →
-                      </Link>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={css.message}>
-              {work.loading
-                ? "Loading priorities…"
-                : "No overdue work or deadlines today."}
-            </p>
-          )}
-          <div className={css.overviewPager}>
-            {priorities && !work.error ? (
-              <>
-                {priorities.truncated ? (
-                  <p className={css.coverageNotice}>
-                    Some priorities are outside the current preview.
-                  </p>
-                ) : null}
-                <PaginationControls
-                  page={priorities.page - 1}
-                  pageCount={Math.ceil(priorities.total / priorities.pageSize)}
-                  onPrev={() => work.setPage(priorities.page - 1)}
-                  onNext={() => work.setPage(priorities.page + 1)}
-                  rangeLabel={`${(priorities.page - 1) * priorities.pageSize + 1}–${Math.min(priorities.page * priorities.pageSize, priorities.total)} of ${priorities.total} priorities`}
-                />
-              </>
-            ) : null}
-          </div>
-        </section>
-        {rows.length > 0 ? (
-          <SalesTrendCard
-            analyticsBranchId={null}
-            branches={rows}
-            fallback={[]}
-            refresh={refresh}
-          />
-        ) : null}
       </div>
-      <section className={css.panel} aria-labelledby="branch-performance">
-        <header className={css.header}>
-          <div>
-            <h2 id="branch-performance">Branch performance</h2>
-            <p>Net sales in LKR · compared at the same time yesterday</p>
-          </div>
-          {ownerReport ? (
-            <DashboardWidgetLink href="/reports?category=sales&report=branch-sales">
-              Sales report
-            </DashboardWidgetLink>
-          ) : null}
-        </header>
-        <div className={css.performanceScroll}>
-          <table className={css.performanceTable}>
-            <thead>
-              <tr>
-                <th>Branch</th>
-                <th>{sort === "sales" ? "Net sales ↓" : "Net sales"}</th>
-                <th>vs yesterday</th>
-                <th>Target</th>
-                <th>{sort === "stock" ? "Stockouts ↓" : "Stockouts"}</th>
-                <th>{sort === "overdue" ? "Overdue ↓" : "Overdue"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ranked.slice(start, start + PAGE_SIZE).map((row) => {
-                const sync = Math.max(
-                  0,
-                  ...(row.counters?.map((counter) => counter.lastSyncAt ?? 0) ??
-                    []),
-                );
-                const metrics = row.sales;
-                const workSummary = workByBranch.get(row.id);
-                return (
-                  <tr key={row.id}>
-                    <td>
-                      <button
-                        className={css.textLink}
-                        type="button"
-                        onClick={() => openBranch(row.id)}
-                      >
-                        {row.name} ›
-                      </button>
-                      <div className={css.detail}>
-                        {sync
-                          ? `Last check-in ${lastHeardText(sync, row.timezone)}`
-                          : "Check-in unavailable"}
-                      </div>
-                    </td>
-                    <td>
-                      {metrics ? (
-                        <>
-                          <strong>
-                            {metrics.sales.toLocaleString(DISPLAY_LOCALE, {
-                              maximumFractionDigits: 2,
-                            })}
-                          </strong>
-                          <div className={css.salesBar} aria-hidden>
-                            <span
-                              style={{
-                                width: `${Math.max(0, (metrics.sales / maxSales) * 100)}%`,
-                              }}
-                            />
-                          </div>
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td>
-                      {metrics ? (
-                        <Comparison
-                          today={metrics.sales}
-                          previous={metrics.previousSales}
-                        />
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td>
-                      {metrics?.dailyTarget
-                        ? `${Math.round((metrics.sales / metrics.dailyTarget) * 100)}%`
-                        : "—"}
-                    </td>
-                    <td>
-                      {row.stock?.out ? (
-                        <Link
-                          className={css.textLink}
-                          href="/inventory?view=out"
-                          aria-label={`View ${row.stock.out} stockouts at ${row.name}`}
-                          onClick={() => {
-                            if (row.id !== branchId) setBranchId(row.id);
-                          }}
-                        >
-                          {row.stock.out}
-                        </Link>
-                      ) : (
-                        (row.stock?.out ?? "—")
-                      )}
-                    </td>
-                    <td>
-                      {workSummary?.status === "ok"
-                        ? workSummary.counts.overdue
-                        : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div className={css.overviewPager}>
-          <PaginationControls
-            page={page}
-            pageCount={pageCount}
-            onPrev={() => setRequestedPage(page - 1)}
-            onNext={() => setRequestedPage(page + 1)}
-            rangeLabel={`${start + 1}–${Math.min(start + PAGE_SIZE, rows.length)} of ${rows.length} branches`}
-          />
-        </div>
-      </section>
-      <section
-        className={`${css.panel} ${css.branchCounterPanel}`}
-        aria-labelledby="branches-counters"
-      >
-        <header className={css.header}>
-          <div>
-            <h2 id="branches-counters">Branches &amp; counters</h2>
-            <p>
-              {pharmacy ? `${pharmacy} · ` : ""}
-              {rows.length} branches ·{" "}
-              {rows.every((row) => row.counters != null)
-                ? `${rows.reduce((total, row) => total + (row.counters?.length ?? 0), 0)} counters`
-                : "Partial counter coverage"}
-            </p>
-          </div>
-          {permissionKeys.includes("tenant.management") ? (
-            <DashboardWidgetLink href="/settings/counters">
-              Manage counters
-            </DashboardWidgetLink>
-          ) : null}
-        </header>
-        {rows.length > 0 ? (
-          <p className={css.counterCoverage} role="status">
-            {delayed ? `${delayed} delayed · ` : ""}
-            {unsynced
-              ? `${unsynced.count} offline sales reported pending sync · oldest report ${lastHeardText(unsynced.reportedAt, rows[0].timezone).toLowerCase()}`
-              : "No pending offline sales reported"}
-          </p>
-        ) : null}
-        <div className={css.branchCounterGrid}>
-          {ranked.slice(counterStart, counterStart + PAGE_SIZE).map((row) => (
-            <BranchCounters key={row.id} row={row} />
+      {groups.map((group, i) => (
+        <div key={i} className={css.pair}>
+          {group.map((k) => (
+            <div key={k}>{widgets[k]}</div>
           ))}
         </div>
-        <PaginationControls
-          page={counterPage}
-          pageCount={pageCount}
-          onPrev={() => setRequestedCounterPage(counterPage - 1)}
-          onNext={() => setRequestedCounterPage(counterPage + 1)}
-          rangeLabel={`${counterStart + 1}–${Math.min(counterStart + PAGE_SIZE, rows.length)} of ${rows.length} branches`}
-        />
-      </section>
-    </>
+      ))}
+      {!hidden.includes("Counters") && (
+        <footer>
+          <IconInfo size={16} />
+          {!first || rows.some((r) => !r.counters)
+            ? "Counter status unavailable"
+            : counters.length
+              ? `${counters.length} counters · ${warnings} need attention`
+              : "No counters configured"}
+          {pending?.count ? " · " + pending.count + " unsynced sales" : ""}
+          <Link href="/settings/counters">
+            {counters.length ? "Manage counters" : "Set up counters"}
+          </Link>
+        </footer>
+      )}
+      <dialog ref={dialog} aria-label={detail}>
+        <Heading title={detail} icon={<IconFilter />}>
+          <button aria-label="Close" onClick={() => dialog.current?.close()}>
+            <IconX size={16} />
+          </button>
+        </Heading>
+        {detail === "Customise" ? (
+          <>
+            <p>
+              Visible widgets for {current ? "current branch" : "all branches"}{" "}
+              on this device
+            </p>
+            {options.map((label) => (
+              <label key={label}>
+                <input
+                  type="checkbox"
+                  checked={!hidden.includes(label)}
+                  onChange={(e) =>
+                    save(
+                      e.target.checked
+                        ? hidden.filter((h) => h !== label)
+                        : [...hidden, label],
+                    )
+                  }
+                />
+                {label}
+              </label>
+            ))}
+            <button onClick={() => save([])}>Restore defaults</button>{" "}
+            {current && (
+              <Link href="/dashboard?layout=widgets">
+                More widgets &amp; saved layout
+              </Link>
+            )}
+          </>
+        ) : (
+          rows.map((r) => (
+            <button
+              className={css.row}
+              key={r.id}
+              onClick={() => open(r.id, selected?.href ?? "/purchasing")}
+            >
+              {r.name}
+              <b>
+                {selected
+                  ? num(selected.get(r))
+                  : num(r.deliveries?.due) +
+                    " due · " +
+                    num(r.deliveries?.overdue) +
+                    " overdue"}
+              </b>
+              <IconChevronRight size={16} />
+            </button>
+          ))
+        )}
+      </dialog>
+    </div>
+  );
+}
+function num(n?: number | null) {
+  return n == null
+    ? "—"
+    : n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+}
+function money(n?: number | null) {
+  return n == null ? "—" : "LKR " + num(n);
+}
+function delta(n?: number | null, p?: number | null) {
+  return n == null || !p ? null : (100 * (n - p)) / Math.abs(p);
+}
+function percent(n?: number | null) {
+  return n == null ? "—" : Number(n.toFixed(1)) + "%";
+}
+function target(r?: BranchSnapshot) {
+  return r?.sales?.dailyTarget
+    ? (100 * r.sales.sales) / r.sales.dailyTarget
+    : null;
+}
+function Change({ value }: { value: number | null }) {
+  return (
+    <span
+      className={value == null || !value ? "" : value < 0 ? css.bad : css.good}
+    >
+      {value && value > 0 ? "+" : ""}
+      {percent(value)}
+    </span>
+  );
+}
+function Meter({ value }: { value: number }) {
+  return (
+    <span className={css.track}>
+      <i style={{ width: Math.min(100, Math.max(value, 0)) + "%" }} />
+    </span>
+  );
+}
+function Metric({
+  title,
+  icon,
+  value,
+  change,
+  note,
+  progress,
+  series,
+}: {
+  series?: number[];
+  title: string;
+  icon: ReactNode;
+  value: string;
+  change?: number | null;
+  note?: string;
+  progress?: number | null;
+}) {
+  return (
+    <article>
+      <i>{icon}</i>
+      <div>
+        {title}
+        <strong>{value}</strong>
+        {series && <Spark values={series} />}
+        {progress != null && <Meter value={progress} />}
+        <p>
+          {change != null ? (
+            <>
+              <Change value={change} /> vs yesterday
+            </>
+          ) : (
+            (note ?? "No comparison")
+          )}
+        </p>
+      </div>
+    </article>
+  );
+}
+function Heading({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <header>
+      <i>{icon}</i>
+      <h2>{title}</h2>
+      {children}
+    </header>
+  );
+}
+function Action({
+  title,
+  note,
+  icon,
+  label,
+  onClick,
+  danger,
+}: {
+  title: string;
+  note: string;
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <div className={css.task}>
+      <i className={danger ? css.bad : css.warn}>{icon}</i>
+      <div title={title + " · " + note}>
+        <strong>{title}</strong>
+        <p>{note}</p>
+      </div>
+      <button onClick={onClick}>
+        {label}
+        <IconChevronRight size={14} />
+      </button>
+    </div>
+  );
+}
+
+function Spark({ values }: { values: number[] }) {
+  const min = Math.min(...values),
+    span = Math.max(...values) - min;
+  if (!span || values.length < 2) return null;
+  const points = values
+    .map((v, i) =>
+      [(64 * i) / (values.length - 1), 24 - ((v - min) / span) * 21].join(","),
+    )
+    .join(" ");
+  return (
+    <svg className={css.spark} aria-hidden viewBox="0 0 64 28">
+      <polygon
+        fill="currentColor"
+        opacity=".09"
+        points={"0,28 " + points + " 64,28"}
+      />
+      <polyline
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+        points={points}
+      />
+    </svg>
   );
 }
