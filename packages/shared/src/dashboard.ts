@@ -95,6 +95,7 @@ export const DAILY_WORK_KINDS = [
   "setup.sales_settings",
   "setup.enroll_counter",
   "setup.checkout",
+  "setup.invite_team",
 ] as const;
 export type DailyWorkKind = (typeof DAILY_WORK_KINDS)[number];
 
@@ -146,6 +147,7 @@ export const DAILY_WORK_STEP_PERMISSIONS: Readonly<Record<DailyWorkKind, string>
   "setup.sales_settings": "tenant.management",
   "setup.enroll_counter": "tenant.management",
   "setup.checkout": "tenant.management",
+  "setup.invite_team": "tenant.management",
 };
 
 /** Client-side kind guard: unknown kinds from newer APIs should be ignored, not rejected. */
@@ -180,6 +182,7 @@ export const SETUP_DAILY_WORK_KINDS = [
   "setup.sales_settings",
   "setup.enroll_counter",
   "setup.checkout",
+  "setup.invite_team",
 ] as const satisfies readonly DailyWorkKind[];
 
 /** Signed counter step for a daily-work row (when `where` is `counter`). */

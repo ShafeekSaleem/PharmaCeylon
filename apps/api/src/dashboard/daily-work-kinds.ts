@@ -77,6 +77,7 @@ export const DAILY_WORK_KIND_DEFS: Readonly<Record<DailyWorkKind, KindDef>> = {
   "setup.sales_settings": { executes: null },
   "setup.enroll_counter": { executes: null },
   "setup.checkout": { executes: null },
+  "setup.invite_team": { executes: null },
 };
 
 export function kindOperation(kind: DailyWorkKind): MutationKey | null {

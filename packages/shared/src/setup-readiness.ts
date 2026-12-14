@@ -242,6 +242,7 @@ export const SETUP_TASK_DAILY_WORK_KIND: Readonly<
   sales_settings: "setup.sales_settings",
   enroll_counter: "setup.enroll_counter",
   checkout: "setup.checkout",
+  invite_team: "setup.invite_team",
 };
 
 /** Progress per stage for a list of tasks; stages with no tasks are still listed. */
