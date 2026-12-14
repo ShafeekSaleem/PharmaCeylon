@@ -547,7 +547,16 @@ model Tenant {
   vatRegistrationNo        String?                   @map("vat_registration_no")
   createdAt                DateTime                  @default(now()) @map("created_at")
   updatedAt                DateTime                  @updatedAt @map("updated_at")
+  /// OB1 #428 practice pharmacy: set on a sample workspace, pointing at the real pharmacy it
+  /// belongs to. At most one active practice per pharmacy (partial unique index in SQL).
+  practiceOfTenantId       String?                   @map("practice_of_tenant_id") @db.Uuid
+  /// The real-pharmacy owner who made it, for "created by" on the practice page.
+  practiceCreatedBy        String?                   @map("practice_created_by") @db.Uuid
+  /// seeding | ready | failed: sample data is added in the background after creation.
+  practiceSeedStatus       String?                   @map("practice_seed_status")
 
+  practiceOf              Tenant?                     @relation("TenantPractice", fields: [practiceOfTenantId], references: [id], onDelete: Cascade)
+  practices               Tenant[]                    @relation("TenantPractice")
   branches                Branch[]
   memberships             TenantMembership[]
   staffInvitations        StaffInvitation[]
@@ -582,6 +591,7 @@ model Tenant {
   dataImports             DataImport[]
   customerOpeningBalances CustomerOpeningBalance[]
 
+  @@index([practiceOfTenantId])
   @@map("tenant")
 }
 
@@ -1586,6 +1596,9 @@ model AppUser {
   tenantId                String                    @map("tenant_id") @db.Uuid
   /// Most recently selected membership. `tenantId` remains the legacy/home tenant.
   lastTenantId            String?                   @map("last_tenant_id") @db.Uuid
+  /// OB1 #428: on a practice-pharmacy user, the real person they stand in for. Practice users
+  /// have an unusable password; they are reached only through "Open practice pharmacy".
+  practiceOfUserId        String?                   @map("practice_of_user_id") @db.Uuid
   /// Globally unique — login resolves tenant from this email alone (subdomains may refine UX later).
   email                   String                    @unique
   fullName                String                    @map("full_name")
@@ -1681,6 +1694,7 @@ model AppUser {
   openingBalancesCreated   CustomerOpeningBalance[] @relation("CustomerOpeningBalanceCreator")
 
   @@unique([tenantId, id])
+  @@unique([tenantId, practiceOfUserId])
   @@index([tenantId])
   @@map("app_user")
 }

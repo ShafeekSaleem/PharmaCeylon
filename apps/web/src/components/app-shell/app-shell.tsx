@@ -13,6 +13,7 @@ import {
 } from "react";
 import { usePageChrome } from "@/lib/page-chrome-context";
 import { useAuth } from "@/lib/use-auth";
+import { isPracticeUser } from "@/lib/practice-api";
 import { hasPermission, usePermissions } from "@/lib/permissions";
 import { useBranchRollout } from "@/lib/branch-rollout";
 import { navBadgeText, useNavBadges } from "@/lib/nav-badges";
@@ -27,6 +28,7 @@ import { GlobalSearch } from "@/components/global-search/global-search";
 import { NotificationCenter } from "@/components/notifications/notification-center";
 import { AppearanceEffect } from "./appearance-effect";
 import { PosFallbackBanner } from "./pos-fallback-banner";
+import { PracticeBanner } from "./practice-banner";
 import { PageTitleProvider } from "./page-title-context";
 import { isDailyWorkBranchesOverviewEligible } from "@/app/(app)/dashboard/lib/daily-work-eligibility";
 import { ThemeToggle } from "./theme-toggle";
@@ -888,6 +890,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {rollout?.state === "fallback" && rollout.fallback && (
           <PosFallbackBanner endsAt={rollout.fallback.endsAt} />
         )}
+
+        {/* OB1 D2: every page of the practice pharmacy says so. */}
+        {isPracticeUser(user) && <PracticeBanner />}
 
         {/* Page content. The FAB is fixed over this, so reserve its footprint at the
             bottom — otherwise a fully scrolled page ends underneath it. */}

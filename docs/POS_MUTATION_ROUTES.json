@@ -150,6 +150,31 @@
     "source": "apps/api/src/auth/auth.controller.ts"
   },
   {
+    "method": "DELETE",
+    "path": "/api/v1/auth/practice",
+    "source": "apps/api/src/practice/practice.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/practice",
+    "source": "apps/api/src/practice/practice.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/practice/enter",
+    "source": "apps/api/src/practice/practice.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/practice/leave",
+    "source": "apps/api/src/practice/practice.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/practice/reset",
+    "source": "apps/api/src/practice/practice.controller.ts"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/auth/refresh",
     "source": "apps/api/src/auth/auth.controller.ts"
