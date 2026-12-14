@@ -35,6 +35,16 @@ type MutableSetupTask = SetupReadinessTask & {
   href: string;
 };
 
+export type SetupBranchProgress = {
+  branchId: string;
+  name: string;
+  completedCount: number;
+  totalCount: number;
+  readyForSales: boolean;
+  /** A branch added after the first one (OB1 A2). */
+  isNew: boolean;
+};
+
 export type SetupCompletion = {
   completed: true;
   completedAt: string;
@@ -459,6 +469,41 @@ export class SetupReadinessService {
       nextTask:
         required.find((task) => !task.complete && task.available)?.key ?? null,
     };
+  }
+
+  /**
+   * OB1 B1: every branch still in setup, with its progress, for the branch picker on Get
+   * started. Branches that finished setup, or never needed it, are left out.
+   */
+  async branches(tenantId: string): Promise<SetupBranchProgress[]> {
+    const rows = await this.prisma.branch.findMany({
+      where: {
+        tenantId,
+        isActive: true,
+        setupRequired: true,
+        setupCompletedAt: null,
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true, createdAt: true },
+    });
+    const first = await this.prisma.branch.findFirst({
+      where: { tenantId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    const result: SetupBranchProgress[] = [];
+    for (const row of rows) {
+      const readiness = await this.get(tenantId, row.id);
+      result.push({
+        branchId: row.id,
+        name: row.name,
+        completedCount: readiness.completedCount,
+        totalCount: readiness.totalCount,
+        readyForSales: readiness.readyForSales,
+        isNew: row.id !== first?.id,
+      });
+    }
+    return result;
   }
 
   /** Side-effect-free readiness reads pair with this explicit, retry-safe finish command. */

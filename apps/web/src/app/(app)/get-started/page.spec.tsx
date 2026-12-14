@@ -1,10 +1,16 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import GetStartedPage from "./page";
-import { fetchSetupReadiness } from "@/lib/setup-readiness-client";
+import {
+  completeSetupJourney,
+  confirmSetupTask,
+  fetchSetupBranches,
+  fetchSetupReadiness,
+} from "@/lib/setup-readiness-client";
 import type { SetupReadiness } from "@/lib/setup-readiness-client";
 
+const mockSetBranchId = jest.fn();
 jest.mock("@/lib/use-auth", () => ({
-  useAuth: () => ({ branchId: "branch-a" }),
+  useAuth: () => ({ branchId: "branch-a", setBranchId: mockSetBranchId }),
 }));
 const mockUserRoles = { current: ["owner"] };
 jest.mock("@/lib/use-role-access", () => ({
@@ -15,6 +21,7 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("@/lib/setup-readiness-client", () => ({
   fetchSetupReadiness: jest.fn(),
+  fetchSetupBranches: jest.fn(),
   confirmSetupTask: jest.fn(),
   completeSetupJourney: jest.fn(),
   notifySetupJourneyChanged: jest.fn(),
@@ -118,312 +125,176 @@ const liveReadyBase: SetupReadiness = {
   ],
 };
 
-describe("GetStartedPage — live branch setup readiness (W8 #70)", () => {
-  beforeEach(() => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue(liveReadyBase);
-  });
+const inProgress: SetupReadiness = {
+  ...liveReadyBase,
+  readyForSales: false,
+  completedCount: 3,
+  totalCount: 5,
+  percent: 60,
+  branch: { ...liveReadyBase.branch, desktopPosLive: false },
+  nextTask: "opening_inventory",
+  tasks: [
+    liveReadyBase.tasks[0],
+    liveReadyBase.tasks[3],
+    liveReadyBase.tasks[1],
+    {
+      ...liveReadyBase.tasks[2],
+      title: "Confirm your opening stock",
+      complete: false,
+      facts: [{ label: "Batches on the shelf", value: "12", ok: true }],
+    },
+    { ...liveDesktopTasks[0], complete: false, available: true },
+    { ...liveDesktopTasks[2], available: false },
+    { ...liveDesktopTasks[1], available: false },
+  ],
+};
 
-  it("shows API required-only progress counts", async () => {
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockUserRoles.current = ["owner"];
+  (fetchSetupBranches as jest.Mock).mockResolvedValue([]);
+});
+
+describe("GetStartedPage — Get started hub (OB1 B1)", () => {
+  it("shows the five stages with progress and opens the stage of the next step", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(inProgress);
     render(<GetStartedPage />);
+
     expect(
-      await screen.findByText("5 of 5 essentials complete"),
+      await screen.findByRole("heading", { name: "Get Main ready to sell" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("100%")).toBeInTheDocument();
+    const stages = screen.getByRole("group", { name: "Setup stages" });
+    const buttons = within(stages).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      expect.stringContaining("Your pharmacy2 of 2 done"),
+      expect.stringContaining("Your stock1 of 2 done"),
+      expect.stringContaining("Your counters0 of 1 done"),
+      expect.stringContaining("Your teamOptional steps only"),
+      expect.stringContaining("Go liveNothing to do yet"),
+    ]);
+    expect(
+      within(stages).getByRole("button", { name: /Your stock/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    const stock = screen.getByRole("region", { name: "Your stock" });
+    expect(
+      within(stock).getByText("Stage 2 of 5 · 1 of 2 done"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Opening-stock drafts")).toBeInTheDocument();
   });
 
-  it("lists desktop live tasks with correct links and no checkout", async () => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue({
-      ...liveReadyBase,
-      readyForSales: false,
-      completedCount: 4,
-      tasks: liveReadyBase.tasks.map((task) =>
-        task.key === "enroll_counter"
-          ? { ...task, complete: false, available: true }
-          : task,
-      ),
-    });
+  it("confirms opening stock from its facts in the stock stage", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(inProgress);
+    (confirmSetupTask as jest.Mock).mockResolvedValue(inProgress);
     render(<GetStartedPage />);
-    await screen.findByText("Branch setup");
+
+    expect(await screen.findByText("Batches on the shelf")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "These are correct" }));
+    expect(confirmSetupTask).toHaveBeenCalledWith("opening_inventory");
+  });
+
+  it("opens another stage from the stage buttons and the collapsed rows", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(inProgress);
+    render(<GetStartedPage />);
+    await screen.findByRole("region", { name: "Your stock" });
+
+    const others = screen.getByRole("region", { name: "Other stages" });
+    fireEvent.click(
+      within(others).getByRole("button", { name: /Your counters/ }),
+    );
+    const counters = screen.getByRole("region", { name: "Your counters" });
     expect(
-      screen.getByRole("link", { name: "Set up counter" }),
+      within(counters).getByRole("link", { name: "Set up counter" }),
     ).toHaveAttribute("href", "/settings/counters");
-    const staffRow = screen
-      .getByText("Prepare staff for the counter")
-      .closest("li");
-    expect(staffRow).toBeTruthy();
-    expect(
-      within(staffRow!).getByRole("link", { name: "Continue" }),
-    ).toHaveAttribute("href", "/users");
-    const offlineRow = screen
+    // Optional steps that wait for a counter still say they are optional, not blocked.
+    const offline = within(counters)
       .getByText("Choose an offline counter — optional")
-      .closest("li");
-    expect(
-      within(offlineRow!).getByRole("link", { name: "Continue" }),
-    ).toHaveAttribute("href", "/settings/offline-selling");
-    expect(document.querySelector('a[href*="checkout"]')).toBeNull();
-    expect(screen.queryByText("checkout")).not.toBeInTheDocument();
+      .closest("li")!;
+    expect(within(offline).queryByText("After previous step")).toBeNull();
   });
 
-  it("marks optional task rows with an Optional label", async () => {
+  it("lists what is still needed before the branch can sell", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(inProgress);
     render(<GetStartedPage />);
-    await screen.findByText("Prepare staff for the counter");
-    const optionalLabels = screen.getAllByText("Optional", { exact: true });
-    expect(optionalLabels.length).toBeGreaterThanOrEqual(2);
-    const staffRow = screen
-      .getByText("Prepare staff for the counter")
-      .closest("li");
-    expect(within(staffRow!).getByText("Optional")).toBeInTheDocument();
-  });
-
-  it("reflects ready for sales with one enrolled counter and incomplete optional steps", async () => {
-    render(<GetStartedPage />);
+    const needed = await screen.findByRole("region", { name: "Still needed" });
     expect(
-      await screen.findByText("Main is ready for sales"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Ready for real sales")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Finish setup and go to dashboard" }),
-    ).toBeInTheDocument();
-  });
-
-  it("does not render the duplicate static counter-dependencies card", async () => {
-    render(<GetStartedPage />);
-    await screen.findByText("Prepare staff for the counter");
-    expect(
-      screen.queryByLabelText("Counter setup dependencies"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Counters enrolled:", { exact: false }),
-    ).not.toBeInTheDocument();
-  });
-});
-
-describe("GetStartedPage — not-live branch (OB1 A2)", () => {
-  it("sends a branch that is not live to enroll a counter, with no web checkout confirm", async () => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue({
-      ...liveReadyBase,
-      readyForSales: false,
-      completedCount: 4,
-      totalCount: 5,
-      percent: 80,
-      branch: { ...liveReadyBase.branch, desktopPosLive: false },
-      nextTask: "enroll_counter",
-      tasks: [
-        ...liveReadyBase.tasks.slice(0, 4),
-        { ...liveDesktopTasks[0], complete: false, available: true },
-        { ...liveDesktopTasks[1], complete: false, available: false },
-        { ...liveDesktopTasks[2], complete: false, available: false },
-      ],
-    });
-    render(<GetStartedPage />);
-    expect(
-      await screen.findByRole("link", { name: "Set up counter" }),
-    ).toHaveAttribute("href", "/settings/counters");
-    expect(
-      screen.queryByRole("button", { name: "Ready to sell" }),
-    ).not.toBeInTheDocument();
-  });
-});
-
-describe("GetStartedPage — before counter enrolled", () => {
-  it("shows Optional on unavailable optional rows instead of After previous step", async () => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue({
-      ...liveReadyBase,
-      readyForSales: false,
-      completedCount: 4,
-      totalCount: 5,
-      percent: 80,
-      nextTask: "enroll_counter",
-      tasks: [
-        ...liveReadyBase.tasks.slice(0, 4),
-        { ...liveDesktopTasks[0], complete: false, available: true },
-        { ...liveDesktopTasks[1], complete: false, available: false },
-        { ...liveDesktopTasks[2], complete: false, available: false },
-      ],
-    });
-    render(<GetStartedPage />);
-    await screen.findByText("Prepare staff for the counter");
-    const staffRow = screen
-      .getByText("Prepare staff for the counter")
-      .closest("li");
-    expect(within(staffRow!).getByText("Optional")).toBeInTheDocument();
-    expect(
-      within(staffRow!).queryByText("After previous step"),
-    ).not.toBeInTheDocument();
-    const offlineRow = screen
-      .getByText("Choose an offline counter — optional")
-      .closest("li");
-    expect(within(offlineRow!).getByText("Optional")).toBeInTheDocument();
-    expect(
-      within(offlineRow!).queryByText("After previous step"),
-    ).not.toBeInTheDocument();
-  });
-});
-
-describe("GetStartedPage — live branch in progress", () => {
-  it("still confirms posted opening stock when enroll is incomplete", async () => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue({
-      ...liveReadyBase,
-      readyForSales: false,
-      completedCount: 3,
-      totalCount: 5,
-      percent: 60,
-      nextTask: "opening_inventory",
-      tasks: [
-        ...liveReadyBase.tasks.slice(0, 2),
-        {
-          key: "opening_inventory",
-          title: "Stage and post opening stock",
-          description: "Stage on the web",
-          complete: false,
-          available: true,
-          href: "/products/import?mode=stage",
-          facts: [{ label: "Units counted", value: "10" }],
-        },
-        liveReadyBase.tasks[3],
-        { ...liveDesktopTasks[0], complete: false },
-        ...liveDesktopTasks.slice(1),
-      ],
-    });
-    render(<GetStartedPage />);
-    expect(
-      await screen.findByRole("button", { name: "These are correct" }),
+      within(needed).getByText("Still needed before Main can sell"),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Ready to sell" }),
+      within(needed)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
+      "Confirm your opening stock",
+      "Install PharmaCeylon POS and enroll your first counter",
+    ]);
+    expect(
+      screen.queryByRole("button", { name: /Finish setup/ }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("Counter setup pending")).not.toBeInTheDocument();
   });
-});
-describe("GetStartedPage — next step card and access (#289 follow-ups)", () => {
-  beforeEach(() => {
+
+  it("offers to finish once the branch is ready to sell", async () => {
     (fetchSetupReadiness as jest.Mock).mockResolvedValue(liveReadyBase);
-  });
-  afterEach(() => {
-    mockUserRoles.current = ["owner"];
-  });
-
-  const inProgress = (nextTask: string, tasks: SetupReadiness["tasks"]) =>
-    ({
-      ...liveReadyBase,
-      readyForSales: false,
-      completedCount: 3,
-      percent: 60,
-      nextTask,
-      tasks,
-    }) as SetupReadiness;
-
-  it("shows the hero Continue setup link for a next step that has no inline action", async () => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue(
-      inProgress("enroll_counter", [
-        ...liveReadyBase.tasks.slice(0, 4),
-        { ...liveDesktopTasks[0], complete: false, available: true },
-        ...liveDesktopTasks.slice(1),
-      ]),
-    );
-    render(<GetStartedPage />);
-    expect(
-      await screen.findByRole("link", { name: "Continue setup" }),
-    ).toHaveAttribute("href", "/settings/counters");
-  });
-
-  it("hides the hero Continue setup link when the next step is confirmed in the list", async () => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue(
-      inProgress("sales_settings", [
-        ...liveReadyBase.tasks.slice(0, 3),
-        { ...liveReadyBase.tasks[3]!, complete: false, available: true },
-        ...liveDesktopTasks,
-      ]),
-    );
-    render(<GetStartedPage />);
-    await screen.findByRole("button", { name: "Looks right" });
-    expect(
-      screen.queryByRole("link", { name: "Continue setup" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("hides the hero Continue setup link for opening stock that shows its figures", async () => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue(
-      inProgress("opening_inventory", [
-        liveReadyBase.tasks[0]!,
-        liveReadyBase.tasks[1]!,
-        {
-          ...liveReadyBase.tasks[2]!,
-          complete: false,
-          facts: [{ label: "Units counted", value: "10" }],
-        },
-        ...liveReadyBase.tasks.slice(3),
-      ]),
-    );
-    render(<GetStartedPage />);
-    await screen.findByRole("button", { name: "These are correct" });
-    expect(
-      screen.queryByRole("link", { name: "Continue setup" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("with no next task and a ready branch, shows Setup complete and the finish button only", async () => {
-    render(<GetStartedPage />);
-    expect(await screen.findByText("Setup complete")).toBeInTheDocument();
-    expect(
-      screen.getByText("Your first branch is ready to serve customers."),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "Continue setup" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Finish setup and go to dashboard" }),
-    ).toBeInTheDocument();
-  });
-
-  it("with no next task on a branch that is not ready, offers neither a link nor the finish button", async () => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue({
-      ...liveReadyBase,
-      readyForSales: false,
-      nextTask: null,
+    (completeSetupJourney as jest.Mock).mockResolvedValue({
+      completed: true,
+      completedAt: "2026-12-13T00:00:00Z",
+      nextPath: "/dashboard?setup=complete",
     });
     render(<GetStartedPage />);
-    await screen.findByText("Setup complete");
-    expect(
-      screen.queryByRole("link", { name: "Continue setup" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", {
+    fireEvent.click(
+      await screen.findByRole("button", {
         name: "Finish setup and go to dashboard",
       }),
-    ).not.toBeInTheDocument();
+    );
+    expect(completeSetupJourney).toHaveBeenCalled();
+  });
+
+  it("switches to another branch still in setup from the branch picker", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(inProgress);
+    (fetchSetupBranches as jest.Mock).mockResolvedValue([
+      {
+        branchId: "branch-a",
+        name: "Main",
+        completedCount: 3,
+        totalCount: 5,
+        readyForSales: false,
+        isNew: false,
+      },
+      {
+        branchId: "branch-b",
+        name: "Maharagama",
+        completedCount: 1,
+        totalCount: 5,
+        readyForSales: false,
+        isNew: true,
+      },
+    ]);
+    render(<GetStartedPage />);
+    const picker = await screen.findByRole("group", { name: "Branch" });
+    fireEvent.click(
+      within(picker).getByRole("button", { name: /Maharagama new · 1 of 5/ }),
+    );
+    expect(mockSetBranchId).toHaveBeenCalledWith("branch-b");
+    expect(
+      within(picker).getByRole("link", { name: "+ Add a branch" }),
+    ).toHaveAttribute("href", "/settings/branches");
+  });
+
+  it("hides the branch picker when only one branch is in setup", async () => {
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(inProgress);
+    render(<GetStartedPage />);
+    await screen.findByRole("region", { name: "Your stock" });
+    expect(screen.queryByRole("group", { name: "Branch" })).toBeNull();
   });
 
   it("tells a non-owner the journey is owners-only and shows no checklist", async () => {
     mockUserRoles.current = ["manager"];
-    (fetchSetupReadiness as jest.Mock).mockClear();
+    (fetchSetupReadiness as jest.Mock).mockResolvedValue(inProgress);
     render(<GetStartedPage />);
     expect(
-      await screen.findByText(
+      screen.getByText(
         "The setup journey is available to workspace owners only.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText("Branch setup")).not.toBeInTheDocument();
-  });
-
-  it("shows both Optional and Complete on a finished optional row", async () => {
-    (fetchSetupReadiness as jest.Mock).mockResolvedValue({
-      ...liveReadyBase,
-      tasks: [
-        ...liveReadyBase.tasks.slice(0, 4),
-        liveDesktopTasks[0],
-        { ...liveDesktopTasks[1], complete: true },
-        liveDesktopTasks[2],
-      ],
-    });
-    render(<GetStartedPage />);
-    const row = (
-      await screen.findByText("Prepare staff for the counter")
-    ).closest("li");
-    expect(within(row!).getByText("Optional")).toBeInTheDocument();
-    expect(within(row!).getByText("Complete")).toBeInTheDocument();
-    expect(
-      within(row!).queryByRole("link", { name: "Continue" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Setup stages" })).toBeNull();
   });
 });

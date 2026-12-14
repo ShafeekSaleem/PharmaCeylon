@@ -31,3 +31,16 @@ export const completeSetupJourney = () =>
     "/setup/readiness/complete",
     { method: "POST" },
   );
+
+/** OB1 B1: a branch still in setup, for the branch picker on Get started. */
+export type SetupBranchProgress = {
+  branchId: string;
+  name: string;
+  completedCount: number;
+  totalCount: number;
+  readyForSales: boolean;
+  isNew: boolean;
+};
+
+export const fetchSetupBranches = () =>
+  apiJson<SetupBranchProgress[]>("/setup/readiness/branches");

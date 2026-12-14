@@ -24,6 +24,13 @@ export class SetupController {
     return this.readiness.get(user.tenantId, branchId);
   }
 
+  /** OB1 B1: branches still in setup, for the branch picker on Get started. */
+  @Get("readiness/branches")
+  branches(@CurrentUser() user: RequestUser) {
+    ensureOwner(user);
+    return this.readiness.branches(user.tenantId);
+  }
+
   @Post("readiness/confirm")
   confirm(
     @CurrentUser() user: RequestUser,
