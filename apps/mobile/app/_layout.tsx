@@ -7,17 +7,22 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createQueryClient } from "../src/api";
 import { authStore, useAuth } from "../src/auth";
 import { createBackgroundLock } from "../src/auth/app-lock";
+import { startCrashReporting, withCrashReporting } from "../src/crash";
 import { restoreCache, startPersisting } from "../src/offline/cache";
 import { fileCacheStorage } from "../src/offline/file-storage";
 import { pendingOpen, startPushListeners } from "../src/push";
 import { colors } from "../src/theme";
+import { UpdateGate } from "../src/update/UpdateGate";
+
+// Crash reporting (Phase 4) starts before anything else, so a crash at launch is reported too.
+startCrashReporting();
 
 /**
  * The app's front door (M2 #398 Phase 1). Which screens exist depends on where the person stands:
  * signed out (or still turning the phone lock on) sees sign-in, a returning person sees the
  * unlock screen, and only an unlocked person reaches the tabs.
  */
-export default function RootLayout() {
+function RootLayout() {
   const [queryClient] = useState(createQueryClient);
   const { status } = useAuth();
 
@@ -77,33 +82,38 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        {status === "loading" ? (
-          <View style={styles.splash}>
-            <ActivityIndicator color={colors.accent} size="large" />
-          </View>
-        ) : (
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: colors.canvas },
-            }}
-          >
-            <Stack.Protected guard={status === "signedOut" || status === "needsLockSetup"}>
-              <Stack.Screen name="sign-in" />
-            </Stack.Protected>
-            <Stack.Protected guard={status === "locked"}>
-              <Stack.Screen name="unlock" />
-            </Stack.Protected>
-            <Stack.Protected guard={status === "unlocked"}>
-              <Stack.Screen name="(tabs)" />
-            </Stack.Protected>
-          </Stack>
-        )}
+        {/* The update policy (Phase 4): a version below the server's minimum asks to be updated. */}
+        <UpdateGate>
+          {status === "loading" ? (
+            <View style={styles.splash}>
+              <ActivityIndicator color={colors.accent} size="large" />
+            </View>
+          ) : (
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: colors.canvas },
+              }}
+            >
+              <Stack.Protected guard={status === "signedOut" || status === "needsLockSetup"}>
+                <Stack.Screen name="sign-in" />
+              </Stack.Protected>
+              <Stack.Protected guard={status === "locked"}>
+                <Stack.Screen name="unlock" />
+              </Stack.Protected>
+              <Stack.Protected guard={status === "unlocked"}>
+                <Stack.Screen name="(tabs)" />
+              </Stack.Protected>
+            </Stack>
+          )}
+        </UpdateGate>
         <StatusBar style="dark" />
       </QueryClientProvider>
     </SafeAreaProvider>
   );
 }
+
+export default withCrashReporting(RootLayout);
 
 const styles = StyleSheet.create({
   splash: {

@@ -2,7 +2,8 @@
   "expo": {
     "name": "PharmaCeylon",
     "slug": "pharmaceylon",
-    "version": "0.0.1",
+    "version": "1.0.0",
+    "icon": "./assets/icon.png",
     "scheme": "pharmaceylon",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -12,7 +13,11 @@
       "bundleIdentifier": "com.pharmaceylon.app"
     },
     "android": {
-      "package": "com.pharmaceylon.app"
+      "package": "com.pharmaceylon.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0d9488"
+      }
     },
     "plugins": [
       "expo-router",
@@ -26,9 +31,12 @@
       [
         "expo-notifications",
         {
-          "defaultChannel": "alerts"
+          "defaultChannel": "alerts",
+          "icon": "./assets/notification-icon.png",
+          "color": "#0d9488"
         }
-      ]
+      ],
+      "@sentry/react-native/expo"
     ],
     "experiments": {
       "typedRoutes": true

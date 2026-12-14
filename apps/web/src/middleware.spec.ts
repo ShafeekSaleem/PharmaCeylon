@@ -54,6 +54,12 @@ describe("middleware auth gate", () => {
     );
   });
 
+  describe("the phone app's privacy policy is public (M2 Phase 4)", () => {
+    it("lets /privacy/phone-app through signed out", () => {
+      expect(isPassThrough(middleware(req("/privacy/phone-app")))).toBe(true);
+    });
+  });
+
   describe("protected routes still redirect", () => {
     it("bounces /dashboard to login with a redirect back", () => {
       const res = middleware(req("/dashboard"));

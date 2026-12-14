@@ -1,10 +1,16 @@
-const { getDefaultConfig } = require("expo/metro-config");
+const { getSentryExpoConfig } = require("@sentry/react-native/metro");
 const path = require("path");
 
 const projectRoot = __dirname;
 const workspaceRoot = path.resolve(projectRoot, "../..");
 
-const config = getDefaultConfig(projectRoot);
+// Expo's default config plus what crash reports need (M2 #398 Phase 4): each bundle gets a debug
+// id so Sentry can match uploaded source maps. Sentry's web-only replay and feedback code is left
+// out of the phone bundle.
+const config = getSentryExpoConfig(projectRoot, {
+  includeWebReplay: false,
+  includeWebFeedback: false,
+});
 
 config.watchFolders = [workspaceRoot];
 config.resolver.nodeModulesPaths = [
@@ -32,15 +38,19 @@ function isSingleton(moduleName) {
   return SINGLETONS.some((name) => moduleName === name || moduleName.startsWith(`${name}/`));
 }
 
+// Sentry's resolver (which leaves its server-only and web-only modules out) runs first, then
+// Metro's own.
+const sentryResolveRequest = config.resolver.resolveRequest;
+const resolveNext = (context, moduleName, platform) =>
+  sentryResolveRequest
+    ? sentryResolveRequest(context, moduleName, platform)
+    : context.resolveRequest(context, moduleName, platform);
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (isSingleton(moduleName)) {
-    return context.resolveRequest(
-      { ...context, originModulePath: appOrigin },
-      moduleName,
-      platform,
-    );
+    return resolveNext({ ...context, originModulePath: appOrigin }, moduleName, platform);
   }
-  return context.resolveRequest(context, moduleName, platform);
+  return resolveNext(context, moduleName, platform);
 };
 
 module.exports = config;

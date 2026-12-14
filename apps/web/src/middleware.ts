@@ -10,6 +10,8 @@ const PUBLIC_PATHS = new Set([
   "/register",
   "/verify-email",
   "/forgot-password",
+  // M2 #398 Phase 4: the phone app's privacy policy, linked from its Play Store listing.
+  "/privacy/phone-app",
 ]);
 
 export function middleware(request: NextRequest) {

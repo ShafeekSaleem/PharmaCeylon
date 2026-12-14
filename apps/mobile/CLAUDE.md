@@ -6,9 +6,10 @@ This file provides guidance to Claude Code when working in `apps/mobile`.
 
 The owner and manager app from epic M2 #398 (Android first; iPhone later from the same code).
 Phase 0 (foundations), Phase 1 (sign in, phone lock, branch picker, tabs) and Phase 2 (read-only
-Today, Daily work and Alerts, with a copy kept for offline) are in. Phase 3 part 1 (Approvals:
-refunds, purchase orders, transfers and write-offs) is in; push alerts and deep links are part 2.
-The approved mockups and owner decisions are linked from
+Today, Daily work and Alerts, with a copy kept for offline) are in. Phase 3 (approvals for
+refunds, purchase orders, transfers and write-offs; push alerts and deep links) is in. Phase 4
+adds crash reporting, the update policy and the Play Store build
+(`docs/mobile/PLAY_STORE_RELEASE.md`). The approved mockups and owner decisions are linked from
 the epic. Owners and managers only, and no counter jobs on the phone (no selling, dispensing,
 receiving or stock moves): revised D10 in `docs/POS_V1_CONTRACT.md` stays as it is.
 
@@ -40,7 +41,10 @@ src/push/          push alerts: device.ts (permission, Expo token, register and 
 src/navigation/    which tabs show, from /tenant/my-permissions
 src/ui/            Button, BottomSheet, Logo, ScreenHeader, bits.tsx (chips, pills, offline banner,
                    "Updated" line, web links), format.ts
+src/crash/         crash reporting with Sentry (index.ts) and what is removed first (scrub.ts)
+src/update/        the update policy: policy.ts (minimum version check) and UpdateGate.tsx
 src/theme.ts       the web back office's colour tokens and the mockups' extra ones
+assets/            launcher icon, adaptive icon foreground, notification icon (white on clear)
 ```
 
 ## Commands
@@ -64,11 +68,13 @@ A phone build needs no laptop: the **Mobile build** workflow (`.github/workflows
 run by hand from the Actions tab) sends a `preview` APK build to Expo's cloud. It needs the
 `EXPO_TOKEN` secret and the API's https address (typed at run time or saved as the
 `MOBILE_API_BASE_URL` variable; `MOBILE_WEB_URL` is optional), writes them into the profile for
-that run only, links the Expo project with `eas init --non-interactive --force` while `app.json`
+that run only (and `MOBILE_SENTRY_DSN` for crash reports), links the Expo project with `eas init --non-interactive --force` while `app.json`
 has no project id, and links the build page in the job summary. Expo keeps the signing key.
 With the `GOOGLE_SERVICES_JSON` secret (the Firebase Android app's `google-services.json`) it adds
 that file for the run, which push alerts need; Expo also needs the Firebase project's FCM V1 key
 under the project's Android credentials. Without them the build works and gets no pushes.
+Run it with **production** for the Play Store App Bundle (`.aab`); the release steps, listing and
+store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
 
 ## Rules
 
@@ -113,6 +119,15 @@ under the project's Android credentials. Without them the build works and gets n
   with a phone session still signed in, push on (`pushEnabled`) and the category on. The push
   carries only the notification's id; a tap waits for unlock, reads `GET /notifications/:id`,
   and opens the decision screen for a decision or the Alerts tab on that alert (`?open=`).
+- Crash reports (Phase 4) go to Sentry only when the build has `EXPO_PUBLIC_SENTRY_DSN`. They
+  carry no signed-in person, screenshots or tracing, and `src/crash/scrub.ts` strips request
+  contents, query strings and console lines and masks amounts, numbers and emails. Keep it that
+  way: never `setUser`, never attach business data to a report.
+- Update policy (Phase 4): `UpdateGate` reads the public `GET /mobile/app-status` and shows
+  "Update PharmaCeylon" when `expo.version` is below `MOBILE_MIN_VERSION`. No answer means carry
+  on. Raise `expo.version` in `app.json` for every store release.
+- Anything new the app sends off the phone also changes the privacy policy page
+  (`apps/web/src/app/privacy/phone-app/page.tsx`) and the data safety answers in the release doc.
 - Decisions (approve, reject) are never retried automatically; reads retry only on no
   connection, timeouts and server errors.
 - API error copy, idempotency keys and permission checks come from `@pharmaceylon/shared`, the

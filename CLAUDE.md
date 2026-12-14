@@ -10,7 +10,7 @@ npm-workspaces monorepo managed with Turborepo:
 apps/
   api/       NestJS + Prisma + PostgreSQL (+ Redis) — REST API, port 3001
   web/       Next.js App Router — port 3000
-  mobile/    Expo (React Native) — owner/manager app (M2 #398), Android first: Today, Daily work, Approvals, Alerts and push alerts
+  mobile/    Expo (React Native) — owner/manager app (M2 #398), Android first: Today, Daily work, Approvals, Alerts, push alerts and crash reports; Play Store release in docs/mobile/PLAY_STORE_RELEASE.md
 packages/
   shared/    @pharmaceylon/shared — types/constants shared by api/web/mobile
 docs/        API_CONTRACT.md, LOCAL_DEV.md, ROLE_ACCESS_MATRIX.md

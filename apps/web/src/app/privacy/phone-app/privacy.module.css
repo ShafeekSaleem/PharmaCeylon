@@ -1,0 +1,44 @@
+/* M2 #398 Phase 4: the phone app's privacy policy, a plain readable page. */
+
+.page {
+  min-height: 100vh;
+  padding: 2.5rem 1rem 4rem;
+  background: var(--pc-page-bg);
+}
+
+.article {
+  max-width: 44rem;
+  margin: 0 auto;
+  background: var(--pc-card-bg);
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md);
+  padding: 2rem 1.75rem;
+  color: var(--pc-foreground);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.title {
+  margin: 0 0 0.25rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.updated {
+  margin: 0 0 1.5rem;
+  font-size: 0.85rem;
+  color: var(--pc-muted-fg);
+}
+
+.heading {
+  margin: 1.75rem 0 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+
+.list {
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.6rem;
+}
