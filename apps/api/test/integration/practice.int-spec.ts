@@ -176,6 +176,33 @@ describe("practice pharmacy", () => {
     practiceId = view.practice!.id;
   });
 
+  it("will not open a practice whose filling failed or stalled, but an owner can reset it", async () => {
+    await prisma.tenant.update({
+      where: { id: practiceId },
+      data: { practiceSeedStatus: "failed" },
+    });
+    await expect(service.enter(as(fx.managerId), {})).rejects.toThrow(
+      "could not be filled",
+    );
+    // Left "seeding" by a crash long ago: counts as failed, and reset is allowed.
+    await prisma.tenant.update({
+      where: { id: practiceId },
+      data: {
+        practiceSeedStatus: "seeding",
+        createdAt: new Date(Date.now() - 60 * 60_000),
+      },
+    });
+    expect((await service.view(as(fx.ownerId))).practice!.status).toBe(
+      "failed",
+    );
+    await expect(service.enter(as(fx.managerId), {})).rejects.toThrow(
+      "could not be filled",
+    );
+    const { view } = await service.reset(as(fx.ownerId), {});
+    expect(view.practice!.status).toBe("ready");
+    practiceId = view.practice!.id;
+  });
+
   it("delete sends an owner inside back to the real pharmacy and audits each step", async () => {
     const ownerStandIn = (
       await prisma.appUser.findFirstOrThrow({

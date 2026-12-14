@@ -29,6 +29,11 @@ import {
 
 export const PRACTICE_BRANCH_NAME = "Practice";
 const DAY_MS = 86_400_000;
+/**
+ * Filling runs inside the request, so a "seeding" practice older than this was left behind by a
+ * crash or restart: it is treated as failed, so an owner can reset it.
+ */
+export const PRACTICE_SEED_STALE_MS = 5 * 60_000;
 
 /** Most senior role wins when a person has different roles at different real branches. */
 const ROLE_RANK: RoleName[] = [
@@ -128,9 +133,14 @@ export class PracticeService {
     const practice = await this.activePractice(ctx.realTenantId);
     if (!practice)
       throw new NotFoundException("There is no practice pharmacy yet.");
-    if (practice.practiceSeedStatus === "seeding")
+    const status = seedStatus(practice);
+    if (status === "seeding")
       throw new ConflictException(
         "The practice pharmacy is still being filled with sample data. Try again in a moment.",
+      );
+    if (status === "failed")
+      throw new ConflictException(
+        "The practice pharmacy could not be filled with sample data. An owner can reset it to try again.",
       );
     const standInId = await this.ensureStandIn(practice.id, ctx);
     await this.audit.log({
@@ -170,7 +180,7 @@ export class PracticeService {
     await this.assertOwner(ctx);
     const old = await this.activePractice(ctx.realTenantId);
     if (!old) throw new NotFoundException("There is no practice pharmacy yet.");
-    if (old.practiceSeedStatus === "seeding")
+    if (seedStatus(old) === "seeding")
       throw new ConflictException(
         "The practice pharmacy is still being filled with sample data. Try again in a moment.",
       );
@@ -290,7 +300,7 @@ export class PracticeService {
   private activePractice(realTenantId: string) {
     return this.prisma.tenant.findFirst({
       where: { practiceOfTenantId: realTenantId, isActive: true },
-      select: { id: true, practiceSeedStatus: true },
+      select: { id: true, practiceSeedStatus: true, createdAt: true },
     });
   }
 
@@ -318,11 +328,10 @@ export class PracticeService {
       this.prisma.product.count({ where: { tenantId: practiceId } }),
       this.prisma.customer.count({ where: { tenantId: practiceId } }),
     ]);
-    const status = tenant.practiceSeedStatus;
     return {
       id: tenant.id,
       name: tenant.displayName,
-      status: status === "seeding" || status === "failed" ? status : "ready",
+      status: seedStatus(tenant),
       createdAt: tenant.createdAt.toISOString(),
       createdByName: creator?.fullName ?? null,
       usedBy,
@@ -331,10 +340,10 @@ export class PracticeService {
     };
   }
 
-  /** Makes the practice workspace and fills it. Returns its tenant id. */
-  private async provision(ctx: RealContext): Promise<string> {
-    const real = await this.prisma.tenant.findUniqueOrThrow({
-      where: { id: ctx.realTenantId },
+  /** The real pharmacy's details the practice copies. */
+  private realForPractice(realTenantId: string) {
+    return this.prisma.tenant.findUniqueOrThrow({
+      where: { id: realTenantId },
       select: {
         displayName: true,
         legalName: true,
@@ -360,8 +369,52 @@ export class PracticeService {
         },
       },
     });
-    const home = real.branches[0];
+  }
+
+  /** Makes the practice workspace and fills it. Returns its tenant id. */
+  private async provision(ctx: RealContext): Promise<string> {
+    const real = await this.realForPractice(ctx.realTenantId);
     const practiceId = randomUUID();
+    try {
+      await this.createWorkspace(practiceId, ctx, real);
+    } catch (error) {
+      // Two "Set up" taps at once: the second loses on the one-active-practice index.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      )
+        throw new ConflictException(
+          "Your practice pharmacy is already set up.",
+        );
+      throw error;
+    }
+    try {
+      // The owner's stand-in posts the opening stock, so the ledger names a person.
+      const standInId = await this.ensureStandIn(practiceId, ctx);
+      await this.fill(practiceId, standInId);
+      await this.prisma.tenant.update({
+        where: { id: practiceId },
+        data: { practiceSeedStatus: "ready" },
+      });
+    } catch (error) {
+      this.logger.error(
+        `Practice pharmacy ${practiceId} could not be filled: ${String(error)}`,
+      );
+      await this.prisma.tenant.updateMany({
+        where: { id: practiceId },
+        data: { practiceSeedStatus: "failed" },
+      });
+    }
+    return practiceId;
+  }
+
+  /** The practice tenant, its one branch, settings and built-in roles, in one transaction. */
+  private async createWorkspace(
+    practiceId: string,
+    ctx: RealContext,
+    real: Awaited<ReturnType<PracticeService["realForPractice"]>>,
+  ): Promise<void> {
+    const home = real.branches[0];
     await this.prisma.$transaction(async (tx) => {
       await tx.tenant.create({
         data: {
@@ -440,24 +493,6 @@ export class PracticeService {
         });
       }
     });
-    try {
-      // The owner's stand-in posts the opening stock, so the ledger names a person.
-      const standInId = await this.ensureStandIn(practiceId, ctx);
-      await this.fill(practiceId, standInId);
-      await this.prisma.tenant.update({
-        where: { id: practiceId },
-        data: { practiceSeedStatus: "ready" },
-      });
-    } catch (error) {
-      this.logger.error(
-        `Practice pharmacy ${practiceId} could not be filled: ${String(error)}`,
-      );
-      await this.prisma.tenant.updateMany({
-        where: { id: practiceId },
-        data: { practiceSeedStatus: "failed" },
-      });
-    }
-    return practiceId;
   }
 
   /** Sample products with stock, sample suppliers, and sample customers who owe a little. */
@@ -664,4 +699,18 @@ export class PracticeService {
       this.userContext.invalidate(id);
     }
   }
+}
+
+/** "seeding" left behind by a crash counts as failed once it is older than the stale limit. */
+export function seedStatus(
+  tenant: { practiceSeedStatus: string | null; createdAt: Date },
+  now = Date.now(),
+): "seeding" | "ready" | "failed" {
+  const status = tenant.practiceSeedStatus;
+  if (status === "failed") return "failed";
+  if (status === "seeding")
+    return now - tenant.createdAt.getTime() > PRACTICE_SEED_STALE_MS
+      ? "failed"
+      : "seeding";
+  return "ready";
 }

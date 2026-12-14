@@ -1,6 +1,7 @@
 import {
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -53,6 +54,7 @@ export class PracticeController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    assertWebSession(user);
     const session = await this.practice.enter(user, requestMeta(req));
     await this.swap(req, res, session);
     return { user: session.user, nextPath: "/dashboard" };
@@ -65,6 +67,7 @@ export class PracticeController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    assertWebSession(user);
     const session = await this.practice.leave(user, requestMeta(req));
     await this.swap(req, res, session);
     return { user: session.user, nextPath: "/get-started" };
@@ -77,6 +80,7 @@ export class PracticeController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    assertWebSession(user);
     const { view, session } = await this.practice.reset(user, requestMeta(req));
     if (session) await this.swap(req, res, session);
     return { view, user: session?.user ?? null };
@@ -88,12 +92,17 @@ export class PracticeController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    assertWebSession(user);
     const { session } = await this.practice.remove(user, requestMeta(req));
     if (session) await this.swap(req, res, session);
     return { user: session?.user ?? null };
   }
 
-  /** Closes the session being left and sets the cookies of the one being entered. */
+  /**
+   * Closes the session being left and sets the cookies of the one being entered. The practice
+   * pharmacy is a web back-office feature: a Bearer (mobile) client has no refresh cookie to
+   * close and could not use cookies it was given, so it is refused before anything changes.
+   */
   private async swap(req: Request, res: Response, session: LoginResult) {
     const cookies = (req as Request & { cookies?: Record<string, string> })
       .cookies;
@@ -103,6 +112,14 @@ export class PracticeController {
     setRefreshCookie(res, env, session.refreshToken, session.refreshTtlSeconds);
     setCsrfCookie(res, env, session.csrfToken, session.accessTtlSeconds);
   }
+}
+
+/** Opening, leaving, resetting and deleting swap cookie sessions, so they are web-only. */
+export function assertWebSession(user: RequestUser): void {
+  if (user.authMethod !== "cookie")
+    throw new ForbiddenException(
+      "The practice pharmacy is opened from the web back office.",
+    );
 }
 
 function requestMeta(req: Request) {
