@@ -74,7 +74,8 @@ export class SaveOnboardingDraftDto {
   @IsOptional() @IsBoolean() useBusinessPhone?: boolean;
 
   @IsOptional() @IsIn(["fresh", "migrating"]) migrationMode?:
-    "fresh" | "migrating";
+    | "fresh"
+    | "migrating";
   /**
    * "What does your pharmacy sell" — labels from ONBOARDING_DEPARTMENT_GROUPS. Applied at
    * provisioning so a shop selling shampoo and baby food has those departments switched on
