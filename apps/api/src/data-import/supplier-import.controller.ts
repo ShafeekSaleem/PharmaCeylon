@@ -5,16 +5,25 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Req,
   Res,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
+import { RoleName } from "@prisma/client";
 import type { Response } from "express";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
-import { RequestUser } from "../security/interfaces/authenticated-request.interface";
-import { DataImportService } from "./data-import.service";
+import {
+  AuthenticatedRequest,
+  RequestUser,
+} from "../security/interfaces/authenticated-request.interface";
+import { PermissionsService } from "../security/permissions.service";
+import {
+  DataImportService,
+  type SupplierMoneyAccess,
+} from "./data-import.service";
 import {
   IMPORT_UPLOAD_LIMITS,
   sendImportTemplate,
@@ -25,7 +34,30 @@ import {
 @Controller("data-import/suppliers")
 @RequirePermission("suppliers.manage")
 export class SupplierImportController {
-  constructor(private readonly imports: DataImportService) {}
+  constructor(
+    private readonly imports: DataImportService,
+    private readonly permissions: PermissionsService,
+  ) {}
+
+  /**
+   * Amounts owed become payable invoices, so they need `purchasing.invoice` as well as
+   * `suppliers.manage` (owners always pass, as in RolesGuard), checked the same way the guard
+   * resolves the caller's roles at the selected branch.
+   */
+  private async money(req: AuthenticatedRequest): Promise<SupplierMoneyAccess> {
+    const user = req.user!;
+    if (user.branchRoles.some((entry) => entry.role === RoleName.owner))
+      return { mayRecordSupplierMoney: true };
+    const candidates = req.branchId
+      ? user.branchRoles.filter((entry) => entry.branchId === req.branchId)
+      : user.branchRoles;
+    return {
+      mayRecordSupplierMoney: await this.permissions.hasAnyPermission(
+        candidates,
+        ["purchasing.invoice"],
+      ),
+    };
+  }
 
   @Get("template")
   template(@Res() res: Response) {
@@ -39,18 +71,26 @@ export class SupplierImportController {
 
   @Post("check")
   @UseInterceptors(FileInterceptor("file", IMPORT_UPLOAD_LIMITS))
-  check(
+  async check(
     @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
     @UploadedFile() file: Express.Multer.File,
     @Body() body: ImportBody,
   ) {
-    return this.imports.check("suppliers", user.tenantId, file, body?.mapping);
+    return this.imports.check(
+      "suppliers",
+      user.tenantId,
+      file,
+      body?.mapping,
+      await this.money(req),
+    );
   }
 
   @Post("save")
   @UseInterceptors(FileInterceptor("file", IMPORT_UPLOAD_LIMITS))
-  save(
+  async save(
     @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
     @UploadedFile() file: Express.Multer.File,
     @Body() body: ImportBody,
   ) {
@@ -61,14 +101,24 @@ export class SupplierImportController {
       file,
       body?.mapping,
       body?.decisions,
+      undefined,
+      undefined,
+      await this.money(req),
     );
   }
 
   @Post(":importId/undo")
-  undo(
+  async undo(
     @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
     @Param("importId", ParseUUIDPipe) importId: string,
   ) {
-    return this.imports.undo("suppliers", user.tenantId, user.userId, importId);
+    return this.imports.undo(
+      "suppliers",
+      user.tenantId,
+      user.userId,
+      importId,
+      await this.money(req),
+    );
   }
 }

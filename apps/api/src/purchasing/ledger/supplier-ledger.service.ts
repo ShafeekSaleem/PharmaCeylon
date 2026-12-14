@@ -219,7 +219,9 @@ export class SupplierLedgerService {
         OR: [{ branchId }, { branchId: null }],
         ...statusFilter,
         ...(filters.supplierId ? { supplierId: filters.supplierId } : {}),
-        ...(filters.source === "system" || filters.source === "supplier"
+        ...(filters.source === "system" ||
+        filters.source === "supplier" ||
+        filters.source === "opening"
           ? { source: filters.source as SupplierInvoiceSource }
           : {}),
         ...(Object.keys(invoiceDate).length > 0 ? { invoiceDate } : {}),

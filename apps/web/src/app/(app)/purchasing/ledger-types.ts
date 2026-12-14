@@ -1,7 +1,8 @@
 /** What the supplier ledger API returns — invoices, payments, debit notes. Money is decimal strings. */
 
 export type InvoiceStatus = "open" | "partial" | "paid" | "voided";
-export type InvoiceSource = "system" | "supplier";
+/** `opening`: owed when the pharmacy moved across, from the supplier import (OB1 C2). */
+export type InvoiceSource = "system" | "supplier" | "opening";
 export type SupplierPaymentMethod = "bank_transfer" | "cheque" | "cash" | "card" | "other";
 
 export const PAYMENT_METHOD_OPTIONS: Array<{ value: SupplierPaymentMethod; label: string }> = [

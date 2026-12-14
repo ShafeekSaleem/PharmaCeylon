@@ -362,6 +362,15 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
                 }
                 tone="plain"
               />
+            ) : check.openingOwedSuppliers ? (
+              <Tile
+                n={money(openingOwed)}
+                label="Opening amounts owed"
+                sub={`Owed to ${check.openingOwedSuppliers.toLocaleString(DISPLAY_LOCALE)} ${
+                  check.openingOwedSuppliers === 1 ? "supplier" : "suppliers"
+                }`}
+                tone="plain"
+              />
             ) : null}
           </section>
 
@@ -496,7 +505,19 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
           <section className={css.card} aria-label="How saving works">
             <div className={css.note}>
               <IconShield size={20} />
-              {hasOpening ? (
+              {hasOpening && kind === "suppliers" ? (
+                <div>
+                  <b>What you owe is recorded as an opening invoice</b>
+                  <p className={css.muted}>
+                    {money(openingOwed)} arrives as one opening invoice per
+                    supplier, dated as the file says or today, in the audit log.
+                    Pay it like any other invoice; it never counts as a
+                    delivery. Merging only fills details a saved supplier is
+                    missing. You can undo the whole import for 7 days if nothing
+                    has been ordered from or paid to these suppliers since.
+                  </p>
+                </div>
+              ) : hasOpening ? (
                 <div>
                   <b>Opening balances are recorded as their own entries</b>
                   <p className={css.muted}>
@@ -707,6 +728,12 @@ function openingSummary(result: DataImportResult): string {
       `Opening balances of ${money(result.openingOwed ?? 0)} recorded for ${result.openingCustomers} ${
         result.openingCustomers === 1 ? "customer" : "customers"
       }. `,
+    );
+  if (result.openingSuppliers)
+    parts.push(
+      `Opening amounts of ${money(result.openingOwed ?? 0)} owed to ${result.openingSuppliers} ${
+        result.openingSuppliers === 1 ? "supplier" : "suppliers"
+      } recorded, each as an invoice to pay. `,
     );
   if (result.openingPointsPosted)
     parts.push(

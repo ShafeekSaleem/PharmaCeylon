@@ -708,6 +708,8 @@ export function RecordPaymentModal({
                           <div className={css.muted}>
                             Delivery awaiting invoice
                           </div>
+                        ) : row.source === "opening" ? (
+                          <div className={css.muted}>Opening balance</div>
                         ) : null}
                       </td>
                       <td>
