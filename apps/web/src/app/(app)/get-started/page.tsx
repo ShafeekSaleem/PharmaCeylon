@@ -16,6 +16,7 @@ import {
   IconHome,
   IconPackage,
   IconSettings,
+  IconShield,
   IconShoppingCart,
   IconUpload,
   IconUserPlus,
@@ -42,6 +43,7 @@ const TASK_ICONS: Record<ReadinessTaskKey, ReactNode> = {
   enroll_counter: <IconShoppingCart size={21} />,
   prepare_staff: <IconUserPlus size={21} />,
   choose_offline_counter: <IconGrid size={21} />,
+  licence_pharmacist: <IconShield size={21} />,
 };
 
 export default function GetStartedPage() {
