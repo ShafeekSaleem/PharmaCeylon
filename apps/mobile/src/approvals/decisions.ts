@@ -3,8 +3,8 @@ import type { ApiClient } from "../api/client";
 import { formatMoney } from "../ui/format";
 
 /**
- * The phone's Approvals (M2 #398 Phase 3): the four decisions an owner or manager takes away
- * from the counter, read fresh from each module and decided through the module's own routes,
+ * The phone's Approvals (M2 #398 Phase 3, widened after the Dec 14 review): the decisions an
+ * owner or manager takes away from the counter, read fresh from each module and decided through the module's own routes,
  * with the same evidence the web sends (`apps/web/src/lib/notification-decisions.ts`). The phone
  * decides nothing itself: permission, self-approval and "this changed" are the server's checks,
  * and its refusals are shown as they come back.
@@ -15,6 +15,9 @@ export const DECISION_KINDS = [
   "purchase_order.approve",
   "transfer.approve",
   "held_adjustment.approve",
+  "supplier_cash_payout.approve",
+  "stocktake.approve",
+  "held_delivery.approve",
 ] as const;
 
 export type DecisionKind = (typeof DECISION_KINDS)[number];
@@ -26,7 +29,10 @@ export function isDecisionKind(kind: string): kind is DecisionKind {
 /** What to decide: the kind, the document's id, and the branch it belongs to. */
 export type DecisionTarget = { kind: DecisionKind; entityId: string; branchId: string };
 
-/** Daily work ids are "po:<id>", "transfer:<id>", "adjustment:<id>" and "refund:<id>". */
+/**
+ * Daily work ids are "po:<id>", "transfer:<id>", "adjustment:<id>", "refund:<id>", "payout:<id>",
+ * "stocktake:<id>" and "delivery:<id>".
+ */
 export function entityIdOf(itemId: string): string {
   const colon = itemId.indexOf(":");
   return colon === -1 ? itemId : itemId.slice(colon + 1);
@@ -35,7 +41,12 @@ export function entityIdOf(itemId: string): string {
 /** The words for each kind, as the mockups write them. */
 export const KIND_WORDS: Record<
   DecisionKind,
-  { label: string; noun: string; chip: string; icon: "rotate-ccw" | "truck" | "repeat" | "trash-2" }
+  {
+    label: string;
+    noun: string;
+    chip: string;
+    icon: "rotate-ccw" | "truck" | "repeat" | "trash-2" | "dollar-sign" | "clipboard" | "package";
+  }
 > = {
   "sale_refund.approve": { label: "Refund", noun: "refund", chip: "Refunds", icon: "rotate-ccw" },
   "purchase_order.approve": {
@@ -50,6 +61,24 @@ export const KIND_WORDS: Record<
     noun: "write-off",
     chip: "Write-offs",
     icon: "trash-2",
+  },
+  "supplier_cash_payout.approve": {
+    label: "Cash payout",
+    noun: "cash payout",
+    chip: "Payouts",
+    icon: "dollar-sign",
+  },
+  "stocktake.approve": {
+    label: "Stocktake",
+    noun: "stocktake",
+    chip: "Stocktakes",
+    icon: "clipboard",
+  },
+  "held_delivery.approve": {
+    label: "Held delivery",
+    noun: "held delivery",
+    chip: "Deliveries",
+    icon: "package",
   },
 };
 
@@ -79,6 +108,15 @@ export type LoadedDecision = {
   rejectNeedsReason: boolean;
   /** False when this can only be cancelled on its own page now. */
   canReject: boolean;
+  /**
+   * Set when Reject sends no reason (a payout is simply cancelled): the sheet asks to confirm
+   * instead of offering reasons nobody would read.
+   */
+  rejectConfirm?: { title: string; body: string; action: string };
+  /** The server says this person counted or raised it and may not approve their own. */
+  selfBlocked?: boolean;
+  /** Why it can't be approved from the phone yet (a step that is done on the web first). */
+  waitsOnWeb?: string;
   /** Where the full review lives on the web. */
   href: string;
   approve: () => Promise<string>;
@@ -225,6 +263,104 @@ type HeldWriteOff = {
   requestReason?: string | null;
   note?: string | null;
 };
+
+type CashPayout = {
+  id: string;
+  payoutNumber: string;
+  status: string;
+  supplier?: { name?: string | null } | null;
+  purchaseOrder?: { poNumber?: string | null } | null;
+  amount: string;
+  paidOn?: string | null;
+  reference?: string | null;
+  notes?: string | null;
+  approvalReview: Review | null;
+  requester?: { id?: string | null; fullName?: string | null } | null;
+  requestedAt?: string | null;
+};
+
+type StocktakeLine = {
+  countedQty: number | null;
+  adjustedVariance: number | null;
+  countStatus: string;
+  reviewReason?: string | null;
+  product?: { name?: string | null } | null;
+  batch?: { batchNo?: string | null } | null;
+};
+
+type Stocktake = {
+  id: string;
+  stocktakeNumber?: string | null;
+  status: string;
+  title?: string | null;
+  areaLabel?: string | null;
+  notes?: string | null;
+  countedBy?: string | null;
+  counter?: { id?: string | null; fullName?: string | null } | null;
+  submittedAt?: string | null;
+  updatedAt?: string | null;
+  approvalReview: Review | null;
+  executionApprovalId?: string | null;
+  selfApprovalBlocked?: boolean;
+  lines?: StocktakeLine[];
+  lineCount?: number;
+  varianceLineCount?: number | null;
+  varianceValueApprox?: number | null;
+};
+
+type HeldDelivery = {
+  id: string;
+  status: string;
+  approvalReview: Review;
+  reasons?: string[];
+  detail?: string | null;
+  requestedAt?: string | null;
+  requester?: { id?: string | null; fullName?: string | null } | null;
+  purchaseOrder?: {
+    id?: string;
+    poNumber?: string | null;
+    supplier?: { name?: string | null } | null;
+  };
+  delivery?: { lines?: unknown[]; supplierDeliveryNote?: string | null } | null;
+};
+
+/** "+3" or "-2": how far a counted line is from what was expected. */
+function signed(value: number): string {
+  return value > 0 ? `+${value}` : String(value);
+}
+
+/** Why a held delivery was stopped, in the web's words. */
+export function heldDeliveryReasons(reasons: readonly string[] | undefined): string | null {
+  const words = [
+    ...new Set(
+      (reasons ?? []).map((reason) =>
+        reason === "over_delivery" ? "More than ordered" : "Above the agreed price",
+      ),
+    ),
+  ];
+  return words.length ? words.join(" · ") : null;
+}
+
+/**
+ * Whether a stocktake under review can be approved now, and if not, the step left on the web.
+ * The server checks the same rules (`StocktakesService.approve`).
+ */
+export function stocktakeBlocker(stocktake: Pick<Stocktake, "status" | "lines">): string | null {
+  if (stocktake.status === "submitted") {
+    return "Start the review on the web first. The count is checked against stock there.";
+  }
+  const lines = stocktake.lines ?? [];
+  if (lines.some((line) => line.countedQty === null || line.countedQty === undefined)) {
+    return "Some lines are not counted yet. Finish the count before it can be approved.";
+  }
+  if (lines.some((line) => line.countStatus === "recount_requested")) {
+    return "A recount was asked for. It can be approved once the recount is in.";
+  }
+  if (lines.some((line) => line.adjustedVariance && !line.reviewReason?.trim())) {
+    return "Give a reason on the web for each line that differs, then approve it here.";
+  }
+  return null;
+}
 
 export type DecisionDeps = {
   client: ApiClient;
@@ -406,6 +542,161 @@ export async function loadDecision(
         reject: async (reason) => {
           await post(`/inventory/held-adjustments/${enc}/reject`, { reason: reason ?? "" });
           return `Write-off rejected; ${row.requester.fullName} has been told why.`;
+        },
+      };
+    }
+    case "supplier_cash_payout.approve": {
+      const payout = await get<CashPayout>(`/purchasing/cash-payouts/${enc}`);
+      const review = payout.approvalReview;
+      if (payout.status !== "prepared" || !review) throw new NoLongerWaitingError();
+      const label = payout.payoutNumber;
+      const supplier = payout.supplier?.name ?? null;
+      return {
+        ...base,
+        reference: payout.payoutNumber,
+        subject: supplier ? `Cash payout to ${supplier}` : `Cash payout ${payout.payoutNumber}`,
+        amount: {
+          label: "Cash from the drawer",
+          value: money(payout.amount) ?? `LKR ${payout.amount}`,
+        },
+        raisedBy: { id: payout.requester?.id ?? null, name: payout.requester?.fullName ?? null },
+        raisedAt: payout.requestedAt ?? null,
+        changedAt: null,
+        reason: payout.notes?.trim() || null,
+        lines: [],
+        facts: facts([
+          ["Supplier", supplier],
+          ["Purchase order", payout.purchaseOrder?.poNumber],
+          ["Paid on", payout.paidOn ? formatDisplayDate(payout.paidOn) : null],
+          ["Reference", payout.reference?.trim() || null],
+        ]),
+        next: "If you approve, the counter can pay the supplier this cash from the drawer.",
+        rejectNeedsReason: false,
+        canReject: true,
+        rejectConfirm: {
+          title: "Cancel this payout?",
+          body: "No money is paid. Whoever prepared it can prepare a new one.",
+          action: "Cancel payout",
+        },
+        href: `/purchasing/cash-payouts?payout=${enc}`,
+        approve: async () => {
+          await post(`/purchasing/cash-payouts/${enc}/approve`, {
+            approvalId: approvalIdFor(id, review),
+            ...review,
+          });
+          return `${label} approved. The counter can now pay it from the drawer.`;
+        },
+        reject: async () => {
+          await post(`/purchasing/cash-payouts/${enc}/cancel`);
+          return `${label} cancelled. No money was paid.`;
+        },
+      };
+    }
+    case "stocktake.approve": {
+      const stocktake = await get<Stocktake>(`/stocktakes/${enc}`);
+      const legacy = stocktake.status === "approved" && !stocktake.executionApprovalId;
+      if (stocktake.status !== "submitted" && stocktake.status !== "under_review" && !legacy) {
+        throw new NoLongerWaitingError();
+      }
+      const review = stocktake.approvalReview;
+      const blocker =
+        stocktakeBlocker(stocktake) ?? (review ? null : "Open it on the web to review it.");
+      const label = stocktake.stocktakeNumber ?? "Stocktake";
+      const differing = (stocktake.lines ?? []).filter((line) => line.adjustedVariance);
+      const value =
+        stocktake.varianceValueApprox === null || stocktake.varianceValueApprox === undefined
+          ? null
+          : formatMoney(stocktake.varianceValueApprox);
+      const lineCount = stocktake.lineCount ?? stocktake.lines?.length ?? 0;
+      return {
+        ...base,
+        reference: stocktake.stocktakeNumber ?? null,
+        subject: stocktake.stocktakeNumber ? `Stocktake ${stocktake.stocktakeNumber}` : "Stocktake",
+        amount: value ? { label: "Difference in stock value", value } : null,
+        raisedBy: {
+          id: stocktake.counter?.id ?? stocktake.countedBy ?? null,
+          name: stocktake.counter?.fullName ?? null,
+        },
+        raisedAt: stocktake.submittedAt ?? null,
+        changedAt: stocktake.updatedAt ?? null,
+        reason: stocktake.notes?.trim() || null,
+        lines: differing.map((line) => {
+          const name = line.product?.name ?? "Item";
+          const batch = line.batch?.batchNo ? ` (${line.batch.batchNo})` : "";
+          const why = line.reviewReason?.trim() ? `: ${line.reviewReason.trim()}` : "";
+          return `${name}${batch} ${signed(line.adjustedVariance ?? 0)}${why}`;
+        }),
+        facts: facts([
+          ["Stocktake", stocktake.title?.trim() || null],
+          ["Area", stocktake.areaLabel?.trim() || null],
+          ["Lines counted", lineCount ? String(lineCount) : null],
+          [
+            "Lines that differ",
+            stocktake.varianceLineCount === null || stocktake.varianceLineCount === undefined
+              ? null
+              : String(stocktake.varianceLineCount),
+          ],
+        ]),
+        next: "If you approve, the stock changes only when the count is posted.",
+        rejectNeedsReason: false,
+        // Cancelling a count throws the counting away, so that stays on the web.
+        canReject: false,
+        selfBlocked: stocktake.selfApprovalBlocked === true,
+        waitsOnWeb: blocker ?? undefined,
+        href: `/stocktakes/${enc}`,
+        approve: async () => {
+          if (!review || blocker) throw new NoLongerWaitingError();
+          await post(`/stocktakes/${enc}/approve`, {
+            approvalId: approvalIdFor(id, review),
+            ...review,
+          });
+          return `${label} approved. Stock changes when the count is posted.`;
+        },
+        reject: async () => {
+          throw new Error("A stocktake is cancelled on the web.");
+        },
+      };
+    }
+    case "held_delivery.approve": {
+      const rows = await get<HeldDelivery[]>(
+        "/purchasing/held-deliveries?status=awaiting_approval",
+      );
+      const row = rows.find((candidate) => candidate.id === id);
+      if (!row || row.status !== "awaiting_approval") throw new NoLongerWaitingError();
+      const po = row.purchaseOrder;
+      const poNumber = po?.poNumber ?? null;
+      const items = row.delivery?.lines?.length ?? 0;
+      const who = row.requester?.fullName ?? null;
+      return {
+        ...base,
+        reference: poNumber,
+        subject: poNumber ? `Held delivery for ${poNumber}` : "Held delivery",
+        amount: null,
+        raisedBy: { id: row.requester?.id ?? null, name: who },
+        raisedAt: row.requestedAt ?? null,
+        changedAt: null,
+        reason: row.detail?.trim() || null,
+        lines: [],
+        facts: facts([
+          ["Why it was held", heldDeliveryReasons(row.reasons)],
+          ["Supplier", po?.supplier?.name],
+          ["Delivery note", row.delivery?.supplierDeliveryNote?.trim() || null],
+          ["Items", items ? String(items) : null],
+        ]),
+        next: "If you approve, the counter can receive it. Stock changes only when it is received.",
+        rejectNeedsReason: true,
+        canReject: true,
+        href: po?.id ? `/purchasing?po=${encodeURIComponent(po.id)}&held=${enc}` : "/purchasing",
+        approve: async () => {
+          await post(`/purchasing/held-deliveries/${enc}/accept`, {
+            approvalId: approvalIdFor(id, row.approvalReview),
+            ...row.approvalReview,
+          });
+          return "Delivery approved. The counter can now receive it.";
+        },
+        reject: async (reason) => {
+          await post(`/purchasing/held-deliveries/${enc}/reject`, { reason: reason ?? "" });
+          return who ? `Delivery rejected; ${who} has been told why.` : "Delivery rejected.";
         },
       };
     }

@@ -52,7 +52,7 @@ describe("Alerts presentation (M2 #398 Phase 2)", () => {
     });
   });
 
-  it("opens the phone's decision screen for the four quick decisions only (Phase 3)", () => {
+  it("opens the phone's decision screen for the phone's decisions only (Phase 3)", () => {
     const approve = { type: "approve" as const, entityId: "e1", branchId: "b1" };
     expect(decisionTargetOf({ actions: [{ ...approve, kind: "transfer.approve" }] })).toEqual({
       kind: "transfer.approve",
@@ -60,7 +60,7 @@ describe("Alerts presentation (M2 #398 Phase 2)", () => {
       branchId: "b1",
     });
     expect(
-      decisionTargetOf({ actions: [{ ...approve, kind: "held_delivery.approve" }] }),
+      decisionTargetOf({ actions: [{ ...approve, kind: "goods_return.approve" }] }),
     ).toBeNull();
     expect(decisionTargetOf({ actions: [{ type: "open", label: "Open", href: "/x" }] })).toBeNull();
     expect(decisionTargetOf({})).toBeNull();
