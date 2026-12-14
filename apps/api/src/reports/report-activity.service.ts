@@ -21,7 +21,10 @@ export function hasAnyReportActivity(activity: ReportActivity): boolean {
 export class ReportActivityService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async activity(tenantId: string, branchId: string | null): Promise<ReportActivity> {
+  async activity(
+    tenantId: string,
+    branchId: string | null,
+  ): Promise<ReportActivity> {
     const where = { tenantId, ...(branchId ? { branchId } : {}) };
     const [sale, ledger, order] = await Promise.all([
       this.prisma.sale.findFirst({ where, select: { id: true } }),

@@ -1,7 +1,16 @@
 "use client";
 
-import { IconBarChart, IconClipboardList, IconMonitor, IconUpload } from "@/components/icons";
-import { StartTiles, usePracticeExampleTile, type StartTile } from "@/components/ui";
+import {
+  IconBarChart,
+  IconClipboardList,
+  IconMonitor,
+  IconUpload,
+} from "@/components/icons";
+import {
+  StartTiles,
+  usePracticeExampleTile,
+  type StartTile,
+} from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
 import { useRoleAccess } from "@/lib/use-role-access";
 import css from "./reports-start.module.css";
@@ -61,9 +70,9 @@ export function ReportsStart({ wholePharmacy }: { wholePharmacy: boolean }) {
       </span>
       <h2 className={css.title}>Nothing to report yet</h2>
       <p className={css.desc}>
-        Reports fill in once {wholePharmacy ? "your pharmacy" : "this branch"} has stock, sales or
-        orders. Sales, profit, stock and purchasing reports all appear here from the first
-        figures.
+        Reports fill in once {wholePharmacy ? "your pharmacy" : "this branch"}{" "}
+        has stock, sales or orders. Sales, profit, stock and purchasing reports
+        all appear here from the first figures.
       </p>
       <StartTiles label="Ways to get your first figures" tiles={tiles} />
     </section>
