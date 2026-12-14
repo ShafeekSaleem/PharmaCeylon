@@ -5,13 +5,15 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { DISPLAY_LOCALE, formatDayMonth } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import { IconFileText, IconSearch } from "@/components/icons";
+import { IconFileText, IconSearch, IconUser } from "@/components/icons";
 import {
   ActiveFilterBanner,
   DataTable,
   FilterChips,
   PageHeader,
+  StartTiles,
   StatusBadge,
+  usePracticeExampleTile,
   type Column,
   type FilterPill,
 } from "@/components/ui";
@@ -80,6 +82,7 @@ export default function PrescriptionsPage() {
 
 function PrescriptionsPageContent() {
   const { branchId } = useAuth();
+  const exampleTile = usePracticeExampleTile();
   // `?q=` opens the register already searched — how a sale links to its prescription.
   const searchParams = useSearchParams();
   const [q, setQ] = useState(() => searchParams.get("q") ?? "");
@@ -356,6 +359,23 @@ function PrescriptionsPageContent() {
           filterActive
             ? "Try a different search, or clear the filter."
             : "Prescriptions recorded at the counter appear here."
+        }
+        emptyActions={
+          filterActive ? undefined : (
+            <StartTiles
+              label="Ways to add prescriptions"
+              tiles={[
+                {
+                  key: "customer",
+                  icon: <IconUser size={20} />,
+                  title: "Open a customer",
+                  description: "Each customer's prescriptions are on their page",
+                  href: "/customers",
+                },
+                ...exampleTile,
+              ]}
+            />
+          )
         }
       />
     </div>

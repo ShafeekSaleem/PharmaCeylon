@@ -11,9 +11,17 @@ import {
   IconDownload,
   IconPlus,
   IconSearch,
+  IconUpload,
 } from "@/components/icons";
 import { ProductContextBanner } from "@/components/product-context-banner";
-import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
+import {
+  ActionButton,
+  DataTable,
+  PageHeader,
+  StartTiles,
+  usePracticeExampleTile,
+  type Column,
+} from "@/components/ui";
 import { apiJson, fetchTenantBranches, type TenantBranch } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
@@ -103,6 +111,7 @@ function PurchasingContent() {
   const canCancel = access.canApprove;
   const canApprove = access.canApprove;
   const orders = usePurchaseOrders();
+  const exampleTile = usePracticeExampleTile();
 
   const productId = searchParams.get("productId");
   const supplierIdParam = searchParams.get("supplierId");
@@ -585,7 +594,9 @@ function PurchasingContent() {
               pageSize={PAGE_SIZE}
               total={filtered.length}
               onPageChange={setPage}
-              emptyTitle="No orders match"
+              emptyTitle={
+                !orders.loading && orders.rows.length === 0 ? "No orders yet" : "No orders match"
+              }
               emptyDescription={
                 statusFilter === "all" && !filtersActive
                   ? canWrite
@@ -594,6 +605,37 @@ function PurchasingContent() {
                   : "Try another stage or period, or clear the filters."
               }
               emptyIcon={<IconClipboardList size={48} />}
+              emptyActions={
+                !orders.loading && orders.rows.length === 0 && canWrite ? (
+                  <StartTiles
+                    label="Ways to start ordering"
+                    tiles={[
+                      {
+                        key: "order",
+                        icon: <IconPlus size={20} />,
+                        title: "Start an order",
+                        description: "Pick a supplier and add what you need",
+                        onClick: () => setCreateOpen(true),
+                      },
+                      {
+                        key: "suggest",
+                        icon: <IconClipboardList size={20} />,
+                        title: "See what to order",
+                        description: "Products at or below their reorder level",
+                        onClick: () => setSuggestOpen(true),
+                      },
+                      {
+                        key: "suppliers",
+                        icon: <IconUpload size={20} />,
+                        title: "Bring your suppliers across",
+                        description: "Import them, with what you owe",
+                        href: "/suppliers/import",
+                      },
+                      ...exampleTile,
+                    ]}
+                  />
+                ) : undefined
+              }
               compact
             />
           </section>

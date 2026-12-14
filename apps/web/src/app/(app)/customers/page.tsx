@@ -25,7 +25,7 @@ import {
   type Column,
   type FilterPill,
 } from "@/components/ui";
-import { RowMenu } from "@/components/ui";
+import { RowMenu, StartTiles, usePracticeExampleTile } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
 import { useRoleAccess } from "@/lib/use-role-access";
 import { CustomerFormModal } from "./components/customer-form-modal";
@@ -156,6 +156,8 @@ function CustomersPageContent() {
     }
     return list;
   }, [q, status, loyalty, loyaltyChips]);
+
+  const exampleTile = usePracticeExampleTile();
 
   function openCreate() {
     setEditing(null);
@@ -416,7 +418,39 @@ function CustomersPageContent() {
         emptyDescription={
           filterActive
             ? "Try a different search, or clear the filter."
-            : "Customers registered at the counter appear here with their purchase and prescription history."
+            : "Customers appear here when a seller names one at the counter, or when you bring your list across. You need them for credit, loyalty and prescriptions."
+        }
+        emptyActions={
+          filterActive ? undefined : (
+            <StartTiles
+              label="Ways to add customers"
+              tiles={[
+                ...(managesCustomers
+                  ? [
+                      {
+                        key: "import",
+                        icon: <IconUpload size={20} />,
+                        title: "Import customers",
+                        description: "From an Excel or CSV file, with what they owe",
+                        href: "/customers/import",
+                      },
+                    ]
+                  : []),
+                ...(canCreate
+                  ? [
+                      {
+                        key: "add",
+                        icon: <IconPlus size={20} />,
+                        title: "Add one by hand",
+                        description: "Name and phone is enough",
+                        onClick: openCreate,
+                      },
+                    ]
+                  : []),
+                  ...exampleTile,
+              ]}
+            />
+          )
         }
       />
 

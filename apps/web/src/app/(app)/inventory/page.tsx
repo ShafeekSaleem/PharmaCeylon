@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/alert";
-import { IconDownload, IconPlus, IconSearch } from "@/components/icons";
+import { IconDownload, IconPlus, IconSearch, IconTruck, IconUpload } from "@/components/icons";
 import { ProductContextBanner } from "@/components/product-context-banner";
 import {
   ActionButton,
   ActiveFilterBanner,
   FilterChips,
   PageHeader,
+  StartTiles,
+  usePracticeExampleTile,
   type FilterChip,
   type FilterPill,
   type SortDir,
@@ -76,6 +78,7 @@ function StockOverviewContent() {
   const searchParams = useSearchParams();
   const access = useInventoryAccess();
   const { permissionKeys } = usePermissions();
+  const exampleTile = usePracticeExampleTile();
   const canResolveStockCases = permissionKeys.includes("inventory.resolve_stock_cases");
   const canAdjust = access.canAdjustIn || access.canWriteOff;
   const canOrder = permissionKeys.includes("purchasing.manage") && access.canViewCost;
@@ -559,6 +562,38 @@ function StockOverviewContent() {
           filtersActive
             ? "Try another filter, or clear them to see everything"
             : "Receive a purchase order or import opening stock to get started"
+        }
+        emptyActions={
+          filtersActive ? undefined : (
+            <StartTiles
+              label="Ways to add stock"
+              tiles={[
+                ...(permissionKeys.includes("products.import")
+                  ? [
+                      {
+                        key: "import",
+                        icon: <IconUpload size={20} />,
+                        title: "Import opening stock",
+                        description: "Your product list with quantities, batches and expiry",
+                        href: "/products/import",
+                      },
+                    ]
+                  : []),
+                ...(permissionKeys.includes("purchasing.receive")
+                  ? [
+                      {
+                        key: "receive",
+                        icon: <IconTruck size={20} />,
+                        title: "Book in a delivery",
+                        description: "Receive what a supplier sent",
+                        href: "/purchasing/deliveries",
+                      },
+                    ]
+                  : []),
+                ...exampleTile,
+              ]}
+            />
+          )
         }
       />
       </section>
