@@ -527,6 +527,27 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
       ) : (
         <>
           <strong className={css.headline}>
+            {change != null && change !== 0 && (
+              <span aria-hidden className={change < 0 ? css.bad : css.good}>
+                <svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path
+                    transform={
+                      change < 0 ? "translate(0 24) scale(1 -1)" : undefined
+                    }
+                    d="M2 18L9 11L13 15L22 6M15 6H22V13"
+                  />
+                </svg>
+              </span>
+            )}
             {change == null
               ? "No sales yesterday at this time"
               : change === 0
@@ -534,7 +555,11 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
                 : `Sales ${change < 0 ? "fell" : "rose"} ${percent(Math.abs(change))} vs yesterday`}
           </strong>
           {[previous, sales].map((n, i) => (
-            <div key={i} className={css.bar}>
+            <div
+              key={i}
+              className={css.bar}
+              data-period={i ? "today" : "yesterday"}
+            >
               {i ? "Today" : "Yesterday"}
               <Meter
                 value={

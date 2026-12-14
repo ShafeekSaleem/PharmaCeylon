@@ -276,19 +276,41 @@
   white-space: normal;
 }
 .headline {
-  font-size: 1.2em;
-  margin: 0.45em 0;
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  font-size: 1.32em;
+  letter-spacing: -0.025em;
+  margin: 0.35em 0;
 }
-.bar b {
-  min-width: 8em;
-  text-align: right;
+.headline span {
+  display: grid;
+  place-items: center;
+  padding: 0.38em;
+  border-radius: 0.6em;
 }
 .bar {
   display: grid;
-  grid-template-columns: 5em 1fr auto;
+  grid-template-columns: 5em minmax(0, 1fr) minmax(7.4em, auto);
+  font-size: 1.05em;
+  color: var(--pc-muted-fg);
+  font-weight: 500;
 }
-.bar:first-of-type .track i {
-  opacity: 0.5;
+.bar b {
+  text-align: right;
+  color: var(--pc-foreground);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.08em;
+}
+.bar .track {
+  height: clamp(12px, 1.65dvh, 18px);
+  background: color-mix(in srgb, var(--pc-border) 72%, var(--surface));
+}
+.bar[data-period="yesterday"] .track i {
+  background: color-mix(in srgb, var(--pc-tone-indigo) 68%, var(--surface));
+}
+.bar:last-of-type {
+  margin-bottom: 0.65em;
 }
 .chart {
   width: 100%;
