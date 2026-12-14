@@ -46,9 +46,11 @@ export type DataImportCheck = {
   ready: number;
   needFix: number;
   duplicates: number;
-  /** Opening balances the file carries (customers only). */
+  /** Opening amounts owed the file carries. */
   openingOwed?: string;
   openingOwedCustomers?: number;
+  /** Suppliers only: how many suppliers the file says the pharmacy owes. */
+  openingOwedSuppliers?: number;
   /** Loyalty points the file carries, added once each customer is a member. */
   openingPoints?: number;
   issues: DataImportIssue[];
@@ -59,14 +61,16 @@ export type DataImportResult = {
   created: number;
   merged: number;
   skipped: number;
-  /** Customers only: opening balances recorded, as audited entries. */
+  /** Opening amounts owed recorded, as audited entries. */
   openingOwed?: string;
   openingCustomers?: number;
+  /** Suppliers only: opening amounts owed recorded, one invoice per supplier. */
+  openingSuppliers?: number;
   /** Points posted now, to customers who are already loyalty members. */
   openingPointsPosted?: number;
   /** Points waiting until those customers join loyalty. */
   openingPointsWaiting?: number;
-  /** Rows whose customer already had an opening balance, so the file's was left out. */
+  /** Rows whose customer or supplier already had an opening balance, so the file's was left out. */
   openingAlreadySet?: number;
 };
 

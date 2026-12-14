@@ -4,7 +4,10 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import {
+  Prisma,
+  SupplierInvoiceSource,
+} from "@prisma/client";
 import {
   DATA_IMPORT_UNDO_DAYS,
   normalizeSriLankaPhone,
@@ -27,6 +30,8 @@ import { publicFields, resolveMapping } from "./import-fields";
 
 export const MAX_DATA_IMPORT_ROWS = 5_000;
 const DAY_MS = 86_400_000;
+/** Invoice number of a supplier's opening amount owed; one per supplier. */
+export const SUPPLIER_OPENING_NUMBER = "OPENING-BALANCE";
 
 type Tx = Prisma.TransactionClient;
 type Upload = { buffer: Buffer; originalname: string };
@@ -79,6 +84,18 @@ export class DataImportService {
       ready: checked.length - needFix - duplicates,
       needFix,
       duplicates,
+      ...(kind === "suppliers" && owing.length
+        ? {
+            openingOwed: owing
+              .reduce(
+                (sum, r) =>
+                  sum.add(new Prisma.Decimal(r.values.owes as number)),
+                new Prisma.Decimal(0),
+              )
+              .toFixed(2),
+            openingOwedSuppliers: owing.length,
+          }
+        : {}),
       ...(kind === "customers"
         ? {
             openingOwed: owing
@@ -120,6 +137,7 @@ export class DataImportService {
       pointsPosted: 0,
       pointsWaiting: 0,
       alreadySet: 0,
+      suppliers: 0,
     };
     const openings: Array<{ row: CheckedRow; customerId: string }> = [];
     let created = 0;
@@ -186,6 +204,15 @@ export class DataImportService {
             createdBy: userId,
           },
         });
+        if (kind === "suppliers")
+          await this.recordSupplierOpenings(tx, {
+            tenantId,
+            userId,
+            branchId: branchId ?? null,
+            importId: record.id,
+            openings,
+            totals: opening,
+          });
         if (kind === "customers")
           await this.recordOpenings(tx, {
             tenantId,
@@ -207,6 +234,12 @@ export class DataImportService {
               merged,
               skipped,
               fileName: record.fileName,
+              ...(kind === "suppliers" && opening.suppliers
+                ? {
+                    openingOwed: opening.owed.toFixed(2),
+                    openingSuppliers: opening.suppliers,
+                  }
+                : {}),
               ...(kind === "customers"
                 ? {
                     openingOwed: opening.owed.toFixed(2),
@@ -228,6 +261,13 @@ export class DataImportService {
       created,
       merged,
       skipped,
+      ...(kind === "suppliers"
+        ? {
+            openingOwed: opening.owed.toFixed(2),
+            openingSuppliers: opening.suppliers,
+            openingAlreadySet: opening.alreadySet,
+          }
+        : {}),
       ...(kind === "customers"
         ? {
             openingOwed: opening.owed.toFixed(2),
@@ -340,6 +380,92 @@ export class DataImportService {
     }
   }
 
+  /**
+   * What the pharmacy owed each supplier when it moved across: one `opening` invoice per
+   * supplier (D5: audited, never a made-up delivery), paid like any other invoice. A supplier
+   * who already has one keeps it, and the file's figure is counted as left out.
+   */
+  private async recordSupplierOpenings(
+    tx: Tx,
+    input: {
+      tenantId: string;
+      userId: string;
+      branchId: string | null;
+      importId: string;
+      openings: Array<{ row: CheckedRow; customerId: string }>;
+      totals: { owed: Prisma.Decimal; suppliers: number; alreadySet: number };
+    },
+  ) {
+    const { tenantId, userId, importId, totals } = input;
+    const now = new Date();
+    const seen = new Set<string>();
+    for (const { row, customerId: supplierId } of input.openings) {
+      const owes = typeof row.values.owes === "number" ? row.values.owes : 0;
+      if (owes <= 0) continue;
+      const existing =
+        seen.has(supplierId) ||
+        Boolean(
+          await tx.supplierInvoice.findFirst({
+            where: {
+              tenantId,
+              supplierId,
+              source: SupplierInvoiceSource.opening,
+            },
+            select: { id: true },
+          }),
+        );
+      if (existing) {
+        totals.alreadySet += 1;
+        continue;
+      }
+      seen.add(supplierId);
+      const since =
+        typeof row.values.owedSince === "string"
+          ? new Date(row.values.owedSince)
+          : now;
+      const amount = new Prisma.Decimal(owes);
+      const invoice = await tx.supplierInvoice.create({
+        data: {
+          tenantId,
+          supplierId,
+          branchId: input.branchId,
+          invoiceNumber: SUPPLIER_OPENING_NUMBER,
+          source: SupplierInvoiceSource.opening,
+          invoiceDate: since,
+          dueDate: since,
+          subtotalAmount: amount,
+          totalAmount: amount,
+          notes:
+            "Owed when the pharmacy moved to PharmaCeylon (supplier import)",
+          createdBy: userId,
+          importId,
+        },
+        select: { id: true },
+      });
+      totals.owed = totals.owed.add(amount);
+      totals.suppliers += 1;
+      await this.audit.log(
+        {
+          tenantId,
+          branchId: input.branchId,
+          actorUserId: userId,
+          eventName: "supplier.opening_balance_recorded",
+          entityName: "supplier_invoice",
+          entityId: invoice.id,
+          payload: {
+            supplierId,
+            supplierName: row.name,
+            owes: owes.toFixed(2),
+            owedSince: since.toISOString(),
+            importId,
+            row: row.row,
+          },
+        },
+        tx,
+      );
+    }
+  }
+
   async history(
     kind: DataImportKind,
     tenantId: string,
@@ -421,13 +547,28 @@ export class DataImportService {
       for (const o of openings)
         if (o._count.allocations > 0 || o.pointsPostedAt)
           used.push(`${o.customer.fullName}'s opening balance`);
+      const supplierOpenings =
+        kind === "suppliers"
+          ? await tx.supplierInvoice.findMany({
+              where: { tenantId, importId },
+              select: {
+                id: true,
+                supplier: { select: { name: true } },
+                _count: { select: { paymentParts: true, debitParts: true } },
+              },
+            })
+          : [];
+      for (const o of supplierOpenings)
+        if (o._count.paymentParts > 0 || o._count.debitParts > 0)
+          used.push(`${o.supplier.name}'s opening balance`);
       if (used.length)
         throw new ConflictException(
           `Can't undo: ${used.slice(0, 3).join(", ")}${used.length > 3 ? ` and ${used.length - 3} more` : ""} already used since the import`,
         );
-      if (kind === "suppliers")
+      if (kind === "suppliers") {
+        await tx.supplierInvoice.deleteMany({ where: { tenantId, importId } });
         await tx.supplier.deleteMany({ where: { tenantId, id: { in: ids } } });
-      else {
+      } else {
         await tx.customerOpeningBalance.deleteMany({
           where: { tenantId, importId },
         });
@@ -446,7 +587,7 @@ export class DataImportService {
           entityId: importId,
           payload: {
             removed: ids.length,
-            openingBalancesRemoved: openings.length,
+            openingBalancesRemoved: openings.length + supplierOpenings.length,
           },
         },
         tx,
@@ -653,7 +794,12 @@ export class DataImportService {
         OR: [
           { purchaseOrders: { some: {} } },
           { goodsReturns: { some: {} } },
-          { invoices: { some: {} } },
+          // Its own opening invoice came with the import; anything else is use.
+          {
+            invoices: {
+              some: { source: { not: SupplierInvoiceSource.opening } },
+            },
+          },
           { batches: { some: {} } },
           { productPrices: { some: {} } },
           { payments: { some: {} } },

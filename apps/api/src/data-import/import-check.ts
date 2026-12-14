@@ -94,6 +94,29 @@ export function checkRows(
       if (fields.some((f) => f.key === key)) values[key] = cell(key) || null;
     }
 
+    // Opening amounts owed: a customer's to the pharmacy, or the pharmacy's to a supplier.
+    const owes = cell("owes");
+    if (owes) {
+      const amount = money(owes);
+      if (amount === null) problem("owes", owes, "Not an amount of money");
+      else if (amount < 0)
+        problem("owes", owes, "An amount owed can't be negative");
+      else if (amount > 0) values.owes = amount;
+    }
+    const since = cell("owedSince");
+    if (since) {
+      const date = parseDay(since);
+      if (!date)
+        problem(
+          "owedSince",
+          since,
+          "Not a date, like 2026-11-30 or 30/11/2026",
+        );
+      else if (date.getTime() > Date.now())
+        problem("owedSince", since, "This date is in the future");
+      else values.owedSince = date.toISOString();
+    }
+
     if (kind === "suppliers") {
       const code = cell("code");
       values.code = code || null;
@@ -111,27 +134,6 @@ export function checkRows(
         if (amount === null || amount < 0)
           problem("creditLimit", limit, "Not an amount of money");
         else values.creditLimit = amount;
-      }
-      const owes = cell("owes");
-      if (owes) {
-        const amount = money(owes);
-        if (amount === null) problem("owes", owes, "Not an amount of money");
-        else if (amount < 0)
-          problem("owes", owes, "What a customer owes can't be negative");
-        else if (amount > 0) values.owes = amount;
-      }
-      const since = cell("owedSince");
-      if (since) {
-        const date = parseDay(since);
-        if (!date)
-          problem(
-            "owedSince",
-            since,
-            "Not a date, like 2026-11-30 or 30/11/2026",
-          );
-        else if (date.getTime() > Date.now())
-          problem("owedSince", since, "This date is in the future");
-        else values.owedSince = date.toISOString();
       }
       const points = cell("points");
       if (points) {

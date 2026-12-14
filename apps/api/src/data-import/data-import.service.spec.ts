@@ -37,6 +37,19 @@ function setup(
         fileName: "customers.csv",
       })),
     },
+    supplier: {
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn(async ({ data }: { data: unknown }) => {
+        created.push(data);
+        return { id: `sup-${created.length}` };
+      }),
+    },
+    supplierInvoice: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn(async (_args: { data: Record<string, unknown> }) => ({
+        id: "inv-1",
+      })),
+    },
     customerOpeningBalance: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(async (_args: { data: Record<string, unknown> }) => ({
@@ -216,6 +229,78 @@ describe("DataImportService", () => {
       expect(
         String((kept.created[0] as { creditLimit: unknown }).creditLimit),
       ).toBe("10000");
+    });
+  });
+
+  describe("supplier opening amounts owed", () => {
+    const owed = csv([
+      "Supplier,Phone,We owe,Owed since",
+      'Hemas Pharmaceuticals,0112345678,"48,250.50",01/12/2026',
+      "City Health,0117778888,,",
+      "Bad Supplier,,-5,",
+    ]);
+
+    it("totals what the pharmacy owes and refuses a negative amount", async () => {
+      const { service } = setup();
+      const check = await service.check("suppliers", "t", owed);
+      expect(check.openingOwed).toBe("48250.50");
+      expect(check.openingOwedSuppliers).toBe(1);
+      expect(check.issues.map((i) => [i.row, i.problem])).toEqual([
+        [4, "An amount owed can't be negative"],
+      ]);
+    });
+
+    it("records one audited opening invoice per supplier, linked to the import", async () => {
+      const { service, tx, audit } = setup();
+      const result = await service.save(
+        "suppliers",
+        "t",
+        "u",
+        owed,
+        undefined,
+        undefined,
+        undefined,
+        "b-1",
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          created: 2,
+          skipped: 1,
+          openingOwed: "48250.50",
+          openingSuppliers: 1,
+        }),
+      );
+      expect(tx.supplierInvoice.create).toHaveBeenCalledTimes(1);
+      const data = tx.supplierInvoice.create.mock.calls[0]![0].data;
+      expect(data).toEqual(
+        expect.objectContaining({
+          tenantId: "t",
+          supplierId: "sup-1",
+          branchId: "b-1",
+          source: "opening",
+          invoiceNumber: "OPENING-BALANCE",
+          importId: "imp-1",
+          invoiceDate: new Date("2026-12-01T00:00:00.000Z"),
+        }),
+      );
+      expect(String(data.totalAmount)).toBe("48250.5");
+      expect(
+        audit.log.mock.calls.map(
+          (c: [{ eventName: string }]) => c[0].eventName,
+        ),
+      ).toEqual([
+        "supplier.opening_balance_recorded",
+        "data_import.suppliers_saved",
+      ]);
+    });
+
+    it("leaves a supplier's existing opening amount alone", async () => {
+      const { service, tx } = setup();
+      tx.supplierInvoice.findFirst.mockResolvedValue({ id: "old" } as never);
+      const result = await service.save("suppliers", "t", "u", owed);
+      expect(tx.supplierInvoice.create).not.toHaveBeenCalled();
+      expect(result.openingAlreadySet).toBe(1);
+      expect(result.openingSuppliers).toBe(0);
     });
   });
 });

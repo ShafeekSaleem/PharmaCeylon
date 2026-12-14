@@ -61,6 +61,30 @@ export const IMPORT_FIELDS: Record<DataImportKind, FieldDef[]> = {
       required: false,
       synonyms: ["vat", "vat no", "tax", "tax no", "tin", "vat number"],
     },
+    {
+      key: "owes",
+      label: "We owe them",
+      required: false,
+      hint: "Opening amount owed, its own audited entry",
+      synonyms: [
+        "owes",
+        "owed",
+        "we owe",
+        "balance",
+        "outstanding",
+        "amount due",
+        "due",
+        "payable",
+        "opening balance",
+      ],
+    },
+    {
+      key: "owedSince",
+      label: "Owed since",
+      required: false,
+      hint: "Today when blank",
+      synonyms: ["owed since", "balance date", "oldest unpaid", "since"],
+    },
   ],
   customers: [
     {

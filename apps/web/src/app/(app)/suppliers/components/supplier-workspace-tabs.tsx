@@ -144,7 +144,13 @@ export function SupplierMoneyTab({ supplierId, canInvoice, canPay, refreshKey, o
       header: "Invoice",
       render: (inv) => (
         <div>
-          <div>{inv.source === "system" ? "Awaiting invoice" : inv.invoiceNumber}</div>
+          <div>
+            {inv.source === "system"
+              ? "Awaiting invoice"
+              : inv.source === "opening"
+                ? "Opening balance"
+                : inv.invoiceNumber}
+          </div>
           <div className={scss.supplierMeta}>
             {inv.deliveries.length > 0
               ? inv.deliveries.map((d) => d.grnNumber).join(", ")

@@ -2145,11 +2145,14 @@ model SupplierInvoice {
   status         SupplierInvoiceStatus @default(open)
   notes          String?
   createdBy      String?               @map("created_by") @db.Uuid
+  /// OB1 C2: the supplier import that brought this `opening` invoice across, for its undo.
+  importId       String?               @map("import_id") @db.Uuid
   createdAt      DateTime              @default(now()) @map("created_at")
   updatedAt      DateTime              @updatedAt @map("updated_at")
 
   tenant       Tenant        @relation(fields: [tenantId], references: [id])
   supplier     Supplier      @relation(fields: [supplierId], references: [id])
+  dataImport   DataImport?   @relation(fields: [importId], references: [id], onDelete: SetNull)
   branch       Branch?       @relation(fields: [branchId], references: [id])
   goodsReceipt GoodsReceipt? @relation(fields: [goodsReceiptId], references: [id])
 
@@ -2163,6 +2166,7 @@ model SupplierInvoice {
   @@index([tenantId, supplierId])
   @@index([tenantId, status])
   @@index([tenantId, dueDate])
+  @@index([tenantId, importId])
   @@map("supplier_invoice")
 }
 
@@ -2172,6 +2176,8 @@ model SupplierInvoice {
 enum SupplierInvoiceSource {
   system
   supplier
+  /// OB1 C2: what was owed when the pharmacy moved across, from the supplier import.
+  opening
 }
 
 /// How money reached a supplier. Not the POS tenders: nobody pays a wholesaler by mobile
@@ -4852,9 +4858,10 @@ model DataImport {
   undoneAt   DateTime? @map("undone_at")
   undoneBy   String?   @map("undone_by") @db.Uuid
 
-  tenant          Tenant                   @relation(fields: [tenantId], references: [id])
-  creator         AppUser                  @relation("DataImportCreator", fields: [createdBy], references: [id])
-  openingBalances CustomerOpeningBalance[]
+  tenant           Tenant                   @relation(fields: [tenantId], references: [id])
+  creator          AppUser                  @relation("DataImportCreator", fields: [createdBy], references: [id])
+  openingBalances  CustomerOpeningBalance[]
+  supplierOpenings SupplierInvoice[]
 
   @@index([tenantId, kind, createdAt(sort: Desc)])
   @@map("data_import")
