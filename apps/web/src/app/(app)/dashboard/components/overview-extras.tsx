@@ -1,4 +1,5 @@
 "use client";
+import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 import Link from "next/link";
 import { IconClipboardList, IconMonitor } from "@/components/icons";
 import { useDailyWork } from "../hooks/use-daily-work";
@@ -137,12 +138,12 @@ export function Connectivity({
               <small>
                 {[
                   c.lastSyncAt
-                    ? "Last check-in " + new Date(c.lastSyncAt).toLocaleString()
+                    ? "Last check-in " + new Date(c.lastSyncAt).toLocaleString(DISPLAY_LOCALE)
                     : "No check-in",
                   c.unsyncedSales &&
                     c.unsyncedSales.count +
                       " unsynced · LKR " +
-                      (c.unsyncedSales.totalMinor / 100).toLocaleString(),
+                      (c.unsyncedSales.totalMinor / 100).toLocaleString(DISPLAY_LOCALE),
                   c.openStockCases > 0 && c.openStockCases + " stock cases",
                 ]
                   .filter(Boolean)

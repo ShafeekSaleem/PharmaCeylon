@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  DISPLAY_LOCALE,
   type ManagementInsights,
   type ManagementResult,
   type ManagementWidget,
@@ -22,7 +23,7 @@ import styles from "./insight.module.css";
 
 type Result = ManagementResult<ManagementWidget>;
 const money = (n: number) =>
-  "LKR " + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  "LKR " + n.toLocaleString(DISPLAY_LOCALE, { maximumFractionDigits: 2 });
 const icons = {
   profit: IconBarChart,
   payments: IconBanknote,
@@ -238,7 +239,7 @@ export function InsightWidget({
               ? "Current branch"
               : result.branches + " branches"}{" "}
             ·{" "}
-            {new Date(result.asOf).toLocaleTimeString([], {
+            {new Date(result.asOf).toLocaleTimeString(DISPLAY_LOCALE, {
               hour: "2-digit",
               minute: "2-digit",
             })}
