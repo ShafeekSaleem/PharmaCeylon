@@ -1,0 +1,834 @@
+/* Onboarding wizard, OB1. Matches the approved wizard boards ("Your first branch", "How you'll
+   sell"): header, step rail, grouped cards and a side panel. UI1 tokens only, so light and dark
+   follow tokens.css. */
+
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-surface-page);
+  color: var(--ui-text);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.loading {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  background: var(--ui-surface-page);
+  color: var(--ui-text-muted);
+}
+
+.loadingMark {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* Header */
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 28px;
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.brand,
+.brand:visited {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ui-text);
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.brandMark {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--ui-accent);
+  color: var(--ui-accent-ink);
+}
+
+.headerContext {
+  color: var(--ui-text-muted);
+}
+
+.saveState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+
+.saved {
+  color: var(--ui-ok-ink);
+}
+
+.error {
+  color: var(--ui-danger-ink);
+}
+
+.avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: var(--ui-accent-hover);
+  color: var(--ui-accent-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Three columns: step rail, form, side panel. */
+.workspace {
+  flex: 1;
+  width: 100%;
+  max-width: 1360px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.rail {
+  flex: 1 1 240px;
+  max-width: 280px;
+}
+
+.railLabel {
+  margin: 0;
+  padding: 0 12px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rail li button {
+  width: 100%;
+  display: flex;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rail li button:disabled {
+  cursor: default;
+}
+
+.rail li button:hover:not(:disabled) {
+  background: var(--ui-surface-sunken);
+}
+
+.railActive button {
+  background: var(--ui-accent-soft);
+}
+
+.rail li span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.rail li b {
+  font-weight: 600;
+}
+
+.rail li small {
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+}
+
+.railNote {
+  margin: 16px 12px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--ui-line);
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+}
+
+.dot {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.dotDone {
+  background: var(--ui-accent);
+  color: var(--ui-accent-ink);
+}
+
+.dotNow {
+  border: 2px solid var(--ui-accent);
+  color: var(--ui-accent);
+  font-weight: 700;
+}
+
+.dotTodo {
+  border: 1px solid var(--ui-line-strong);
+  color: var(--ui-text-muted);
+}
+
+.main {
+  flex: 3 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.aside {
+  flex: 1 1 280px;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.intro h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.intro p {
+  margin: 4px 0 0;
+  color: var(--ui-text-muted);
+}
+
+/* Group cards */
+.group,
+.sideCard {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+}
+
+.groupHead {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.groupHead h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.groupHead p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+
+.groupBody {
+  padding: 18px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 16px;
+}
+
+.groupBody > * {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.groupBody > .half {
+  flex: 1 1 220px;
+}
+
+.groupBody > .narrow {
+  flex: 0 1 200px;
+}
+
+.groupBody > .full {
+  flex: 1 1 100%;
+}
+
+/* Fields */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldName {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.fieldName em {
+  font-style: normal;
+  color: var(--ui-danger-ink);
+}
+
+.field input,
+.phoneControl input,
+.counterList input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 8px;
+  background: var(--ui-field);
+  color: var(--ui-text);
+  font: inherit;
+  outline: none;
+}
+
+.field input:focus,
+.phoneControl input:focus,
+.counterList input:focus {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px var(--ui-accent-soft);
+}
+
+.field > small {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+
+.phoneControl {
+  display: grid;
+  grid-template-columns: 116px 1fr;
+  gap: 8px;
+}
+
+.phoneCode {
+  min-width: 0;
+}
+
+.phoneCode button {
+  height: 40px;
+}
+
+.logoRow {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.logoCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.logoCopy span,
+.logoCopy small {
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+}
+
+.check {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  accent-color: var(--ui-accent);
+}
+
+.check span {
+  display: flex;
+  flex-direction: column;
+}
+
+.check small {
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+}
+
+/* How you are starting */
+.choices {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.choice {
+  flex: 1 1 240px;
+  display: flex;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.choiceOn {
+  padding: 13px;
+  border: 2px solid var(--ui-accent);
+  background: var(--ui-accent-soft);
+}
+
+.choice input {
+  accent-color: var(--ui-accent);
+  margin-top: 3px;
+}
+
+.choice span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.choice small {
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+}
+
+/* Ways to pay: switch cards */
+.payments {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.payment {
+  flex: 1 1 200px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  cursor: pointer;
+}
+
+.paymentOn {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+}
+
+.payment span {
+  display: flex;
+  flex-direction: column;
+}
+
+.payment small {
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border-radius: 12px;
+  background: var(--ui-line-strong);
+  cursor: pointer;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--ui-surface);
+  transition: left 0.15s;
+}
+
+.switch:checked {
+  background: var(--ui-accent);
+}
+
+.switch:checked::after {
+  left: 19px;
+}
+
+.switch:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+/* Counters */
+.counterList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.counterList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ui-line);
+}
+
+.counterList li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.counterList input {
+  flex: 1 1 220px;
+  width: auto;
+  height: 36px;
+}
+
+.counterList input[aria-invalid="true"] {
+  border-color: var(--ui-danger);
+}
+
+.counterNumber {
+  width: 24px;
+  color: var(--ui-text-muted);
+}
+
+.counterError {
+  flex: 1 1 100%;
+  padding-left: 34px;
+  font-size: 12px;
+  color: var(--ui-danger-ink);
+}
+
+.addButton {
+  margin-top: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px dashed var(--ui-line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textButton:hover {
+  background: var(--ui-accent-soft);
+}
+
+/* What you sell */
+.departments {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.department {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.departmentOn {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+}
+
+.department input {
+  accent-color: var(--ui-accent);
+}
+
+/* Review */
+.reviewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reviewRows {
+  margin: 0;
+  padding: 8px 20px 14px;
+}
+
+.reviewRows div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ui-line);
+}
+
+.reviewRows div:first-child {
+  border-top: 0;
+}
+
+.reviewRows dt {
+  flex: 0 0 180px;
+  color: var(--ui-text-muted);
+}
+
+.reviewRows dd {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+/* Footer */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.primary,
+.secondary {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.primary {
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  background: var(--ui-accent);
+  color: var(--ui-accent-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--ui-accent-hover);
+}
+
+.primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.secondary {
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-surface);
+  color: var(--ui-text-2);
+  font-weight: 500;
+}
+
+.secondary:hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.primary:focus-visible,
+.secondary:focus-visible,
+.textButton:focus-visible,
+.addButton:focus-visible,
+.rail li button:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+/* Side panel */
+.sideCard {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.setsUp {
+  display: flex;
+  gap: 10px;
+}
+
+.setsUp > span {
+  color: var(--ui-accent);
+}
+
+.setsUp div {
+  display: flex;
+  flex-direction: column;
+}
+
+.setsUp b {
+  font-weight: 600;
+}
+
+.setsUp small,
+.sideNote {
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+}
+
+.sideNote {
+  margin: 0;
+  font-size: 13px;
+}
+
+.sideNote b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ui-text);
+}
+
+.receipt {
+  width: 220px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 16px;
+  border: 1px solid var(--ui-line);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--pc-font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.receipt i {
+  align-self: stretch;
+  margin: 4px 0;
+  border-top: 1px dashed var(--ui-line-strong);
+}
+
+.receiptLines {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.receiptLines span {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.receiptLines em {
+  font-style: normal;
+}
+
+/* Opening hours: the shared hours fields sit inside the group, which already names them. */
+.hours fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.hours legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.hours label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.hours input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--ui-accent);
+}
+
+.hours p {
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+}

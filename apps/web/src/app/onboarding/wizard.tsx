@@ -13,22 +13,15 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/alert";
 import {
   IconCheck,
-  IconCheckCircle,
-  IconChevronLeft,
-  IconChevronRight,
   IconCloud,
   IconEdit,
+  IconFileText,
   IconFirstAid,
   IconHome,
   IconInfo,
-  IconMapPin,
   IconPackage,
-  IconReceipt,
-  IconSave,
-  IconSettings,
-  IconShield,
-  IconUpload,
   IconUser,
+  IconUsers,
 } from "@/components/icons";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { SelectField } from "@/components/ui/select-field";
@@ -55,7 +48,7 @@ import {
   fetchOwnerRegistrationStatus,
   type VerifiedOwnerSession,
 } from "@/lib/owner-registration-client";
-import styles from "./onboarding.module.css";
+import styles from "./wizard.module.css";
 
 /**
  * Mirrors ONBOARDING_DEPARTMENT_GROUPS in the API's commercial-category-template. The API
@@ -73,6 +66,21 @@ const SELLS_DEPARTMENTS = [
   "Household & Convenience",
 ];
 
+const PAYMENT_METHODS = [
+  { value: "cash", label: "Cash", hint: "Always on" },
+  { value: "card", label: "Card", hint: "Through your card machine" },
+  {
+    value: "mobile_wallet",
+    label: "Mobile wallet",
+    hint: "Paid from the customer's phone",
+  },
+  {
+    value: "credit",
+    label: "Customer credit",
+    hint: "Named customers only, with a limit",
+  },
+];
+
 type Step = "pharmacy" | "branch" | "preferences" | "review";
 type SaveState = "saved" | "saving" | "unsaved" | "error";
 type Update = <K extends keyof OnboardingDraft>(
@@ -81,6 +89,7 @@ type Update = <K extends keyof OnboardingDraft>(
 ) => void;
 type Patch = (values: Partial<OnboardingDraft>) => void;
 
+/** The four steps as on the approved OB1 wizard boards. */
 const steps: Array<{
   key: Step;
   label: string;
@@ -90,25 +99,25 @@ const steps: Array<{
   {
     key: "pharmacy",
     label: "Your pharmacy",
-    description: "Tell us about your pharmacy business.",
+    description: "Name, legal details, contact",
     path: "/onboarding/pharmacy",
   },
   {
     key: "branch",
     label: "First branch",
-    description: "Add your main branch location.",
+    description: "Address, licence, pharmacist, hours",
     path: "/onboarding/branch",
   },
   {
     key: "preferences",
-    label: "Preferences",
-    description: "Set your starting preferences.",
+    label: "How you’ll sell",
+    description: "Counters, ways to pay, receipts",
     path: "/onboarding/preferences",
   },
   {
     key: "review",
     label: "Review",
-    description: "Check your details before creation.",
+    description: "Check and create",
     path: "/onboarding/review",
   },
 ];
@@ -246,6 +255,7 @@ export function OnboardingWizard({ step }: { step: Step }) {
   }
 
   async function goTo(path: string) {
+    setError(null);
     try {
       await saveAndNavigate(path);
     } catch (cause) {
@@ -271,143 +281,169 @@ export function OnboardingWizard({ step }: { step: Step }) {
   const reachedStep = Math.max(draft.currentStep, index + 1);
 
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.header}>
-        <div className={styles.headerTitle}>
-          <Link href="/login" className={styles.brand}>
-            <span>
-              <IconFirstAid size={19} />
-            </span>
-            PharmaCeylon
-          </Link>
-          <i />
-          <b>Workspace setup</b>
-        </div>
-        <div className={styles.ownerSummary}>
-          <span className={styles.avatar}>{initials}</span>
-          <div>
-            <b>
-              {owner
-                ? `${owner.firstName} ${owner.lastName}`
-                : "Pharmacy owner"}
-            </b>
-            <small>{owner?.email}</small>
-          </div>
-          <span className={styles.verifiedBadge} title="Email verified">
-            <IconCheck size={12} />
+        <Link href="/login" className={styles.brand}>
+          <span className={styles.brandMark}>
+            <IconFirstAid size={16} />
           </span>
-        </div>
+          PharmaCeylon
+        </Link>
+        <span className={styles.headerContext}>
+          Setting up {draft.businessName?.trim() || "your pharmacy"}
+        </span>
+        <span className={styles.spacer} />
+        <SaveIndicator state={saveState} />
+        <span
+          className={styles.avatar}
+          title={owner ? `${owner.firstName} ${owner.lastName}` : undefined}
+          aria-label={
+            owner ? `Account: ${owner.firstName} ${owner.lastName}` : "Account"
+          }
+        >
+          {initials}
+        </span>
       </header>
 
       <div className={styles.workspace}>
-        <aside className={styles.sidebar}>
-          <p className={styles.sidebarLabel}>LET&apos;S GET YOU STARTED</p>
+        <nav aria-label="Setup steps" className={styles.rail}>
+          <p className={styles.railLabel}>
+            Step {index + 1} of {steps.length} · about 6 minutes
+          </p>
           <ol>
             {steps.map((item, itemIndex) => {
               const active = item.key === step;
-              const complete = itemIndex + 1 < reachedStep;
+              const complete = itemIndex + 1 < reachedStep && !active;
               const accessible = itemIndex + 1 <= reachedStep;
               return (
                 <li
                   key={item.key}
-                  className={
-                    active
-                      ? styles.activeStep
-                      : complete
-                        ? styles.completeStep
-                        : ""
-                  }
+                  aria-current={active ? "step" : undefined}
+                  className={active ? styles.railActive : undefined}
                 >
                   <button
                     type="button"
                     disabled={!accessible || active}
                     onClick={() => void goTo(item.path)}
                   >
+                    <StepDot
+                      state={complete ? "done" : active ? "now" : "todo"}
+                      n={itemIndex + 1}
+                    />
                     <span>
-                      {complete ? <IconCheck size={16} /> : itemIndex + 1}
-                    </span>
-                    <div>
                       <b>{item.label}</b>
                       <small>{item.description}</small>
-                    </div>
+                    </span>
                   </button>
                 </li>
               );
             })}
           </ol>
-          <div className={styles.progressSummary}>
-            <IconCloud size={23} />
-            <div>
-              <b>
-                {Math.round(((index + 1) / steps.length) * 100)}% through setup
-              </b>
-              <span>Your progress is saved as you go.</span>
-            </div>
-          </div>
-        </aside>
+          <p className={styles.railNote}>
+            After this you land on Get started, where the rest of the setup is
+            tracked: stock, counters, team and go-live.
+          </p>
+        </nav>
 
-        <section className={styles.content}>
-          <div className={styles.formCard}>
-            <div className={styles.stepLabel}>STEP {index + 1} OF 4</div>
-            {step === "pharmacy" ? (
-              <PharmacyForm draft={draft} update={update} patch={patch} />
-            ) : null}
-            {step === "branch" ? (
-              <BranchForm draft={draft} update={update} patch={patch} />
-            ) : null}
-            {step === "preferences" ? (
-              <PreferencesForm draft={draft} update={update} patch={patch} />
-            ) : null}
-            {step === "review" ? (
-              <Review draft={draft} owner={owner} goTo={goTo} />
-            ) : null}
-            {error ? <Alert variant="error">{error}</Alert> : null}
-            <div className={styles.actions}>
-              <div>
-                {index > 0 ? (
-                  <button
-                    type="button"
-                    className={styles.back}
-                    onClick={() => void goTo(steps[index - 1].path)}
-                  >
-                    <IconChevronLeft size={17} />
-                    Back
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.exit}
-                    onClick={() => void goTo("/login")}
-                  >
-                    <IconSave size={16} />
-                    Save &amp; exit
-                  </button>
-                )}
-              </div>
-              <SaveIndicator state={saveState} />
+        <main className={styles.main}>
+          {step === "pharmacy" ? (
+            <PharmacyForm draft={draft} update={update} patch={patch} />
+          ) : null}
+          {step === "branch" ? (
+            <BranchForm draft={draft} update={update} patch={patch} />
+          ) : null}
+          {step === "preferences" ? (
+            <PreferencesForm draft={draft} update={update} patch={patch} />
+          ) : null}
+          {step === "review" ? (
+            <Review draft={draft} owner={owner} goTo={goTo} />
+          ) : null}
+          {error ? <Alert variant="error">{error}</Alert> : null}
+          <div className={styles.footer}>
+            {index > 0 ? (
               <button
-                className={styles.primary}
                 type="button"
-                onClick={() => void continueSetup()}
-                disabled={saveState === "saving" || creating}
+                className={styles.secondary}
+                onClick={() => void goTo(steps[index - 1].path)}
               >
-                {step === "review"
-                  ? creating
-                    ? "Creating your workspace…"
-                    : "Create pharmacy workspace"
-                  : "Continue"}
-                {step !== "review" ? (
-                  <IconChevronRight size={17} />
-                ) : (
-                  <IconHome size={16} />
-                )}
+                Back
               </button>
-            </div>
+            ) : (
+              <button
+                type="button"
+                className={styles.secondary}
+                onClick={() => void goTo("/login")}
+              >
+                Save and exit
+              </button>
+            )}
+            <span className={styles.spacer} />
+            <button
+              className={styles.primary}
+              type="button"
+              onClick={() => void continueSetup()}
+              disabled={saveState === "saving" || creating}
+            >
+              {step === "review"
+                ? creating
+                  ? "Creating your workspace…"
+                  : "Create pharmacy workspace"
+                : "Save and continue"}
+            </button>
           </div>
+        </main>
+
+        <aside className={styles.aside}>
           <ContextPanel step={step} draft={draft} />
-        </section>
+        </aside>
       </div>
-    </main>
+    </div>
+  );
+}
+
+function StepDot({ state, n }: { state: "done" | "now" | "todo"; n: number }) {
+  if (state === "done")
+    return (
+      <span className={`${styles.dot} ${styles.dotDone}`} aria-label="Done">
+        <IconCheck size={14} />
+      </span>
+    );
+  return (
+    <span
+      className={`${styles.dot} ${state === "now" ? styles.dotNow : styles.dotTodo}`}
+    >
+      {n}
+    </span>
+  );
+}
+
+function Intro({ title, lead }: { title: string; lead: string }) {
+  return (
+    <div className={styles.intro}>
+      <h1>{title}</h1>
+      <p>{lead}</p>
+    </div>
+  );
+}
+
+/** A titled card holding one group of fields, as on the boards. */
+function Group({
+  title,
+  sub,
+  children,
+}: {
+  title: string;
+  sub?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className={styles.group} aria-label={title}>
+      <div className={styles.groupHead}>
+        <h2>{title}</h2>
+        {sub ? <p>{sub}</p> : null}
+      </div>
+      <div className={styles.groupBody}>{children}</div>
+    </section>
   );
 }
 
@@ -437,59 +473,58 @@ function PharmacyForm({
   }
   return (
     <>
-      <h1>Tell us about your pharmacy</h1>
-      <p className={styles.lead}>
-        A home for your business, branches and team.
-      </p>
-      <div className={styles.divider} />
-      <div className={styles.logoRow}>
-        <ImageUpload
-          value={draft.businessLogoUrl}
-          endpoint="/onboarding/logo"
-          size="compact"
-          onChange={(url) => update("businessLogoUrl", url)}
-          onRemove={removeOnboardingLogo}
-        />
-        <div className={styles.logoCopy}>
-          <b>
-            Business logo <small>(optional)</small>
-          </b>
-          <span>Used on receipts, invoices and your workspace.</span>
-          <small>JPEG, PNG or WebP · maximum 2 MB</small>
+      <Intro
+        title="Your pharmacy"
+        lead="The business your branches, stock and team belong to. You can change any of this later in Settings."
+      />
+      <Group title="Business">
+        <div className={styles.logoRow}>
+          <ImageUpload
+            value={draft.businessLogoUrl}
+            endpoint="/onboarding/logo"
+            size="compact"
+            onChange={(url) => update("businessLogoUrl", url)}
+            onRemove={removeOnboardingLogo}
+          />
+          <div className={styles.logoCopy}>
+            <b>Business logo · optional</b>
+            <span>Printed on receipts and invoices.</span>
+            <small>JPEG, PNG or WebP · up to 2 MB</small>
+          </div>
         </div>
-      </div>
-      <div className={styles.form}>
         <Field
           label="Business name"
           value={draft.businessName}
           onChange={(value) => update("businessName", value)}
-          hint="Use the name your team and customers will recognize."
+          hint="The name your team and customers know."
           required
         />
         <Field
           label="Legal name"
           value={draft.legalName}
           onChange={(value) => update("legalName", value)}
-          hint="Optional. Use the registered company name if different."
+          hint="Optional. The registered company name, if different."
         />
-        <div className={styles.grid2}>
-          <SelectField
-            label="Country"
-            value={draft.country ?? "LK"}
-            onChange={changeCountry}
-            options={COUNTRY_OPTIONS}
-            required
-          />
-          <SelectField
-            label="Currency"
-            value={draft.currency ?? DEFAULT_CURRENCY}
-            onChange={(value) => update("currency", value)}
-            options={CURRENCY_OPTIONS}
-            hint="Additional currencies are coming; LKR is the only one available today."
-            disabled
-            required
-          />
-        </div>
+      </Group>
+      <Group title="Where you trade">
+        <SelectField
+          label="Country"
+          value={draft.country ?? "LK"}
+          onChange={changeCountry}
+          options={COUNTRY_OPTIONS}
+          required
+          className={styles.half}
+        />
+        <SelectField
+          label="Currency"
+          value={draft.currency ?? DEFAULT_CURRENCY}
+          onChange={(value) => update("currency", value)}
+          options={CURRENCY_OPTIONS}
+          hint="LKR is the only currency available today."
+          disabled
+          required
+          className={styles.half}
+        />
         <SelectField
           label="Time zone"
           value={draft.timezone ?? "Asia/Colombo"}
@@ -497,24 +532,24 @@ function PharmacyForm({
           options={TIMEZONE_OPTIONS}
           hint="Used for sales dates, shifts and reports."
           required
+          className={styles.full}
         />
-        <div className={styles.grid2}>
-          <Field
-            label="Business email"
-            type="email"
-            value={draft.businessEmail}
-            onChange={(value) => update("businessEmail", value)}
-          />
-          <PhoneField
-            label="Business phone"
-            code={draft.businessPhoneCountryCode ?? "+94"}
-            number={draft.businessPhone}
-            onCodeChange={(value) => update("businessPhoneCountryCode", value)}
-            onNumberChange={(value) => update("businessPhone", value)}
-          />
-        </div>
-        <Info>These details remain editable later in Settings.</Info>
-      </div>
+      </Group>
+      <Group title="Contact">
+        <Field
+          label="Business email"
+          type="email"
+          value={draft.businessEmail}
+          onChange={(value) => update("businessEmail", value)}
+        />
+        <PhoneField
+          label="Business phone"
+          code={draft.businessPhoneCountryCode ?? "+94"}
+          number={draft.businessPhone}
+          onCodeChange={(value) => update("businessPhoneCountryCode", value)}
+          onNumberChange={(value) => update("businessPhone", value)}
+        />
+      </Group>
     </>
   );
 }
@@ -554,70 +589,68 @@ function BranchForm({
   }
   return (
     <>
-      <h1>Create your first branch</h1>
-      <p className={styles.lead}>
-        Set up the location where your team will work.
-      </p>
-      <div className={styles.divider} />
-      <div className={styles.form}>
-        <div className={styles.grid2}>
-          <Field
-            label="Branch name"
-            value={draft.branchName}
-            onChange={(value) => update("branchName", value)}
-            required
-          />
-          <Field
-            label="Branch code"
-            value={draft.branchCode}
-            onChange={(value) => update("branchCode", value.toUpperCase())}
-            placeholder="MTL-01"
-            hint="Suggested and editable."
-          />
-        </div>
+      <Intro
+        title="Your first branch"
+        lead="Where it is, who is responsible for it, and when it opens. You can add more branches later; each one gets its own setup checklist."
+      />
+      <Group title="Where it is">
         <Field
-          label="Operating address"
+          label="Branch name"
+          value={draft.branchName}
+          onChange={(value) => update("branchName", value)}
+          required
+        />
+        <Field
+          label="Short code"
+          value={draft.branchCode}
+          onChange={(value) => update("branchCode", value.toUpperCase())}
+          placeholder="NUG"
+          hint="Printed on receipts and invoice numbers"
+          narrow
+        />
+        <Field
+          label="Address"
           value={draft.addressLine1}
           onChange={(value) => update("addressLine1", value)}
           required
+          full
         />
-        <div className={styles.grid2}>
-          <Field
-            label="City"
-            value={draft.city}
-            onChange={(value) => update("city", value)}
-          />
-          <Field
-            label="Postal code"
-            value={draft.postalCode}
-            onChange={(value) => update("postalCode", value)}
-          />
-        </div>
-        <div className={styles.grid2}>
+        <Field
+          label="City"
+          value={draft.city}
+          onChange={(value) => update("city", value)}
+        />
+        <Field
+          label="Postal code"
+          value={draft.postalCode}
+          onChange={(value) => update("postalCode", value)}
+          narrow
+        />
+        <SelectField
+          label="Country"
+          value={branchCountry}
+          onChange={changeCountry}
+          options={COUNTRY_OPTIONS}
+          className={styles.half}
+        />
+        {branchCountry === "LK" ? (
           <SelectField
-            label="Country"
-            value={branchCountry}
-            onChange={changeCountry}
-            options={COUNTRY_OPTIONS}
+            label="Province"
+            value={draft.province ?? ""}
+            onChange={changeProvince}
+            options={[
+              { value: "", label: "Select a province" },
+              ...PROVINCE_OPTIONS,
+            ]}
+            className={styles.half}
           />
-          {branchCountry === "LK" ? (
-            <SelectField
-              label="Province / region"
-              value={draft.province ?? ""}
-              onChange={changeProvince}
-              options={[
-                { value: "", label: "Select a province" },
-                ...PROVINCE_OPTIONS,
-              ]}
-            />
-          ) : (
-            <Field
-              label="State / region"
-              value={draft.province}
-              onChange={(value) => update("province", value)}
-            />
-          )}
-        </div>
+        ) : (
+          <Field
+            label="State or region"
+            value={draft.province}
+            onChange={(value) => update("province", value)}
+          />
+        )}
         {branchCountry === "LK" ? (
           <SelectField
             label="District"
@@ -633,8 +666,17 @@ function BranchForm({
               ...districtOptions,
             ]}
             disabled={!draft.province}
+            className={styles.half}
           />
         ) : null}
+        <SelectField
+          label="Time zone"
+          value={draft.branchTimezone ?? draft.timezone ?? "Asia/Colombo"}
+          onChange={(value) => update("branchTimezone", value)}
+          options={TIMEZONE_OPTIONS}
+          hint="Same as the pharmacy unless you change it."
+          className={styles.half}
+        />
         <label className={styles.check}>
           <input
             type="checkbox"
@@ -644,10 +686,8 @@ function BranchForm({
             }
           />
           <span>
-            <b>Use business contact details</b>
-            <small>
-              The branch will use the phone entered for your pharmacy.
-            </small>
+            <b>Use the pharmacy&apos;s phone number</b>
+            <small>Turn off to give this branch its own number.</small>
           </span>
         </label>
         {draft.useBusinessPhone === false ? (
@@ -662,60 +702,51 @@ function BranchForm({
             onNumberChange={(value) => update("branchPhone", value)}
           />
         ) : null}
-        <div className={styles.inheritedField}>
-          <SelectField
-            label="Branch time zone"
-            value={draft.branchTimezone ?? draft.timezone ?? "Asia/Colombo"}
-            onChange={(value) => update("branchTimezone", value)}
-            options={TIMEZONE_OPTIONS}
-          />
-          <span>Inherited by default</span>
-        </div>
-        <div className={styles.sectionTitle}>Licence and pharmacist</div>
-        <p className={styles.sectionHint}>
-          Needed before this branch can sell prescription or controlled
-          medicines. Shown on receipts and the inspector pack. Don&apos;t have
-          it to hand? Leave it empty: Get started keeps it on the list.
-        </p>
-        <div className={styles.grid2}>
-          <Field
-            label="NMRA pharmacy licence number"
-            value={draft.pharmacyLicenceNo}
-            onChange={(value) => update("pharmacyLicenceNo", value)}
-            placeholder="PH/WP/2024/0871"
-          />
-          <Field
-            label="Licence expires"
-            type="date"
-            value={draft.pharmacyLicenceExpiry}
-            onChange={(value) =>
-              update("pharmacyLicenceExpiry", value || undefined)
-            }
-            hint="We remind you 60 days before."
-          />
-        </div>
-        <div className={styles.grid2}>
-          <Field
-            label="Responsible pharmacist"
-            value={draft.responsiblePharmacist}
-            onChange={(value) => update("responsiblePharmacist", value)}
-          />
-          <Field
-            label="SLMC registration number"
-            value={draft.pharmacistSlmcNo}
-            onChange={(value) => update("pharmacistSlmcNo", value)}
-            hint="Checked at the counter when they dispense."
-          />
-        </div>
-        <Info>
-          More branches can be added later; each one gets its own setup
-          checklist.
-        </Info>
-        <OnboardingHoursFields
-          value={draft.branchHours}
-          onChange={(hours) => update("branchHours", hours)}
+      </Group>
+      <Group
+        title="Licence and pharmacist"
+        sub="Needed before this branch can sell prescription or controlled medicines. Shown on receipts and the inspector pack."
+      >
+        <Field
+          label="NMRA pharmacy licence number"
+          value={draft.pharmacyLicenceNo}
+          onChange={(value) => update("pharmacyLicenceNo", value)}
+          placeholder="PH/WP/2024/0871"
         />
-      </div>
+        <Field
+          label="Licence expires"
+          type="date"
+          value={draft.pharmacyLicenceExpiry}
+          onChange={(value) =>
+            update("pharmacyLicenceExpiry", value || undefined)
+          }
+          hint="We remind you 60 days before"
+          narrow
+        />
+        <Field
+          label="Responsible pharmacist"
+          value={draft.responsiblePharmacist}
+          onChange={(value) => update("responsiblePharmacist", value)}
+        />
+        <Field
+          label="SLMC registration number"
+          value={draft.pharmacistSlmcNo}
+          onChange={(value) => update("pharmacistSlmcNo", value)}
+          hint="Checked at the counter when they dispense"
+          narrow
+        />
+      </Group>
+      <Group
+        title="Opening hours"
+        sub="Counters warn staff about sales outside these hours. Holidays and one-off changes go in Settings › Branches & hours."
+      >
+        <div className={`${styles.full} ${styles.hours}`}>
+          <OnboardingHoursFields
+            value={draft.branchHours}
+            onChange={(hours) => update("branchHours", hours)}
+          />
+        </div>
+      </Group>
     </>
   );
 }
@@ -744,143 +775,98 @@ function PreferencesForm({
   // Medicines is always on — it is the one department every pharmacy has — so it shows
   // ticked and locked rather than as a choice someone could get wrong.
   const sells = draft.sellsDepartments ?? [];
+  const mode = draft.migrationMode ?? "fresh";
   return (
     <>
-      <h1>Make it work your way</h1>
-      <p className={styles.lead}>
-        Choose a few starting preferences. Fine-tune the rest in Settings.
-      </p>
-      <div className={styles.divider} />
-      <div className={styles.form}>
-        <fieldset className={styles.choiceFieldset}>
-          <legend>How are you getting started?</legend>
-          <div className={styles.choiceRow}>
-            {(["fresh", "migrating"] as const).map((mode) => (
-              <button
-                type="button"
-                key={mode}
-                className={`${styles.choice} ${draft.migrationMode === mode ? styles.selected : ""}`}
-                onClick={() => update("migrationMode", mode)}
-              >
-                <span className={styles.radio}>
-                  {draft.migrationMode === mode ? <i /> : null}
-                </span>
-                <IconPackage size={29} />
-                <b>
-                  {mode === "fresh"
-                    ? "Opening a new pharmacy"
-                    : "Moving from another system"}
-                </b>
-                <small>
-                  {mode === "fresh"
-                    ? "Build your catalog and add opening stock."
-                    : "Bring your products and inventory with you."}
-                </small>
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        {draft.migrationMode === "migrating" ? (
-          <Info>
-            Your first setup step will be the product importer — bring your list
-            and opening stock across in one file.
-          </Info>
-        ) : null}
-
-        <fieldset className={styles.paymentFieldset}>
-          <legend>What does your pharmacy sell?</legend>
-          <div className={styles.sellsRow}>
-            {SELLS_DEPARTMENTS.map((label) => {
-              const locked = label === "Medicines";
-              const checked = locked || sells.includes(label);
-              return (
-                <label
-                  key={label}
-                  className={`${styles.payment}${locked ? ` ${styles.sellsLocked}` : ""}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={locked}
-                    onChange={(event) =>
-                      update(
-                        "sellsDepartments",
-                        event.target.checked
-                          ? [...sells, label]
-                          : sells.filter((item) => item !== label),
-                      )
-                    }
-                  />
-                  <span>{label}</span>
-                </label>
-              );
-            })}
-          </div>
-          <small>
-            Turns on the matching product departments so you can file products
-            under them from day one. You can change this later in Settings →
-            Catalog → Categories.
-          </small>
-        </fieldset>
+      <Intro
+        title="How you’ll sell"
+        lead="Everything here is saved exactly as you set it, and you can change it later in Settings."
+      />
+      <Group title="How you are starting">
+        <div
+          role="radiogroup"
+          aria-label="How you are starting"
+          className={styles.choices}
+        >
+          {(
+            [
+              [
+                "migrating",
+                "Moving from another system",
+                "Bring products, stock, suppliers and customers in from files",
+              ],
+              [
+                "fresh",
+                "Opening a new pharmacy",
+                "Pick what you stock from the NMRA register, then add opening stock",
+              ],
+            ] as const
+          ).map(([value, title, sub]) => (
+            <label
+              key={value}
+              className={`${styles.choice}${mode === value ? ` ${styles.choiceOn}` : ""}`}
+            >
+              <input
+                type="radio"
+                name="migrationMode"
+                checked={mode === value}
+                onChange={() => update("migrationMode", value)}
+              />
+              <span>
+                <b>{title}</b>
+                <small>{sub}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+      </Group>
+      <Group
+        title={`Counters at ${draft.branchName?.trim() || "your first branch"}`}
+        sub="Each one becomes a counter slot with this name. You install PharmaCeylon POS and enroll it from Get started."
+      >
         <CounterNamesField
           names={counterNamesFor(draft)}
-          branchName={draft.branchName}
           onChange={(names) =>
             patch({ counterNames: names, plannedCounterCount: names.length })
           }
         />
-        <div className={styles.sectionTitle}>Receipt details</div>
-        <div className={styles.grid2}>
-          <Field
-            label="Receipt display name"
-            value={draft.receiptDisplayName ?? draft.businessName}
-            onChange={(value) => update("receiptDisplayName", value)}
-            hint="Shown on customer receipts."
-          />
-          <SelectField
-            label="Date format"
-            value={draft.dateFormat ?? "DD/MM/YYYY"}
-            onChange={(value) => update("dateFormat", value)}
-            options={DATE_FORMAT_OPTIONS}
-          />
+      </Group>
+      <Group
+        title="Ways to pay"
+        sub="Turned on for every counter at this branch."
+      >
+        <div className={styles.payments}>
+          {PAYMENT_METHODS.map((method) => {
+            // Cash is always taken at the counter, so it cannot be switched off.
+            const locked = method.value === "cash";
+            const on = locked || payments.includes(method.value);
+            return (
+              <label
+                key={method.value}
+                className={`${styles.payment}${on ? ` ${styles.paymentOn}` : ""}`}
+              >
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className={styles.switch}
+                  checked={on}
+                  disabled={locked}
+                  onChange={(event) =>
+                    changePayments(
+                      event.target.checked
+                        ? [...payments, method.value]
+                        : payments.filter((item) => item !== method.value),
+                    )
+                  }
+                />
+                <span>
+                  <b>{method.label}</b>
+                  <small>{method.hint}</small>
+                </span>
+              </label>
+            );
+          })}
         </div>
-        <fieldset className={styles.paymentFieldset}>
-          <legend>Initial payment methods</legend>
-          <div className={styles.paymentRow}>
-            {[
-              { value: "cash", label: "Cash" },
-              { value: "card", label: "Card" },
-              { value: "mobile_wallet", label: "Mobile wallet" },
-              { value: "credit", label: "Customer credit" },
-            ].map((method) => {
-              // Cash is always taken at the counter, so it cannot be switched off.
-              const locked = method.value === "cash";
-              return (
-                <label
-                  key={method.value}
-                  className={`${styles.payment}${locked ? ` ${styles.sellsLocked}` : ""}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={locked || payments.includes(method.value)}
-                    disabled={locked}
-                    onChange={(event) =>
-                      changePayments(
-                        event.target.checked
-                          ? [...payments, method.value]
-                          : payments.filter((item) => item !== method.value),
-                      )
-                    }
-                  />
-                  <span>{method.label}</span>
-                </label>
-              );
-            })}
-          </div>
-          <small>
-            Turned on for every counter at this branch. Cash is always on.
-          </small>
-        </fieldset>
         <SelectField
           label="New sales start as"
           value={
@@ -894,8 +880,55 @@ function PreferencesForm({
             value,
             label: labelPayment(value),
           }))}
+          className={styles.half}
         />
-      </div>
+      </Group>
+      <Group title="Receipts">
+        <Field
+          label="Name on receipts"
+          value={draft.receiptDisplayName ?? draft.businessName}
+          onChange={(value) => update("receiptDisplayName", value)}
+        />
+        <SelectField
+          label="Date format"
+          value={draft.dateFormat ?? "DD/MM/YYYY"}
+          onChange={(value) => update("dateFormat", value)}
+          options={DATE_FORMAT_OPTIONS}
+          className={styles.half}
+        />
+      </Group>
+      <Group
+        title="What you sell"
+        sub="Turns on the matching product departments. Change it later in Settings › Catalog › Categories."
+      >
+        <div className={styles.departments}>
+          {SELLS_DEPARTMENTS.map((label) => {
+            const locked = label === "Medicines";
+            const checked = locked || sells.includes(label);
+            return (
+              <label
+                key={label}
+                className={`${styles.department}${checked ? ` ${styles.departmentOn}` : ""}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={locked}
+                  onChange={(event) =>
+                    update(
+                      "sellsDepartments",
+                      event.target.checked
+                        ? [...sells, label]
+                        : sells.filter((item) => item !== label),
+                    )
+                  }
+                />
+                <span>{label}</span>
+              </label>
+            );
+          })}
+        </div>
+      </Group>
     </>
   );
 }
@@ -911,274 +944,252 @@ function Review({
 }) {
   return (
     <>
-      <h1>Review your workspace setup</h1>
-      <p className={styles.lead}>
-        Everything needed for your first workspace is grouped below.
-      </p>
-      <div className={styles.reviewStatus}>
-        <span>
-          <IconCheckCircle size={20} />
-        </span>
-        <div>
-          <b>Your setup details are complete</b>
-          <small>Review each section, then confirm your saved setup.</small>
-        </div>
-        <strong>4 sections ready</strong>
-      </div>
-      <div className={styles.reviewList}>
-        <ReviewSection
-          icon={<IconHome size={23} />}
-          title="Pharmacy business"
-          edit={() => void goTo("/onboarding/pharmacy")}
-          rows={[
-            ["Business name", draft.businessName],
-            ["Country", optionLabel(COUNTRY_OPTIONS, draft.country)],
-            ["Currency", draft.currency],
-            ["Time zone", optionLabel(TIMEZONE_OPTIONS, draft.timezone)],
-          ]}
-        />
-        <ReviewSection
-          icon={<IconMapPin size={23} />}
-          title="First branch"
-          edit={() => void goTo("/onboarding/branch")}
-          rows={[
-            [
-              "Branch",
-              [draft.branchName, draft.branchCode].filter(Boolean).join(" · "),
-            ],
-            [
-              "Address",
-              [draft.addressLine1, draft.city, draft.postalCode]
-                .filter(Boolean)
-                .join(", "),
-            ],
-            [
-              "Licence",
-              draft.pharmacyLicenceNo
-                ? [
-                    draft.pharmacyLicenceNo,
-                    draft.pharmacyLicenceExpiry
-                      ? `expires ${draft.pharmacyLicenceExpiry}`
-                      : undefined,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")
-                : "Add later in Get started",
-            ],
-            [
-              "Pharmacist",
-              draft.responsiblePharmacist
-                ? [
-                    draft.responsiblePharmacist,
-                    draft.pharmacistSlmcNo
-                      ? `SLMC ${draft.pharmacistSlmcNo}`
-                      : undefined,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")
-                : "Add later in Get started",
-            ],
-            [
-              "Region",
-              [
-                draft.district,
-                draft.province,
-                optionLabel(COUNTRY_OPTIONS, draft.branchCountry),
-              ]
-                .filter(Boolean)
-                .join(", "),
-            ],
-          ]}
-        />
-        <ReviewSection
-          icon={<IconUser size={23} />}
-          title="Owner account"
-          rows={[
-            [
-              "Owner",
-              owner ? `${owner.firstName} ${owner.lastName}` : undefined,
-            ],
-            ["Email", owner?.email],
-            ["Status", "Email verified"],
-          ]}
-        />
-        <ReviewSection
-          icon={<IconSettings size={23} />}
-          title="Starting preferences"
-          edit={() => void goTo("/onboarding/preferences")}
-          rows={[
-            [
-              "Starting mode",
-              draft.migrationMode === "migrating"
-                ? "Moving from another system"
-                : "Opening a new pharmacy",
-            ],
-            [
-              "Payment methods",
-              (draft.paymentMethods ?? []).map(labelPayment).join(", "),
-            ],
-            ["Receipt", draft.receiptDisplayName ?? draft.businessName],
-            ["Counters", counterNamesFor(draft).join(", ")],
-            [
-              "New sales start as",
-              labelPayment(
-                draft.defaultPaymentMethod ??
-                  draft.paymentMethods?.[0] ??
-                  "cash",
-              ),
-            ],
-            [
-              "Opening hours",
-              draft.branchHours
-                ? WEEKDAYS.map(
-                    (day) =>
-                      `${WEEKDAY_LABELS[day]}: ${describeDay(draft.branchHours!.weekly[day])}`,
-                  ).join("; ")
-                : "Configure later",
-            ],
-          ]}
-        />
-      </div>
-      <Info>
-        Your confirmed setup stays safely saved and can still be updated before
-        the workspace is created.
-      </Info>
+      <Intro
+        title="Review"
+        lead="Check each part, then create your workspace. Everything stays editable in Settings."
+      />
+      <ReviewSection
+        title="Your pharmacy"
+        edit={() => void goTo("/onboarding/pharmacy")}
+        rows={[
+          ["Business name", draft.businessName],
+          ["Legal name", draft.legalName],
+          ["Country", optionLabel(COUNTRY_OPTIONS, draft.country)],
+          ["Currency", draft.currency],
+          ["Time zone", optionLabel(TIMEZONE_OPTIONS, draft.timezone)],
+        ]}
+      />
+      <ReviewSection
+        title="First branch"
+        edit={() => void goTo("/onboarding/branch")}
+        rows={[
+          [
+            "Branch",
+            [draft.branchName, draft.branchCode].filter(Boolean).join(" · "),
+          ],
+          [
+            "Address",
+            [draft.addressLine1, draft.city, draft.district, draft.postalCode]
+              .filter(Boolean)
+              .join(", "),
+          ],
+          [
+            "Licence",
+            draft.pharmacyLicenceNo
+              ? [
+                  draft.pharmacyLicenceNo,
+                  draft.pharmacyLicenceExpiry
+                    ? `expires ${draft.pharmacyLicenceExpiry}`
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(", ")
+              : "Add later in Get started",
+          ],
+          [
+            "Pharmacist",
+            draft.responsiblePharmacist
+              ? [
+                  draft.responsiblePharmacist,
+                  draft.pharmacistSlmcNo
+                    ? `SLMC ${draft.pharmacistSlmcNo}`
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(", ")
+              : "Add later in Get started",
+          ],
+          [
+            "Opening hours",
+            draft.branchHours
+              ? WEEKDAYS.map(
+                  (day) =>
+                    `${WEEKDAY_LABELS[day]}: ${describeDay(draft.branchHours!.weekly[day])}`,
+                ).join("; ")
+              : "Set later",
+          ],
+        ]}
+      />
+      <ReviewSection
+        title="How you’ll sell"
+        edit={() => void goTo("/onboarding/preferences")}
+        rows={[
+          [
+            "Starting",
+            draft.migrationMode === "migrating"
+              ? "Moving from another system"
+              : "Opening a new pharmacy",
+          ],
+          ["Counters", counterNamesFor(draft).join(", ")],
+          [
+            "Ways to pay",
+            withCash(draft.paymentMethods ?? [])
+              .map(labelPayment)
+              .join(", "),
+          ],
+          [
+            "New sales start as",
+            labelPayment(
+              draft.defaultPaymentMethod ?? draft.paymentMethods?.[0] ?? "cash",
+            ),
+          ],
+          ["Name on receipts", draft.receiptDisplayName ?? draft.businessName],
+        ]}
+      />
+      <ReviewSection
+        title="Owner account"
+        rows={[
+          ["Owner", owner ? `${owner.firstName} ${owner.lastName}` : undefined],
+          ["Email", owner ? `${owner.email} · verified` : undefined],
+        ]}
+      />
     </>
+  );
+}
+
+function SetsUpItem({
+  icon,
+  title,
+  sub,
+}: {
+  icon: ReactNode;
+  title: string;
+  sub: string;
+}) {
+  return (
+    <div className={styles.setsUp}>
+      <span>{icon}</span>
+      <div>
+        <b>{title}</b>
+        <small>{sub}</small>
+      </div>
+    </div>
   );
 }
 
 function ContextPanel({ step, draft }: { step: Step; draft: OnboardingDraft }) {
   if (step === "pharmacy")
     return (
-      <aside className={styles.contextCard}>
-        <p className={styles.contextLabel}>ONE BUSINESS. ROOM TO GROW.</p>
-        <div className={styles.businessDiagram}>
-          <span>
-            <IconHome size={34} />
-          </span>
-          <b>{draft.businessName || "Your pharmacy"}</b>
-          <i />
-          <div>
-            <span className={styles.branchNode}>
-              <IconHome size={24} />
-              <small>Your first branch</small>
-            </span>
-            <span>
-              ＋<small>Add more later</small>
-            </span>
-            <span>
-              ＋<small>Add more later</small>
-            </span>
-          </div>
-        </div>
-        <ul className={styles.benefits}>
-          <li>
-            <IconCheckCircle size={17} />
-            One shared product catalog
-          </li>
-          <li>
-            <IconCheckCircle size={17} />
-            Separate stock for each branch
-          </li>
-          <li>
-            <IconCheckCircle size={17} />
-            Access based on team roles
-          </li>
-        </ul>
-        <Info>Only your first branch is needed to get started.</Info>
-      </aside>
+      <section className={styles.sideCard} aria-label="What this sets up">
+        <p className={styles.eyebrow}>What this sets up</p>
+        <SetsUpItem
+          icon={<IconHome size={18} />}
+          title={draft.businessName?.trim() || "Your pharmacy"}
+          sub="One workspace for every branch"
+        />
+        <SetsUpItem
+          icon={<IconPackage size={18} />}
+          title="One product catalog"
+          sub="Shared by every branch, with stock kept per branch"
+        />
+        <SetsUpItem
+          icon={<IconUsers size={18} />}
+          title="Team access by role"
+          sub="Owner, manager, pharmacist and cashier"
+        />
+      </section>
     );
   if (step === "branch")
     return (
-      <aside className={styles.contextCard}>
-        <p className={styles.contextLabel}>YOUR FIRST LOCATION</p>
-        <div className={styles.branchPreview}>
-          <IconHome size={70} />
-          <h2>{draft.branchName || "Your first branch"}</h2>
-          <p>{draft.businessName || "Your pharmacy"}</p>
-          <span>{draft.addressLine1 || "Operating address"}</span>
-          <span>
-            {[draft.city, draft.district, draft.postalCode]
-              .filter(Boolean)
-              .join(" · ") || "City and district"}
-          </span>
-          {draft.branchCode ? <b>{draft.branchCode}</b> : null}
-        </div>
-        <dl>
-          <div>
-            <dt>Currency</dt>
-            <dd>{draft.currency ?? DEFAULT_CURRENCY}</dd>
-          </div>
-          <div>
-            <dt>Time zone</dt>
-            <dd>{draft.branchTimezone ?? draft.timezone ?? "Asia/Colombo"}</dd>
-          </div>
-        </dl>
-        <Info>
-          Inventory and sales will be tracked separately for this branch.
-        </Info>
-      </aside>
+      <>
+        <section className={styles.sideCard} aria-label="What this sets up">
+          <p className={styles.eyebrow}>What this sets up</p>
+          <SetsUpItem
+            icon={<IconHome size={18} />}
+            title={`${draft.branchName?.trim() || "Your first"} branch`}
+            sub="Its own stock, counters and checklist"
+          />
+          <SetsUpItem
+            icon={<IconFileText size={18} />}
+            title="Licence on documents"
+            sub="Receipts, invoices and the inspector pack"
+          />
+          <SetsUpItem
+            icon={<IconUser size={18} />}
+            title="Pharmacist in charge"
+            sub="Checks prescriptions and controlled sales at this branch"
+          />
+        </section>
+        <section className={styles.sideCard} aria-label="Licence later">
+          <p className={styles.sideNote}>
+            <b>Don&apos;t have the licence to hand?</b>
+            Leave it empty and finish setup. Get started keeps it on the list,
+            and prescription and controlled sales stay off until it is filled
+            in.
+          </p>
+        </section>
+      </>
     );
-  if (step === "preferences")
+  if (step === "preferences") {
+    const counter = counterNamesFor(draft)[0] ?? "Counter 1";
+    const code = (draft.branchCode?.trim() || "MAIN").toUpperCase();
+    const paidBy = labelPayment(
+      draft.defaultPaymentMethod ?? draft.paymentMethods?.[0] ?? "cash",
+    );
     return (
-      <aside className={styles.contextCard}>
-        <p className={styles.contextLabel}>RECEIPT PREVIEW</p>
+      <section className={styles.sideCard} aria-label="Receipt preview">
+        <p className={styles.eyebrow}>Receipt preview · 80 mm</p>
         <div className={styles.receipt}>
-          <IconReceipt size={24} />
-          <h3>
-            {draft.receiptDisplayName || draft.businessName || "Your pharmacy"}
-          </h3>
-          <p>{draft.branchName || "Your first branch"}</p>
-          <span>{draft.addressLine1 || "Branch address"}</span>
+          <b>
+            {(
+              draft.receiptDisplayName ||
+              draft.businessName ||
+              "Your pharmacy"
+            ).toUpperCase()}
+          </b>
+          <span>
+            {[draft.addressLine1, draft.city].filter(Boolean).join(", ") ||
+              "Branch address"}
+          </span>
+          {draft.pharmacyLicenceNo ? (
+            <span>Licence {draft.pharmacyLicenceNo}</span>
+          ) : null}
+          {draft.responsiblePharmacist ? (
+            <span>Pharmacist: {draft.responsiblePharmacist}</span>
+          ) : null}
           <i />
-          <b>SAMPLE RECEIPT</b>
-          <small>Your purchased items will appear here</small>
-          <p>Currency: {draft.currency ?? DEFAULT_CURRENCY}</p>
-          <p>Date: {draft.dateFormat ?? "DD/MM/YYYY"}</p>
-          <strong>Thank you for visiting.</strong>
+          <div className={styles.receiptLines}>
+            <span>
+              Panadol 500mg x2 <em>120.00</em>
+            </span>
+            <span>
+              Vitamin C 1000 <em>850.00</em>
+            </span>
+          </div>
+          <i />
+          <div className={styles.receiptLines}>
+            <span>
+              <b>Total</b> <em>970.00</em>
+            </span>
+            <span>
+              {paidBy} <em>970.00</em>
+            </span>
+          </div>
+          <i />
+          <span>
+            {counter} · {code}-000001
+          </span>
         </div>
-        <p className={styles.previewNote}>
-          Preview only. Receipt layout, tax and printer settings are reviewed
-          before selling.
-        </p>
-      </aside>
+      </section>
     );
+  }
   return (
-    <aside className={styles.contextCard}>
-      <p className={styles.contextLabel}>WHAT HAPPENS NEXT?</p>
-      <div className={styles.nextSteps}>
-        <div>
-          <span>1</span>
-          <IconShield size={25} />
-          <p>
-            <b>Confirm your setup</b>
-            <small>Your reviewed details remain secure and resumable.</small>
-          </p>
-        </div>
-        <div>
-          <span>2</span>
-          <IconHome size={25} />
-          <p>
-            <b>Create the workspace</b>
-            <small>
-              Your pharmacy, branch and owner access are created together.
-            </small>
-          </p>
-        </div>
-        <div>
-          <span>3</span>
-          <IconPackage size={25} />
-          <p>
-            <b>Prepare products and stock</b>
-            <small>Continue with the readiness checklist.</small>
-          </p>
-        </div>
-      </div>
-      <Info>
-        Workspace setup is the beginning. Real sales stay unavailable until
-        required operational setup is complete.
-      </Info>
-    </aside>
+    <section className={styles.sideCard} aria-label="What happens next">
+      <p className={styles.eyebrow}>What happens next</p>
+      <SetsUpItem
+        icon={<IconHome size={18} />}
+        title="Your workspace is created"
+        sub="Pharmacy, first branch, counters and your owner access, together"
+      />
+      <SetsUpItem
+        icon={<IconPackage size={18} />}
+        title="Get started"
+        sub="Stock, counters, team and go-live, ticked off as you go"
+      />
+      <p className={styles.sideNote}>
+        Selling stays off until the required steps are done.
+      </p>
+    </section>
   );
 }
 
@@ -1190,6 +1201,8 @@ function Field({
   required = false,
   placeholder,
   hint,
+  narrow = false,
+  full = false,
 }: {
   label: string;
   value?: string;
@@ -1198,11 +1211,17 @@ function Field({
   required?: boolean;
   placeholder?: string;
   hint?: string;
+  narrow?: boolean;
+  full?: boolean;
 }) {
   return (
-    <label className={styles.field}>
-      {label}
-      {required ? <em>*</em> : null}
+    <label
+      className={`${styles.field}${narrow ? ` ${styles.narrow}` : ""}${full ? ` ${styles.full}` : ""}`}
+    >
+      <span className={styles.fieldName}>
+        {label}
+        {required ? <em aria-hidden="true"> *</em> : null}
+      </span>
       <input
         type={type}
         value={value ?? ""}
@@ -1254,15 +1273,6 @@ function PhoneField({
   );
 }
 
-function Info({ children }: { children: ReactNode }) {
-  return (
-    <div className={styles.info}>
-      <IconInfo size={18} />
-      <span>{children}</span>
-    </div>
-  );
-}
-
 function SaveIndicator({ state }: { state: SaveState }) {
   const label =
     state === "saving"
@@ -1271,17 +1281,19 @@ function SaveIndicator({ state }: { state: SaveState }) {
         ? "Changes pending"
         : state === "error"
           ? "Couldn’t save"
-          : "Draft saved";
+          : "Saved";
   return (
-    <span className={`${styles.saveState} ${styles[state]}`}>
+    <span
+      className={`${styles.saveState} ${styles[state]}`}
+      role="status"
+      aria-live="polite"
+    >
       {state === "saved" ? (
-        <IconCheckCircle size={16} />
-      ) : state === "saving" ? (
-        <IconUpload size={16} />
+        <IconCheck size={14} />
       ) : state === "error" ? (
-        <IconInfo size={16} />
+        <IconInfo size={14} />
       ) : (
-        <IconCloud size={16} />
+        <IconCloud size={14} />
       )}
       {label}
     </span>
@@ -1289,44 +1301,35 @@ function SaveIndicator({ state }: { state: SaveState }) {
 }
 
 function ReviewSection({
-  icon,
   title,
   rows,
   edit,
 }: {
-  icon: ReactNode;
   title: string;
   rows: Array<[string, string | undefined]>;
   edit?: () => void;
 }) {
   return (
-    <section>
-      <div className={styles.reviewIcon}>{icon}</div>
-      <div className={styles.reviewContent}>
-        <header>
-          <h2>{title}</h2>
-          {edit ? (
-            <button type="button" onClick={edit}>
-              <IconEdit size={15} />
-              Edit
-            </button>
-          ) : (
-            <span className={styles.reviewVerified}>
-              <IconCheckCircle size={15} /> Verified
-            </span>
-          )}
-        </header>
-        <dl>
-          {rows
-            .filter(([, value]) => value)
-            .map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-        </dl>
+    <section className={styles.group} aria-label={title}>
+      <div className={`${styles.groupHead} ${styles.reviewHead}`}>
+        <h2>{title}</h2>
+        {edit ? (
+          <button type="button" className={styles.textButton} onClick={edit}>
+            <IconEdit size={14} />
+            Edit
+          </button>
+        ) : null}
       </div>
+      <dl className={styles.reviewRows}>
+        {rows
+          .filter(([, value]) => value)
+          .map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+      </dl>
     </section>
   );
 }
@@ -1360,11 +1363,9 @@ function counterNamesFor(draft: OnboardingDraft): string[] {
 
 function CounterNamesField({
   names,
-  branchName,
   onChange,
 }: {
   names: string[];
-  branchName?: string;
   onChange: (names: string[]) => void;
 }) {
   const seen = new Set<string>();
@@ -1375,12 +1376,7 @@ function CounterNamesField({
     seen.add(key);
   });
   return (
-    <fieldset className={styles.paymentFieldset}>
-      <legend>Counters at {branchName?.trim() || "your first branch"}</legend>
-      <small>
-        Each one becomes a counter slot with this name. You install PharmaCeylon
-        POS and enroll it from Get started.
-      </small>
+    <div className={styles.full}>
       <ol className={styles.counterList}>
         {names.map((name, index) => (
           <li key={index}>
@@ -1401,7 +1397,7 @@ function CounterNamesField({
             {names.length > 1 ? (
               <button
                 type="button"
-                className={styles.counterRemove}
+                className={styles.textButton}
                 aria-label={`Remove counter ${index + 1}`}
                 onClick={() => onChange(names.filter((_, i) => i !== index))}
               >
@@ -1409,7 +1405,9 @@ function CounterNamesField({
               </button>
             ) : null}
             {duplicates.has(index) ? (
-              <small role="alert">Another counter already has this name.</small>
+              <small role="alert" className={styles.counterError}>
+                Another counter already has this name.
+              </small>
             ) : null}
           </li>
         ))}
@@ -1417,12 +1415,12 @@ function CounterNamesField({
       {names.length < MAX_COUNTERS ? (
         <button
           type="button"
-          className={styles.counterAdd}
+          className={styles.addButton}
           onClick={() => onChange([...names, `Counter ${names.length + 1}`])}
         >
           + Add a counter
         </button>
       ) : null}
-    </fieldset>
+    </div>
   );
 }

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { IconFirstAid } from "@/components/icons";
 import { fetchOnboardingDraft } from "@/lib/onboarding-draft-client";
-import styles from "./onboarding.module.css";
+import styles from "./wizard.module.css";
 
 export default function OnboardingPage() {
   const router = useRouter();
