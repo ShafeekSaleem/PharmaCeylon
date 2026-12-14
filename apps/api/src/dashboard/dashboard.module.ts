@@ -1,3 +1,7 @@
+import { ReportsModule } from "../reports/reports.module";
+import { AnalyticsModule } from "../analytics/analytics.module";
+import { ManagementInsightsController } from "./management-insights.controller";
+import { ManagementInsightsService } from "./management-insights.service";
 import { Module } from "@nestjs/common";
 import { AuditModule } from "../audit/audit.module";
 import { SetupModule } from "../setup/setup.module";
@@ -8,9 +12,10 @@ import { DailyWorkService } from "./daily-work.service";
 import { DashboardMetricsService } from "./dashboard-metrics.service";
 
 @Module({
-  imports: [SetupModule, AuditModule],
-  controllers: [DashboardController],
+  imports: [SetupModule, AuditModule, ReportsModule, AnalyticsModule],
+  controllers: [DashboardController, ManagementInsightsController],
   providers: [
+    ManagementInsightsService,
     DashboardLayoutService,
     DailyWorkService,
     DailyWorkAssignmentService,

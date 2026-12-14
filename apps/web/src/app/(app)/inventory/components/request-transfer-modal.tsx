@@ -10,7 +10,8 @@ import tcss from "./request-transfer-modal.module.css";
 import type { StockRow } from "../types";
 
 type Props = {
-  row: StockRow | null;
+  row: (Pick<StockRow,"productId"|"otherBranches"|"reorderGap"> & {product: Pick<StockRow["product"],"name"|"reorderLevel">}) | null;
+  review?: {branchId:string; receiver:string; limit:number; pack:number; protectedUnits:number; shortage:number; revalidate:(qty:number)=>Promise<void>};
   onClose: () => void;
   onRequested: (request: StockRequestView) => void;
 };
@@ -33,7 +34,7 @@ export function suggestedRequestQty(row: Pick<StockRow, "reorderGap">, branchAva
  * "Request transfer" (UI1 #205 Phase 4): ask another branch for this product. The branch asked
  * picks the batches and sends it as a normal transfer, or declines with a reason.
  */
-export function RequestTransferModal({ row, onClose, onRequested }: Props) {
+export function RequestTransferModal({ row, onClose, onRequested, review }: Props) {
   const branches = useMemo(() => (row?.otherBranches ?? []).filter((b) => b.available > 0), [row]);
   const [fromBranchId, setFromBranchId] = useState("");
   const [qty, setQty] = useState("1");
@@ -60,17 +61,20 @@ export function RequestTransferModal({ row, onClose, onRequested }: Props) {
       ? "Enter a whole number of units"
       : n > STOCK_REQUEST_MAX_QTY
         ? "That's more than one request can ask for"
-        : null;
+        : review && (n > review.limit || n % review.pack !== 0)
+          ? `Use multiples of ${review.pack}, up to ${review.limit} units.`
+          : null;
   const moreThanTheyHave = chosen && !qtyError && n > chosen.available;
 
   async function submit() {
-    if (!row || !chosen || qtyError) return;
+    if (!row || !chosen || qtyError || saving) return;
     setSaving(true);
     setError(null);
     try {
+      await review?.revalidate(n);
       const made = await apiJson<StockRequestView>("/stock-requests", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(review ? {"x-branch-id":review.branchId} : {}) },
         body: JSON.stringify({
           fromBranchId: chosen.branchId,
           productId: row.productId,
@@ -91,7 +95,7 @@ export function RequestTransferModal({ row, onClose, onRequested }: Props) {
     <Modal
       open={!!row}
       onClose={onClose}
-      title="Request transfer"
+      title={review ? "Request transfer to "+review.receiver : "Request transfer"}
       description={
         row
           ? `Ask another branch to send ${row.product.name}. They pick the batches and send it, or tell you why not.`
@@ -139,7 +143,7 @@ export function RequestTransferModal({ row, onClose, onRequested }: Props) {
               disabled={saving}
             />
             <span className={tcss.branchName}>{b.name}</span>
-            <span className={tcss.branchQty}>{b.available.toLocaleString(DISPLAY_LOCALE)} can sell</span>
+            <span className={tcss.branchQty}>{b.available.toLocaleString(DISPLAY_LOCALE)} {review ? "surplus units" : "can sell"}</span>
           </label>
         ))}
       </fieldset>
@@ -161,7 +165,7 @@ export function RequestTransferModal({ row, onClose, onRequested }: Props) {
           />
           <span id="request-qty-hint" className={tcss.hint} role={qtyError ? "alert" : undefined}>
             {qtyError ??
-              (moreThanTheyHave
+              (review ? `Keep ${review.protectedUnits} units at the donor branch. Suggested maximum ${review.limit} units. ${review.shortage-review.limit} more needed after the suggested transfer.` : moreThanTheyHave
                 ? `${chosen!.name} has ${chosen!.available} to sell; they may send fewer.`
                 : `Brings you up to the reorder level of ${row?.product.reorderLevel ?? 0}.`)}
           </span>

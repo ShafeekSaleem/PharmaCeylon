@@ -4,6 +4,7 @@ import { AnalyticsService } from "./analytics.service";
 
 @Module({
   controllers: [AnalyticsController],
+  exports: [AnalyticsService],
   providers: [AnalyticsService],
 })
 export class AnalyticsModule {}

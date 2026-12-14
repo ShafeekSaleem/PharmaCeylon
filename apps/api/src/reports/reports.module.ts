@@ -14,6 +14,7 @@ import { ReportActivityService } from "./report-activity.service";
 @Module({
   imports: [CatalogModule],
   controllers: [ReportsController],
+  exports: [ReportsService, ReportSyncFreshnessService],
   providers: [
     ReportsService,
     ReportSyncFreshnessService,

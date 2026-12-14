@@ -12,11 +12,13 @@ import {
 import css from "./management.module.css";
 export function OverviewEditor({
   current,
+  allowed = available(current),
   initial,
   onSave,
   onClose,
 }: {
   current: boolean;
+  allowed?: WidgetId[];
   initial: OverviewLayout;
   onSave: (next: OverviewLayout) => void;
   onClose: () => void;
@@ -27,7 +29,7 @@ export function OverviewEditor({
   const { order, wide } = draft;
   const results = [
     ...order,
-    ...available(current).filter((id) => !order.includes(id)),
+    ...allowed.filter((id) => !order.includes(id)),
   ].filter((id) =>
     catalog[id].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
   );

@@ -7,6 +7,19 @@ export const catalog = {
   priorities: ["Today’s priorities", "Review the three most urgent actions."],
   trend: ["Sales trend", "Compare daily sales across two periods."],
   inventory: ["Inventory health", "Check shortages and expiry risks."],
+  profit: [
+    "Gross profit & margin",
+    "Compare net revenue, cost and margin over 30 days.",
+  ],
+  payments: ["Payment methods", "See today’s recorded tender by method."],
+  supplierDue: [
+    "Supplier payments",
+    "Review company-wide unpaid balances and due dates.",
+  ],
+  redistribution: [
+    "Transfer opportunities",
+    "Review branch shortages against available surplus.",
+  ],
   approvals: [
     "Pending approvals",
     "Review decisions waiting for you in Daily work.",
@@ -36,7 +49,15 @@ export function defaults(current: boolean): OverviewLayout {
   };
 }
 export function available(current: boolean): WidgetId[] {
-  return [...defaults(current).order, "approvals", "connectivity"];
+  return [
+    ...defaults(current).order,
+    "approvals",
+    "connectivity",
+    "profit",
+    "payments",
+    "supplierDue",
+    "redistribution",
+  ];
 }
 export function normalise(raw: unknown, current: boolean): OverviewLayout {
   const base = defaults(current);

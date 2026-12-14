@@ -52,6 +52,8 @@ import type { CustomerBreakdown } from "../hooks/use-customer-breakdown";
 import type { PurchaseOrderListItem } from "@/app/(app)/purchasing/types";
 import { dashboardHref } from "../lib/pos-links";
 import { type DailySales, SalesTrendCard } from "./sales-trend-card";
+import { InsightWidget } from "./insight-widget";
+import { available } from "../lib/overview-layout";
 import { OverviewEditor } from "./overview-editor";
 import { Connectivity, PendingApprovals } from "./overview-extras";
 import {
@@ -702,6 +704,33 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
       )}
     </section>
   );
+  const allowed = available(current).filter((id) => {
+    if (id === "profit" || id === "payments") return reports;
+    if (id === "supplierDue")
+      return (
+        reports &&
+        assigned.size > 0 &&
+        [...assigned].every((id) =>
+          user?.branchRoles.some(
+            (r) => r.role === "owner" && r.branchId === id,
+          ),
+        ) &&
+        permissionKeys.includes("suppliers.view") &&
+        permissionKeys.includes("analytics.view")
+      );
+    if (id === "redistribution")
+      return (
+        assigned.size > 1 &&
+        permissionKeys.includes("inventory.view") &&
+        permissionKeys.includes("inventory.view_other_branches_availability") &&
+        permissionKeys.includes("transfers.manage")
+      );
+    return true;
+  });
+  const visible = {
+    ...layout,
+    order: layout.order.filter((id) => allowed.includes(id)),
+  };
   const widgets: Partial<Record<WidgetId, ReactNode>> = {
     [current ? "insights" : "performance"]: performance,
     priorities,
@@ -754,15 +783,20 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
             <IconChevronRight size={15} />
           </button>
         ))}
-        {payables && payables.payablesOutstanding > 0 && (
-          <button className={css.row} onClick={() => router.push("/suppliers")}>
-            <span>
-              Outstanding payables · {payables.payablesSupplierCount} suppliers
-              company-wide
-            </span>
-            <b>{money(payables.payablesOutstanding)}</b>
-          </button>
-        )}
+        {!visible.order.includes("supplierDue") &&
+          payables &&
+          payables.payablesOutstanding > 0 && (
+            <button
+              className={css.row}
+              onClick={() => router.push("/suppliers")}
+            >
+              <span>
+                Outstanding payables · {payables.payablesSupplierCount}{" "}
+                suppliers company-wide
+              </span>
+              <b>{money(payables.payablesOutstanding)}</b>
+            </button>
+          )}
         {showDeliveries && due != null && (
           <button className={css.row} onClick={() => show("Deliveries")}>
             <span>{due} due today</span>
@@ -772,7 +806,25 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
       </section>
     ),
   };
-  const groups = pack(layout);
+  for (const widget of [
+    "profit",
+    "payments",
+    "supplierDue",
+    "redistribution",
+  ] as const) {
+    if (branchId && visible.order.includes(widget))
+      widgets[widget] = (
+        <InsightWidget
+          ownerReport={Boolean(ownerReport)}
+          widget={widget}
+          current={current}
+          branchId={branchId}
+          refresh={refresh}
+          onRequested={() => setRefresh((n) => n + 1)}
+        />
+      );
+  }
+  const groups = pack(visible);
   const showStrip = layout.footer && !layout.order.includes("connectivity");
   return (
     <div
@@ -918,7 +970,8 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
           <>
             <OverviewEditor
               current={current}
-              initial={layout}
+              initial={visible}
+              allowed={allowed}
               onSave={save}
               onClose={() => dialog.current?.close()}
             />
