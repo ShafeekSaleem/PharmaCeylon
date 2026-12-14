@@ -622,6 +622,9 @@ model Branch {
   /// Onboarding planning preference only; never treated as an enrolled/ready terminal.
   plannedCounterCount     Int                       @default(1) @map("planned_counter_count")
   salesSettingsReviewedAt DateTime?                 @map("sales_settings_reviewed_at")
+  /// OB1 B2: when each "Review how you sell" section was confirmed (`SalesReviewRecord` in
+  /// @pharmaceylon/shared). `salesSettingsReviewedAt` is set once every section is.
+  salesReview             Json?                     @map("sales_review")
   /// When someone confirmed the opening stock figures match the shelves. Posting stock is a
   /// fact; agreeing it is correct is a decision, and only the second one means the branch is
   /// ready to sell from it — an import of 1,400 units shouldn't tick this off by itself.

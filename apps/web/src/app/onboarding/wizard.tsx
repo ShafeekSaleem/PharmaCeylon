@@ -870,13 +870,12 @@ function PreferencesForm({
         <SelectField
           label="New sales start as"
           value={
-            draft.defaultPaymentMethod &&
-            payments.includes(draft.defaultPaymentMethod)
-              ? draft.defaultPaymentMethod
-              : (payments[0] ?? "cash")
+            draft.defaultPaymentMethod === "card" && payments.includes("card")
+              ? "card"
+              : "cash"
           }
           onChange={(value) => update("defaultPaymentMethod", value)}
-          options={payments.map((value) => ({
+          options={startingPayments(payments).map((value) => ({
             value,
             label: labelPayment(value),
           }))}
@@ -1030,7 +1029,10 @@ function Review({
           [
             "New sales start as",
             labelPayment(
-              draft.defaultPaymentMethod ?? draft.paymentMethods?.[0] ?? "cash",
+              draft.defaultPaymentMethod === "card" &&
+                (draft.paymentMethods ?? []).includes("card")
+                ? "card"
+                : "cash",
             ),
           ],
           ["Name on receipts", draft.receiptDisplayName ?? draft.businessName],
@@ -1423,4 +1425,9 @@ function CounterNamesField({
       ) : null}
     </div>
   );
+}
+
+/** Counters start a sale on cash or card only, so those are the only starting choices. */
+function startingPayments(payments: readonly string[]): string[] {
+  return payments.includes("card") ? ["cash", "card"] : ["cash"];
 }

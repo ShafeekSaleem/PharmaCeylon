@@ -11,12 +11,42 @@ import { RequireBranchId } from "../security/decorators/require-branch.decorator
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { ConfirmReadinessTaskDto } from "./dto/confirm-readiness-task.dto";
+import { ConfirmSalesReviewDto } from "./dto/confirm-sales-review.dto";
+import { SalesReviewService } from "./sales-review.service";
 import { SetupReadinessService } from "./setup-readiness.service";
 
 @Controller("setup")
 @RequirePermission("tenant.management")
 export class SetupController {
-  constructor(private readonly readiness: SetupReadinessService) {}
+  constructor(
+    private readonly readiness: SetupReadinessService,
+    private readonly salesReview: SalesReviewService,
+  ) {}
+
+  /** OB1 B2: today's selling settings for this branch, as sections to confirm. */
+  @Get("readiness/sales-review")
+  getSalesReview(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+  ) {
+    ensureOwner(user);
+    return this.salesReview.get(user.tenantId, branchId);
+  }
+
+  @Post("readiness/sales-review/confirm")
+  confirmSalesReview(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Body() dto: ConfirmSalesReviewDto,
+  ) {
+    ensureOwner(user);
+    return this.salesReview.confirm(
+      user.tenantId,
+      branchId,
+      user.userId,
+      dto.sections,
+    );
+  }
 
   @Get("readiness")
   get(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {

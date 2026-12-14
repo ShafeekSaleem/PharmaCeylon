@@ -1,10 +1,17 @@
 import type {
   ReadinessTaskKey,
+  SalesReviewSectionKey,
+  SalesReviewView,
   SetupReadiness,
 } from "@pharmaceylon/shared";
 import { apiJson } from "./auth-client";
 
-export type { ReadinessTaskKey, SetupReadiness };
+export type {
+  ReadinessTaskKey,
+  SalesReviewSectionKey,
+  SalesReviewView,
+  SetupReadiness,
+};
 
 export const SETUP_JOURNEY_CHANGED_EVENT = "pharmaceylon-setup-journey-changed";
 
@@ -17,9 +24,7 @@ export function notifySetupJourneyChanged(): void {
 export const fetchSetupReadiness = () =>
   apiJson<SetupReadiness>("/setup/readiness");
 
-export const confirmSetupTask = (
-  task: "sales_settings" | "opening_inventory",
-) =>
+export const confirmSetupTask = (task: "opening_inventory") =>
   apiJson<SetupReadiness>("/setup/readiness/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -44,3 +49,14 @@ export type SetupBranchProgress = {
 
 export const fetchSetupBranches = () =>
   apiJson<SetupBranchProgress[]>("/setup/readiness/branches");
+
+/** OB1 B2: "Review how you sell" for the selected branch. */
+export const fetchSalesReview = () =>
+  apiJson<SalesReviewView>("/setup/readiness/sales-review");
+
+export const confirmSalesReview = (sections: SalesReviewSectionKey[]) =>
+  apiJson<SalesReviewView>("/setup/readiness/sales-review/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sections }),
+  });

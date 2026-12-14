@@ -7,6 +7,8 @@ import {
 } from "@nestjs/common";
 import {
   READINESS_TASKS,
+  SALES_REVIEW_SECTIONS,
+  parseSalesReviewRecord,
   SETUP_READINESS_DESKTOP_TASKS,
   orderReadinessTasks,
   readinessStageProgress,
@@ -85,6 +87,7 @@ export class SetupReadinessService {
         plannedCounterCount: true,
         setupCompletedAt: true,
         salesSettingsReviewedAt: true,
+        salesReview: true,
         openingStockConfirmedAt: true,
         checkoutPreparedAt: true,
         tenant: {
@@ -166,6 +169,11 @@ export class SetupReadinessService {
       (row) => (row._sum.qtyDelta ?? 0) > 0,
     );
     const salesSettingsComplete = branch.salesSettingsReviewedAt !== null;
+    // OB1 B2: sections confirmed on "Review how you sell"; a branch reviewed before it counts
+    // as all of them.
+    const salesReviewConfirmed = salesSettingsComplete
+      ? SALES_REVIEW_SECTIONS.length
+      : Object.keys(parseSalesReviewRecord(branch.salesReview)).length;
     const desktopPosLive = branch.desktopPosRollout === "live";
     // OB1 A2: the web till is gone (P7 #53), so every branch sells from enrolled counters and
     // the counter steps apply whether or not the branch has switched desktop POS live yet.
@@ -304,28 +312,24 @@ export class SetupReadinessService {
       },
       {
         key: "sales_settings",
-        title: "Review sales settings",
+        title: "Review how you sell",
         description:
-          "These apply to every sale. Change anything that isn't right.",
+          "Approvals, receipts, ways to pay and offline selling. Confirm each one or change it.",
         complete: salesSettingsComplete,
         available: true,
-        href: "/settings/main?from=get-started",
+        href: "/get-started/how-you-sell",
         facts: [
-          { label: "Currency", value: branch.tenant.currency, ok: true },
           {
-            label: "Default payment",
+            label: "Confirmed",
+            value: `${salesReviewConfirmed} of ${SALES_REVIEW_SECTIONS.length}`,
+            ok: salesSettingsComplete,
+          },
+          {
+            label: "New sales start as",
             value:
               PAYMENT_LABELS[settings?.posDefaultPaymentMethod ?? "cash"] ??
               "Cash",
             ok: true,
-          },
-          {
-            label: "Receipt header",
-            value:
-              settings?.receiptHeaderText?.trim() || branch.tenant.displayName,
-            ok: Boolean(
-              settings?.receiptHeaderText?.trim() || branch.tenant.displayName,
-            ),
           },
           {
             label: "Receipt paper",

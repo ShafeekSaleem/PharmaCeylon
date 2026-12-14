@@ -50,6 +50,7 @@ const PRIMARY_ACTION: Partial<Record<Task["key"], string>> = {
   products: "Set up products",
   enroll_counter: "Set up counter",
   licence_pharmacist: "Add details",
+  sales_settings: "Review",
 };
 
 function stageOf(task: Task): ReadinessStage {
@@ -58,10 +59,8 @@ function stageOf(task: Task): ReadinessStage {
 
 /** Steps completed by a decision on this page rather than by something happening elsewhere. */
 function confirmedHere(task: Task): boolean {
-  return (
-    task.key === "sales_settings" ||
-    (task.key === "opening_inventory" && Boolean(task.facts))
-  );
+  // "Review how you sell" has its own page, one confirmation per section (OB1 B2).
+  return task.key === "opening_inventory" && Boolean(task.facts);
 }
 
 export default function GetStartedPage() {
@@ -114,7 +113,7 @@ function GetStartedContent() {
     : (stages.find((stage) => !stage.complete)?.key ?? "pharmacy");
   const stage = picked ?? defaultStage;
 
-  async function confirm(task: "sales_settings" | "opening_inventory") {
+  async function confirm(task: "opening_inventory") {
     setConfirming(task);
     setError(null);
     try {
@@ -278,11 +277,7 @@ function GetStartedContent() {
                     n={index + 1}
                     isNext={task.key === data.nextTask}
                     confirming={confirming === task.key}
-                    onConfirm={() =>
-                      void confirm(
-                        task.key as "sales_settings" | "opening_inventory",
-                      )
-                    }
+                    onConfirm={() => void confirm("opening_inventory")}
                   />
                 ))}
               </ol>
@@ -499,9 +494,7 @@ function StepRow({
         ) : confirmedHere(task) ? (
           <>
             <Link href={task.href} className={css.textLink}>
-              {task.key === "opening_inventory"
-                ? "View batches"
-                : "Change settings"}
+              View batches
             </Link>
             <button
               type="button"
@@ -509,11 +502,7 @@ function StepRow({
               disabled={confirming}
               onClick={onConfirm}
             >
-              {confirming
-                ? "Saving…"
-                : task.key === "opening_inventory"
-                  ? "These are correct"
-                  : "Looks right"}
+              {confirming ? "Saving…" : "These are correct"}
             </button>
           </>
         ) : task.available ? (
