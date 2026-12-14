@@ -992,6 +992,14 @@
     justify-self: start;
   }
   .dashboardScope .branchDropBtn { max-width: 8rem; }
+  /* OB1 E2 added the help button: on a phone the four top-bar icons and the branch switch
+     tighten a little so a single-branch top bar still fits in 390px. */
+  .branchDropBtn { max-width: 112px; }
+  .topbarRight .iconBtn,
+  .avatarBtn {
+    width: 32px;
+    height: 32px;
+  }
   .dashboardScope .branchDropMenu {
     position: absolute;
     inset: calc(100% + 0.5rem) 0 auto auto;

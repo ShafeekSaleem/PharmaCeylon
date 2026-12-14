@@ -32,6 +32,7 @@ import { PracticeBanner } from "./practice-banner";
 import { PageTitleProvider } from "./page-title-context";
 import { isDailyWorkBranchesOverviewEligible } from "@/app/(app)/dashboard/lib/daily-work-eligibility";
 import { ThemeToggle } from "./theme-toggle";
+import { HelpPanel } from "./help-panel";
 import { SettingsMenu } from "./settings-menu";
 import { SETTINGS_ITEMS } from "@/lib/settings-menu";
 import {
@@ -826,6 +827,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className={styles.topbarRight}>
+              <HelpPanel />
               <ThemeToggle />
               {!webScopeRestricted && <NotificationCenter />}
 
