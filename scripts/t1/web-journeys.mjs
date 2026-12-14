@@ -1102,7 +1102,7 @@ try {
         }
         await page
           .getByRole("button", {
-            name: /^(Continue|Create pharmacy workspace)$/,
+            name: /^(Continue|Save and continue|Create pharmacy workspace)$/,
           })
           .click();
       }
