@@ -281,11 +281,13 @@ export class CustomersService {
           const detail = saleDetails.get(sale.saleId);
           return {
             id: sale.saleId,
+            kind: sale.kind,
             invoiceNo: sale.invoiceNo,
             status: detail?.status,
             soldAt: sale.soldAt,
             grandTotal: detail?.grandTotal,
-            branch: { name: detail?.branch.name ?? "" },
+            // An opening balance has no sale or branch: say where it came from instead.
+            branch: { name: sale.kind === "opening" ? "Carried over when you started" : (detail?.branch.name ?? "") },
             creditAmount: sale.credit.toFixed(2),
             paidAmount: sale.paid.toFixed(2),
             unpaidAmount: sale.unpaid.toFixed(2),

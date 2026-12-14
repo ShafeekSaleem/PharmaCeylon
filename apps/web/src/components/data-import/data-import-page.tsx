@@ -20,6 +20,7 @@ import {
 } from "@/components/icons";
 import { PageHeader } from "@/components/ui";
 import { apiFetch, apiJson } from "@/lib/auth-client";
+import { formatMoney } from "@/lib/money";
 import css from "./data-import-page.module.css";
 
 const LABELS: Record<
@@ -40,7 +41,13 @@ const LABELS: Record<
   },
 };
 
-type Filter = "all" | "fix" | "duplicate";
+type Filter = "all" | "fix" | "duplicate" | "limit";
+
+/** "LKR 184,250", dropping the cents when there are none, as the board shows it. */
+function money(value: string | number): string {
+  const text = formatMoney(value);
+  return text.endsWith(".00") ? text.slice(0, -3) : text;
+}
 const STEPS = ["Upload", "Match columns", "Check rows", "Save"] as const;
 
 /** OB1 C, the approved "Import with row checks" board: upload, match columns, check every row,
@@ -54,6 +61,8 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
   const [decisions, setDecisions] = useState<Record<number, DuplicateChoice>>(
     {},
   );
+  /** Rows whose credit limit stays as the file has it (unticked "Raise limit"). */
+  const [keepLimits, setKeepLimits] = useState<ReadonlySet<number>>(new Set());
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<"check" | "save" | string | null>(null);
@@ -108,7 +117,10 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
     try {
       const saved = await apiJson<DataImportResult>(`${base}/save`, {
         method: "POST",
-        body: form({ decisions: JSON.stringify(decisions) }),
+        body: form({
+          decisions: JSON.stringify(decisions),
+          keepLimits: JSON.stringify([...keepLimits]),
+        }),
       });
       setResult(saved);
       setCheck(null);
@@ -176,6 +188,11 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
   const fixCount = check?.issues.filter((i) => i.kind === "fix").length ?? 0;
   const dupCount =
     check?.issues.filter((i) => i.kind === "duplicate").length ?? 0;
+  const limitCount =
+    check?.issues.filter((i) => i.kind === "limit").length ?? 0;
+  const openingOwed = Number(check?.openingOwed ?? 0);
+  const openingPoints = check?.openingPoints ?? 0;
+  const hasOpening = openingOwed > 0 || openingPoints > 0;
   const skippedDuplicates = check
     ? check.issues.filter(
         (i) => i.kind === "duplicate" && decisions[i.row] === "skip",
@@ -258,6 +275,7 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
                 ? `${result.merged} merged into ones you already had. `
                 : ""}
               {result.skipped ? `${result.skipped} skipped. ` : ""}
+              {openingSummary(result)}
               You can undo this import for 7 days if nothing has used these{" "}
               {words.many} since.
             </p>
@@ -297,6 +315,7 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
                 setFile(next);
                 setMapping({});
                 setDecisions({});
+                setKeepLimits(new Set());
                 if (next) void runCheck(next, false);
               }}
             />
@@ -328,6 +347,22 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
               sub="You choose: merge or keep both"
               tone="warn"
             />
+            {kind === "customers" ? (
+              <Tile
+                n={money(openingOwed)}
+                label="Opening balances"
+                sub={
+                  check.openingOwedCustomers
+                    ? `Owed by ${check.openingOwedCustomers.toLocaleString(DISPLAY_LOCALE)} ${
+                        check.openingOwedCustomers === 1
+                          ? "customer"
+                          : "customers"
+                      }`
+                    : "Nobody owes anything in this file"
+                }
+                tone="plain"
+              />
+            ) : null}
           </section>
 
           <section className={css.card} aria-label="Match columns">
@@ -394,6 +429,9 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
                     ["all", "All", check.issues.length],
                     ["fix", "Need a fix", fixCount],
                     ["duplicate", "Duplicates", dupCount],
+                    ...(limitCount
+                      ? ([["limit", "Credit limits", limitCount]] as const)
+                      : []),
                   ] as const
                 ).map(([key, label, count]) => (
                   <button
@@ -434,6 +472,15 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
                         onChoice={(choice) =>
                           setDecisions((d) => ({ ...d, [issue.row]: choice }))
                         }
+                        raise={!keepLimits.has(issue.row)}
+                        onRaise={(raise) =>
+                          setKeepLimits((rows) => {
+                            const next = new Set(rows);
+                            if (raise) next.delete(issue.row);
+                            else next.add(issue.row);
+                            return next;
+                          })
+                        }
                       />
                     ))}
                   </tbody>
@@ -449,14 +496,39 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
           <section className={css.card} aria-label="How saving works">
             <div className={css.note}>
               <IconShield size={20} />
-              <div>
-                <b>Every import is kept in the audit log</b>
-                <p className={css.muted}>
-                  Merging only fills details the saved {words.one} is missing;
-                  it never overwrites. You can undo the whole import for 7 days
-                  if nothing has used these {words.many} since.
-                </p>
-              </div>
+              {hasOpening ? (
+                <div>
+                  <b>Opening balances are recorded as their own entries</b>
+                  <p className={css.muted}>
+                    {[
+                      openingOwed > 0 ? `${money(openingOwed)} owed` : null,
+                      openingPoints > 0
+                        ? `${openingPoints.toLocaleString(DISPLAY_LOCALE)} loyalty points`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" and ")}{" "}
+                    arrive as one opening entry per customer, dated as the file
+                    says or today, in the audit log. They are never counted as
+                    sales.
+                    {openingPoints > 0
+                      ? " Points reach a customer once they are a loyalty member; members already signed up get them straight away."
+                      : ""}{" "}
+                    Merging only fills details a saved customer is missing. You
+                    can undo the whole import for 7 days if nothing has been
+                    sold to or paid by these customers since.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <b>Every import is kept in the audit log</b>
+                  <p className={css.muted}>
+                    Merging only fills details the saved {words.one} is missing;
+                    it never overwrites. You can undo the whole import for 7
+                    days if nothing has used these {words.many} since.
+                  </p>
+                </div>
+              )}
             </div>
           </section>
 
@@ -482,6 +554,7 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
                   if (!next) return;
                   setFile(next);
                   setDecisions({});
+                  setKeepLimits(new Set());
                   void runCheck(next, true);
                 }}
               />
@@ -546,19 +619,25 @@ function Tile({
   sub,
   tone,
 }: {
-  n: number;
+  n: number | string;
   label: string;
   sub: string;
-  tone: "ok" | "danger" | "warn";
+  tone: "ok" | "danger" | "warn" | "plain";
 }) {
   return (
     <div className={css.tile}>
       <span
         className={
-          tone === "ok" ? css.nOk : tone === "danger" ? css.nDanger : css.nWarn
+          tone === "ok"
+            ? css.nOk
+            : tone === "danger"
+              ? css.nDanger
+              : tone === "warn"
+                ? css.nWarn
+                : css.nPlain
         }
       >
-        {n.toLocaleString(DISPLAY_LOCALE)}
+        {typeof n === "number" ? n.toLocaleString(DISPLAY_LOCALE) : n}
       </span>
       <b>{label}</b>
       <small>{sub}</small>
@@ -570,23 +649,38 @@ function IssueRow({
   issue,
   choice,
   onChoice,
+  raise,
+  onRaise,
 }: {
   issue: DataImportIssue;
   choice: DuplicateChoice;
   onChoice: (choice: DuplicateChoice) => void;
+  raise: boolean;
+  onRaise: (raise: boolean) => void;
 }) {
   return (
     <tr>
       <td>{issue.row}</td>
       <td>{issue.name}</td>
       <td>{issue.column}</td>
-      <td className={css.value}>{issue.value || "(blank)"}</td>
+      <td className={css.value}>
+        {issue.kind === "limit" ? money(issue.value) : issue.value || "(blank)"}
+      </td>
       <td className={issue.kind === "fix" ? css.problemFix : css.problemDup}>
         {issue.problem}
       </td>
       <td className={css.right}>
         {issue.kind === "fix" ? (
           <span className={css.muted}>Fix in file</span>
+        ) : issue.kind === "limit" ? (
+          <label className={css.raise}>
+            <input
+              type="checkbox"
+              checked={raise}
+              onChange={(e) => onRaise(e.target.checked)}
+            />
+            Raise limit to {money(issue.raiseLimitTo ?? issue.value)}
+          </label>
         ) : (
           <select
             aria-label={`What to do with row ${issue.row}`}
@@ -603,6 +697,30 @@ function IssueRow({
       </td>
     </tr>
   );
+}
+
+/** What the saved import did with opening balances, in a sentence or two. */
+function openingSummary(result: DataImportResult): string {
+  const parts: string[] = [];
+  if (result.openingCustomers)
+    parts.push(
+      `Opening balances of ${money(result.openingOwed ?? 0)} recorded for ${result.openingCustomers} ${
+        result.openingCustomers === 1 ? "customer" : "customers"
+      }. `,
+    );
+  if (result.openingPointsPosted)
+    parts.push(
+      `${result.openingPointsPosted.toLocaleString(DISPLAY_LOCALE)} loyalty points added to members. `,
+    );
+  if (result.openingPointsWaiting)
+    parts.push(
+      `${result.openingPointsWaiting.toLocaleString(DISPLAY_LOCALE)} points will be added as those customers join loyalty. `,
+    );
+  if (result.openingAlreadySet)
+    parts.push(
+      `${result.openingAlreadySet} already had an opening balance, so the file's was left out. `,
+    );
+  return parts.join("");
 }
 
 function csvCell(value: string) {

@@ -8,7 +8,7 @@ import {
   type LoyaltyTier,
 } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { DEFAULT_LOYALTY_TIERS, allocateFromLots } from "./loyalty-math";
+import { DEFAULT_LOYALTY_TIERS, allocateFromLots, expiryFor } from "./loyalty-math";
 
 type Tx = Prisma.TransactionClient;
 
@@ -105,6 +105,50 @@ export class LoyaltyService {
       skipDuplicates: true,
     });
     return program;
+  }
+
+  /**
+   * OB1 C3: points a customer held in the pharmacy's old system wait on their opening balance
+   * until they are an active member (joining asks their consent), then post once, as an `adjust`
+   * that expires like earned points. Called when they join and when an import brings points for
+   * someone already a member. Returns the points posted, 0 when there was nothing to post.
+   */
+  async postOpeningPoints(
+    tx: Tx,
+    input: { tenantId: string; customerId: string; actorUserId: string; branchId?: string | null; now: Date },
+  ): Promise<number> {
+    const { tenantId, customerId, now } = input;
+    const member = await tx.customerLoyalty.findFirst({
+      where: { tenantId, customerId, status: LoyaltyMemberStatus.active },
+      select: { id: true },
+    });
+    if (!member) return 0;
+    const opening = await tx.customerOpeningBalance.findFirst({
+      where: { tenantId, customerId, points: { gt: 0 }, pointsPostedAt: null },
+      select: { id: true, points: true },
+    });
+    if (!opening) return 0;
+    // Claim it first, so two posts at once can't both add the points.
+    const claimed = await tx.customerOpeningBalance.updateMany({
+      where: { id: opening.id, tenantId, pointsPostedAt: null },
+      data: { pointsPostedAt: now },
+    });
+    if (claimed.count !== 1) return 0;
+    const program = await this.getProgram(tenantId, tx);
+    await this.post(tx, {
+      tenantId,
+      memberId: member.id,
+      kind: LoyaltyLedgerKind.adjust,
+      points: opening.points,
+      dedupeKey: `opening:${opening.id}`,
+      occurredAt: now,
+      expiresAt: expiryFor(now, program.expiryMonths),
+      sourceId: opening.id,
+      branchId: input.branchId ?? null,
+      actorUserId: input.actorUserId,
+      reason: "Opening points carried over from the previous system",
+    });
+    return opening.points;
   }
 
   /** Posts one ledger row. Call inside the transaction that does the thing it records. */

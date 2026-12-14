@@ -396,6 +396,28 @@ export class LoyaltyMembersService {
         },
         tx,
       );
+      // Points brought over from the old system wait for consent; joining gives it (OB1 C3).
+      const openingPoints = await this.loyalty.postOpeningPoints(tx, {
+        tenantId,
+        customerId,
+        actorUserId: user.userId,
+        branchId,
+        now,
+      });
+      if (openingPoints > 0) {
+        await this.audit.log(
+          {
+            tenantId,
+            branchId,
+            actorUserId: user.userId,
+            eventName: "loyalty.opening_points_posted",
+            entityName: "customer_loyalty",
+            entityId: id,
+            payload: { customerId, points: openingPoints },
+          },
+          tx,
+        );
+      }
       return id;
     });
     return this.summaryById(tenantId, memberId, now);

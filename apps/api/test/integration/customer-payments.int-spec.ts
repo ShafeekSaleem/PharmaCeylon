@@ -317,3 +317,55 @@ describe("refunds and voids", () => {
     ).rejects.toThrow("Customer not found");
   });
 });
+
+describe("opening balances (OB1 C3)", () => {
+  async function opening(customerId: string, amount: string, daysAgo: number) {
+    return prisma.customerOpeningBalance.create({
+      data: {
+        tenantId: fx.tenantId,
+        customerId,
+        branchId: fx.mainBranchId,
+        amount,
+        owedSince: daysFromToday(-daysAgo),
+        createdBy: fx.ownerId,
+      },
+    });
+  }
+
+  it("counts toward what's owed and the limit, is paid first as the oldest, and comes back on a reversal", async () => {
+    const customer = await newCustomer("opening", { allowed: true, limit: "3000.00" });
+    const entry = await opening(customer.id, "2000.00", 40);
+    expect(await owes(customer.id)).toBe("2000.00");
+    await expect(onCredit(customer.id, "1500.00")).rejects.toMatchObject({ response: { code: "CREDIT_LIMIT" } });
+    const sale = (await onCredit(customer.id, "1000.00"))!;
+
+    const profile = await customers.getProfile(fx.tenantId, customer.id);
+    expect(profile.account.creditSales.map((s) => s.invoiceNo)).toEqual([sale.invoiceNo, "Opening balance"]);
+
+    const result = await pay(customer.id, "2500.00");
+    expect(result.owes).toBe("500.00");
+    expect(result.settledSaleIds).toEqual([]);
+    const allocations = await prisma.customerPaymentAllocation.findMany({
+      where: { paymentId: result.payment.id },
+      orderBy: { amount: "desc" },
+    });
+    expect(allocations.map((a) => [a.openingBalanceId, a.saleId, a.amount.toFixed(2)])).toEqual([
+      [entry.id, null, "2000.00"],
+      [null, sale.id, "500.00"],
+    ]);
+    expect(result.payment.allocations.map((a) => a.invoiceNo)).toEqual(["Opening balance", sale.invoiceNo]);
+
+    await payments.void(fx.tenantId, fx.mainBranchId, fx.ownerId, customer.id, result.payment.id, { reason: "Wrong customer" });
+    expect(await owes(customer.id)).toBe("3000.00");
+  });
+
+  it("can be paid on its own when staff choose it", async () => {
+    const customer = await newCustomer("opening chosen");
+    const entry = await opening(customer.id, "800.00", 10);
+    await onCredit(customer.id, "1000.00");
+    const result = await pay(customer.id, "300.00", { allocations: [{ saleId: entry.id, amount: "300.00" }] });
+    expect(result.owes).toBe("1500.00");
+    const account = await payments.account(fx.tenantId, customer.id);
+    expect(account.unpaidSales.find((s) => s.saleId === entry.id)?.unpaidAmount).toBe("500.00");
+  });
+});

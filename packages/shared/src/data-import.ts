@@ -12,7 +12,11 @@ export type DataImportField = {
   hint?: string;
 };
 
-export type DataImportIssueKind = "fix" | "duplicate";
+/**
+ * "fix" keeps the row out until the file is fixed; "duplicate" asks merge, keep or skip;
+ * "limit" says an opening balance is above the row's credit limit, and offers to raise it.
+ */
+export type DataImportIssueKind = "fix" | "duplicate" | "limit";
 
 export type DataImportIssue = {
   /** Spreadsheet row number, counting the header as row 1. */
@@ -24,6 +28,8 @@ export type DataImportIssue = {
   kind: DataImportIssueKind;
   /** For duplicates: the row or existing record it matches. */
   duplicateOf?: { row?: number; existingId?: string; label: string };
+  /** For "limit": the limit the row would get if raised, e.g. "12400.00". */
+  raiseLimitTo?: string;
 };
 
 /** What to do with a possible duplicate. "skip" leaves the row out. */
@@ -43,6 +49,8 @@ export type DataImportCheck = {
   /** Opening balances the file carries (customers only). */
   openingOwed?: string;
   openingOwedCustomers?: number;
+  /** Loyalty points the file carries, added once each customer is a member. */
+  openingPoints?: number;
   issues: DataImportIssue[];
 };
 
@@ -51,6 +59,15 @@ export type DataImportResult = {
   created: number;
   merged: number;
   skipped: number;
+  /** Customers only: opening balances recorded, as audited entries. */
+  openingOwed?: string;
+  openingCustomers?: number;
+  /** Points posted now, to customers who are already loyalty members. */
+  openingPointsPosted?: number;
+  /** Points waiting until those customers join loyalty. */
+  openingPointsWaiting?: number;
+  /** Rows whose customer already had an opening balance, so the file's was left out. */
+  openingAlreadySet?: number;
 };
 
 export type DataImportHistoryItem = {

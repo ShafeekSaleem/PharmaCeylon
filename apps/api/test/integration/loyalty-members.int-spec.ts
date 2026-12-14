@@ -469,3 +469,25 @@ describe("directory follow-up lists", () => {
     expect(items[0]).toMatchObject({ customerId: spender.customerId, qualifyingSpend: "12345.60" });
   });
 });
+
+describe("opening points from an import (OB1 C3)", () => {
+  it("wait until the customer joins, then post once", async () => {
+    const c = await customer("opening points");
+    await prisma.customerOpeningBalance.create({
+      data: { tenantId: fx.tenantId, customerId: c.id, amount: "0", points: 140, owedSince: new Date(), createdBy: fx.ownerId },
+    });
+    const joined = await members.enrol(manager, c.id, { consentText: LOYALTY_CONSENT_TEXT });
+    expect(joined.pointsBalance).toBe(140);
+    const opening = await prisma.customerOpeningBalance.findFirstOrThrow({ where: { tenantId: fx.tenantId, customerId: c.id } });
+    expect(opening.pointsPostedAt).not.toBeNull();
+    // A second call finds nothing left to post.
+    expect(
+      await prisma.$transaction((tx) =>
+        loyalty.postOpeningPoints(tx, { tenantId: fx.tenantId, customerId: c.id, actorUserId: fx.managerId, now: new Date() }),
+      ),
+    ).toBe(0);
+    expect(
+      await prisma.auditEvent.count({ where: { tenantId: fx.tenantId, eventName: "loyalty.opening_points_posted", payload: { path: ["customerId"], equals: c.id } } }),
+    ).toBe(1);
+  });
+});

@@ -580,6 +580,7 @@ model Tenant {
   loyaltySales            LoyaltySale[]
   loyaltyRedemptionCodes  LoyaltyRedemptionCode[]
   dataImports             DataImport[]
+  customerOpeningBalances CustomerOpeningBalance[]
 
   @@map("tenant")
 }
@@ -1677,6 +1678,7 @@ model AppUser {
   loyaltyTierChanges       CustomerTierChange[]     @relation("CustomerTierChangeActor")
   loyaltyRedemptionCodes   LoyaltyRedemptionCode[]  @relation("LoyaltyRedemptionRequester")
   dataImportsCreated       DataImport[]             @relation("DataImportCreator")
+  openingBalancesCreated   CustomerOpeningBalance[] @relation("CustomerOpeningBalanceCreator")
 
   @@unique([tenantId, id])
   @@index([tenantId])
@@ -3163,11 +3165,12 @@ model Customer {
   /// Most this customer may owe on credit; null means no limit while credit is allowed.
   creditLimit   Decimal? @map("credit_limit") @db.Decimal(12, 2)
 
-  tenant        Tenant            @relation(fields: [tenantId], references: [id])
-  sales         Sale[]
-  prescriptions Prescription[]
-  loyalty       CustomerLoyalty?
-  payments      CustomerPayment[]
+  tenant         Tenant                  @relation(fields: [tenantId], references: [id])
+  sales          Sale[]
+  prescriptions  Prescription[]
+  loyalty        CustomerLoyalty?
+  payments       CustomerPayment[]
+  openingBalance CustomerOpeningBalance?
 
   @@unique([tenantId, phone])
   @@index([tenantId, fullName])
@@ -3271,18 +3274,24 @@ model CustomerPayment {
 
 /// How much of one customer payment settles one credit sale.
 model CustomerPaymentAllocation {
-  id        String   @id @default(uuid()) @db.Uuid
-  tenantId  String   @map("tenant_id") @db.Uuid
-  paymentId String   @map("payment_id") @db.Uuid
-  saleId    String   @map("sale_id") @db.Uuid
-  amount    Decimal  @db.Decimal(12, 2)
-  createdAt DateTime @default(now()) @map("created_at")
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  paymentId        String   @map("payment_id") @db.Uuid
+  /// Exactly one of saleId and openingBalanceId is set (a check constraint holds this).
+  saleId           String?  @map("sale_id") @db.Uuid
+  /// OB1 C3: a payment against what the customer owed when the pharmacy started.
+  openingBalanceId String?  @map("opening_balance_id") @db.Uuid
+  amount           Decimal  @db.Decimal(12, 2)
+  createdAt        DateTime @default(now()) @map("created_at")
 
-  payment CustomerPayment @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: Restrict)
-  sale    Sale            @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  payment        CustomerPayment         @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: Restrict)
+  sale           Sale?                   @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  openingBalance CustomerOpeningBalance? @relation(fields: [openingBalanceId], references: [id], onDelete: Restrict)
 
   @@unique([paymentId, saleId])
+  @@unique([paymentId, openingBalanceId])
   @@index([tenantId, saleId])
+  @@index([tenantId, openingBalanceId])
   @@map("customer_payment_allocation")
 }
 
@@ -4785,6 +4794,35 @@ model CustomerTierChange {
 
 /// OB1 C: one supplier or customer import, kept so it can be listed and undone for
 /// `DATA_IMPORT_UNDO_DAYS` if nothing has used its records since.
+/// OB1 C3: what a customer owed, and the loyalty points they held, when the pharmacy moved to
+/// PharmaCeylon. One per customer, its own audited entry rather than a made-up sale, so sales
+/// reports never count it. Payments settle it like a credit sale. Points wait here until the
+/// customer is a loyalty member (joining asks their consent), then post once.
+model CustomerOpeningBalance {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  customerId     String    @unique @map("customer_id") @db.Uuid
+  /// The branch the import was run from, for branch-scoped receivables.
+  branchId       String?   @map("branch_id") @db.Uuid
+  amount         Decimal   @db.Decimal(12, 2)
+  points         Int       @default(0)
+  /// Since when it has been owed; ages the balance like a sale date.
+  owedSince      DateTime  @map("owed_since")
+  pointsPostedAt DateTime? @map("points_posted_at")
+  importId       String?   @map("import_id") @db.Uuid
+  createdBy      String    @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  tenant      Tenant                      @relation(fields: [tenantId], references: [id])
+  customer    Customer                    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  dataImport  DataImport?                 @relation(fields: [importId], references: [id])
+  creator     AppUser                     @relation("CustomerOpeningBalanceCreator", fields: [createdBy], references: [id])
+  allocations CustomerPaymentAllocation[]
+
+  @@index([tenantId, importId])
+  @@map("customer_opening_balance")
+}
+
 model DataImport {
   id         String    @id @default(uuid()) @db.Uuid
   tenantId   String    @map("tenant_id") @db.Uuid
@@ -4800,8 +4838,9 @@ model DataImport {
   undoneAt   DateTime? @map("undone_at")
   undoneBy   String?   @map("undone_by") @db.Uuid
 
-  tenant  Tenant  @relation(fields: [tenantId], references: [id])
-  creator AppUser @relation("DataImportCreator", fields: [createdBy], references: [id])
+  tenant          Tenant                   @relation(fields: [tenantId], references: [id])
+  creator         AppUser                  @relation("DataImportCreator", fields: [createdBy], references: [id])
+  openingBalances CustomerOpeningBalance[]
 
   @@index([tenantId, kind, createdAt(sort: Desc)])
   @@map("data_import")

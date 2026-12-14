@@ -15,6 +15,7 @@ import {
   type DuplicateChoice,
 } from "@pharmaceylon/shared";
 import { AuditService } from "../audit/audit.service";
+import { LoyaltyService } from "../loyalty/loyalty.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { parseSheet } from "../product-import/product-import-parse";
 import {
@@ -40,6 +41,7 @@ export class DataImportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   async check(
@@ -57,7 +59,12 @@ export class DataImportService {
     const issues = checked.flatMap((r) => [
       ...r.problems,
       ...(r.duplicate ? [r.duplicate] : []),
+      ...(r.limit ? [r.limit] : []),
     ]);
+    // Opening balances the rows that can be saved carry (a skipped duplicate is still counted:
+    // the person decides that later, on this same screen).
+    const saveable = checked.filter((r) => !r.problems.length);
+    const owing = saveable.filter((r) => typeof r.values.owes === "number");
     const needFix = checked.filter((r) => r.problems.length).length;
     const duplicates = checked.filter(
       (r) => !r.problems.length && r.duplicate,
@@ -72,6 +79,24 @@ export class DataImportService {
       ready: checked.length - needFix - duplicates,
       needFix,
       duplicates,
+      ...(kind === "customers"
+        ? {
+            openingOwed: owing
+              .reduce(
+                (sum, r) =>
+                  sum.add(new Prisma.Decimal(r.values.owes as number)),
+                new Prisma.Decimal(0),
+              )
+              .toFixed(2),
+            openingOwedCustomers: owing.length,
+            openingPoints: saveable.reduce(
+              (sum, r) =>
+                sum +
+                (typeof r.values.points === "number" ? r.values.points : 0),
+              0,
+            ),
+          }
+        : {}),
       issues,
     };
   }
@@ -83,9 +108,20 @@ export class DataImportService {
     file: Upload | undefined,
     mappingJson?: string,
     decisionsJson?: string,
+    keepLimitsJson?: string,
+    branchId?: string | null,
   ): Promise<DataImportResult> {
     const { checked } = await this.read(kind, tenantId, file, mappingJson);
     const decisions = parseDecisions(decisionsJson);
+    const keepLimits = parseRows(keepLimitsJson);
+    const opening = {
+      owed: new Prisma.Decimal(0),
+      customers: 0,
+      pointsPosted: 0,
+      pointsWaiting: 0,
+      alreadySet: 0,
+    };
+    const openings: Array<{ row: CheckedRow; customerId: string }> = [];
     let created = 0;
     let merged = 0;
     let skipped = 0;
@@ -116,10 +152,12 @@ export class DataImportService {
               ? (of?.existingId ??
                 (of?.row ? recordForRow.get(of.row) : undefined))
               : undefined;
+          const raiseLimit = Boolean(row.limit) && !keepLimits.has(row.row);
           if (target) {
-            await this.fillBlanks(kind, tx, tenantId, target, row);
+            await this.fillBlanks(kind, tx, tenantId, target, row, raiseLimit);
             recordForRow.set(row.row, target);
             merged += 1;
+            openings.push({ row, customerId: target });
             continue;
           }
           const id = await this.create(
@@ -129,10 +167,12 @@ export class DataImportService {
             row,
             codes,
             Boolean(row.duplicate),
+            raiseLimit,
           );
           createdIds.push(id);
           recordForRow.set(row.row, id);
           created += 1;
+          openings.push({ row, customerId: id });
         }
         const record = await tx.dataImport.create({
           data: {
@@ -146,6 +186,15 @@ export class DataImportService {
             createdBy: userId,
           },
         });
+        if (kind === "customers")
+          await this.recordOpenings(tx, {
+            tenantId,
+            userId,
+            branchId: branchId ?? null,
+            importId: record.id,
+            openings,
+            totals: opening,
+          });
         await this.audit.log(
           {
             tenantId,
@@ -153,7 +202,20 @@ export class DataImportService {
             eventName: `data_import.${kind}_saved`,
             entityName: "data_import",
             entityId: record.id,
-            payload: { created, merged, skipped, fileName: record.fileName },
+            payload: {
+              created,
+              merged,
+              skipped,
+              fileName: record.fileName,
+              ...(kind === "customers"
+                ? {
+                    openingOwed: opening.owed.toFixed(2),
+                    openingCustomers: opening.customers,
+                    openingPointsPosted: opening.pointsPosted,
+                    openingPointsWaiting: opening.pointsWaiting,
+                  }
+                : {}),
+            },
           },
           tx,
         );
@@ -161,7 +223,121 @@ export class DataImportService {
       },
       { timeout: 60_000 },
     );
-    return { importId, created, merged, skipped };
+    return {
+      importId,
+      created,
+      merged,
+      skipped,
+      ...(kind === "customers"
+        ? {
+            openingOwed: opening.owed.toFixed(2),
+            openingCustomers: opening.customers,
+            openingPointsPosted: opening.pointsPosted,
+            openingPointsWaiting: opening.pointsWaiting,
+            openingAlreadySet: opening.alreadySet,
+          }
+        : {}),
+    };
+  }
+
+  /**
+   * One opening entry per customer (D5: audited, never a made-up sale). A customer who already
+   * has one keeps it: the file's figure is left out and counted, so nothing is entered twice.
+   * Points post now for members and otherwise wait until the customer joins.
+   */
+  private async recordOpenings(
+    tx: Tx,
+    input: {
+      tenantId: string;
+      userId: string;
+      branchId: string | null;
+      importId: string;
+      openings: Array<{ row: CheckedRow; customerId: string }>;
+      totals: {
+        owed: Prisma.Decimal;
+        customers: number;
+        pointsPosted: number;
+        pointsWaiting: number;
+        alreadySet: number;
+      };
+    },
+  ) {
+    const { tenantId, userId, importId, totals } = input;
+    const now = new Date();
+    const seen = new Set<string>();
+    for (const { row, customerId } of input.openings) {
+      const owes = typeof row.values.owes === "number" ? row.values.owes : 0;
+      const points =
+        typeof row.values.points === "number" ? row.values.points : 0;
+      if (owes <= 0 && points <= 0) continue;
+      const existing = seen.has(customerId)
+        ? true
+        : Boolean(
+            await tx.customerOpeningBalance.findFirst({
+              where: { tenantId, customerId },
+              select: { id: true },
+            }),
+          );
+      if (existing) {
+        totals.alreadySet += 1;
+        continue;
+      }
+      seen.add(customerId);
+      const since =
+        typeof row.values.owedSince === "string"
+          ? new Date(row.values.owedSince)
+          : now;
+      const entry = await tx.customerOpeningBalance.create({
+        data: {
+          tenantId,
+          customerId,
+          branchId: input.branchId,
+          amount: new Prisma.Decimal(owes),
+          points,
+          owedSince: since,
+          importId,
+          createdBy: userId,
+        },
+        select: { id: true },
+      });
+      if (owes > 0) {
+        totals.owed = totals.owed.add(new Prisma.Decimal(owes));
+        totals.customers += 1;
+      }
+      let posted = 0;
+      if (points > 0) {
+        posted = await this.loyalty.postOpeningPoints(tx, {
+          tenantId,
+          customerId,
+          actorUserId: userId,
+          branchId: input.branchId,
+          now,
+        });
+        if (posted > 0) totals.pointsPosted += posted;
+        else totals.pointsWaiting += points;
+      }
+      await this.audit.log(
+        {
+          tenantId,
+          branchId: input.branchId,
+          actorUserId: userId,
+          eventName: "customer.opening_balance_recorded",
+          entityName: "customer_opening_balance",
+          entityId: entry.id,
+          payload: {
+            customerId,
+            customerName: row.name,
+            owes: owes.toFixed(2),
+            owedSince: since.toISOString(),
+            points,
+            pointsPosted: posted,
+            importId,
+            row: row.row,
+          },
+        },
+        tx,
+      );
+    }
   }
 
   async history(
@@ -229,14 +405,34 @@ export class DataImportService {
         kind === "suppliers"
           ? await this.usedSuppliers(tx, tenantId, ids)
           : await this.usedCustomers(tx, tenantId, ids);
+      // Merged customers keep their records, but what this import brought them must be unused too.
+      const openings =
+        kind === "customers"
+          ? await tx.customerOpeningBalance.findMany({
+              where: { tenantId, importId },
+              select: {
+                id: true,
+                pointsPostedAt: true,
+                customer: { select: { fullName: true } },
+                _count: { select: { allocations: true } },
+              },
+            })
+          : [];
+      for (const o of openings)
+        if (o._count.allocations > 0 || o.pointsPostedAt)
+          used.push(`${o.customer.fullName}'s opening balance`);
       if (used.length)
         throw new ConflictException(
           `Can't undo: ${used.slice(0, 3).join(", ")}${used.length > 3 ? ` and ${used.length - 3} more` : ""} already used since the import`,
         );
       if (kind === "suppliers")
         await tx.supplier.deleteMany({ where: { tenantId, id: { in: ids } } });
-      else
+      else {
+        await tx.customerOpeningBalance.deleteMany({
+          where: { tenantId, importId },
+        });
         await tx.customer.deleteMany({ where: { tenantId, id: { in: ids } } });
+      }
       await tx.dataImport.update({
         where: { id: importId, tenantId },
         data: { undoneAt: new Date(), undoneBy: userId },
@@ -248,7 +444,10 @@ export class DataImportService {
           eventName: `data_import.${kind}_undone`,
           entityName: "data_import",
           entityId: importId,
-          payload: { removed: ids.length },
+          payload: {
+            removed: ids.length,
+            openingBalancesRemoved: openings.length,
+          },
         },
         tx,
       );
@@ -324,6 +523,7 @@ export class DataImportService {
     row: CheckedRow,
     codes: Set<string>,
     keptDuplicate: boolean,
+    raiseLimit = false,
   ): Promise<string> {
     const v = row.values;
     const str = (key: string) =>
@@ -364,7 +564,7 @@ export class DataImportService {
     ]
       .filter(Boolean)
       .join(" · ");
-    const limit = typeof v.creditLimit === "number" ? v.creditLimit : null;
+    const limit = limitFor(v, raiseLimit);
     const customer = await tx.customer.create({
       data: {
         tenantId,
@@ -389,6 +589,7 @@ export class DataImportService {
     tenantId: string,
     id: string,
     row: CheckedRow,
+    raiseLimit = false,
   ) {
     const v = row.values;
     const str = (key: string) =>
@@ -420,7 +621,7 @@ export class DataImportService {
             select: { id: true },
           }))
         : true;
-    const limit = typeof v.creditLimit === "number" ? v.creditLimit : null;
+    const limit = limitFor(v, raiseLimit);
     await tx.customer.update({
       where: { id, tenantId },
       data: {
@@ -480,6 +681,27 @@ export class DataImportService {
       select: { fullName: true },
     });
     return rows.map((r) => r.fullName);
+  }
+}
+
+/** The row's credit limit, raised to what it owes when the person kept "Raise limit" ticked. */
+function limitFor(values: CheckedRow["values"], raise: boolean): number | null {
+  const limit =
+    typeof values.creditLimit === "number" ? values.creditLimit : null;
+  if (limit === null) return null;
+  const owes = typeof values.owes === "number" ? values.owes : 0;
+  return raise && owes > limit ? owes : limit;
+}
+
+/** Row numbers sent as a JSON array, e.g. the rows whose limit stays as it is. */
+function parseRows(json?: string): Set<number> {
+  if (!json) return new Set();
+  try {
+    const value = JSON.parse(json) as unknown;
+    if (!Array.isArray(value)) throw new Error();
+    return new Set(value.filter((n): n is number => Number.isInteger(n)));
+  } catch {
+    throw new BadRequestException("The credit limit choices couldn't be read");
   }
 }
 

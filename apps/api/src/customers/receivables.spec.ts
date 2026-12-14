@@ -92,6 +92,7 @@ describe("ageReceivables", () => {
   const asOf = new Date("2026-12-12T09:00:00Z");
   const daysAgo = (n: number) => new Date(asOf.getTime() - n * 86_400_000);
   const balance = (customerId: string, saleId: string, days: number, unpaid: string): CreditSaleBalance => ({
+    kind: "sale",
     saleId,
     customerId,
     branchId: "b1",
