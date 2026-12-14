@@ -9,7 +9,9 @@ import { useCallback } from "react";
  * lifts the block another still holds.
  *
  * The library also asks for photo-reading permissions (for its screenshot listener, which this
- * app doesn't use); app.json's `android.blockedPermissions` keeps them out of the build.
+ * app doesn't use); app.json's `android.blockedPermissions` keeps them out of the build. It must
+ * keep DETECT_SCREEN_CAPTURE: on Android 14 and later the library registers a screen capture
+ * callback as the app opens, and without that permission Android closes the app at launch.
  */
 export function blockScreenshots(key: string): () => void {
   preventScreenCaptureAsync(key).catch(() => {
