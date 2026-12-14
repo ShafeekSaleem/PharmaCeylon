@@ -2,7 +2,7 @@
   "expo": {
     "name": "PharmaCeylon",
     "slug": "pharmaceylon",
-    "version": "0.0.1",
+    "version": "1.0.0",
     "scheme": "pharmaceylon",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -28,7 +28,8 @@
         {
           "defaultChannel": "alerts"
         }
-      ]
+      ],
+      "@sentry/react-native/expo"
     ],
     "experiments": {
       "typedRoutes": true
