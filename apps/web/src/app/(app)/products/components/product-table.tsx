@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { IconCheck, IconPackage, IconPlus } from "@/components/icons";
 import {
   DataTable,
@@ -54,6 +54,8 @@ type ProductTableProps = {
   addedReferenceIds?: ReadonlySet<string>;
   /** The row currently being added, for its pending label. */
   addingReferenceId?: string | null;
+  /** OB1 E1: ways to add products, shown when "My products" is empty with nothing filtered. */
+  emptyActions?: ReactNode;
 };
 
 /**
@@ -88,6 +90,7 @@ export function ProductTable({
   onAddReference,
   addedReferenceIds,
   addingReferenceId,
+  emptyActions,
 }: ProductTableProps) {
   const allColumnDefs: Column<Product>[] = useMemo(
     () => [
@@ -336,6 +339,7 @@ export function ProductTable({
           : "Add a product, or open the Reference catalog tab to pull one in from the register."
       }
       emptyIcon={<IconPackage size={42} />}
+      emptyActions={scope === "reference" ? undefined : emptyActions}
     />
   );
 }

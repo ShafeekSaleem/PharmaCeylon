@@ -38,6 +38,8 @@ export type DataTableProps<T> = {
   emptyIcon?: ReactNode;
   emptyTitle?: string;
   emptyDescription?: string;
+  /** OB1 E1: ways to fill an empty list, shown under the description. */
+  emptyActions?: ReactNode;
   sortKey?: string;
   sortDir?: SortDir;
   /** When dir is null, clear server sort (restore default browse order). */
@@ -104,6 +106,7 @@ export function DataTable<T>({
   emptyIcon,
   emptyTitle = "No data found",
   emptyDescription,
+  emptyActions,
   sortKey: controlledSortKey,
   sortDir: controlledSortDir,
   onSort,
@@ -284,6 +287,7 @@ export function DataTable<T>({
         {emptyIcon && <div className={styles.emptyIcon}>{emptyIcon}</div>}
         <div className={styles.emptyTitle}>{emptyTitle}</div>
         {emptyDescription && <div className={styles.emptyDesc}>{emptyDescription}</div>}
+        {emptyActions}
       </div>
     );
   }

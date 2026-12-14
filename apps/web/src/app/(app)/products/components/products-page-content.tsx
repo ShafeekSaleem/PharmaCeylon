@@ -24,6 +24,8 @@ import {
   ActiveFilterBanner,
   FilterChips,
   PageHeader,
+  StartTiles,
+  usePracticeExampleTile,
   flattenCategoryTree,
   type SortDir,
 } from "@/components/ui";
@@ -419,6 +421,8 @@ export function ProductsPageContent() {
       );
     }
   }
+
+  const exampleTile = usePracticeExampleTile();
 
   const changeScope = (next: ProductScope) => {
     if (next === scope) return;
@@ -1123,6 +1127,45 @@ export function ProductsPageContent() {
           }
           addedReferenceIds={addedIds}
           addingReferenceId={addingId}
+          emptyActions={
+            !debouncedSearch && activeFilterPills.length === 0 ? (
+              <StartTiles
+                label="Ways to add products"
+                tiles={[
+                  ...(canImportProducts
+                    ? [
+                        {
+                          key: "import",
+                          icon: <IconUpload size={20} />,
+                          title: "Import your product list",
+                          description: "A spreadsheet from your old system, with stock",
+                          href: "/products/import",
+                        },
+                      ]
+                    : []),
+                  {
+                    key: "register",
+                    icon: <IconSearch size={20} />,
+                    title: "Pick from the NMRA register",
+                    description: "Every medicine registered in Sri Lanka",
+                    onClick: () => changeScope("reference"),
+                  },
+                  ...(canWrite
+                    ? [
+                        {
+                          key: "add",
+                          icon: <IconPlus size={20} />,
+                          title: "Add one by hand",
+                          description: "For items not on the register",
+                          onClick: mutations.openCreate,
+                        },
+                      ]
+                    : []),
+                  ...exampleTile,
+                ]}
+              />
+            ) : undefined
+          }
         />
       </div>
 

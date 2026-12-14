@@ -73,3 +73,4 @@ export {
   SegmentedTabPanel,
   type SegmentedTabItem,
 } from "./segmented-tabs";
+export { StartTiles, usePracticeExampleTile, type StartTile } from "./start-tiles";

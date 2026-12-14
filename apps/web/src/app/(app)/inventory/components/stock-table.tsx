@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
@@ -46,6 +47,8 @@ type StockTableProps = {
   onAdjust: (row: StockRow) => void;
   emptyTitle?: string;
   emptyDescription?: string;
+  /** OB1 E1: ways to fill an empty list, shown under the empty message. */
+  emptyActions?: ReactNode;
 };
 
 export function StockTable({
@@ -67,6 +70,7 @@ export function StockTable({
   onAdjust,
   emptyTitle = "No stock rows match this view",
   emptyDescription = "Try another filter or search",
+  emptyActions,
 }: StockTableProps) {
   const router = useRouter();
 
@@ -260,6 +264,7 @@ export function StockTable({
       onRowClick={onOpen}
       emptyTitle={emptyTitle}
       emptyDescription={emptyDescription}
+      emptyActions={emptyActions}
       emptyIcon={<IconPackage size={48} />}
       compact
       className={css.stockOverviewTable}

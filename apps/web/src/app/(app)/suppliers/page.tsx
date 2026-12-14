@@ -5,7 +5,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
 import { IconBox, IconDownload, IconPlus, IconSearch, IconUpload } from "@/components/icons";
-import { ActionButton, DataTable, PageHeader, type Column } from "@/components/ui";
+import { ActionButton, DataTable, PageHeader, StartTiles, usePracticeExampleTile, type Column } from "@/components/ui";
 import { useAuth } from "@/lib/use-auth";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
 import { usePurchasingAccess } from "../purchasing/hooks/use-purchasing-access";
@@ -55,6 +55,7 @@ function SuppliersContent() {
   const [termsFilter, setTermsFilter] = useState<PaymentTermsFilter>("all");
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
+  const exampleTile = usePracticeExampleTile();
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<SupplierTab>("overview");
   const [detailStartInEdit, setDetailStartInEdit] = useState(false);
@@ -339,6 +340,34 @@ function SuppliersContent() {
               : canWrite
                 ? "Add a supplier to start ordering and tracking what you owe."
                 : "Suppliers for this pharmacy will appear here."
+          }
+          emptyActions={
+            hasActiveFilters ? undefined : (
+              <StartTiles
+                label="Ways to add suppliers"
+                tiles={[
+                  ...(canWrite
+                    ? [
+                        {
+                          key: "import",
+                          icon: <IconUpload size={20} />,
+                          title: "Import suppliers",
+                          description: "From an Excel or CSV file from your old system",
+                          href: "/suppliers/import",
+                        },
+                        {
+                          key: "add",
+                          icon: <IconPlus size={20} />,
+                          title: "Add one by hand",
+                          description: "A name is enough to start ordering",
+                          onClick: () => setCreateOpen(true),
+                        },
+                      ]
+                    : []),
+                  ...exampleTile,
+                ]}
+              />
+            )
           }
           emptyIcon={<IconBox size={48} />}
           compact

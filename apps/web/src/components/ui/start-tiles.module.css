@@ -1,0 +1,52 @@
+/* OB1 E1 start tiles inside an empty list. UI1 tokens, so light and dark follow tokens.css. */
+
+.tiles {
+  width: 100%;
+  max-width: 900px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.tile {
+  flex: 0 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tile:hover {
+  border-color: var(--ui-accent);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+.icon {
+  color: var(--ui-accent);
+  margin-bottom: 4px;
+}
+
+.title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.desc {
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+  line-height: 1.4;
+}
