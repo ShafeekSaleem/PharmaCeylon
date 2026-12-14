@@ -2,7 +2,6 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useState } from "react";
 import {
   KeyboardAvoidingView,
-  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -11,17 +10,13 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { webUrl } from "../src/api/config";
-import { authStore, useAuth } from "../src/auth";
+import { authApi, authStore, useAuth } from "../src/auth";
 import { isOfflineError } from "../src/auth/auth-store";
 import { checkWithPhone, openScreenLockSettings } from "../src/auth/phone-lock";
 import { makeStyles, useTheme } from "../src/theme";
 import { BottomSheet } from "../src/ui/BottomSheet";
 import { Button } from "../src/ui/Button";
 import { Logo } from "../src/ui/Logo";
-
-/** Set per build to the web back office, so "Forgot password?" can open its reset page. */
-const FORGOT_PASSWORD_URL = webUrl("/forgot-password");
 
 const OFFLINE_MESSAGE = "Can't reach PharmaCeylon. Check the phone's connection and try again.";
 
@@ -36,6 +31,7 @@ export default function SignInScreen() {
   const [focused, setFocused] = useState<"email" | "password" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
 
   const canSubmit = email.trim().length > 0 && password.length > 0 && !busy;
 
@@ -131,15 +127,14 @@ export default function SignInScreen() {
             </Pressable>
           </View>
 
-          {FORGOT_PASSWORD_URL ? (
-            <Pressable
-              style={styles.forgot}
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL(FORGOT_PASSWORD_URL)}
-            >
-              <Text style={styles.link}>Forgot password?</Text>
-            </Pressable>
-          ) : null}
+          <Pressable
+            style={styles.forgot}
+            accessibilityRole="button"
+            onPress={() => setResetOpen(true)}
+            disabled={busy}
+          >
+            <Text style={styles.link}>Forgot password?</Text>
+          </Pressable>
 
           <View style={styles.submit}>
             <Button
@@ -160,7 +155,119 @@ export default function SignInScreen() {
       </KeyboardAvoidingView>
 
       <LockSetupSheet visible={status === "needsLockSetup"} />
+      <ResetPasswordSheet
+        visible={resetOpen && status === "signedOut"}
+        initialEmail={email}
+        onClose={() => setResetOpen(false)}
+      />
     </SafeAreaView>
+  );
+}
+
+/**
+ * "Forgot password?" (Dec 14 review): the API emails a reset link, so this works whether or not
+ * the build knows the web address. The link itself opens the web back office's reset page.
+ */
+function ResetPasswordSheet({
+  visible,
+  initialEmail,
+  onClose,
+}: {
+  visible: boolean;
+  initialEmail: string;
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const [email, setEmail] = useState(initialEmail);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) {
+      setEmail(initialEmail);
+      setSent(false);
+      setProblem(null);
+    }
+  }
+
+  const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+  async function send() {
+    if (!looksLikeEmail || busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await authApi.requestPasswordReset(email);
+      setSent(true);
+    } catch (caught) {
+      setProblem(
+        isOfflineError(caught)
+          ? OFFLINE_MESSAGE
+          : caught instanceof Error && caught.message
+            ? caught.message
+            : "That didn't work. Try again in a minute.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <BottomSheet visible={visible} onClose={busy ? undefined : onClose}>
+      <View style={styles.sheetIcon}>
+        <Feather name={sent ? "mail" : "key"} size={32} color={colors.accent} />
+      </View>
+      <Text style={styles.sheetTitle}>{sent ? "Check your email" : "Reset your password"}</Text>
+      {sent ? (
+        <Text style={styles.sheetBody} accessibilityLiveRegion="polite">
+          If {email.trim()} has a PharmaCeylon account, a link to set a new password is on its way.
+          Open it on this phone or a computer, then sign in here with the new password.
+        </Text>
+      ) : (
+        <>
+          <Text style={styles.sheetBody}>
+            We&apos;ll email you a link to set a new password. It works for the web back office and
+            this app.
+          </Text>
+          <TextInput
+            style={styles.input}
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            autoComplete="email"
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            returnKeyType="send"
+            onSubmitEditing={() => void send()}
+            accessibilityLabel="Email for the reset link"
+            editable={!busy}
+          />
+        </>
+      )}
+      {problem ? (
+        <View style={[styles.error, styles.sheetError]} accessibilityLiveRegion="polite">
+          <Text style={styles.errorText}>{problem}</Text>
+        </View>
+      ) : null}
+      <View style={[styles.sheetActions, styles.sheetActionsGap]}>
+        {sent ? (
+          <Button label="Back to sign in" onPress={onClose} />
+        ) : (
+          <>
+            <Button
+              label="Send reset link"
+              onPress={() => void send()}
+              busy={busy}
+              disabled={!looksLikeEmail}
+            />
+            <Button label="Cancel" variant="text" onPress={onClose} disabled={busy} />
+          </>
+        )}
+      </View>
+    </BottomSheet>
   );
 }
 
@@ -273,4 +380,6 @@ const useStyles = makeStyles(({ colors, palette }) => ({
     marginBottom: 16,
   },
   sheetActions: { gap: 12 },
+  sheetActionsGap: { marginTop: 16 },
+  sheetError: { marginTop: 12 },
 }));

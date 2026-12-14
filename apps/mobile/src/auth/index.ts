@@ -9,9 +9,12 @@ import * as session from "./session";
 
 const signInClient = createApiClient({ baseUrl: resolveApiBaseUrl() });
 
-/** The app's one auth store. Sign-in calls go through a client with no token or branch. */
+/** Sign-in calls, through a client with no token or branch. */
+export const authApi = createAuthApi(signInClient);
+
+/** The app's one auth store. */
 export const authStore = createAuthStore({
-  authApi: createAuthApi(signInClient),
+  authApi,
   storage,
   session,
   // The phone stops getting this person's push alerts before the session ends.

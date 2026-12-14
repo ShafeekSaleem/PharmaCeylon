@@ -4,7 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, useColorScheme, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { createQueryClient } from "../src/api";
+import { connectAppFocus, createQueryClient } from "../src/api";
 import { authStore, useAuth } from "../src/auth";
 import { createBackgroundLock } from "../src/auth/app-lock";
 import { startCrashReporting, withCrashReporting } from "../src/crash";
@@ -42,6 +42,9 @@ function AppRoot() {
   const { colors, scheme } = useTheme();
   const [queryClient] = useState(createQueryClient);
   const { status } = useAuth();
+
+  // The minute refreshes pause in the background, and coming back reads again what is stale.
+  useEffect(() => connectAppFocus(AppState), []);
 
   useEffect(() => {
     void authStore.start();

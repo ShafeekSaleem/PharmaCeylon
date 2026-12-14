@@ -16,7 +16,7 @@ export const api = createApiClient({
 });
 
 export { createApiClient, isNetworkError, type ApiClient } from "./client";
-export { createQueryClient } from "./query-client";
+export { connectAppFocus, createQueryClient } from "./query-client";
 export { newIdempotencyKey } from "./idempotency";
 export {
   branchesQuery,

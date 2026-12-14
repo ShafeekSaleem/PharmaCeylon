@@ -1,4 +1,5 @@
-import { QueryClient } from "@tanstack/react-query";
+import { focusManager, QueryClient } from "@tanstack/react-query";
+import type { AppStateStatus } from "react-native";
 import { ApiError } from "@pharmaceylon/shared";
 
 const MAX_RETRIES = 2;
@@ -23,11 +24,35 @@ export function createQueryClient(): QueryClient {
       queries: {
         retry: shouldRetry,
         staleTime: 30_000,
-        refetchOnWindowFocus: false,
+        // With `connectAppFocus`, coming back to the app reads again anything older than
+        // `staleTime`, so the figures aren't a minute behind.
+        refetchOnWindowFocus: true,
       },
       mutations: {
         retry: false,
       },
     },
   });
+}
+
+type AppStateSource = {
+  currentState?: string | null;
+  addEventListener(type: "change", listener: (state: AppStateStatus) => void): { remove(): void };
+};
+
+/**
+ * Tells the query layer whether the app is on screen (Dec 14 review). A phone has no browser tab
+ * to watch, so without this the minute refreshes kept running in the background, and coming back
+ * didn't read anything again until the next minute.
+ */
+export function connectAppFocus(appState: AppStateSource): () => void {
+  const now = appState.currentState;
+  focusManager.setFocused(now ? now === "active" : undefined);
+  const subscription = appState.addEventListener("change", (state) =>
+    focusManager.setFocused(state === "active"),
+  );
+  return () => {
+    subscription.remove();
+    focusManager.setFocused(undefined);
+  };
 }

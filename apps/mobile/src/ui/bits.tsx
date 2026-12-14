@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
-import { webUrl } from "../api/config";
+import { resolveWebBaseUrl, subscribeWebUrl, webUrl } from "../api/config";
 import { makeStyles, useTheme, ON_HERO } from "../theme";
 import { clockText, updatedText } from "./format";
 
@@ -119,13 +119,24 @@ export function SectionTitle({ children }: { children: string }) {
   return <Text style={styles.section}>{children.toUpperCase()}</Text>;
 }
 
+const readWebBase = () => resolveWebBaseUrl();
+
 /**
- * "Open on the web" for a path on the web back office. Shows nothing when the build has no web
- * address set (`EXPO_PUBLIC_WEB_URL`).
+ * The web back office address for a path, or `null`. It updates once the server names the web
+ * address, for a build that has none of its own.
+ */
+export function useWebUrl(path: string | null | undefined): string | null {
+  const base = useSyncExternalStore(subscribeWebUrl, readWebBase, readWebBase);
+  return webUrl(path, base);
+}
+
+/**
+ * "Open on the web" for a path on the web back office. Shows nothing while no web address is
+ * known (the build's `EXPO_PUBLIC_WEB_URL`, or the server's `PUBLIC_WEB_URL`).
  */
 export function WebLink({ path, label = "Open on the web" }: { path: string; label?: string }) {
   const styles = useStyles();
-  const url = webUrl(path);
+  const url = useWebUrl(path);
   if (!url) return null;
   return (
     <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(url)}>

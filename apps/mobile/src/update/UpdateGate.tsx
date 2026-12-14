@@ -2,11 +2,11 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { createApiClient } from "../api/client";
-import { resolveApiBaseUrl } from "../api/config";
+import { resolveApiBaseUrl, setServerWebUrl } from "../api/config";
 import { makeStyles, useTheme } from "../theme";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
@@ -33,6 +33,10 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const { data } = useQuery(appStatusQuery(statusClient));
+  // The web back office's address, for "Open on the web" links when the build names none.
+  useEffect(() => {
+    if (data) setServerWebUrl(data.webUrl);
+  }, [data]);
   const [currentVersion] = useState(() => Constants.expoConfig?.version ?? null);
   if (!updateRequired(data, currentVersion)) return <>{children}</>;
 

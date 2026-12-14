@@ -14,6 +14,7 @@
     },
     "android": {
       "package": "com.pharmaceylon.app",
+      "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0d9488"

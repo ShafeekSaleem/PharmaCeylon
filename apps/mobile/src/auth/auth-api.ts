@@ -37,6 +37,17 @@ export function createAuthApi(client: ApiClient) {
     refresh(refreshToken: string): Promise<AuthTokens> {
       return client.post<AuthTokens>("/auth/refresh", { refreshToken }, { branchId: null });
     },
+    /**
+     * "Forgot password?": the API emails a link to reset it, which opens the web back office.
+     * The answer is the same whether or not the address has an account.
+     */
+    requestPasswordReset(email: string): Promise<void> {
+      return client.post<void>(
+        "/auth/password-reset/request",
+        { email: email.trim() },
+        { branchId: null },
+      );
+    },
     /** Revokes this phone's session. Needs a live access token, as the web's logout does. */
     logout(accessToken: string, refreshToken: string): Promise<void> {
       return client.post<void>(
