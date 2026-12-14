@@ -18,6 +18,13 @@ import {
 } from "./onboarding-draft.service";
 import { VerifiedOwnerSession } from "./owner-registration.service";
 import { onboardingHours } from "./onboarding-hours";
+import {
+  onboardingCounterNames,
+  onboardingCounterPolicy,
+  onboardingDefaultPayment,
+  onboardingLicenceExpiry,
+  optionalText,
+} from "./onboarding-selling";
 
 type ProvisionedWorkspace = {
   tenantId: string;
@@ -134,6 +141,7 @@ export class WorkspaceProvisioningService {
       },
     });
 
+    const counterNames = onboardingCounterNames(draft);
     const branch = await tx.branch.create({
       data: {
         tenantId: tenant.id,
@@ -151,7 +159,17 @@ export class WorkspaceProvisioningService {
         email: draft.businessEmail?.trim().toLowerCase() || registration.email,
         setupRequired: true,
         setupMode: draft.migrationMode ?? "fresh",
-        plannedCounterCount: draft.plannedCounterCount ?? 1,
+        plannedCounterCount: counterNames.length,
+        pharmacyLicenceNo: optionalText(draft.pharmacyLicenceNo),
+        pharmacyLicenceExpiry: onboardingLicenceExpiry(
+          draft.pharmacyLicenceExpiry,
+        ),
+        responsiblePharmacist: optionalText(draft.responsiblePharmacist),
+        pharmacistSlmcNo: optionalText(draft.pharmacistSlmcNo),
+        // The ways to pay ticked in the wizard. Before OB1 only the first was kept.
+        counterPolicy: onboardingCounterPolicy(
+          draft,
+        ) as unknown as Prisma.InputJsonValue,
         ...(draft.branchHours
           ? {
               operatingHours: onboardingHours(
@@ -167,7 +185,7 @@ export class WorkspaceProvisioningService {
     await tx.tenantSettings.create({
       data: {
         tenantId: tenant.id,
-        posDefaultPaymentMethod: draft.paymentMethods?.[0] ?? "cash",
+        posDefaultPaymentMethod: onboardingDefaultPayment(draft),
         receiptHeaderText:
           draft.receiptDisplayName?.trim() || tenant.displayName,
       },
@@ -242,6 +260,16 @@ export class WorkspaceProvisioningService {
         data: { operatingHoursUpdatedBy: user.id },
       });
     }
+    // Planned counters become named counter slots, ready to enroll from Get started.
+    const counters = [];
+    for (const label of counterNames) {
+      counters.push(
+        await tx.terminalCounter.create({
+          data: { tenantId: tenant.id, branchId: branch.id, label },
+          select: { id: true, tillId: true, label: true },
+        }),
+      );
+    }
     await tx.notificationPreference.create({
       data: { tenantId: tenant.id, userId: user.id },
     });
@@ -256,9 +284,24 @@ export class WorkspaceProvisioningService {
         payload: {
           registrationId: registration.id,
           setupMode: draft.migrationMode ?? "fresh",
+          counters: counters.map((c) => c.label),
+          paymentMethods: draft.paymentMethods ?? [],
         },
       },
     });
+    for (const counter of counters) {
+      await tx.auditEvent.create({
+        data: {
+          tenantId: tenant.id,
+          branchId: branch.id,
+          actorUserId: user.id,
+          eventName: "terminal.counter_created",
+          entityName: "terminal_counter",
+          entityId: counter.id,
+          payload: { registerId: counter.id, tillId: counter.tillId },
+        },
+      });
+    }
     await tx.ownerRegistration.update({
       where: { id: registration.id },
       data: {
@@ -351,6 +394,8 @@ function validateDraft(draft: OnboardingDraft): void {
   if (!draft.paymentMethods?.length) {
     throw new BadRequestException("Select at least one payment method");
   }
+  onboardingCounterNames(draft);
+  onboardingLicenceExpiry(draft.pharmacyLicenceExpiry);
 }
 
 function tenantCode(name: string, registrationId: string): string {

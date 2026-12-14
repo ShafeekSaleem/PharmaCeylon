@@ -207,6 +207,19 @@ export function OnboardingWizard({ step }: { step: Step }) {
       setError("Select at least one payment method.");
       return;
     }
+    if (step === "preferences") {
+      const names = counterNamesFor(draft).map((name) => name.trim());
+      if (names.some((name) => !name)) {
+        setError("Give every counter a name, or remove the empty one.");
+        return;
+      }
+      if (
+        new Set(names.map((name) => name.toLowerCase())).size !== names.length
+      ) {
+        setError("Give each counter its own name.");
+        return;
+      }
+    }
     if (step === "branch" && draft.branchHours) {
       const hours = validateBranchHours(draft.branchHours);
       if (!hours.ok) {
@@ -343,7 +356,7 @@ export function OnboardingWizard({ step }: { step: Step }) {
               <BranchForm draft={draft} update={update} patch={patch} />
             ) : null}
             {step === "preferences" ? (
-              <PreferencesForm draft={draft} update={update} />
+              <PreferencesForm draft={draft} update={update} patch={patch} />
             ) : null}
             {step === "review" ? (
               <Review draft={draft} owner={owner} goTo={goTo} />
@@ -658,7 +671,46 @@ function BranchForm({
           />
           <span>Inherited by default</span>
         </div>
-        <Info>More locations can be added anytime from Settings.</Info>
+        <div className={styles.sectionTitle}>Licence and pharmacist</div>
+        <p className={styles.sectionHint}>
+          Needed before this branch can sell prescription or controlled
+          medicines. Shown on receipts and the inspector pack. Don&apos;t have
+          it to hand? Leave it empty: Get started keeps it on the list.
+        </p>
+        <div className={styles.grid2}>
+          <Field
+            label="NMRA pharmacy licence number"
+            value={draft.pharmacyLicenceNo}
+            onChange={(value) => update("pharmacyLicenceNo", value)}
+            placeholder="PH/WP/2024/0871"
+          />
+          <Field
+            label="Licence expires"
+            type="date"
+            value={draft.pharmacyLicenceExpiry}
+            onChange={(value) =>
+              update("pharmacyLicenceExpiry", value || undefined)
+            }
+            hint="We remind you 60 days before."
+          />
+        </div>
+        <div className={styles.grid2}>
+          <Field
+            label="Responsible pharmacist"
+            value={draft.responsiblePharmacist}
+            onChange={(value) => update("responsiblePharmacist", value)}
+          />
+          <Field
+            label="SLMC registration number"
+            value={draft.pharmacistSlmcNo}
+            onChange={(value) => update("pharmacistSlmcNo", value)}
+            hint="Checked at the counter when they dispense."
+          />
+        </div>
+        <Info>
+          More branches can be added later; each one gets its own setup
+          checklist.
+        </Info>
         <OnboardingHoursFields
           value={draft.branchHours}
           onChange={(hours) => update("branchHours", hours)}
@@ -671,11 +723,24 @@ function BranchForm({
 function PreferencesForm({
   draft,
   update,
+  patch,
 }: {
   draft: OnboardingDraft;
   update: Update;
+  patch: Patch;
 }) {
-  const payments = draft.paymentMethods ?? ["cash", "card"];
+  const payments = withCash(draft.paymentMethods ?? ["cash", "card"]);
+  function changePayments(next: string[]) {
+    const methods = withCash(next);
+    patch({
+      paymentMethods: methods,
+      defaultPaymentMethod:
+        draft.defaultPaymentMethod &&
+        methods.includes(draft.defaultPaymentMethod)
+          ? draft.defaultPaymentMethod
+          : undefined,
+    });
+  }
   // Medicines is always on — it is the one department every pharmacy has — so it shows
   // ticked and locked rather than as a choice someone could get wrong.
   const sells = draft.sellsDepartments ?? [];
@@ -757,25 +822,14 @@ function PreferencesForm({
             Catalog → Categories.
           </small>
         </fieldset>
+        <CounterNamesField
+          names={counterNamesFor(draft)}
+          branchName={draft.branchName}
+          onChange={(names) =>
+            patch({ counterNames: names, plannedCounterCount: names.length })
+          }
+        />
         <div className={styles.sectionTitle}>Receipt details</div>
-        <label>
-          Planned counters
-          <input
-            aria-label="Planned counters"
-            type="number"
-            min={1}
-            max={100}
-            step={1}
-            value={draft.plannedCounterCount ?? 1}
-            onChange={(event) =>
-              update("plannedCounterCount", Number(event.target.value))
-            }
-          />
-          <small>
-            A planning preference. Each counter still needs real enrollment and
-            staff preparation.
-          </small>
-        </label>
         <div className={styles.grid2}>
           <Field
             label="Receipt display name"
@@ -798,29 +852,49 @@ function PreferencesForm({
               { value: "card", label: "Card" },
               { value: "mobile_wallet", label: "Mobile wallet" },
               { value: "credit", label: "Customer credit" },
-            ].map((method) => (
-              <label key={method.value} className={styles.payment}>
-                <input
-                  type="checkbox"
-                  checked={payments.includes(method.value)}
-                  onChange={(event) =>
-                    update(
-                      "paymentMethods",
-                      event.target.checked
-                        ? [...payments, method.value]
-                        : payments.filter((item) => item !== method.value),
-                    )
-                  }
-                />
-                <span>{method.label}</span>
-              </label>
-            ))}
+            ].map((method) => {
+              // Cash is always taken at the counter, so it cannot be switched off.
+              const locked = method.value === "cash";
+              return (
+                <label
+                  key={method.value}
+                  className={`${styles.payment}${locked ? ` ${styles.sellsLocked}` : ""}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={locked || payments.includes(method.value)}
+                    disabled={locked}
+                    onChange={(event) =>
+                      changePayments(
+                        event.target.checked
+                          ? [...payments, method.value]
+                          : payments.filter((item) => item !== method.value),
+                      )
+                    }
+                  />
+                  <span>{method.label}</span>
+                </label>
+              );
+            })}
           </div>
           <small>
-            Enable only methods your first branch accepts. Integrations are
-            configured separately.
+            Turned on for every counter at this branch. Cash is always on.
           </small>
         </fieldset>
+        <SelectField
+          label="New sales start as"
+          value={
+            draft.defaultPaymentMethod &&
+            payments.includes(draft.defaultPaymentMethod)
+              ? draft.defaultPaymentMethod
+              : (payments[0] ?? "cash")
+          }
+          onChange={(value) => update("defaultPaymentMethod", value)}
+          options={payments.map((value) => ({
+            value,
+            label: labelPayment(value),
+          }))}
+        />
       </div>
     </>
   );
@@ -879,6 +953,32 @@ function Review({
                 .join(", "),
             ],
             [
+              "Licence",
+              draft.pharmacyLicenceNo
+                ? [
+                    draft.pharmacyLicenceNo,
+                    draft.pharmacyLicenceExpiry
+                      ? `expires ${draft.pharmacyLicenceExpiry}`
+                      : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")
+                : "Add later in Get started",
+            ],
+            [
+              "Pharmacist",
+              draft.responsiblePharmacist
+                ? [
+                    draft.responsiblePharmacist,
+                    draft.pharmacistSlmcNo
+                      ? `SLMC ${draft.pharmacistSlmcNo}`
+                      : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")
+                : "Add later in Get started",
+            ],
+            [
               "Region",
               [
                 draft.district,
@@ -918,7 +1018,15 @@ function Review({
               (draft.paymentMethods ?? []).map(labelPayment).join(", "),
             ],
             ["Receipt", draft.receiptDisplayName ?? draft.businessName],
-            ["Planned counters", String(draft.plannedCounterCount ?? 1)],
+            ["Counters", counterNamesFor(draft).join(", ")],
+            [
+              "New sales start as",
+              labelPayment(
+                draft.defaultPaymentMethod ??
+                  draft.paymentMethods?.[0] ??
+                  "cash",
+              ),
+            ],
             [
               "Opening hours",
               draft.branchHours
@@ -1231,5 +1339,90 @@ function labelPayment(value: string): string {
       mobile_wallet: "Mobile wallet",
       credit: "Customer credit",
     }[value] ?? value
+  );
+}
+
+function withCash(methods: string[]): string[] {
+  return methods.includes("cash") ? methods : ["cash", ...methods];
+}
+
+const MAX_COUNTERS = 20;
+
+/** Counter names to show: the saved names, else one "Counter N" per planned counter. */
+function counterNamesFor(draft: OnboardingDraft): string[] {
+  if (draft.counterNames?.length) return draft.counterNames;
+  const count = Math.min(
+    Math.max(draft.plannedCounterCount ?? 1, 1),
+    MAX_COUNTERS,
+  );
+  return Array.from({ length: count }, (_, i) => `Counter ${i + 1}`);
+}
+
+function CounterNamesField({
+  names,
+  branchName,
+  onChange,
+}: {
+  names: string[];
+  branchName?: string;
+  onChange: (names: string[]) => void;
+}) {
+  const seen = new Set<string>();
+  const duplicates = new Set<number>();
+  names.forEach((name, index) => {
+    const key = name.trim().toLowerCase();
+    if (key && seen.has(key)) duplicates.add(index);
+    seen.add(key);
+  });
+  return (
+    <fieldset className={styles.paymentFieldset}>
+      <legend>Counters at {branchName?.trim() || "your first branch"}</legend>
+      <small>
+        Each one becomes a counter slot with this name. You install PharmaCeylon
+        POS and enroll it from Get started.
+      </small>
+      <ol className={styles.counterList}>
+        {names.map((name, index) => (
+          <li key={index}>
+            <span className={styles.counterNumber}>{index + 1}</span>
+            <input
+              aria-label={`Counter ${index + 1} name`}
+              value={name}
+              maxLength={120}
+              aria-invalid={duplicates.has(index) || !name.trim()}
+              onChange={(event) =>
+                onChange(
+                  names.map((item, i) =>
+                    i === index ? event.target.value : item,
+                  ),
+                )
+              }
+            />
+            {names.length > 1 ? (
+              <button
+                type="button"
+                className={styles.counterRemove}
+                aria-label={`Remove counter ${index + 1}`}
+                onClick={() => onChange(names.filter((_, i) => i !== index))}
+              >
+                Remove
+              </button>
+            ) : null}
+            {duplicates.has(index) ? (
+              <small role="alert">Another counter already has this name.</small>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+      {names.length < MAX_COUNTERS ? (
+        <button
+          type="button"
+          className={styles.counterAdd}
+          onClick={() => onChange([...names, `Counter ${names.length + 1}`])}
+        >
+          + Add a counter
+        </button>
+      ) : null}
+    </fieldset>
   );
 }
