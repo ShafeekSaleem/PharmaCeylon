@@ -1,23 +1,19 @@
 import { Feather } from "@expo/vector-icons";
+import { router } from "expo-router";
 import { type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { authStore } from "../auth";
 import { ALL_BRANCHES, useScope } from "../scope";
-import { colors, palette } from "../theme";
+import { makeStyles, ON_HERO, useTheme } from "../theme";
 import { BottomSheet } from "./BottomSheet";
-import { Button } from "./Button";
 import { headerDate, initialsOf } from "./format";
-
-/** The teal band behind the header on Today, as in the approved mockups (Dec 14). */
-export const HERO_GRADIENT = `linear-gradient(135deg, ${palette.gradientStart} 0%, ${palette.gradientEnd} 100%)`;
 
 /** How far Today's first card rises into the teal band. */
 export const HERO_OVERLAP = 48;
 
 /**
  * The header on every tab, from the mockups: the tab's title and today's date, the person's
- * initials (which open their account, with Sign out), and the branch scope button. `status` sits
+ * initials (which open the profile page), and the branch scope button. `status` sits
  * to the right of the scope button ("Updated 2 min ago", or "Mark all read" on Alerts).
  *
  * `hero` is Today's teal band: the date above a greeting in white, with room at the bottom for the
@@ -32,11 +28,11 @@ export function ScreenHeader({
   status?: ReactNode;
   hero?: boolean;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { me, label, options, scope, setScope, ready } = useScope();
   const [showScope, setShowScope] = useState(false);
-  const [showAccount, setShowAccount] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
   const canPick = options.length > 1;
 
   return (
@@ -67,10 +63,12 @@ export function ScreenHeader({
         <Pressable
           style={[styles.avatar, hero && styles.heroAvatar]}
           accessibilityRole="button"
-          accessibilityLabel="Your account"
-          onPress={() => setShowAccount(true)}
+          accessibilityLabel="Your profile and settings"
+          onPress={() => router.navigate("/profile")}
         >
-          <Text style={styles.avatarText}>{initialsOf(me?.fullName)}</Text>
+          <Text style={[styles.avatarText, hero && styles.heroText]}>
+            {initialsOf(me?.fullName)}
+          </Text>
         </Pressable>
       </View>
 
@@ -84,16 +82,12 @@ export function ScreenHeader({
             disabled={!canPick}
             onPress={() => setShowScope(true)}
           >
-            <Feather name="map-pin" size={16} color={hero ? colors.accentInk : colors.accent} />
+            <Feather name="map-pin" size={16} color={hero ? ON_HERO : colors.accent} />
             <Text style={[styles.scopeText, hero && styles.heroText]} numberOfLines={1}>
               {label}
             </Text>
             {canPick ? (
-              <Feather
-                name="chevron-down"
-                size={16}
-                color={hero ? colors.accentInk : colors.textMuted}
-              />
+              <Feather name="chevron-down" size={16} color={hero ? ON_HERO : colors.textMuted} />
             ) : null}
           </Pressable>
         ) : null}
@@ -130,32 +124,11 @@ export function ScreenHeader({
           );
         })}
       </BottomSheet>
-
-      <BottomSheet visible={showAccount} onClose={() => setShowAccount(false)}>
-        <Text style={styles.sheetTitle}>{me?.fullName ?? "Your account"}</Text>
-        {me?.email ? <Text style={styles.email}>{me.email}</Text> : null}
-        <Text style={styles.note}>
-          Signing out removes your sign-in from this phone. You can also sign this phone out from
-          Settings on the web back office.
-        </Text>
-        <Button
-          label="Sign out"
-          variant="outline"
-          busy={signingOut}
-          onPress={() => {
-            setSigningOut(true);
-            void authStore.signOut().finally(() => {
-              setSigningOut(false);
-              setShowAccount(false);
-            });
-          }}
-        />
-      </BottomSheet>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette }) => ({
   header: {
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
@@ -213,11 +186,12 @@ const styles = StyleSheet.create({
   optionTextSelected: { fontWeight: "700", color: colors.accent },
   heroHeader: {
     backgroundColor: palette.gradientStart,
-    backgroundImage: HERO_GRADIENT,
+    // The teal band behind the header on Today, as in the approved mockups (Dec 14).
+    backgroundImage: `linear-gradient(135deg, ${palette.gradientStart} 0%, ${palette.gradientEnd} 100%)`,
     borderBottomWidth: 0,
   },
-  heroDate: { fontSize: 14, color: colors.accentInk, opacity: 0.85 },
-  heroTitle: { color: colors.accentInk, fontSize: 22, marginTop: 2 },
+  heroDate: { fontSize: 14, color: ON_HERO, opacity: 0.85 },
+  heroTitle: { color: ON_HERO, fontSize: 22, marginTop: 2 },
   heroAvatar: {
     width: 44,
     height: 44,
@@ -227,7 +201,5 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.55)",
   },
   heroScope: { borderColor: "rgba(255,255,255,0.45)", backgroundColor: "rgba(255,255,255,0.14)" },
-  heroText: { color: colors.accentInk },
-  email: { fontSize: 15, color: colors.textMuted, marginTop: -8, marginBottom: 12 },
-  note: { fontSize: 14, color: colors.textMuted, lineHeight: 20, marginBottom: 16 },
-});
+  heroText: { color: ON_HERO },
+}));

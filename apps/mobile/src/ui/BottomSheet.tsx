@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, palette } from "../theme";
+import { makeStyles } from "../theme";
 
 /** How long the gray background takes to fade in. */
 export const SHEET_FADE_MS = 200;
@@ -29,6 +29,7 @@ type Props = {
  * and only the sheet slides up from the bottom (the Modal's own slide moved both together).
  */
 export function BottomSheet({ visible, onClose, children }: Props) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
   const [shown, setShown] = useState(visible);
@@ -105,7 +106,7 @@ export function BottomSheet({ visible, onClose, children }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette }) => ({
   root: { flex: 1, justifyContent: "flex-end" },
   backdrop: { backgroundColor: palette.backdrop },
   sheet: {
@@ -123,4 +124,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.line,
     marginBottom: 16,
   },
-});
+}));

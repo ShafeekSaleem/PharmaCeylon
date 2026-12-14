@@ -6,7 +6,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -16,7 +15,7 @@ import { webUrl } from "../src/api/config";
 import { authStore, useAuth } from "../src/auth";
 import { isOfflineError } from "../src/auth/auth-store";
 import { checkWithPhone, openScreenLockSettings } from "../src/auth/phone-lock";
-import { colors, palette } from "../src/theme";
+import { makeStyles, useTheme } from "../src/theme";
 import { BottomSheet } from "../src/ui/BottomSheet";
 import { Button } from "../src/ui/Button";
 import { Logo } from "../src/ui/Logo";
@@ -28,6 +27,8 @@ const OFFLINE_MESSAGE = "Can't reach PharmaCeylon. Check the phone's connection 
 
 /** Sign in with the web back office's email and password, then turn on the phone lock (D2). */
 export default function SignInScreen() {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const { status, notice } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -165,6 +166,8 @@ export default function SignInScreen() {
 
 /** "Lock the app with your phone": the step after every sign-in, and after a restart before it. */
 function LockSetupSheet({ visible }: { visible: boolean }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ message: string; noScreenLock: boolean } | null>(null);
 
@@ -210,7 +213,7 @@ function LockSetupSheet({ visible }: { visible: boolean }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette }) => ({
   safe: { flex: 1, backgroundColor: colors.surface },
   flex: { flex: 1 },
   content: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 32, paddingBottom: 24 },
@@ -270,4 +273,4 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   sheetActions: { gap: 12 },
-});
+}));

@@ -2,15 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import type { DailyWorkItem } from "@pharmaceylon/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { api } from "../api";
 import {
   assignWork,
@@ -20,7 +12,7 @@ import {
   workAssigneesQuery,
   workHistoryQuery,
 } from "../api/dashboard";
-import { colors, palette } from "../theme";
+import { makeStyles, useTheme } from "../theme";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
 import { WebLink } from "../ui/bits";
@@ -70,6 +62,7 @@ function SheetContent({
   branchId: string;
   initialMode: Mode;
 }) {
+  const styles = useStyles();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [message, setMessage] = useState<string | null>(null);
   const done = (text: string) => {
@@ -112,6 +105,8 @@ function Details({
   branchId: string;
   onMode: (mode: Mode) => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const history = useQuery(workHistoryQuery(api, branchId, item.id));
   const urgentReason = item.priorityOverride?.level === 0 ? item.priorityOverride.reason : null;
 
@@ -165,6 +160,8 @@ function Fact({
   icon: React.ComponentProps<typeof Feather>["name"];
   text: string;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <View style={styles.fact}>
       <Feather name={icon} size={16} color={colors.textMuted} />
@@ -192,6 +189,8 @@ function AssignPicker({
   onDone: (message: string) => void;
   onBack: () => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const candidates = useQuery(workAssigneesQuery(api, branchId, item.id));
   const changed = useWorkChanged(branchId, item.id);
   const [error, setError] = useState<string | null>(null);
@@ -272,6 +271,8 @@ function EscalateForm({
   onDone: (message: string) => void;
   onBack: () => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const changed = useWorkChanged(branchId, item.id);
@@ -324,7 +325,7 @@ function EscalateForm({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, palette }) => ({
   scroll: { maxHeight: 560 },
   title: { fontSize: 20, fontWeight: "700", color: colors.text },
   reference: { fontFamily: "monospace", fontSize: 13, color: colors.textMuted, marginTop: 2 },
@@ -370,4 +371,4 @@ const styles = StyleSheet.create({
     color: colors.text,
     textAlignVertical: "top",
   },
-});
+}));

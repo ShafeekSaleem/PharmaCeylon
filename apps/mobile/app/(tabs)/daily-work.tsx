@@ -9,7 +9,6 @@ import {
   RefreshControl,
   ScrollView,
   SectionList,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -21,9 +20,9 @@ import {
   type WorkSource,
 } from "../../src/api/dashboard";
 import { useScope } from "../../src/scope";
-import { colors } from "../../src/theme";
+import { makeStyles, useTheme } from "../../src/theme";
 import {
-  cardStyle,
+  useCardStyle,
   FilterChip,
   Footnote,
   LoadProblem,
@@ -50,6 +49,8 @@ type Opened = { id: string; mode: "details" | "assign" | "escalate" };
  * at the counter.
  */
 export default function DailyWorkScreen() {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const { ready, workSource, overview } = useScope();
   const [filter, setFilter] = useState<WorkChipFilter>("all");
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -174,6 +175,9 @@ function WorkCard({
   showBranch: boolean;
   onOpen: (mode: "details" | "assign" | "escalate") => void;
 }) {
+  const cardStyle = useCardStyle();
+  const styles = useStyles();
+  const { colors } = useTheme();
   const due = dueLabel(item, data.asOf, data.timezone);
   const action = cardAction(item);
   return (
@@ -239,7 +243,7 @@ function ListFooter({ data }: { data: DailyWorkResponse }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   root: { flex: 1, backgroundColor: colors.canvas },
   headerBlock: { gap: 12, paddingBottom: 4 },
   chips: { gap: 8, paddingVertical: 2 },
@@ -270,4 +274,4 @@ const styles = StyleSheet.create({
   },
   smallButtonText: { fontSize: 14, fontWeight: "600", color: colors.accent },
   empty: { fontSize: 15, color: colors.textMuted, textAlign: "center", paddingVertical: 32 },
-});
+}));

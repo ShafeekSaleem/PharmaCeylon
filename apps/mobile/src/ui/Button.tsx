@@ -1,5 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
-import { colors } from "../theme";
+import { ActivityIndicator, Pressable, Text } from "react-native";
+import { makeStyles, useTheme } from "../theme";
 
 type Props = {
   label: string;
@@ -11,6 +11,8 @@ type Props = {
 
 /** The pill buttons from the mockups: filled teal, outlined, or a plain text link. */
 export function Button({ label, onPress, variant = "primary", busy, disabled }: Props) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const off = disabled || busy;
   return (
     <Pressable
@@ -40,7 +42,7 @@ export function Button({ label, onPress, variant = "primary", busy, disabled }: 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   base: {
     minHeight: 52,
     borderRadius: 26,
@@ -55,4 +57,4 @@ const styles = StyleSheet.create({
   label: { fontSize: 16, fontWeight: "600" },
   labelOnFill: { color: colors.accentInk },
   labelAccent: { color: colors.accent },
-});
+}));
