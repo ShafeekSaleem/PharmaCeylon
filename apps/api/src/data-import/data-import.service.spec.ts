@@ -1,4 +1,7 @@
-import { DataImportService } from "./data-import.service";
+import {
+  DataImportService,
+  SUPPLIER_MONEY_REFUSAL,
+} from "./data-import.service";
 
 function csv(lines: string[]) {
   return {
@@ -181,6 +184,7 @@ describe("DataImportService", () => {
         undefined,
         undefined,
         "b-1",
+        { mayRecordSupplierMoney: true },
       );
       expect(result).toEqual(
         expect.objectContaining({
@@ -242,7 +246,9 @@ describe("DataImportService", () => {
 
     it("totals what the pharmacy owes and refuses a negative amount", async () => {
       const { service } = setup();
-      const check = await service.check("suppliers", "t", owed);
+      const check = await service.check("suppliers", "t", owed, undefined, {
+        mayRecordSupplierMoney: true,
+      });
       expect(check.openingOwed).toBe("48250.50");
       expect(check.openingOwedSuppliers).toBe(1);
       expect(check.issues.map((i) => [i.row, i.problem])).toEqual([
@@ -261,6 +267,7 @@ describe("DataImportService", () => {
         undefined,
         undefined,
         "b-1",
+        { mayRecordSupplierMoney: true },
       );
       expect(result).toEqual(
         expect.objectContaining({
@@ -294,10 +301,36 @@ describe("DataImportService", () => {
       ]);
     });
 
+    it("needs the supplier-invoice permission to bring amounts owed across", async () => {
+      const { service, tx } = setup();
+      await expect(service.check("suppliers", "t", owed)).rejects.toThrow(
+        SUPPLIER_MONEY_REFUSAL,
+      );
+      await expect(service.save("suppliers", "t", "u", owed)).rejects.toThrow(
+        SUPPLIER_MONEY_REFUSAL,
+      );
+      expect(tx.supplierInvoice.create).not.toHaveBeenCalled();
+      // Without an amounts-owed column the same person can still import suppliers.
+      const plain = csv(["Supplier,Phone", "City Health,0117778888"]);
+      await expect(service.check("suppliers", "t", plain)).resolves.toEqual(
+        expect.objectContaining({ ready: 1 }),
+      );
+    });
+
     it("leaves a supplier's existing opening amount alone", async () => {
       const { service, tx } = setup();
       tx.supplierInvoice.findFirst.mockResolvedValue({ id: "old" } as never);
-      const result = await service.save("suppliers", "t", "u", owed);
+      const result = await service.save(
+        "suppliers",
+        "t",
+        "u",
+        owed,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { mayRecordSupplierMoney: true },
+      );
       expect(tx.supplierInvoice.create).not.toHaveBeenCalled();
       expect(result.openingAlreadySet).toBe(1);
       expect(result.openingSuppliers).toBe(0);

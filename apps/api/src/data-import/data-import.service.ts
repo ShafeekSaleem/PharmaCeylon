@@ -1,13 +1,11 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import {
-  Prisma,
-  SupplierInvoiceSource,
-} from "@prisma/client";
+import { Prisma, SupplierInvoiceSource } from "@prisma/client";
 import {
   DATA_IMPORT_UNDO_DAYS,
   normalizeSriLankaPhone,
@@ -54,6 +52,7 @@ export class DataImportService {
     tenantId: string,
     file: Upload | undefined,
     mappingJson?: string,
+    money: SupplierMoneyAccess = {},
   ): Promise<DataImportCheck> {
     const { headers, rows, mapping, checked } = await this.read(
       kind,
@@ -61,6 +60,7 @@ export class DataImportService {
       file,
       mappingJson,
     );
+    assertMayRecordOwed(kind, checked, money);
     const issues = checked.flatMap((r) => [
       ...r.problems,
       ...(r.duplicate ? [r.duplicate] : []),
@@ -127,8 +127,10 @@ export class DataImportService {
     decisionsJson?: string,
     keepLimitsJson?: string,
     branchId?: string | null,
+    money: SupplierMoneyAccess = {},
   ): Promise<DataImportResult> {
     const { checked } = await this.read(kind, tenantId, file, mappingJson);
+    assertMayRecordOwed(kind, checked, money);
     const decisions = parseDecisions(decisionsJson);
     const keepLimits = parseRows(keepLimitsJson);
     const opening = {
@@ -503,6 +505,7 @@ export class DataImportService {
     tenantId: string,
     userId: string,
     importId: string,
+    money: SupplierMoneyAccess = {},
   ) {
     return this.prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<
@@ -558,6 +561,9 @@ export class DataImportService {
               },
             })
           : [];
+      // Undoing takes amounts out of the payables ledger, so it needs the same money permission.
+      if (supplierOpenings.length && !money.mayRecordSupplierMoney)
+        throw new ForbiddenException(SUPPLIER_MONEY_REFUSAL);
       for (const o of supplierOpenings)
         if (o._count.paymentParts > 0 || o._count.debitParts > 0)
           used.push(`${o.supplier.name}'s opening balance`);
@@ -886,4 +892,27 @@ function parseDecisions(json?: string): Record<number, DuplicateChoice> {
   } catch {
     throw new BadRequestException("The duplicate choices couldn't be read");
   }
+}
+
+/**
+ * What the pharmacy owes a supplier becomes an invoice in the payables ledger, which is money
+ * (`purchasing.invoice`), not supplier details (`suppliers.manage`). The controller works out
+ * whether the caller holds it; without it the import refuses rather than quietly dropping the
+ * amounts, so the person knows why.
+ */
+export type SupplierMoneyAccess = { mayRecordSupplierMoney?: boolean };
+
+export const SUPPLIER_MONEY_REFUSAL =
+  'Bringing across what you owe suppliers needs the "Record supplier invoices" permission. Leave the "We owe them" column unmatched, or ask an owner or manager to import this file.';
+
+function assertMayRecordOwed(
+  kind: DataImportKind,
+  checked: { values: Record<string, unknown> }[],
+  money: SupplierMoneyAccess,
+): void {
+  if (kind !== "suppliers" || money.mayRecordSupplierMoney) return;
+  if (
+    checked.some((r) => typeof r.values.owes === "number" && r.values.owes > 0)
+  )
+    throw new ForbiddenException(SUPPLIER_MONEY_REFUSAL);
 }
