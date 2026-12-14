@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { formatDisplayDate } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
@@ -177,11 +178,17 @@ export default function DesktopPosSettingsPage() {
             {!isOwner ? (
               <p className={css.rowHint}>Only an owner can change this.</p>
             ) : view.state === "not_live" ? (
-              <div className={css.saveRow}>
-                <ActionButton disabled={busy || !view.canGoLive} onClick={() => setConfirm("live")}>
-                  Go live
-                </ActionButton>
-              </div>
+              <>
+                <div className={css.saveRow}>
+                  <ActionButton disabled={busy || !view.canGoLive} onClick={() => setConfirm("live")}>
+                    Go live
+                  </ActionButton>
+                </div>
+                <p className={css.rowHint}>
+                  Before going live, the <Link href="/get-started/go-live">go-live check</Link> also looks
+                  at setup steps, opening stock and your registered pharmacist.
+                </p>
+              </>
             ) : view.state === "live" ? (
               <div className={css.saveRow}>
                 <ActionButton variant="secondary" disabled={busy} onClick={() => setConfirm("not_live")}>

@@ -120,6 +120,7 @@ export const MUTATION_ACTIONS = Object.freeze({
   "DELETE /api/v1/notifications/devices": "personalization",
   "PUT /api/v1/onboarding": "management",
   "POST /api/v1/onboarding/complete": "management",
+  "POST /api/v1/setup/go-live": "management",
   "DELETE /api/v1/onboarding/logo": "management",
   "POST /api/v1/onboarding/logo": "management",
   "POST /api/v1/prescriptions": "clinical",

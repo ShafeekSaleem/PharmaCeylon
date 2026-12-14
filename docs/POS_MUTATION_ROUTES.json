@@ -1001,6 +1001,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/setup/go-live",
+    "source": "apps/api/src/setup/setup.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/setup/readiness/complete",
     "source": "apps/api/src/setup/setup.controller.ts"
   },

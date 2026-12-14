@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { ProductsModule } from "../products/products.module";
+import { GoLiveService } from "./go-live.service";
 import { SetupController } from "./setup.controller";
 import { FirstStepsController } from "./first-steps.controller";
 import { FirstStepsService } from "./first-steps.service";
@@ -17,6 +18,7 @@ import { READINESS_TASK_SOURCES } from "./readiness-task-source";
   controllers: [SetupController, FirstStepsController],
   providers: [
     SetupReadinessService,
+    GoLiveService,
     SalesReviewService,
     FirstStepsService,
     LicenceTaskSource,

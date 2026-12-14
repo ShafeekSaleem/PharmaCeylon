@@ -1,0 +1,219 @@
+/* Go-live check, OB1 D3. Matches the approved board and the Get started hub: UI1 tokens only,
+   so light and dark follow tokens.css. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--ui-text);
+}
+
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.main {
+  flex: 2 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.side {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+
+.card {
+  overflow: hidden;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+}
+
+.cardHead {
+  padding: 16px 20px;
+}
+
+.cardHead h2,
+.sideBody h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.sideBody h2 {
+  font-size: 20px;
+}
+
+.cardHead p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.dot {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ui-on-status);
+}
+
+.dotOk {
+  background: var(--ui-ok);
+}
+
+.dotWarn {
+  background: var(--ui-warn);
+}
+
+.dotLate {
+  background: var(--ui-danger);
+}
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rowText b {
+  font-weight: 600;
+}
+
+.rowText span {
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+
+.rowLink {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ui-accent);
+  text-decoration: none;
+}
+
+.rowLink:hover {
+  text-decoration: underline;
+}
+
+.sideBody {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.eyebrowOk {
+  color: var(--ui-ok-ink);
+}
+
+.eyebrowLate {
+  color: var(--ui-danger-ink);
+}
+
+.muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ui-text-muted);
+  line-height: 1.5;
+}
+
+.small {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ui-text-muted);
+  line-height: 1.5;
+}
+
+.primaryButton,
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primaryButton {
+  border: 0;
+  background: var(--ui-accent);
+  color: var(--ui-accent-ink);
+  font-weight: 600;
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--ui-accent-hover);
+}
+
+.big {
+  height: 46px;
+  font-size: 15px;
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.secondaryButton,
+.secondaryButton:visited {
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-surface);
+  color: var(--ui-text-2);
+  font-weight: 500;
+}
+
+.secondaryButton:hover:not(:disabled) {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible,
+.rowLink:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
