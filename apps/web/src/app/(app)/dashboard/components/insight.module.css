@@ -1,0 +1,36 @@
+.card > p {
+  margin-bottom: 0.65em;
+}
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+  flex: 1;
+  min-height: 2.3em;
+  font-variant-numeric: tabular-nums;
+}
+.line:first-letter {
+  text-transform: uppercase;
+}
+.line + .line {
+  border-top: 1px solid var(--pc-border);
+}
+.mix {
+  margin: 0.75em 0 0.35em;
+  display: flex;
+  gap: 2px;
+  border-radius: 1em;
+  overflow: hidden;
+  min-height: 0.8em;
+}
+.card > button {
+  padding-block: 0.65em !important;
+  border-bottom: 1px solid var(--pc-border) !important;
+  flex-shrink: 0;
+  min-height: 4.1em !important;
+}
+.card > button b {
+  white-space: nowrap;
+  color: var(--pc-primary);
+}

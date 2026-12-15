@@ -52,6 +52,17 @@ import type { CustomerBreakdown } from "../hooks/use-customer-breakdown";
 import type { PurchaseOrderListItem } from "@/app/(app)/purchasing/types";
 import { dashboardHref } from "../lib/pos-links";
 import { type DailySales, SalesTrendCard } from "./sales-trend-card";
+import { InsightWidget } from "./insight-widget";
+import { available } from "../lib/overview-layout";
+import { OverviewEditor } from "./overview-editor";
+import { Connectivity, PendingApprovals } from "./overview-extras";
+import {
+  defaults,
+  normalise,
+  pack,
+  type OverviewLayout,
+  type WidgetId,
+} from "../lib/overview-layout";
 import css from "./management.module.css";
 
 const PAGE_SIZE = 4;
@@ -297,19 +308,32 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
   const [series, setSeries] = useState<DailySales[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
   const [detail, setDetail] = useState("");
-  const key = `overview:v1:${user?.tenantId}:${user?.id}:${current ? "branch" : "all"}`;
-  const [hidden, setHidden] = useState<string[]>([]);
+  const legacyKey = `overview:v1:${user?.tenantId}:${user?.id}:${current ? "branch" : "all"}`;
+  const owner = user?.branchRoles.some(
+    (r) => r.role === "owner" && (!current || r.branchId === branchId),
+  );
+  const key = `overview:v2:${user?.tenantId}:${user?.id}:${owner ? "owner" : "manager"}:${current ? "branch" : "all"}`;
+  const [layout, setLayout] = useState(() => defaults(current));
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? "[]");
-      if (Array.isArray(saved)) setHidden(saved);
-    } catch {}
-  }, [key]);
-  function save(next: string[]) {
-    setHidden(next);
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {}
+      setLayout(
+        normalise(
+          JSON.parse(
+            localStorage.getItem(key) ??
+              localStorage.getItem(legacyKey) ??
+              "null",
+          ),
+          current,
+        ),
+      );
+    } catch {
+      setLayout(defaults(current));
+    }
+  }, [key, legacyKey, current]);
+  function save(next: OverviewLayout) {
+    localStorage.setItem(key, JSON.stringify(next));
+    setLayout(next);
+    dialog.current?.close();
   }
   const first = rows[0];
   const sum = (get: (r: BranchSnapshot) => number | null | undefined) =>
@@ -409,13 +433,6 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
       : []),
   ];
   const selected = stock.find((s) => s.label === detail);
-  const options = [
-    current ? "Sales insights" : "Branch performance",
-    "Today’s priorities",
-    "Sales trend",
-    "Inventory health",
-    "Counters",
-  ];
   const actions: ReactNode[] = [];
   const worst = rows
     .map((r) => ({ r, pct: delta(r.sales?.sales, r.sales?.previousSales) }))
@@ -457,7 +474,17 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
       const task = (
         <Action
           key={id + ":" + item.id}
-          icon={item.category === "inventory" ? <IconBox /> : item.category === "purchasing" ? <IconReceipt /> : item.category === "transfers" ? <IconTruck /> : <IconClipboardList />}
+          icon={
+            item.category === "inventory" ? (
+              <IconBox />
+            ) : item.category === "purchasing" ? (
+              <IconReceipt />
+            ) : item.category === "transfers" ? (
+              <IconTruck />
+            ) : (
+              <IconClipboardList />
+            )
+          }
           title={item.title}
           note={[
             item.overdue ? "Overdue" : "Due today",
@@ -677,75 +704,138 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
       )}
     </section>
   );
-  const widgets = [
-    performance,
+  const allowed = available(current).filter((id) => {
+    if (id === "profit" || id === "payments") return reports;
+    if (id === "supplierDue")
+      return (
+        reports &&
+        assigned.size > 0 &&
+        [...assigned].every((id) =>
+          user?.branchRoles.some(
+            (r) => r.role === "owner" && r.branchId === id,
+          ),
+        ) &&
+        permissionKeys.includes("suppliers.view") &&
+        permissionKeys.includes("analytics.view")
+      );
+    if (id === "redistribution")
+      return (
+        assigned.size > 1 &&
+        permissionKeys.includes("inventory.view") &&
+        permissionKeys.includes("inventory.view_other_branches_availability") &&
+        permissionKeys.includes("transfers.manage")
+      );
+    return true;
+  });
+  const visible = {
+    ...layout,
+    order: layout.order.filter((id) => allowed.includes(id)),
+  };
+  const widgets: Partial<Record<WidgetId, ReactNode>> = {
+    [current ? "insights" : "performance"]: performance,
     priorities,
-    <section key="trend">
-      {first && (
-        <SalesTrendCard
-          overview
-          onOverviewSeries={setSeries}
-          branches={current ? undefined : rows}
-          analyticsBranchId={current ? branchId : null}
-          refresh={refresh}
-          fallback={[]}
-        />
-      )}
-    </section>,
-    <section key="stock">
-      <Heading title="Inventory health" icon={<IconPackage />} />
-      {current && first?.stockValue != null && (
-        <aside>
-          Stock value <strong>{money(Number(first.stockValue))}</strong>
-        </aside>
-      )}
-      {stock.map(({ label, get, href, icon: Icon }, i) => (
-        <button
-          className={css.row}
-          key={label}
-          onClick={() => (current ? router.push(href) : show(label))}
-        >
-          <Icon size={16} />
-          {label}
-          <b
-            className={sum(get) && i < 3 ? (i === 0 ? css.bad : css.warn) : ""}
+    approvals: (
+      <PendingApprovals
+        current={current}
+        branchId={branchId}
+        refresh={refresh}
+        open={open}
+      />
+    ),
+    connectivity: <Connectivity rows={rows} open={open} loading={loading} />,
+    trend: (
+      <section key="trend">
+        {first && (
+          <SalesTrendCard
+            overview
+            onOverviewSeries={setSeries}
+            branches={current ? undefined : rows}
+            analyticsBranchId={current ? branchId : null}
+            refresh={refresh}
+            fallback={[]}
+          />
+        )}
+      </section>
+    ),
+    inventory: (
+      <section key="stock">
+        <Heading title="Inventory health" icon={<IconPackage />} />
+        {current && first?.stockValue != null && (
+          <aside>
+            Stock value <strong>{money(Number(first.stockValue))}</strong>
+          </aside>
+        )}
+        {stock.map(({ label, get, href, icon: Icon }, i) => (
+          <button
+            className={css.row}
+            key={label}
+            onClick={() => (current ? router.push(href) : show(label))}
           >
-            {num(sum(get))}
-          </b>
-          <IconChevronRight size={15} />
-        </button>
-      ))}
-      {payables && payables.payablesOutstanding > 0 && (
-        <button className={css.row} onClick={() => router.push("/suppliers")}>
-          <span>
-            Outstanding payables · {payables.payablesSupplierCount} suppliers
-            company-wide
-          </span>
-          <b>{money(payables.payablesOutstanding)}</b>
-        </button>
-      )}
-      {showDeliveries && due != null && (
-        <button className={css.row} onClick={() => show("Deliveries")}>
-          <span>{due} due today</span>
-          <b>{overdue} overdue deliveries</b>
-        </button>
-      )}
-    </section>,
-  ];
-  const order = current ? [1, 0, 2, 3] : [0, 1, 2, 3];
-  const groups = [order.slice(0, 2), order.slice(2)]
-    .map((group) => group.filter((k) => !hidden.includes(options[k])))
-    .filter((group) => group.length);
+            <Icon size={16} />
+            {label}
+            <b
+              className={
+                sum(get) && i < 3 ? (i === 0 ? css.bad : css.warn) : ""
+              }
+            >
+              {num(sum(get))}
+            </b>
+            <IconChevronRight size={15} />
+          </button>
+        ))}
+        {!visible.order.includes("supplierDue") &&
+          payables &&
+          payables.payablesOutstanding > 0 && (
+            <button
+              className={css.row}
+              onClick={() => router.push("/suppliers")}
+            >
+              <span>
+                Outstanding payables · {payables.payablesSupplierCount}{" "}
+                suppliers company-wide
+              </span>
+              <b>{money(payables.payablesOutstanding)}</b>
+            </button>
+          )}
+        {showDeliveries && due != null && (
+          <button className={css.row} onClick={() => show("Deliveries")}>
+            <span>{due} due today</span>
+            <b>{overdue} overdue deliveries</b>
+          </button>
+        )}
+      </section>
+    ),
+  };
+  for (const widget of [
+    "profit",
+    "payments",
+    "supplierDue",
+    "redistribution",
+  ] as const) {
+    if (branchId && visible.order.includes(widget))
+      widgets[widget] = (
+        <InsightWidget
+          ownerReport={Boolean(ownerReport)}
+          widget={widget}
+          current={current}
+          branchId={branchId}
+          refresh={refresh}
+          onRequested={() => setRefresh((n) => n + 1)}
+        />
+      );
+  }
+  const groups = pack(visible);
+  const showStrip = layout.footer && !layout.order.includes("connectivity");
   return (
     <div
-      className={css.board}
+      className={groups.length > 2 ? css.board + " " + css.extended : css.board}
       style={
         {
           "--rows": [
             "auto",
             "auto",
             ...groups.map(() => "minmax(0,1fr)"),
-            hidden.includes("Counters") ? "" : "auto",
+            showStrip ? "auto" : "",
           ].join(" "),
         } as React.CSSProperties
       }
@@ -856,7 +946,7 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
           ))}
         </div>
       ))}
-      {!hidden.includes("Counters") && (
+      {showStrip && (
         <footer>
           <IconInfo size={16} />
           {!first || rows.some((r) => !r.counters)
@@ -870,7 +960,7 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
           </Link>
         </footer>
       )}
-      <dialog ref={dialog} aria-label={detail}>
+      <dialog ref={dialog} aria-label={detail} onClose={() => setDetail("")}>
         <Heading title={detail} icon={<IconFilter />}>
           <button aria-label="Close" onClick={() => dialog.current?.close()}>
             <IconX size={16} />
@@ -878,27 +968,13 @@ export function ManagementOverview({ current = false }: { current?: boolean }) {
         </Heading>
         {detail === "Customise" ? (
           <>
-            <p>
-              Visible widgets for {current ? "current branch" : "all branches"}{" "}
-              on this device
-            </p>
-            {options.map((label) => (
-              <label key={label}>
-                <input
-                  type="checkbox"
-                  checked={!hidden.includes(label)}
-                  onChange={(e) =>
-                    save(
-                      e.target.checked
-                        ? hidden.filter((h) => h !== label)
-                        : [...hidden, label],
-                    )
-                  }
-                />
-                {label}
-              </label>
-            ))}
-            <button onClick={() => save([])}>Restore defaults</button>{" "}
+            <OverviewEditor
+              current={current}
+              initial={visible}
+              allowed={allowed}
+              onSave={save}
+              onClose={() => dialog.current?.close()}
+            />
             {current && (
               <Link href="/dashboard?layout=widgets">
                 More widgets &amp; saved layout

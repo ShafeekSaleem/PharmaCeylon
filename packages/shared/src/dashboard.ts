@@ -443,3 +443,41 @@ export function dailyWorkUrgency(
   }
   return "later";
 }
+
+/** Read-only evidence for the management overview. Values are in LKR and stock units. */
+export type TransferOpportunity = {
+  id: string;
+  productId: string;
+  name: string;
+  receiver: { id: string; name: string };
+  donor: { id: string; name: string };
+  shortage: number;
+  surplus: number;
+  quantity: number;
+  protectedUnits: number;
+  available: number;
+  pack: number;
+};
+export type ManagementInsights = {
+  profit: {
+    revenue: number;
+    cost: number;
+    grossProfit: number;
+    margin: number | null;
+  };
+  payments: { methods: { method: string; amount: number }[]; pending: number };
+  supplierDue: {
+    outstanding: number;
+    suppliers: number;
+    overdue: number;
+    nextSevenDays: number;
+    later: number;
+  };
+  redistribution: { suggestions: TransferOpportunity[]; excluded: number };
+};
+export type ManagementWidget = keyof ManagementInsights;
+export type ManagementResult<K extends ManagementWidget> = {
+  asOf: string;
+  branches: number;
+  data: ManagementInsights[K];
+};
