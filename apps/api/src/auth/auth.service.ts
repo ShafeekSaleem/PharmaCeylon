@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -22,6 +23,7 @@ import {
 } from "./types/auth-token-payload.type";
 import { SESSION_REVOKED_REASONS, SessionStore } from "./session.store";
 import { UserContextService } from "./user-context.service";
+import { VerificationEmailService } from "./verification-email.service";
 
 export type IssuedTokens = {
   accessToken: string;
@@ -72,6 +74,7 @@ export class AuthService {
     private readonly userContext: UserContextService,
     private readonly auditService: AuditService,
     private readonly uploadsService: UploadsService,
+    @Optional() private readonly accountEmail?: VerificationEmailService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -773,7 +776,7 @@ export class AuthService {
   ): Promise<void> {
     const user = await this.prisma.appUser.findUniqueOrThrow({
       where: { id: userId },
-      select: { passwordHash: true },
+      select: { passwordHash: true, email: true, fullName: true },
     });
 
     const currentValid = await bcrypt.compare(
@@ -810,6 +813,14 @@ export class AuthService {
       eventName: "auth.password_changed",
       entityName: "app_user",
       entityId: userId,
+    });
+
+    // Tell the account holder, in case it wasn't them. Best effort; never throws.
+    await this.accountEmail?.sendPasswordChanged({
+      tenantId,
+      email: user.email,
+      fullName: user.fullName,
+      via: "settings",
     });
   }
 

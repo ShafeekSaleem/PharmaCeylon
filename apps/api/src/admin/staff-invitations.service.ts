@@ -396,6 +396,7 @@ export class StaffInvitationsService {
 
   private send(
     invitation: {
+      tenantId: string;
       email: string;
       fullName: string;
       tenant: { displayName: string };
@@ -404,6 +405,7 @@ export class StaffInvitationsService {
     token: string,
   ) {
     return this.email.sendStaffInvitation({
+      tenantId: invitation.tenantId,
       email: invitation.email,
       fullName: invitation.fullName,
       pharmacyName: invitation.tenant.displayName,

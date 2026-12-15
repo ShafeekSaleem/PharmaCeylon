@@ -46,7 +46,7 @@ export class PasswordResetService {
     const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.appUser.findUnique({
       where: { email },
-      select: { id: true, email: true, fullName: true, isActive: true },
+      select: { id: true, tenantId: true, email: true, fullName: true, isActive: true },
     });
 
     // A suspended account must not be recoverable by its former holder — an
@@ -79,6 +79,7 @@ export class PasswordResetService {
     });
 
     await this.email.sendPasswordReset({
+      tenantId: user.tenantId,
       email: user.email,
       fullName: user.fullName,
       token: rawToken,
@@ -144,6 +145,14 @@ export class PasswordResetService {
       eventName: "auth.password_reset_completed",
       entityName: "app_user",
       entityId: user.id,
+    });
+
+    // Tell the account holder, in case the reset wasn't theirs. Best effort; never throws.
+    await this.email.sendPasswordChanged({
+      tenantId: user.tenantId,
+      email: user.email,
+      fullName: user.fullName,
+      via: "reset",
     });
 
     return { ok: true };
