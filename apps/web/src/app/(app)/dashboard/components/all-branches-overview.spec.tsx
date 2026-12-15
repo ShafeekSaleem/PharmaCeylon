@@ -1,6 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { apiJson, fetchTenantBranches } from "@/lib/auth-client";
-import { AllBranchesOverview } from "./all-branches-overview";
+import {
+  AllBranchesOverview,
+  ManagementOverview,
+} from "./all-branches-overview";
 
 let mockRole = "owner";
 const mockIds = ["colombo", "kandy", "unassigned"];
@@ -41,17 +44,15 @@ const payablesPath = "/analytics/financial-snapshot";
 beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-11T20:00:00Z"));
-  jest
-    .mocked(fetchTenantBranches)
-    .mockResolvedValue(
-      mockIds.map((id) => ({
-        id,
-        name: id,
-        code: id,
-        city: null,
-        timezone: "Asia/Colombo",
-      })),
-    );
+  jest.mocked(fetchTenantBranches).mockResolvedValue(
+    mockIds.map((id) => ({
+      id,
+      name: id,
+      code: id,
+      city: null,
+      timezone: "Asia/Colombo",
+    })),
+  );
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -107,4 +108,56 @@ it("counts due and overdue deliveries for a manager’s assigned branches at loc
   expect(request.mock.calls.some(([path]) => path === payablesPath)).toBe(
     false,
   );
+});
+
+it("uses only the active branch for the management view and calculates average sale per transaction", async () => {
+  mockRole = "owner";
+  request.mockImplementation(async (path) => {
+    if (path === "/dashboard/performance-today")
+      return {
+        sales: 4200,
+        completed: 3,
+        previousSales: 3500,
+        previousCompleted: 2,
+        dailyTarget: 8400,
+      };
+    if (path.startsWith("/analytics/customer-breakdown"))
+      return { activity: { total: 2, yesterdayToNow: 1, yesterdayTotal: 8 } };
+    if (path === "/dashboard/stock-metrics") return { low: 2, out: 1 };
+    throw new Error("Unavailable");
+  });
+  render(<ManagementOverview current />);
+  await screen.findByText("colombo overview");
+  expect(screen.getByText("LKR 1,400")).toBeInTheDocument();
+  expect(screen.getByText("50%")).toBeInTheDocument();
+  expect(screen.getByText("1 product out of stock")).toBeInTheDocument();
+  expect(screen.getByText(/Visits went from 1 to 2/)).toBeInTheDocument();
+  expect(
+    request.mock.calls.every(
+      ([, options]) =>
+        new Headers(options?.headers).get("x-branch-id") === "colombo",
+    ),
+  ).toBe(true);
+});
+
+it("shows incomplete coverage instead of passing off a partial sum as the company total", async () => {
+  request.mockImplementation(async (path, options) => {
+    if (
+      path === "/dashboard/performance-today" &&
+      new Headers(options?.headers).get("x-branch-id") === "kandy"
+    )
+      return {
+        sales: 7500,
+        completed: 2,
+        previousSales: 5000,
+        previousCompleted: 1,
+        dailyTarget: 5000,
+      };
+    throw new Error("Unavailable");
+  });
+  renderRole("owner");
+  await screen.findByText(/Sales incomplete/);
+  expect(screen.queryByText("LKR 7,500")).not.toBeInTheDocument();
+  expect(screen.getByText("7,500")).toBeInTheDocument();
+  expect(screen.queryByText(/accounts for/)).not.toBeInTheDocument();
 });

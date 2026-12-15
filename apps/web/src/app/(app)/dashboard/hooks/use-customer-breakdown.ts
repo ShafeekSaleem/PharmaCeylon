@@ -16,6 +16,7 @@ export type CustomerBreakdown = {
     newCustomers: number;
     returningCustomers: number;
     walkIn: number;
+    yesterdayToNow?: number;
     yesterdayTotal: number;
   };
 };

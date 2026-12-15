@@ -17,11 +17,19 @@ describe("shared screen pieces (M2 #398 Phase 5)", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("says when the screen is showing a kept copy", async () => {
-    await render(<OfflineBanner at={Date.UTC(2026, 11, 14, 4, 30)} />);
-    expect(
-      screen.getByText(/^Offline\. Showing what you last saw at \d{2}:\d{2}\.$/),
-    ).toBeOnTheScreen();
+  it.each([
+    [14, "04:30"],
+    [15, "14 Dec, 04:30"],
+  ])("shows the cached timestamp on December %d", async (day, timestamp) => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(new Date(2026, 11, day, 12).getTime());
+    try {
+      await render(<OfflineBanner at={new Date(2026, 11, 14, 4, 30).getTime()} />);
+      expect(
+        screen.getByText(`Offline. Showing what you last saw at ${timestamp}.`),
+      ).toBeOnTheScreen();
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("shows the sheet's content only while it is open", async () => {

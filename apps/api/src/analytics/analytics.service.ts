@@ -435,7 +435,7 @@ export class AnalyticsService {
             ...(comparePrevious ? { status: { in: [SaleStatus.posted, SaleStatus.partially_refunded, SaleStatus.refunded] } } : {}),
             soldAt: { gte: rangeStart, lt: tomorrowStart },
           },
-          select: { soldAt: true, grandTotal: true },
+          select: { soldAt: true, grandTotal: true, ...(comparePrevious ? { customerId: true, status: true } : {}) },
         }),
         this.prisma.salePayment.findMany({
           where: {
@@ -469,9 +469,21 @@ export class AnalyticsService {
       const d = addDays(todayDate, -i);
       byDay.set(d.toISOString().slice(0, 10), 0);
     }
+    // Reuse the sales already read for the chart. Registered visitors count
+    // once per branch/day. Each anonymous checkout counts as a visit.
+    const activity = new Map<string, { sales: number; anonymous: number; customers: Set<string> }>();
     for (const s of rangeSales) {
       const key = businessDateKey(timezone, new Date(s.soldAt));
       if (!byDay.has(key)) continue;
+      if (comparePrevious) {
+        const day = activity.get(key) ?? { sales: 0, anonymous: 0, customers: new Set<string>() };
+        day.sales++;
+        if (s.status !== SaleStatus.refunded) {
+          if (s.customerId) day.customers.add(s.customerId);
+          else day.anonymous++;
+        }
+        activity.set(key, day);
+      }
       byDay.set(key, (byDay.get(key) ?? 0) + Number(s.grandTotal));
     }
 
@@ -487,7 +499,14 @@ export class AnalyticsService {
         days <= 7
           ? d.toLocaleDateString(undefined, { weekday: "short" })
           : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-      return { label, date: iso, value };
+      const day = activity.get(iso);
+      return {
+        label, date: iso, value,
+        ...(comparePrevious ? {
+          completed: day?.sales ?? 0,
+          visits: day ? day.anonymous + day.customers.size : 0,
+        } : {}),
+      };
     });
 
     const methodTotals = new Map<string, number>();
@@ -1287,6 +1306,9 @@ export class AnalyticsService {
 
     const newCustomers = new Set<string>();
     const returningCustomers = new Set<string>();
+    const sameTime = yesterdayStart.getTime() + Date.now() - todayStart.getTime();
+    const priorVisitors = new Set<string>();
+    let priorWalkIns = 0;
     const yesterdayCustomers = new Set<string>();
     let yesterdayWalkIns = 0;
     let walkIn = 0;
@@ -1294,6 +1316,10 @@ export class AnalyticsService {
     let repeat = 0;
     for (const s of sales) {
       if (s.soldAt < todayStart) {
+        if (s.soldAt.getTime() < sameTime) {
+          if (s.customerId && s.customer) priorVisitors.add(s.customerId);
+          else priorWalkIns++;
+        }
         if (s.customerId && s.customer) yesterdayCustomers.add(s.customerId);
         else yesterdayWalkIns += 1;
         continue;
@@ -1323,6 +1349,7 @@ export class AnalyticsService {
         newCustomers: newCustomers.size,
         returningCustomers: returningCustomers.size,
         walkIn,
+        yesterdayToNow: priorVisitors.size + priorWalkIns,
         yesterdayTotal: yesterdayCustomers.size + yesterdayWalkIns,
       },
       scope: scopedBranchId ? "branch" : "tenant",

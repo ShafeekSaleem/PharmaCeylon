@@ -553,6 +553,12 @@ try {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const v6Queue = role === "owner" || role === "manager";
     if (v6Queue) {
+      await page.getByRole("heading", { name: "Sales insights" }).waitFor();
+      await page.getByRole("heading", { name: "Colombo Central overview" }).waitFor();
+      await page.locator('a[href="/dashboard?work=branch"]').first().waitFor();
+      await page.screenshot({ path: resolve(out, role + "-current.png"), fullPage: true });
+      // Keep the original widget editor and its saved-layout checks on its dedicated route.
+      await page.goto("http://localhost:3000/dashboard?layout=widgets");
       const overview = page.getByRole("region", { name: "Branch key figures" });
       await overview.getByText("92 completed sales").waitFor();
       await overview.getByText("Customers today").waitFor();
@@ -1007,12 +1013,11 @@ try {
       await page
         .getByRole("heading", { name: "All branches overview" })
         .waitFor();
-      const comparison = page.getByRole("region", {
-        name: "Branch performance",
-      });
-      const priorities = page.getByRole("region", {
-        name: "Today’s priorities",
-      });
+      const section = (name) => page.locator("section").filter({
+        has: page.getByRole("heading", { name, exact: true }),
+      }).last();
+      const comparison = section("Branch performance");
+      const priorities = section("Today’s priorities");
       await comparison
         .getByRole("button", { name: /Colombo Central/ })
         .waitFor();
@@ -1021,10 +1026,7 @@ try {
         await comparison.getByRole("button", { name: "Next page" }).count(),
         0,
       );
-      await page
-        .getByRole("region", { name: "Branches & counters" })
-        .getByText("Check-in delayed", { exact: true })
-        .waitFor();
+      await page.locator("footer").filter({ hasText: /[1-9]\d* counters · [1-9]\d* need attention/ }).waitFor();
       const mainPerformance = await page.request.get(
         "http://localhost:3000/api/v1/dashboard/performance-today",
         { headers: { "x-branch-id": fixture.main.id } },
@@ -1061,21 +1063,18 @@ try {
               }),
         ),
       );
-      const first = priorities.getByRole("listitem").first();
-      await first.waitFor();
+      // The compact card previews up to three actions. The full queue lives in Daily work.
+      await priorities.getByText(due.items[0].title, { exact: true }).first().waitFor();
+      await priorities.locator('a[href="/dashboard?work=branches"]').waitFor();
       if (due.total > 4) {
-        const secondPage = page.waitForResponse((response) => {
-          const url = new URL(response.url());
-          return (
-            url.pathname.endsWith("/dashboard/work") &&
-            url.searchParams.get("scope") === "branches" &&
-            url.searchParams.get("page") === "2" &&
-            response.ok()
-          );
-        });
-        await priorities.getByRole("button", { name: "Next page" }).click();
-        await secondPage;
-        await priorities.getByText(/5–\d+ of \d+ priorities/).waitFor();
+        const next = await page.request.get(
+          "http://localhost:3000/api/v1/dashboard/work?scope=branches&deadline=due&page=2&pageSize=4",
+          { headers: { "x-branch-id": fixture.main.id } },
+        );
+        assert.equal(next.status(), 200);
+        const second = await next.json();
+        assert.equal(second.items.length, Math.min(4, due.total - 4));
+        assert.ok(second.items.every(item => !due.items.some(first => first.id === item.id && first.branchId === item.branchId)));
       }
       assert.equal(
         await scope.getByRole("button", { name: /Switch branch/ }).count(),
@@ -1088,7 +1087,9 @@ try {
       );
       await waitForMobileLayout();
       await scope.getByRole("link", { name: "Current branch" }).click();
-      await page.getByRole("region", { name: "Branch key figures" }).waitFor();
+      await page.getByRole("heading", { name: "Sales insights" }).waitFor();
+      await page.locator('a[href="/dashboard?work=branch"]').first().click();
+      await queue.waitFor();
       await waitForMobileLayout();
       await page.setViewportSize({ width: 1440, height: 1100 });
     }
@@ -1160,7 +1161,7 @@ try {
         .getByRole("button", { name: "Colombo Central", exact: true })
         .click();
       await restored;
-      await page.getByRole("link", { name: /^Open Daily work/ }).click();
+      await page.locator('a[href="/dashboard?work=branch"]').first().click();
     }
     if (role === "cashier") {
       const metrics = await page.request.get(
