@@ -28,6 +28,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:seed": "prisma db seed",
+    "seed:dashboard": "node --import tsx prisma/seed-recent-activity.ts --dashboard --days=14",
     "seed:recent": "tsx prisma/seed-recent-activity.ts",
     "seed:counters": "tsx prisma/seed-demo-counters.ts",
     "prisma:studio": "prisma studio",

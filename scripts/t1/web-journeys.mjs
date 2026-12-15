@@ -460,10 +460,24 @@ try {
         width: 1366,
         height: 900,
       });
-      const work = page.waitForResponse(
-        (r) => /\/api\/v1\/dashboard\/work\?/.test(r.url()) && r.ok(),
-      );
       await open(page, "/dashboard");
+      // The compact overview flags unhealthy counters. Follow the manager's
+      // navigation to the detailed, paginated status widget.
+      await page
+        .locator("footer")
+        .filter({ hasText: /[1-9]\d* counters · [1-9]\d* need attention/ })
+        .waitFor();
+      await page.getByRole("button", { name: "Customise", exact: true }).click();
+      const widgets = page
+        .getByRole("dialog", { name: "Customise" })
+        .getByRole("link", { name: "More widgets & saved layout" });
+      const work = page.waitForResponse(
+        (r) =>
+          /\/api\/v1\/dashboard\/work\?/.test(r.url()) &&
+          r.request().headers()["x-branch-id"] === MAIN &&
+          r.ok(),
+      );
+      await widgets.click();
       const feed = await (await work).json();
       // Counter problems: all counters are available across the widget pages.
       const status = page.getByRole("list", { name: "Counter status" });

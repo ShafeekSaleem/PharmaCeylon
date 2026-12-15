@@ -56,6 +56,10 @@ import type { RequestUser } from "../src/security/interfaces/authenticated-reque
 
 // ── Clock ───────────────────────────────────────────────────────────────────
 
+// The dashboard preset is for the seeded Sri Lankan demo only. Play a
+// deterministic sample up to the actual clock, including before opening.
+const dashboard = process.argv.includes("--dashboard");
+if (dashboard) process.env.TZ = "Asia/Colombo";
 const RealDate = Date;
 
 /** Run `fn` with `new Date()` and `Date.now()` reading `when` (advancing a few ms per call). */
@@ -309,18 +313,34 @@ async function planSales(offset: number) {
       const share = Math.max(0, Math.min(1, (tillNow.getHours() + tillNow.getMinutes() / 60 - 8) / 13));
       target = Math.round(target * share);
     }
+    if (dashboard && offset === 0) {
+      const samples: Record<string, number> = { MAIN: 12, BRANCH2: 32, NEGOMBO: 16, GALLE: 21 };
+      target = samples[b.code] ?? 12;
+    }
+    // Before opening, seed the same elapsed interval yesterday as well.
+    // A full-day count would otherwise leave yesterday's comparison empty.
+    const earlyComparison = dashboard && offset === -1 && now.getHours() < 9;
+    const cutoff = earlyComparison
+      ? new RealDate(now.getTime() - 86_400_000)
+      : offset === 0 && dashboard ? now : dayAt(offset + 1, 0);
+    if (earlyComparison) target = Math.ceil((dailySales[b.code] ?? 12) / 2);
     const existing = await prisma.sale.count({
-      where: { tenantId, branchId: b.id, soldAt: { gte: dayAt(offset, 0), lt: dayAt(offset + 1, 0) } },
+      where: { tenantId, branchId: b.id, soldAt: { gte: day, lt: cutoff } },
     });
     const toAdd = Math.max(0, target - existing);
     if (toAdd === 0) continue;
-    const times = Array.from({ length: toAdd }, () => 8 * 60 + Math.floor(rng() * 13 * 60))
+    const times = dashboard && (offset === 0 || earlyComparison)
+      ? Array.from({ length: toAdd }, (_, i) => {
+          const start = Math.min(dayAt(offset, 8).getTime(), day.getTime() + (cutoff.getTime() - day.getTime()) / 2);
+          return new RealDate(start + (cutoff.getTime() - start) * (i + 1) / (toAdd + 1));
+        })
+      : Array.from({ length: toAdd }, () => 8 * 60 + Math.floor(rng() * 13 * 60))
       .sort((a, z) => a - z)
       .map((m) => dayAt(offset, Math.floor(m / 60), m % 60))
       .filter((t) => t < tillNow);
     const customers = await prisma.customer.findMany({ where: { tenantId }, select: { id: true }, take: 40 });
     times.forEach((when, i) => {
-      const key = `demo-sale-${ymd(day)}-${b.code}-${existing}-${i}`;
+      const key = `demo-sale-${earlyComparison ? "early-" : ""}${ymd(day)}-${b.code}-${existing}-${i}`;
       schedule(when, `sale ${b.code}`, async () => {
         const lots = await lotsAt(b.id, when);
         if (lots.length === 0) return count("Sales", "skipped");
@@ -824,13 +844,35 @@ async function main() {
   const days = Math.max(1, Math.min(30, Number(daysArg?.split("=")[1] ?? 10) || 10));
   const tenantCode = process.argv.find((a) => a.startsWith("--tenant="))?.split("=")[1] ?? "demo";
 
+  if (dashboard && (tenantCode !== "demo" || process.env.NODE_ENV === "production")) {
+    throw new Error("The dashboard preset requires the local demo tenant.");
+  }
   const tenant = await prisma.tenant.findFirstOrThrow({ where: { code: tenantCode } });
   tenantId = tenant.id;
+  if (dashboard) {
+    await prisma.appUser.findFirstOrThrow({ where: { tenantId, email: "owner@pharmaceylon.demo" } });
+  }
   branches = await prisma.branch.findMany({
     where: { tenantId, isActive: true },
     select: { id: true, code: true, name: true },
     orderBy: { code: "asc" },
   });
+  if (dashboard) {
+    const yearMonth = ymd(now).slice(0, 7);
+    const daysInMonth = new RealDate(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    for (const branch of branches) {
+      const key = { tenantId, branchId: branch.id, yearMonth };
+      await prisma.branchMonthlyTarget.upsert({
+        where: { tenantId_branchId_yearMonth: key },
+        create: {
+          ...key,
+          targetAmount: (dailySales[branch.code] ?? 12) * 1500 * daysInMonth,
+          notes: "Dashboard demo monthly target",
+        },
+        update: {},
+      });
+    }
+  }
   liveBranchIds = new Set(
     (
       await prisma.branch.findMany({
@@ -846,11 +888,15 @@ async function main() {
   for (let offset = -days + 1; offset <= 0; offset++) {
     await planSales(offset);
   }
-  planPurchasing(days);
-  planTransfers(days);
-  planStocktakes();
-  planAdjustments(days);
-  planSupplierReturns();
+  // The base seed already supplies operational queues. Leave those documents
+  // intact when refreshing just the two dashboard comparison periods.
+  if (!dashboard) {
+    planPurchasing(days);
+    planTransfers(days);
+    planStocktakes();
+    planAdjustments(days);
+    planSupplierReturns();
+  }
 
   // Events schedule follow-ups as they run, so keep draining in time order.
   let done = 0;
@@ -860,6 +906,7 @@ async function main() {
     try {
       await at(next.at, next.run);
     } catch (err) {
+      if (dashboard) throw err;
       const section = next.label.split(" ")[0]!;
       count(`failed: ${section}`, "failed");
       const message = err instanceof Error ? err.message : String(err);

@@ -15,7 +15,10 @@ it.each([7, 14, 30])(
         { soldAt: date(1 - 2 * days), grandTotal: 10 },
         { soldAt: date(-days), grandTotal: 20 },
         { soldAt: date(1 - days), grandTotal: 30 },
-        { soldAt: date(0), grandTotal: 40 },
+        { soldAt: date(0), grandTotal: 12, customerId: "a" },
+        { soldAt: date(0), grandTotal: 13, customerId: "a" },
+        { soldAt: date(0), grandTotal: 10, customerId: null },
+        { soldAt: date(0), grandTotal: 5, customerId: null, status: "refunded" },
       ]);
       const prisma = {
         branch: {
@@ -65,6 +68,8 @@ it.each([7, 14, 30])(
       expect(compared.salesTrend.at(-1)).toMatchObject({
         date: key(0),
         value: 35,
+        visits: 2,
+        completed: 4,
       });
       expect(compared.previousSalesTrend).toHaveLength(days);
       expect(compared.previousSalesTrend?.[0]).toEqual({
