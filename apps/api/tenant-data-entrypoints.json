@@ -507,6 +507,11 @@
       "path": "src/security/offline-journal-settlement-approval-material.ts",
       "mode": "scoped-domain-lock",
       "reason": "The first lock in settling a refused offline journal entry, shared by the journal reviews service and approval resolution: one settlement by the bound tenant, branch and id (FOR UPDATE), before the enrollment's journal lock and any till or batch locks; nothing is read or written by raw SQL."
+    },
+    {
+      "path": "src/dashboard/management-insights.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "#463 inter-branch transfer recommendations: one read of the last 14 days of posted sales, joining sale_item to sale on id and tenant_id, filtered by the caller's own tenant_id from the authenticated request and by branch ids already resolved under that tenant. It writes nothing."
     }
   ]
 }
