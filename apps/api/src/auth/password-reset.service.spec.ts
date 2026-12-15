@@ -47,7 +47,10 @@ describe("PasswordResetService", () => {
         }),
       ),
     };
-    email = { sendPasswordReset: jest.fn() } as unknown as jest.Mocked<VerificationEmailService>;
+    email = {
+      sendPasswordReset: jest.fn(),
+      sendPasswordChanged: jest.fn(),
+    } as unknown as jest.Mocked<VerificationEmailService>;
     auth = { revokeAllSessions: jest.fn() } as unknown as jest.Mocked<AuthService>;
     audit = { log: jest.fn() } as unknown as jest.Mocked<AuditService>;
     mockedBcrypt.hash.mockResolvedValue("new-hash" as never);
@@ -187,6 +190,17 @@ describe("PasswordResetService", () => {
       expect(audit.log).toHaveBeenCalledWith(
         expect.objectContaining({ eventName: "auth.password_reset_completed" }),
       );
+    });
+
+    it("tells the account holder their password was changed", async () => {
+      await service.confirm({ token: "raw-token", newPassword: "Sunrise99!" });
+
+      expect(email.sendPasswordChanged).toHaveBeenCalledWith({
+        tenantId: user.tenantId,
+        email: user.email,
+        fullName: user.fullName,
+        via: "reset",
+      });
     });
 
     it("claims the token in the same transaction as the password write", async () => {

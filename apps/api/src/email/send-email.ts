@@ -14,57 +14,124 @@ export type OutgoingEmail = {
   headers?: Record<string, string>;
 };
 
+export type SendOptions = {
+  /** Sent as the provider's idempotency key, so a retried send is delivered once. */
+  idempotencyKey?: string;
+};
+
+export type SendResult = {
+  /** The provider's id for the message, when it gives one (none in `console` mode). */
+  messageId: string | null;
+};
+
+/**
+ * A send that did not go out. `retryable` is false when sending the same email again cannot
+ * work (the provider rejected the request itself, such as an invalid address or an unverified
+ * sender), and true for outages, rate limits and network errors. The HTTP status stays 503, so
+ * request paths that send straight away behave as before.
+ */
+export class EmailDeliveryError extends ServiceUnavailableException {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * One email provider. Only Resend exists today; another (Amazon SES, ZeptoMail) is one more
+ * entry in `EMAIL_PROVIDERS`, named by `EMAIL_DELIVERY_MODE`.
+ */
+export type EmailProvider = (
+  config: ConfigService,
+  logger: Logger,
+  input: OutgoingEmail,
+  options: SendOptions,
+) => Promise<SendResult>;
+
+const resendProvider: EmailProvider = async (config, logger, input, options) => {
+  const apiKey = config.get<string>("RESEND_API_KEY");
+  const from = config.get<string>("EMAIL_FROM");
+  if (!apiKey || !from) {
+    throw new EmailDeliveryError("Email delivery is not configured", false);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        ...(options.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {}),
+      },
+      body: JSON.stringify({
+        from,
+        to: [input.to],
+        subject: input.subject,
+        text: input.text,
+        html: input.html,
+        ...(input.headers ? { headers: input.headers } : {}),
+      }),
+    });
+  } catch {
+    logger.error(`${input.label} email provider could not be reached`);
+    throw new EmailDeliveryError(`${input.label} email could not be sent`, true);
+  }
+
+  if (!response.ok) {
+    logger.error(`${input.label} email provider returned HTTP ${response.status}`);
+    // 429 and 5xx are worth another try; any other 4xx is a request the provider will refuse again.
+    const retryable = response.status === 429 || response.status >= 500;
+    throw new EmailDeliveryError(`${input.label} email could not be sent`, retryable);
+  }
+
+  return { messageId: await messageIdFrom(response) };
+};
+
+/** Resend answers `{ "id": "..." }`. A body that can't be read still counts as sent. */
+async function messageIdFrom(response: Response): Promise<string | null> {
+  if (typeof response.json !== "function") return null;
+  try {
+    const body = (await response.json()) as { id?: unknown } | null;
+    return typeof body?.id === "string" ? body.id.slice(0, 120) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const EMAIL_PROVIDERS: Record<string, EmailProvider> = {
+  resend: resendProvider,
+};
+
 /**
  * One delivery path for every email the API sends (verification codes, invitations, password
  * resets, notification emails). `EMAIL_DELIVERY_MODE=console` logs instead of sending and is
  * refused under NODE_ENV=production, so a misconfigured deploy fails loudly instead of silently
- * dropping mail; `resend` posts to Resend with `RESEND_API_KEY` and `EMAIL_FROM`.
+ * dropping mail; any other mode names a provider in `EMAIL_PROVIDERS`.
  */
 export async function sendEmail(
   config: ConfigService,
   logger: Logger,
   input: OutgoingEmail,
-): Promise<void> {
+  options: SendOptions = {},
+): Promise<SendResult> {
   const mode = (config.get<string>("EMAIL_DELIVERY_MODE") ?? "console").toLowerCase();
 
   if (mode === "console") {
     if ((config.get<string>("NODE_ENV") ?? "development") === "production") {
-      throw new ServiceUnavailableException("Email delivery is not configured");
+      throw new EmailDeliveryError("Email delivery is not configured", false);
     }
     logger.log(input.consoleLine);
-    return;
+    return { messageId: null };
   }
 
-  if (mode !== "resend") {
-    throw new ServiceUnavailableException("Unsupported email delivery mode");
+  const provider = EMAIL_PROVIDERS[mode];
+  if (!provider) {
+    throw new EmailDeliveryError("Unsupported email delivery mode", false);
   }
-
-  const apiKey = config.get<string>("RESEND_API_KEY");
-  const from = config.get<string>("EMAIL_FROM");
-  if (!apiKey || !from) {
-    throw new ServiceUnavailableException("Email delivery is not configured");
-  }
-
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from,
-      to: [input.to],
-      subject: input.subject,
-      text: input.text,
-      html: input.html,
-      ...(input.headers ? { headers: input.headers } : {}),
-    }),
-  });
-
-  if (!response.ok) {
-    logger.error(`${input.label} email provider returned HTTP ${response.status}`);
-    throw new ServiceUnavailableException(`${input.label} email could not be sent`);
-  }
+  return provider(config, logger, input, options);
 }
 
 export function escapeHtml(value: string): string {

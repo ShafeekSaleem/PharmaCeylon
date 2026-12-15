@@ -1,109 +1,105 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { escapeHtml, sendEmail, type OutgoingEmail } from "../email/send-email";
+import { EmailOutboxService } from "../email/email-outbox.service";
+import { publicWebUrl, sendEmail, type OutgoingEmail } from "../email/send-email";
+import {
+  ownerVerificationEmail,
+  passwordChangedEmail,
+  passwordResetEmail,
+  staffInvitationEmail,
+} from "../email/templates/account-emails";
+
+export { DESKTOP_APP_OWNER_TEXT, DESKTOP_APP_STAFF_TEXT } from "../email/templates/account-emails";
 
 /**
- * W3 #65: sales happen on the desktop app, PharmaCeylon POS, not in the browser. Plain text with
- * no markup or user input, so the same sentence goes in the text and HTML parts.
+ * Account emails: sign-up codes, staff invitations, password resets and password-changed
+ * notices. The copy lives in `email/templates/account-emails.ts`.
+ *
+ * With the outbox available (always, in the running API), emails that belong to a pharmacy are
+ * queued so they survive a provider outage or a restart; a password reset is sent straight away,
+ * because the person is waiting on the page, and only recorded. Without it (unit tests) every
+ * email is sent straight away.
  */
-export const DESKTOP_APP_OWNER_TEXT =
-  "Counter sales run on PharmaCeylon POS, the Windows app. Once your pharmacy is set up, download it from Settings → Counters and install it on each counter computer.";
-export const DESKTOP_APP_STAFF_TEXT =
-  "If you work at the counter, you will sign in to PharmaCeylon POS, the Windows app on the pharmacy's counter computer, with this email and password, then choose your PIN there.";
-
 @Injectable()
 export class VerificationEmailService {
   private readonly logger = new Logger(VerificationEmailService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly outbox?: EmailOutboxService,
+  ) {}
 
-  async sendOwnerVerification(input: {
-    email: string;
-    firstName: string;
-    code: string;
-  }): Promise<void> {
-    const webUrl = this.webUrl();
-    await this.deliver({
-      to: input.email,
-      subject: "Verify your PharmaCeylon account",
-      consoleLine: `Owner verification code for ${input.email}: ${input.code}`,
-      label: "Verification",
-      text:
-        `Hi ${input.firstName},\n\nYour PharmaCeylon verification code is ${input.code}.\n\n` +
-        `Enter it at ${webUrl}/verify-email. This code expires soon. If you did not request it, ignore this email.\n\n` +
-        DESKTOP_APP_OWNER_TEXT,
-      html:
-        `<p>Hi ${escapeHtml(input.firstName)},</p>` +
-        "<p>Use this verification code to continue setting up your pharmacy:</p>" +
-        `<p style="font-size:32px;font-weight:700;letter-spacing:8px">${input.code}</p>` +
-        `<p>Enter it at <a href="${webUrl}/verify-email">PharmaCeylon</a>. This code expires soon.</p>` +
-        "<p>If you did not request it, ignore this email.</p>" +
-        `<p>${DESKTOP_APP_OWNER_TEXT}</p>`,
-    });
+  /** Sign-up code. No pharmacy exists yet, so it is sent straight away and not recorded. */
+  async sendOwnerVerification(input: { email: string; firstName: string; code: string }): Promise<void> {
+    await this.deliver(ownerVerificationEmail(this.webUrl(), input));
   }
 
   async sendStaffInvitation(input: {
+    tenantId?: string;
     email: string;
     fullName: string;
     pharmacyName: string;
     invitedByName: string;
     token: string;
   }): Promise<void> {
-    const invitationUrl = `${this.webUrl()}/invite/${encodeURIComponent(input.token)}`;
-    await this.deliver({
-      to: input.email,
-      subject: `You’re invited to ${input.pharmacyName} on PharmaCeylon`,
-      consoleLine: `Staff invitation for ${input.email}: ${invitationUrl}`,
-      label: "Invitation",
-      text:
-        `Hi ${input.fullName},\n\n${input.invitedByName} invited you to join ${input.pharmacyName} on PharmaCeylon.\n\n` +
-        `Accept your invitation: ${invitationUrl}\n\nThis invitation expires in 7 days.\n\n` +
-        DESKTOP_APP_STAFF_TEXT,
-      html:
-        `<p>Hi ${escapeHtml(input.fullName)},</p>` +
-        `<p>${escapeHtml(input.invitedByName)} invited you to join <strong>${escapeHtml(input.pharmacyName)}</strong> on PharmaCeylon.</p>` +
-        `<p><a href="${invitationUrl}" style="display:inline-block;padding:12px 20px;background:#0d9488;color:#fff;text-decoration:none;border-radius:8px">Accept invitation</a></p>` +
-        "<p>This invitation expires in 7 days.</p>" +
-        `<p>${DESKTOP_APP_STAFF_TEXT}</p>`,
-    });
+    const email = staffInvitationEmail(this.webUrl(), input);
+    if (this.outbox && input.tenantId) {
+      await this.outbox.enqueue(input.tenantId, "staff_invitation", email);
+      return;
+    }
+    await this.deliver(email);
   }
 
-  /** Password recovery. The link is the only credential, so the copy deliberately
-   *  tells a recipient who did not request it that no action is needed — their
-   *  password is unchanged until the link is actually used. */
   async sendPasswordReset(input: {
+    tenantId?: string | null;
     email: string;
     fullName: string;
     token: string;
     expiresInMinutes: number;
   }): Promise<void> {
-    const resetUrl = `${this.webUrl()}/reset-password/${encodeURIComponent(input.token)}`;
-    const window = `${input.expiresInMinutes} minutes`;
-    await this.deliver({
-      to: input.email,
-      subject: "Reset your PharmaCeylon password",
-      consoleLine: `Password reset for ${input.email}: ${resetUrl}`,
-      label: "Password reset",
-      text:
-        `Hi ${input.fullName},\n\nWe received a request to reset your PharmaCeylon password.\n\n` +
-        `Choose a new password: ${resetUrl}\n\nThis link works once and expires in ${window}.\n\n` +
-        "If you did not request this, you can ignore this email — your password has not changed.",
-      html:
-        `<p>Hi ${escapeHtml(input.fullName)},</p>` +
-        "<p>We received a request to reset your PharmaCeylon password.</p>" +
-        `<p><a href="${resetUrl}" style="display:inline-block;padding:12px 20px;background:#0d9488;color:#fff;text-decoration:none;border-radius:8px">Choose a new password</a></p>` +
-        `<p>This link works once and expires in ${window}.</p>` +
-        "<p>If you did not request this, you can ignore this email — your password has not changed.</p>",
-    });
+    const email = passwordResetEmail(this.webUrl(), input);
+    try {
+      const sent = await sendEmail(this.config, this.logger, email);
+      if (this.outbox && input.tenantId) {
+        await this.outbox.record(input.tenantId, "password_reset", email, { messageId: sent.messageId });
+      }
+    } catch (error) {
+      if (this.outbox && input.tenantId) {
+        await this.outbox.record(input.tenantId, "password_reset", email, { error });
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Tells the account holder their password changed. Best effort: the change already happened,
+   * so a failure here is logged and never undoes it or fails the request.
+   */
+  async sendPasswordChanged(input: {
+    tenantId?: string | null;
+    email: string;
+    fullName: string;
+    via: "settings" | "reset";
+  }): Promise<void> {
+    const email = passwordChangedEmail(this.webUrl(), { ...input, at: new Date() });
+    try {
+      if (this.outbox && input.tenantId) {
+        await this.outbox.enqueue(input.tenantId, "password_changed", email);
+      } else {
+        await this.deliver(email);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Password changed email could not be sent: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private webUrl(): string {
-    return (
-      this.config.get<string>("PUBLIC_WEB_URL") ?? "http://localhost:3000"
-    ).replace(/\/$/, "");
+    return publicWebUrl(this.config);
   }
 
-  private deliver(input: OutgoingEmail): Promise<void> {
-    return sendEmail(this.config, this.logger, input);
+  private async deliver(input: OutgoingEmail): Promise<void> {
+    await sendEmail(this.config, this.logger, input);
   }
 }

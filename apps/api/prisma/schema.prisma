@@ -575,6 +575,7 @@ model Tenant {
   pushDevices             PushDevice[]
   notificationRefreshes   NotificationRefresh[]
   notificationDigests     NotificationDigest[]
+  emailOutbox             EmailOutbox[]
   dashboardLayouts        DashboardLayout[]
   productImports          ProductImport[]
   dailyWorkItemStates     DailyWorkItemState[]
@@ -1874,6 +1875,37 @@ model NotificationDigest {
   @@id([userId, tenantId, digestDate])
   @@index([tenantId])
   @@map("notification_digest")
+}
+
+/// Every email the API queues for a pharmacy, and a record of the ones it sends straight away
+/// (password reset links). A worker sends pending rows and retries failures with backoff, so a
+/// provider outage delays an invitation instead of losing it. Bodies are kept only until the
+/// email is sent or given up on: an invitation link is a credential.
+model EmailOutbox {
+  id                String    @id @default(uuid()) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  /// What the email is, such as staff_invitation, password_reset or password_changed.
+  kind              String    @db.VarChar(40)
+  toAddress         String    @map("to_address") @db.VarChar(254)
+  subject           String    @db.VarChar(300)
+  textBody          String?   @map("text_body")
+  htmlBody          String?   @map("html_body")
+  headers           Json?
+  /// pending, sending, sent or failed.
+  status            String    @default("pending") @db.VarChar(16)
+  attempts          Int       @default(0)
+  /// When a pending row is next due; on a row being sent, when the send counts as interrupted.
+  nextAttemptAt     DateTime  @default(now()) @map("next_attempt_at")
+  providerMessageId String?   @map("provider_message_id") @db.VarChar(120)
+  lastError         String?   @map("last_error") @db.VarChar(300)
+  createdAt         DateTime  @default(now()) @map("created_at")
+  sentAt            DateTime? @map("sent_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([tenantId, createdAt])
+  @@map("email_outbox")
 }
 
 /// N1 #391: when one person's condition alerts at one branch were last rebuilt. Kept in the
