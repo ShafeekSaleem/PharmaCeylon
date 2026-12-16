@@ -22,5 +22,7 @@ module.exports = {
   // npm nests some of expo's own packages under expo (expo-modules-core, for one) because the
   // root's React 18 can't satisfy them; jest-expo's setup still needs to find them.
   modulePaths: [here("node_modules/expo/node_modules")],
+  // The swipe rows (Dec 16) need gesture-handler's own stand-ins for its native parts.
+  setupFiles: [here("node_modules/react-native-gesture-handler/jestSetup.js")],
   clearMocks: true,
 };

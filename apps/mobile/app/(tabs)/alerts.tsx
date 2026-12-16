@@ -57,6 +57,7 @@ import {
 } from "../../src/ui/bits";
 import { shortWhen } from "../../src/ui/format";
 import { animateNextLayout, EnterRow, PressableRow } from "../../src/ui/motion";
+import { SwipeRow } from "../../src/ui/SwipeRow";
 import { ScreenHeader } from "../../src/ui/ScreenHeader";
 
 /**
@@ -302,7 +303,7 @@ export default function AlertsScreen() {
                   )}
                 </Pressable>
               ) : null}
-              <Footnote text="Tap an alert to open, snooze or archive it. Push alerts on your lock screen leave out amounts and names." />
+              <Footnote text="Tap an alert to open it, or swipe right to snooze and left to archive. Push alerts on your lock screen leave out amounts and names." />
             </>
           }
         />
@@ -379,31 +380,44 @@ function AlertRow({
         !first && styles.rowDivider,
       ]}
     >
-      <PressableRow
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${unread ? "Unread. " : ""}${headline}. ${summary}`}
-        onPress={onToggle}
-        style={[styles.rowTop, first && styles.rowTopFirst, last && !open && styles.rowTopLast]}
+      <SwipeRow
+        enabled={!open && !busy}
+        left={actions.snooze ? { ...SNOOZE_SWIPE, onAction: () => onAction("snooze") } : undefined}
+        right={
+          actions.archive
+            ? { ...ARCHIVE_SWIPE, onAction: () => onAction("archive") }
+            : actions.restore
+              ? { ...RESTORE_SWIPE, onAction: () => onAction("restore") }
+              : undefined
+        }
+        style={[first && styles.rowTopFirst, last && !open && styles.rowTopLast]}
       >
-        <View style={[styles.icon, { backgroundColor: tint.bg }]}>
-          <Feather name={alertIcon(item)} size={18} color={tint.ink} />
-        </View>
-        <View style={styles.rowText}>
-          <View style={styles.lineOne}>
-            <Text style={[styles.rowTitle, unread && styles.rowTitleUnread]} numberOfLines={1}>
-              {headline}
-            </Text>
-            <Text style={styles.when}>{shortWhen(item.createdAt)}</Text>
+        <PressableRow
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${unread ? "Unread. " : ""}${headline}. ${summary}`}
+          onPress={onToggle}
+          style={[styles.rowTop, first && styles.rowTopFirst, last && !open && styles.rowTopLast]}
+        >
+          <View style={[styles.icon, { backgroundColor: tint.bg }]}>
+            <Feather name={alertIcon(item)} size={18} color={tint.ink} />
           </View>
-          <View style={styles.lineTwo}>
-            <Text style={styles.rowBody} numberOfLines={1}>
-              {summary}
-            </Text>
-            {unread ? <View style={styles.dot} accessibilityElementsHidden /> : null}
+          <View style={styles.rowText}>
+            <View style={styles.lineOne}>
+              <Text style={[styles.rowTitle, unread && styles.rowTitleUnread]} numberOfLines={1}>
+                {headline}
+              </Text>
+              <Text style={styles.when}>{shortWhen(item.createdAt)}</Text>
+            </View>
+            <View style={styles.lineTwo}>
+              <Text style={styles.rowBody} numberOfLines={1}>
+                {summary}
+              </Text>
+              {unread ? <View style={styles.dot} accessibilityElementsHidden /> : null}
+            </View>
           </View>
-        </View>
-      </PressableRow>
+        </PressableRow>
+      </SwipeRow>
       {open ? (
         <View style={styles.opened}>
           <Text style={styles.fullText}>{alertFullText(item)}</Text>
@@ -452,6 +466,11 @@ function AlertRow({
     </View>
   );
 }
+
+// Swipe right to snooze, left to archive (Dec 15 mockups, option 3).
+const SNOOZE_SWIPE = { label: "Snooze 1 h", icon: "clock", tone: "warn" } as const;
+const ARCHIVE_SWIPE = { label: "Archive", icon: "archive", tone: "plain" } as const;
+const RESTORE_SWIPE = { label: "Restore", icon: "rotate-ccw", tone: "plain" } as const;
 
 /** The icon's circle and ink for each tone, in the theme in use. */
 function useToneColors(tone: AlertTone): { bg: string; ink: string } {
@@ -534,6 +553,8 @@ const useStyles = makeStyles(({ colors, palette }) => ({
     gap: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
+    // Covers the swipe action underneath until the row moves.
+    backgroundColor: colors.surface,
   },
   rowTopFirst: { borderTopLeftRadius: 15, borderTopRightRadius: 15 },
   rowTopLast: { borderBottomLeftRadius: 15, borderBottomRightRadius: 15 },
