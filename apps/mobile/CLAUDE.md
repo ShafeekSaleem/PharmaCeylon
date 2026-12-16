@@ -19,7 +19,7 @@ receiving or stock moves): revised D10 in `docs/POS_V1_CONTRACT.md` stays as it 
 app/_layout.tsx    providers, launch, lock after time away, and which screens exist (Stack.Protected)
 app/sign-in.tsx    sign in, then the "Lock the app with your phone" sheet
 app/unlock.tsx     "PharmaCeylon is locked"
-app/(tabs)/        Today, Daily work, Approvals, Alerts; _layout.tsx holds ScopeProvider;
+app/(tabs)/        Today, Daily work, Approvals, Stock, Alerts; _layout.tsx holds ScopeProvider;
                    decide.tsx is the hidden decision screen (from Approvals and Alerts)
 src/api/           client.ts (bearer fetch client, one refresh then retry on 401), query-client.ts,
                    permissions.ts (me, branches, my-permissions queries), idempotency.ts
@@ -31,6 +31,8 @@ src/api/           also dashboard.ts (Today and Daily work reads, assign, escala
 src/today/         summary.ts: Today's totals, counters and branch chips, by the web's rules
 src/work/          Daily work labels and grouping, and the task sheet (history, assign, escalate)
 src/alerts/        Alerts chips, empty messages and which buttons an alert offers
+src/stock/         the Stock tab's labels: units, status tags, "Also at", the sheet's note and
+                   batch rows (reads in src/api/stock.ts; read only, not kept for offline)
 src/approvals/     decisions.ts (each kind's read, approve and reject, ported from the web's
                    notification-decisions.ts), presentation.ts (chips, waits, reasons, errors),
                    decided.ts ("Decided just now", memory only)
