@@ -81,6 +81,14 @@ function AppTabs() {
         }}
       />
       <Tabs.Screen
+        name="stock"
+        options={{
+          title: "Stock",
+          tabBarIcon: tabIcon("package"),
+          href: tabs.includes("stock") ? undefined : null,
+        }}
+      />
+      <Tabs.Screen
         name="alerts"
         options={{
           title: "Alerts",
@@ -128,7 +136,8 @@ const useStyles = makeStyles(({ colors, palette }) => ({
     borderTopColor: colors.line,
   },
   label: { fontSize: 12, fontWeight: "600", marginTop: 4 },
-  pill: { width: 64, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  // Five tabs fit a 360-wide phone with a 56-wide pill (Dec 15: Stock joined the bar).
+  pill: { width: 56, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   pillActive: { backgroundColor: palette.accentSoft },
   badge: { backgroundColor: colors.accent, color: colors.accentInk, fontSize: 11 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },

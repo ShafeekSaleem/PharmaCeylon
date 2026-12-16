@@ -19,21 +19,21 @@ describe("tabs for every built-in role and a custom role (M2 #398 Phase 5)", () 
   });
 
   it.each(["owner", "manager"])("gives %s the Approvals tab", (role) => {
-    expect(visibleTabs(builtIn[role])).toEqual(["today", "work", "approvals", "alerts"]);
+    expect(visibleTabs(builtIn[role])).toEqual(["today", "work", "approvals", "stock", "alerts"]);
   });
 
   it.each(["pharmacist", "cashier", "inventory_clerk"])("keeps Approvals from %s", (role) => {
-    expect(visibleTabs(builtIn[role])).toEqual(["today", "work", "alerts"]);
+    expect(visibleTabs(builtIn[role])).toEqual(["today", "work", "stock", "alerts"]);
   });
 
   it("gives a custom role Approvals when it may approve just one kind", () => {
     const transfersLead = [...builtIn.inventory_clerk, "transfers.approve"];
-    expect(visibleTabs(transfersLead)).toEqual(["today", "work", "approvals", "alerts"]);
+    expect(visibleTabs(transfersLead)).toEqual(["today", "work", "approvals", "stock", "alerts"]);
   });
 
   it("keeps Approvals from a custom role that can only view", () => {
     const viewer = builtIn.manager.filter((key) => key.endsWith(".view"));
     expect(viewer.length).toBeGreaterThan(0);
-    expect(visibleTabs(viewer)).toEqual(["today", "work", "alerts"]);
+    expect(visibleTabs(viewer)).toEqual(["today", "work", "stock", "alerts"]);
   });
 });

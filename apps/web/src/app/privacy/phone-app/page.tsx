@@ -6,7 +6,7 @@ export const metadata: Metadata = {
 };
 
 /** Last changed. Update it with every change below, and say what changed in the pull request. */
-const UPDATED = "14 December 2026";
+const UPDATED = "16 December 2026";
 
 /**
  * M2 #398 Phase 4: the privacy policy of the PharmaCeylon phone app (Android, owners and managers),
@@ -27,9 +27,10 @@ export default function PhoneAppPrivacyPage() {
         <p>
           The PharmaCeylon phone app lets pharmacy owners and managers who
           already have a PharmaCeylon account see how their branches are doing,
-          follow daily work and alerts, and approve or reject requests such as
-          refunds and purchase orders. This page explains what the app collects,
-          why, and who can see it. It covers the phone app only.
+          follow daily work and alerts, look up stock, and approve or reject
+          requests such as refunds and purchase orders. This page explains what
+          the app collects, why, and who can see it. It covers the phone app
+          only.
         </p>
 
         <h2 className={css.heading}>Who is responsible for the data</h2>
@@ -55,6 +56,11 @@ export default function PhoneAppPrivacyPage() {
             <strong>Your decisions.</strong> When you approve or reject a
             request, PharmaCeylon records who decided, when, and any reason you
             typed, in the pharmacy&apos;s records, just as it does on the web.
+          </li>
+          <li>
+            <strong>Stock searches.</strong> When you look up stock, the words
+            you type are sent to PharmaCeylon to find matching products, just
+            as they are on the web. They are used for nothing else.
           </li>
           <li>
             <strong>A push alert address.</strong> If you allow notifications,
