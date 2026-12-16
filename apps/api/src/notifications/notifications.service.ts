@@ -41,6 +41,7 @@ import { PermissionsService } from "../security/permissions.service";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { ListNotificationsDto } from "./dto/list-notifications.dto";
 import { notificationActions } from "./notification-actions";
+import { phoneWords } from "./notification-phone-words";
 import { UpdateNotificationPreferencesDto } from "./dto/update-notification-preferences.dto";
 import { effectiveEmailCategories, isOwner } from "./notification-email-prefs";
 import { activeMemberIds } from "./notification-members";
@@ -338,6 +339,8 @@ export class NotificationsService {
     );
     const items = rows.map((row) => ({
       ...row,
+      // M2 #398 (Dec 15): one-line words for the phone's Alerts tab.
+      ...phoneWords(row),
       actions: notificationActions(row, { canAssign: (id) => assignable.has(id) }),
     }));
 

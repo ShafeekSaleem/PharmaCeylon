@@ -12,13 +12,20 @@ import {
   Text,
   View,
 } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import {
   alertActions,
-  alertBody,
   ALERT_CHIPS,
+  alertFullText,
+  alertHeadline,
+  alertIcon,
+  alertSummary,
+  type AlertTone,
+  alertTone,
   chipCount,
   decisionTargetOf,
   emptyText,
+  groupByDay,
   pushNote,
   withOpened,
 } from "../../src/alerts/presentation";
@@ -40,8 +47,16 @@ import {
 import { pushDevice } from "../../src/push";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
-import { FilterChip, Footnote, LoadProblem, OfflineBanner, useWebUrl } from "../../src/ui/bits";
+import {
+  FilterChip,
+  Footnote,
+  LoadProblem,
+  OfflineBanner,
+  SectionTitle,
+  useWebUrl,
+} from "../../src/ui/bits";
 import { shortWhen } from "../../src/ui/format";
+import { animateNextLayout, EnterRow, PressableRow } from "../../src/ui/motion";
 import { ScreenHeader } from "../../src/ui/ScreenHeader";
 
 /**
@@ -49,6 +64,9 @@ import { ScreenHeader } from "../../src/ui/ScreenHeader";
  * alert to open it on the web, snooze it for an hour or archive it; an alert asking for a decision
  * opens the decision screen (Phase 3). A tapped push that isn't a decision opens here, on that
  * alert (`?open=<id>`), and the switch at the top turns push alerts on or off (Phase 3 part 2).
+ *
+ * Dec 15: alerts are grouped by day in one card each, with an icon for what they are about, one
+ * line of headline and one short line under it. Opening an alert shows its full words in place.
  */
 export default function AlertsScreen() {
   const styles = useStyles();
@@ -134,6 +152,7 @@ export default function AlertsScreen() {
 
   function toggle(item: NotificationItem) {
     setProblem(null);
+    animateNextLayout();
     if (openId === item.id) {
       setOpenId(null);
       return;
@@ -230,8 +249,8 @@ export default function AlertsScreen() {
         </>
       ) : (
         <FlatList
-          data={withOpened(items, openId === pinnedId ? pinned.data : undefined)}
-          keyExtractor={(item) => item.id}
+          data={listEntries(withOpened(items, openId === pinnedId ? pinned.data : undefined))}
+          keyExtractor={(entry) => entry.key}
           ListHeaderComponent={header}
           contentContainerStyle={styles.list}
           refreshControl={
@@ -241,18 +260,29 @@ export default function AlertsScreen() {
               colors={[colors.accent]}
             />
           }
-          renderItem={({ item }) => (
-            <AlertRow
-              item={item}
-              open={openId === item.id}
-              busy={change.isPending && change.variables?.id === item.id}
-              onToggle={() => toggle(item)}
-              onAction={(action) => {
-                setProblem(null);
-                change.mutate({ id: item.id, action });
-              }}
-            />
-          )}
+          renderItem={({ item: entry }) =>
+            entry.type === "day" ? (
+              <View style={styles.dayTitle}>
+                <SectionTitle>{entry.label}</SectionTitle>
+              </View>
+            ) : (
+              <EnterRow index={entry.index}>
+                <AlertRow
+                  item={entry.item}
+                  first={entry.first}
+                  last={entry.last}
+                  open={openId === entry.item.id}
+                  busy={change.isPending && change.variables?.id === entry.item.id}
+                  onToggle={() => toggle(entry.item)}
+                  onAction={(action) => {
+                    setProblem(null);
+                    animateNextLayout();
+                    change.mutate({ id: entry.item.id, action });
+                  }}
+                />
+              </EnterRow>
+            )
+          }
           ListEmptyComponent={<Text style={styles.empty}>{emptyText(view)}</Text>}
           ListFooterComponent={
             <>
@@ -281,14 +311,49 @@ export default function AlertsScreen() {
   );
 }
 
+type ListEntry =
+  | { type: "day"; key: string; label: string }
+  | {
+      type: "alert";
+      key: string;
+      item: NotificationItem;
+      first: boolean;
+      last: boolean;
+      index: number;
+    };
+
+/** The list as day headings and rows; each day's rows draw as one card. */
+function listEntries(items: NotificationItem[]): ListEntry[] {
+  const entries: ListEntry[] = [];
+  let index = 0;
+  for (const day of groupByDay(items)) {
+    entries.push({ type: "day", key: `day:${day.key}`, label: day.label });
+    day.items.forEach((item, i) => {
+      entries.push({
+        type: "alert",
+        key: item.id,
+        item,
+        first: i === 0,
+        last: i === day.items.length - 1,
+        index: index++,
+      });
+    });
+  }
+  return entries;
+}
+
 function AlertRow({
   item,
+  first,
+  last,
   open,
   busy,
   onToggle,
   onAction,
 }: {
   item: NotificationItem;
+  first: boolean;
+  last: boolean;
   open: boolean;
   busy: boolean;
   onToggle: () => void;
@@ -297,73 +362,110 @@ function AlertRow({
   const styles = useStyles();
   const { colors } = useTheme();
   const unread = !item.readAt && !item.archivedAt;
-  const body = alertBody(item);
+  const headline = alertHeadline(item);
+  const summary = alertSummary(item);
   const actions = alertActions(item);
   const url = useWebUrl(item.actionHref);
   const decision = item.archivedAt ? null : decisionTargetOf(item);
+  const tone = alertTone(item);
+  const tint = useToneColors(tone);
 
   return (
-    <View style={[styles.row, unread ? styles.rowUnread : styles.rowRead]}>
-      <Pressable
+    <View
+      style={[
+        styles.row,
+        first && styles.rowFirst,
+        last && styles.rowLast,
+        !first && styles.rowDivider,
+      ]}
+    >
+      <PressableRow
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${unread ? "Unread. " : ""}${item.title}`}
+        accessibilityLabel={`${unread ? "Unread. " : ""}${headline}. ${summary}`}
         onPress={onToggle}
-        style={styles.rowTop}
+        style={[styles.rowTop, first && styles.rowTopFirst, last && !open && styles.rowTopLast]}
       >
-        <View style={[styles.dot, !unread && styles.dotHidden]} />
-        <View style={styles.rowText}>
-          <Text style={[styles.rowTitle, unread && styles.rowTitleUnread]}>{item.title}</Text>
-          {body ? (
-            <Text style={styles.rowBody} numberOfLines={open ? undefined : 2}>
-              {body}
-            </Text>
-          ) : null}
+        <View style={[styles.icon, { backgroundColor: tint.bg }]}>
+          <Feather name={alertIcon(item)} size={18} color={tint.ink} />
         </View>
-        <Text style={styles.when}>{shortWhen(item.createdAt)}</Text>
-      </Pressable>
+        <View style={styles.rowText}>
+          <View style={styles.lineOne}>
+            <Text style={[styles.rowTitle, unread && styles.rowTitleUnread]} numberOfLines={1}>
+              {headline}
+            </Text>
+            <Text style={styles.when}>{shortWhen(item.createdAt)}</Text>
+          </View>
+          <View style={styles.lineTwo}>
+            <Text style={styles.rowBody} numberOfLines={1}>
+              {summary}
+            </Text>
+            {unread ? <View style={styles.dot} accessibilityElementsHidden /> : null}
+          </View>
+        </View>
+      </PressableRow>
       {open ? (
-        <View style={styles.rowActions}>
-          {busy ? <ActivityIndicator color={colors.accent} /> : null}
-          {decision ? (
-            <Pressable
-              accessibilityRole="button"
-              style={[styles.action, styles.actionFilled]}
-              onPress={() =>
-                router.push({
-                  pathname: "/decide",
-                  params: {
-                    kind: decision.kind,
-                    id: decision.entityId,
-                    branch: decision.branchId,
-                  },
-                })
-              }
-            >
-              <Text style={styles.actionFilledText}>Review and decide</Text>
-            </Pressable>
-          ) : url ? (
-            <Pressable
-              accessibilityRole="link"
-              style={[styles.action, styles.actionFilled]}
-              onPress={() => void Linking.openURL(url)}
-            >
-              <Text style={styles.actionFilledText}>{item.actionLabel || "Open"}</Text>
-            </Pressable>
-          ) : null}
-          {actions.snooze ? (
-            <ActionButton label="Snooze 1 h" disabled={busy} onPress={() => onAction("snooze")} />
-          ) : null}
-          {actions.archive ? (
-            <ActionButton label="Archive" disabled={busy} onPress={() => onAction("archive")} />
-          ) : null}
-          {actions.restore ? (
-            <ActionButton label="Restore" disabled={busy} onPress={() => onAction("restore")} />
-          ) : null}
+        <View style={styles.opened}>
+          <Text style={styles.fullText}>{alertFullText(item)}</Text>
+          <View style={styles.rowActions}>
+            {busy ? <ActivityIndicator color={colors.accent} /> : null}
+            {decision ? (
+              <PressableRow
+                feel="button"
+                accessibilityRole="button"
+                style={[styles.action, styles.actionFilled]}
+                onPress={() =>
+                  router.push({
+                    pathname: "/decide",
+                    params: {
+                      kind: decision.kind,
+                      id: decision.entityId,
+                      branch: decision.branchId,
+                    },
+                  })
+                }
+              >
+                <Text style={styles.actionFilledText}>Review and decide</Text>
+              </PressableRow>
+            ) : url ? (
+              <PressableRow
+                feel="button"
+                accessibilityRole="link"
+                style={[styles.action, styles.actionFilled]}
+                onPress={() => void Linking.openURL(url)}
+              >
+                <Text style={styles.actionFilledText}>{item.actionLabel || "Open"}</Text>
+              </PressableRow>
+            ) : null}
+            {actions.snooze ? (
+              <ActionButton label="Snooze 1 h" disabled={busy} onPress={() => onAction("snooze")} />
+            ) : null}
+            {actions.archive ? (
+              <ActionButton label="Archive" disabled={busy} onPress={() => onAction("archive")} />
+            ) : null}
+            {actions.restore ? (
+              <ActionButton label="Restore" disabled={busy} onPress={() => onAction("restore")} />
+            ) : null}
+          </View>
         </View>
       ) : null}
     </View>
   );
+}
+
+/** The icon's circle and ink for each tone, in the theme in use. */
+function useToneColors(tone: AlertTone): { bg: string; ink: string } {
+  const { colors, palette, tones } = useTheme();
+  switch (tone) {
+    case "decide":
+      return { bg: palette.accentSoft, ink: colors.accent };
+    case "critical":
+      return { bg: tones.dangerBg, ink: tones.dangerInk };
+    case "warning":
+      return { bg: tones.warnBg, ink: tones.warnInk };
+    default:
+      return { bg: palette.info, ink: colors.textMuted };
+  }
 }
 
 function ActionButton({
@@ -377,14 +479,15 @@ function ActionButton({
 }) {
   const styles = useStyles();
   return (
-    <Pressable
+    <PressableRow
+      feel="button"
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
       style={[styles.action, disabled && styles.dim]}
     >
       <Text style={styles.actionText}>{label}</Text>
-    </Pressable>
+    </PressableRow>
   );
 }
 
@@ -405,29 +508,51 @@ const useStyles = makeStyles(({ colors, palette }) => ({
   pushLabel: { fontSize: 15, fontWeight: "500", color: colors.text },
   pushNote: { fontSize: 13, color: colors.textMuted, lineHeight: 18 },
   loading: { marginTop: 48 },
-  list: { padding: 16 },
+  list: { padding: 16, paddingBottom: 8 },
   readAll: { minHeight: 40, justifyContent: "center" },
   link: { fontSize: 14, fontWeight: "600", color: colors.accent },
   older: { minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: 8 },
   problem: { fontSize: 14, color: palette.danger, lineHeight: 20 },
-  row: { borderBottomWidth: 1, borderBottomColor: colors.line },
-  rowUnread: { backgroundColor: colors.surface },
-  rowRead: { backgroundColor: colors.canvas },
-  rowTop: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 14 },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent, marginTop: 7 },
-  dotHidden: { backgroundColor: "transparent" },
+  dayTitle: { paddingTop: 4, paddingBottom: 8 },
+  row: {
+    backgroundColor: colors.surface,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: colors.line,
+  },
+  rowFirst: { borderTopWidth: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+  rowLast: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    marginBottom: 12,
+  },
+  rowDivider: { borderTopWidth: 1, borderTopColor: colors.line },
+  rowTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  rowTopFirst: { borderTopLeftRadius: 15, borderTopRightRadius: 15 },
+  rowTopLast: { borderBottomLeftRadius: 15, borderBottomRightRadius: 15 },
+  icon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   rowText: { flex: 1, gap: 2 },
-  rowTitle: { fontSize: 15, color: colors.text, lineHeight: 21 },
-  rowTitleUnread: { fontWeight: "500" },
-  rowBody: { fontSize: 14, color: colors.textMuted, lineHeight: 20 },
-  when: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
+  lineOne: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  lineTwo: { flexDirection: "row", alignItems: "center", gap: 8 },
+  rowTitle: { flex: 1, fontSize: 15, color: colors.text, lineHeight: 20 },
+  rowTitleUnread: { fontWeight: "600" },
+  rowBody: { flex: 1, fontSize: 13, color: colors.textMuted, lineHeight: 18 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
+  when: { fontSize: 12, color: colors.textMuted },
+  opened: { paddingLeft: 66, paddingRight: 14, paddingBottom: 14, gap: 10 },
+  fullText: { fontSize: 14, color: colors.text, lineHeight: 20 },
   rowActions: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
-    paddingHorizontal: 32,
-    paddingBottom: 14,
   },
   action: {
     minHeight: 36,

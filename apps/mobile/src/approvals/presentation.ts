@@ -1,7 +1,7 @@
 import { ApiError, type DailyWorkItem } from "@pharmaceylon/shared";
 import { isNetworkError } from "../api/client";
 import { itemBranchId, type WorkSource } from "../api/dashboard";
-import { durationText, plural } from "../ui/format";
+import { durationText, formatMoney, plural } from "../ui/format";
 import {
   DECISION_KINDS,
   type DecisionKind,
@@ -85,6 +85,52 @@ export function waitingSummary(rows: ApprovalRow[], now: number = Date.now()): s
   return `${rows.length} waiting · oldest ${durationText(now - oldest)}`;
 }
 
+/** How many of the rows have waited a day or more, for the amber pill at the top. */
+export function longWaitCount(rows: ApprovalRow[], now: number = Date.now()): number {
+  return rows.filter((row) => waitingText(row.item.createdAt, now).long).length;
+}
+
+const AMOUNT_PART = /\s*·\s*LKR\s+(-?\d[\d,]*(?:\.\d+)?)\s*$/;
+const UNITS_PART = /\s*·\s*(\d+)\s+units\b/;
+
+/**
+ * The figure on the right of an approval row (Dec 15): the money for a refund or a supplier
+ * payout (the list already carries it in the row's details), the units for a write-off, or
+ * `null` for kinds whose list row has no figure (purchase orders, transfers, stocktakes). The
+ * decision screen still shows everything.
+ */
+export function approvalFigure(item: Pick<DailyWorkItem, "detail" | "kind">): string | null {
+  const money = AMOUNT_PART.exec(item.detail ?? "");
+  if (money) {
+    const value = Number(money[1]!.replace(/,/g, ""));
+    if (Number.isFinite(value)) return formatMoney(value);
+  }
+  if (item.kind === "held_adjustment.approve") {
+    const units = UNITS_PART.exec(item.detail ?? "");
+    if (units) return plural(Number(units[1]), "unit");
+  }
+  return null;
+}
+
+/** The row's details without the figure already shown on the right. */
+export function approvalDetail(item: Pick<DailyWorkItem, "detail" | "title" | "kind">): string {
+  let text = (item.detail || item.title).trim();
+  if (approvalFigure(item)) {
+    text = text.replace(AMOUNT_PART, "");
+    if (item.kind === "held_adjustment.approve") text = text.replace(UNITS_PART, "");
+  }
+  return text.trim();
+}
+
+/** Who raised it and where, for the row's second line: "Nimal · Galle Fort". */
+export function approvalWho(
+  item: Pick<DailyWorkItem, "requester" | "branchName">,
+  showBranch: boolean,
+): string {
+  const who = item.requester?.name?.trim().split(/\s+/)[0];
+  return [who, showBranch ? item.branchName : null].filter(Boolean).join(" · ");
+}
+
 /** "2 more approvals are on the web." for kinds the phone doesn't decide. */
 export function webOnlyText(count: number): string | null {
   if (count <= 0) return null;
@@ -125,7 +171,8 @@ export const CHANGED_MESSAGE =
 /** What to say when a decision is refused or can't be sent. */
 export function decisionErrorMessage(error: unknown): string {
   if (error instanceof NoLongerWaitingError) return error.message;
-  if (isNetworkError(error)) return "No connection, so nothing was decided. Try again when you're back online.";
+  if (isNetworkError(error))
+    return "No connection, so nothing was decided. Try again when you're back online.";
   if (error instanceof ApiError) {
     if (error.status === 409) return CHANGED_MESSAGE;
     if (error.message) return error.message;

@@ -18,6 +18,7 @@ import {
   type BranchClock,
 } from "./notification-actions";
 import { branchScope, NotificationsService } from "./notifications.service";
+import { phoneWords } from "./notification-phone-words";
 
 /**
  * N1 #391 (PR 3): what a person does with their own notifications beyond read and dismiss:
@@ -184,11 +185,11 @@ export class NotificationInboxService {
       include: { branch: { select: { id: true, name: true, code: true } } },
     });
     if (!row) throw new NotFoundException("Notification not found");
-    return { ...row, actions: notificationActions(row) };
+    return { ...row, ...phoneWords(row), actions: notificationActions(row) };
   }
 
   private present(row: Notification) {
-    return { ...row, actions: notificationActions(row) };
+    return { ...row, ...phoneWords(row), actions: notificationActions(row) };
   }
 
   private async findOwned(user: RequestUser, id: string) {

@@ -4,6 +4,7 @@ import {
   formatDayMonth,
   type WorkCategory,
 } from "@pharmaceylon/shared";
+import type { Feather } from "@expo/vector-icons";
 import { durationText } from "../ui/format";
 
 /**
@@ -20,6 +21,21 @@ const CATEGORY_LABELS: Record<WorkCategory, string> = {
   inventory: "Stock safety",
   setup: "Getting started",
 };
+
+const CATEGORY_ICONS: Record<WorkCategory, React.ComponentProps<typeof Feather>["name"]> = {
+  purchasing: "truck",
+  transfers: "repeat",
+  returns: "corner-up-left",
+  stocktakes: "clipboard",
+  counter: "monitor",
+  inventory: "package",
+  setup: "flag",
+};
+
+/** The icon at the start of a task row (Dec 15 mockups). */
+export function categoryIcon(category: WorkCategory): React.ComponentProps<typeof Feather>["name"] {
+  return CATEGORY_ICONS[category] ?? "check-square";
+}
 
 /** The web's names for task categories (`daily-work-derivations.ts`). */
 export function categoryLabel(category: WorkCategory): string {
@@ -141,4 +157,32 @@ export function ineligibleReason(reason: string | null): string | null {
     default:
       return null;
   }
+}
+
+/**
+ * Who has the task, for the row's last line: "Done at the counter", the person it is assigned
+ * to, "Nobody yet" for an unassigned team task, or whoever the source names.
+ */
+export function ownerText(
+  item: Pick<DailyWorkItem, "where" | "assignee" | "team" | "owner">,
+): string {
+  if (item.where === "counter") return "Done at the counter";
+  if (item.assignee) return item.assignee.name;
+  if (item.team) return "Nobody yet";
+  return item.owner;
+}
+
+/** The pills on the summary card at the top: overdue, due today and approvals waiting. */
+export function workSummary(data: { counts: Record<string, number>; dueToday?: number }): {
+  open: number;
+  overdue: number;
+  dueToday: number;
+  approvals: number;
+} {
+  return {
+    open: data.counts.all ?? 0,
+    overdue: data.counts.overdue ?? 0,
+    dueToday: data.dueToday ?? 0,
+    approvals: data.counts.approvals ?? 0,
+  };
 }

@@ -40,7 +40,8 @@ src/push/          push alerts: device.ts (permission, Expo token, register and 
                    expo-notifications wiring)
 src/navigation/    which tabs show, from /tenant/my-permissions
 src/ui/            Button, BottomSheet, Logo, ScreenHeader, bits.tsx (chips, pills, offline banner,
-                   "Updated" line, web links), format.ts
+                   "Updated" line, web links), format.ts, motion.tsx (PressableRow, EnterRow,
+                   animateNextLayout: the press and open motion from the Dec 15 mockups)
 src/crash/         crash reporting with Sentry (index.ts) and what is removed first (scrub.ts)
 src/update/        the update policy: policy.ts (minimum version check) and UpdateGate.tsx
 src/theme.ts       the web back office's colour tokens and the mockups' extra ones
@@ -78,6 +79,13 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
 
 ## Rules
 
+- Lists follow the Dec 15 mockups: each group is one card of compact rows (an icon, a one-line
+  title, one line of details), not a card per item. Every row or card that opens something is a
+  `PressableRow`, list rows enter with `EnterRow`, and opening a row in place calls
+  `animateNextLayout()` first. All of them do nothing when the phone asks for less motion.
+- Alert rows show the API's short `headline` and `summary` (`notification-phone-words.ts`, from
+  `@pharmaceylon/shared`'s `notification-summary.ts`); the phone works the same words out when an
+  older API leaves them off. The full title and message show once a row is opened.
 - Calls go through `src/api/client.ts`: bearer token, `x-branch-id` (none means all branches),
   `Idempotency-Key` on decisions, and the shared `ApiError` from `@pharmaceylon/shared`.
 - The access token stays in memory; only the refresh token is stored, in `expo-secure-store`

@@ -1,11 +1,10 @@
 import { Feather } from "@expo/vector-icons";
 import { type DailyWorkItem, type DailyWorkResponse } from "@pharmaceylon/shared";
 import { useQuery } from "@tanstack/react-query";
-import { useIsFocused } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   RefreshControl,
   ScrollView,
   SectionList,
@@ -22,7 +21,6 @@ import {
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 import {
-  useCardStyle,
   FilterChip,
   Footnote,
   LoadProblem,
@@ -31,13 +29,18 @@ import {
   SectionTitle,
   UpdatedLabel,
 } from "../../src/ui/bits";
+import { initialsOf } from "../../src/ui/format";
+import { EnterRow, PressableRow } from "../../src/ui/motion";
 import { ScreenHeader } from "../../src/ui/ScreenHeader";
 import {
   cardAction,
+  categoryIcon,
   dueLabel,
   groupByCategory,
+  ownerText,
   WORK_CHIPS,
   type WorkChipFilter,
+  workSummary,
 } from "../../src/work/presentation";
 import { WorkItemSheet } from "../../src/work/WorkItemSheet";
 
@@ -47,6 +50,10 @@ type Opened = { id: string; mode: "details" | "assign" | "escalate" };
  * Daily work (M2 #398 Phase 2): the same task list as the web's Daily work, for the branch picked
  * or every branch. Tasks can be assigned or escalated here; the work itself is done on the web or
  * at the counter.
+ *
+ * Dec 15: a summary card at the top (open, overdue, due today, approvals waiting), then each
+ * category as one card of compact rows: an icon, the task and its due label, the reference and
+ * details on one line, and who has it.
  */
 export default function DailyWorkScreen() {
   const styles = useStyles();
@@ -81,8 +88,10 @@ export default function DailyWorkScreen() {
     setRefreshing(false);
   }
 
+  const summarySource = all.data ?? data;
   const header = (
     <View style={styles.headerBlock}>
+      {summarySource ? <WorkSummaryCard data={summarySource} /> : null}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -139,16 +148,23 @@ export default function DailyWorkScreen() {
               colors={[colors.accent]}
             />
           }
-          renderSectionHeader={({ section }) => <SectionTitle>{section.title}</SectionTitle>}
-          renderItem={({ item }) => (
-            <WorkCard
-              item={item}
-              data={data}
-              showBranch={overview}
-              onOpen={(mode) => setOpened({ id: item.id, mode })}
-            />
+          renderSectionHeader={({ section }) => (
+            <View style={styles.sectionTitle}>
+              <SectionTitle>{section.title}</SectionTitle>
+            </View>
           )}
-          ItemSeparatorComponent={() => <View style={styles.gap} />}
+          renderItem={({ item, index, section }) => (
+            <EnterRow index={index}>
+              <WorkRow
+                item={item}
+                data={data}
+                showBranch={overview}
+                first={index === 0}
+                last={index === section.data.length - 1}
+                onOpen={(mode) => setOpened({ id: item.id, mode })}
+              />
+            </EnterRow>
+          )}
           ListEmptyComponent={<Text style={styles.empty}>Nothing here right now.</Text>}
           ListFooterComponent={<ListFooter data={data} />}
         />
@@ -164,68 +180,119 @@ export default function DailyWorkScreen() {
   );
 }
 
-function WorkCard({
+function WorkSummaryCard({ data }: { data: DailyWorkResponse }) {
+  const styles = useStyles();
+  const summary = workSummary(data);
+  return (
+    <View style={styles.summaryCard}>
+      <Text style={styles.summaryCount}>
+        {summary.open === 1 ? "1 task open" : `${summary.open} tasks open`}
+      </Text>
+      <View style={styles.summaryPills}>
+        {summary.overdue > 0 ? (
+          <Pill tone="danger" icon="alert-circle" text={`${summary.overdue} overdue`} />
+        ) : null}
+        {summary.dueToday > 0 ? (
+          <Pill tone="warn" icon="clock" text={`${summary.dueToday} due today`} />
+        ) : null}
+        {summary.approvals > 0 ? (
+          <PressableRow
+            feel="button"
+            accessibilityRole="link"
+            accessibilityLabel={`${summary.approvals} approvals waiting. Open Approvals`}
+            onPress={() => router.navigate("/approvals")}
+          >
+            <Pill tone="plain" icon="shield" text={`${summary.approvals} approvals`} />
+          </PressableRow>
+        ) : null}
+        {summary.overdue + summary.dueToday + summary.approvals === 0 ? (
+          <Text style={styles.metaText}>Nothing late or due today.</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function WorkRow({
   item,
   data,
   showBranch,
+  first,
+  last,
   onOpen,
 }: {
   item: DailyWorkItem;
   data: DailyWorkResponse;
   showBranch: boolean;
+  first: boolean;
+  last: boolean;
   onOpen: (mode: "details" | "assign" | "escalate") => void;
 }) {
-  const cardStyle = useCardStyle();
   const styles = useStyles();
-  const { colors } = useTheme();
+  const { colors, palette } = useTheme();
   const due = dueLabel(item, data.asOf, data.timezone);
   const action = cardAction(item);
+  const owner = ownerText(item);
+  const line = [item.reference, item.detail].filter(Boolean).join(" · ");
   return (
-    <Pressable
+    <PressableRow
       accessibilityRole="button"
-      accessibilityLabel={`${item.title} ${item.reference}`}
+      accessibilityLabel={`${item.title} ${item.reference}. ${due.text}. ${owner}`}
       onPress={() => onOpen("details")}
-      style={[cardStyle, styles.card]}
+      style={[
+        styles.row,
+        first && styles.rowFirst,
+        last && styles.rowLast,
+        !first && styles.rowDivider,
+      ]}
     >
-      <View style={styles.titleRow}>
-        <Text style={styles.title}>{item.title}</Text>
-        <Text style={styles.reference}>{item.reference}</Text>
+      <View style={[styles.icon, { backgroundColor: palette.info }]}>
+        <Feather name={categoryIcon(item.category)} size={17} color={colors.textMuted} />
       </View>
-      {item.detail ? (
-        <Text style={styles.detail} numberOfLines={2}>
-          {item.detail}
-        </Text>
-      ) : null}
-      {showBranch && item.branchName ? (
-        <View style={styles.meta}>
-          <Feather name="map-pin" size={14} color={colors.textMuted} />
-          <Text style={styles.metaText}>{item.branchName}</Text>
+      <View style={styles.rowText}>
+        <View style={styles.lineOne}>
+          <Text style={styles.title} numberOfLines={1}>
+            {item.title}
+          </Text>
+          {due.tone === "plain" ? (
+            <Text style={styles.metaText}>{due.text}</Text>
+          ) : (
+            <Pill tone={due.tone} text={due.text} />
+          )}
         </View>
-      ) : null}
-      <View style={styles.bottomRow}>
-        {due.tone === "plain" ? (
-          <Text style={styles.metaText}>{due.text}</Text>
-        ) : (
-          <Pill tone={due.tone} text={due.text} />
-        )}
-        {action === "counter" ? (
-          <View style={styles.meta}>
-            <Feather name="monitor" size={14} color={colors.textMuted} />
-            <Text style={styles.metaText}>Done at the counter</Text>
-          </View>
-        ) : action ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => onOpen(action)}
-            style={styles.smallButton}
-          >
-            <Text style={styles.smallButtonText}>
-              {action === "assign" ? "Assign" : "Escalate"}
-            </Text>
-          </Pressable>
+        {line ? (
+          <Text style={styles.detail} numberOfLines={1}>
+            {line}
+          </Text>
         ) : null}
+        <View style={styles.lineOne}>
+          <View style={styles.owner}>
+            {action === "counter" ? (
+              <Feather name="monitor" size={13} color={colors.textMuted} />
+            ) : item.assignee ? (
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{initialsOf(item.assignee.name)}</Text>
+              </View>
+            ) : null}
+            <Text style={styles.metaText} numberOfLines={1}>
+              {showBranch && item.branchName ? `${owner} · ${item.branchName}` : owner}
+            </Text>
+          </View>
+          {action === "assign" || action === "escalate" ? (
+            <PressableRow
+              feel="button"
+              accessibilityRole="button"
+              onPress={() => onOpen(action)}
+              style={styles.smallButton}
+            >
+              <Text style={styles.smallButtonText}>
+                {action === "assign" ? "Assign" : "Escalate"}
+              </Text>
+            </PressableRow>
+          ) : null}
+        </View>
       </View>
-    </Pressable>
+    </PressableRow>
   );
 }
 
@@ -243,35 +310,73 @@ function ListFooter({ data }: { data: DailyWorkResponse }) {
   );
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ colors, palette }) => ({
   root: { flex: 1, backgroundColor: colors.canvas },
   headerBlock: { gap: 12, paddingBottom: 4 },
   chips: { gap: 8, paddingVertical: 2 },
   loading: { marginTop: 48 },
   list: { padding: 16, gap: 0 },
-  gap: { height: 10 },
-  card: { gap: 6, marginTop: 0 },
-  titleRow: { flexDirection: "row", alignItems: "baseline", gap: 8, flexWrap: "wrap" },
-  title: { fontSize: 16, fontWeight: "600", color: colors.text, flexShrink: 1 },
-  reference: { fontFamily: "monospace", fontSize: 13, color: colors.textMuted },
-  detail: { fontSize: 14, color: colors.textMuted, lineHeight: 20 },
-  meta: { flexDirection: "row", alignItems: "center", gap: 6 },
-  metaText: { fontSize: 13, color: colors.textMuted },
-  bottomRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 4,
-    gap: 8,
+  summaryCard: {
+    gap: 10,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
   },
-  smallButton: {
-    minHeight: 36,
-    paddingHorizontal: 16,
+  summaryCount: { fontSize: 18, fontWeight: "700", color: colors.text },
+  summaryPills: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  sectionTitle: { paddingTop: 8, paddingBottom: 8 },
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: colors.surface,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: colors.line,
+  },
+  rowFirst: { borderTopWidth: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+  rowLast: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    marginBottom: 4,
+  },
+  rowDivider: { borderTopWidth: 1, borderTopColor: colors.line },
+  icon: {
+    width: 36,
+    height: 36,
     borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 2,
+  },
+  rowText: { flex: 1, gap: 3 },
+  lineOne: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  title: { flex: 1, fontSize: 15, fontWeight: "600", color: colors.text },
+  detail: { fontSize: 13, color: colors.textMuted, lineHeight: 18 },
+  owner: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
+  avatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: palette.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: { fontSize: 10, fontWeight: "700", color: colors.accent },
+  metaText: { flexShrink: 1, fontSize: 12, color: colors.textMuted },
+  smallButton: {
+    minHeight: 32,
+    paddingHorizontal: 14,
+    borderRadius: 16,
     borderWidth: 1.5,
     borderColor: colors.accent,
     justifyContent: "center",
   },
-  smallButtonText: { fontSize: 14, fontWeight: "600", color: colors.accent },
+  smallButtonText: { fontSize: 13, fontWeight: "600", color: colors.accent },
   empty: { fontSize: 15, color: colors.textMuted, textAlign: "center", paddingVertical: 32 },
 }));
