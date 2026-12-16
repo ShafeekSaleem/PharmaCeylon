@@ -32,7 +32,8 @@ src/today/         summary.ts: Today's totals, counters and branch chips, by the
 src/work/          Daily work labels and grouping, and the task sheet (history, assign, escalate)
 src/alerts/        Alerts chips, empty messages and which buttons an alert offers
 src/stock/         the Stock tab's labels: units, status tags, "Also at", the sheet's note and
-                   batch rows (reads in src/api/stock.ts; read only, not kept for offline)
+                   batch rows (reads in src/api/stock.ts; not kept for offline), and
+                   AskBranch.tsx + ask.ts: "Ask <branch> to send" (src/api/stock-requests.ts)
 src/approvals/     decisions.ts (each kind's read, approve and reject, ported from the web's
                    notification-decisions.ts), presentation.ts (chips, waits, reasons, errors),
                    decided.ts ("Decided just now", memory only)
@@ -92,6 +93,10 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   gesture-handler with React Native's own Animated (no reanimated), so the root layout keeps
   `GestureHandlerRootView`. `buzz()` only confirms: a swipe past the line, and a decision after
   the server took it, never before.
+- "Ask <branch> to send" (Dec 16) is the web's Request transfer: same offer rule
+  (`shouldOfferStockRequest`, `transfers.manage` at the branch), same starting quantity, one open
+  request per product and branch. It only asks; the other branch sends a normal transfer. The
+  sheet shows an open request instead of asking twice.
 - Alert rows show the API's short `headline` and `summary` (`notification-phone-words.ts`, from
   `@pharmaceylon/shared`'s `notification-summary.ts`); the phone works the same words out when an
   older API leaves them off. The full title and message show once a row is opened.

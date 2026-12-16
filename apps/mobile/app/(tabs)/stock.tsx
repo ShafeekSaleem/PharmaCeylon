@@ -21,6 +21,7 @@ import {
   stockPagesQuery,
 } from "../../src/api/stock";
 import { useScope } from "../../src/scope";
+import { AskBranch } from "../../src/stock/AskBranch";
 import {
   batchRow,
   elsewhereText,
@@ -49,8 +50,9 @@ const SEARCH_PAUSE_MS = 300;
 
 /**
  * Stock (Dec 15 mockups, option 2): search a product by name or generic name and see what can be
- * sold here, its batches, and how much the other branches have. It only reads; changes to stock
- * are made at the counter or on the web. Under "All branches" the person picks which branch to
+ * sold here, its batches, and how much the other branches have. The one thing it sends is a
+ * request for another branch to send stock (option 4); changes to stock itself are made at the
+ * counter or on the web. Under "All branches" the person picks which branch to
  * look in, and the others show as "Also at".
  */
 export default function StockScreen() {
@@ -485,6 +487,15 @@ function ProductSheet({
           </View>
         </View>
       ) : null}
+
+      <AskBranch
+        branchId={branchId}
+        productId={row.productId}
+        unit={product.unit}
+        stockStatus={status}
+        reorderGap={row.reorderGap}
+        others={others}
+      />
 
       <WebLink path={`/inventory?productId=${encodeURIComponent(row.productId)}`} />
     </View>
