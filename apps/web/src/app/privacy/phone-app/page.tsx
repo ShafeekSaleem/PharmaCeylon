@@ -27,10 +27,10 @@ export default function PhoneAppPrivacyPage() {
         <p>
           The PharmaCeylon phone app lets pharmacy owners and managers who
           already have a PharmaCeylon account see how their branches are doing,
-          follow daily work and alerts, look up stock, and approve or reject
-          requests such as refunds and purchase orders. This page explains what
-          the app collects, why, and who can see it. It covers the phone app
-          only.
+          follow daily work and alerts, look up stock, ask another branch to
+          send stock, and approve or reject requests such as refunds and
+          purchase orders. This page explains what the app collects, why, and
+          who can see it. It covers the phone app only.
         </p>
 
         <h2 className={css.heading}>Who is responsible for the data</h2>
@@ -61,6 +61,12 @@ export default function PhoneAppPrivacyPage() {
             <strong>Stock searches.</strong> When you look up stock, the words
             you type are sent to PharmaCeylon to find matching products, just
             as they are on the web. They are used for nothing else.
+          </li>
+          <li>
+            <strong>Stock requests.</strong> When you ask another branch to send
+            stock, the product, the number of units, the branch you asked and any
+            note you typed are sent to PharmaCeylon and kept in the
+            pharmacy&apos;s records with your name, just as they are on the web.
           </li>
           <li>
             <strong>A push alert address.</strong> If you allow notifications,
