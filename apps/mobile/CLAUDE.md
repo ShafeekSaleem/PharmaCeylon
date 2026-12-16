@@ -43,7 +43,8 @@ src/push/          push alerts: device.ts (permission, Expo token, register and 
 src/navigation/    which tabs show, from /tenant/my-permissions
 src/ui/            Button, BottomSheet, Logo, ScreenHeader, bits.tsx (chips, pills, offline banner,
                    "Updated" line, web links), format.ts, motion.tsx (PressableRow, EnterRow,
-                   animateNextLayout: the press and open motion from the Dec 15 mockups)
+                   animateNextLayout: the press and open motion from the Dec 15 mockups),
+                   SwipeRow.tsx + swipe.ts (swipe a row for its quick action), haptics.ts (buzz)
 src/crash/         crash reporting with Sentry (index.ts) and what is removed first (scrub.ts)
 src/update/        the update policy: policy.ts (minimum version check) and UpdateGate.tsx
 src/theme.ts       the web back office's colour tokens and the mockups' extra ones
@@ -85,6 +86,12 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   title, one line of details), not a card per item. Every row or card that opens something is a
   `PressableRow`, list rows enter with `EnterRow`, and opening a row in place calls
   `animateNextLayout()` first. All of them do nothing when the phone asks for less motion.
+- Swipes are shortcuts only (Dec 16): every swipe action is also a button on the row or in its
+  sheet, and `SwipeRow` hands the same actions to screen readers. Alerts: right snoozes, left
+  archives. Daily work: right escalates, left assigns (both open the sheet). `SwipeRow` uses
+  gesture-handler with React Native's own Animated (no reanimated), so the root layout keeps
+  `GestureHandlerRootView`. `buzz()` only confirms: a swipe past the line, and a decision after
+  the server took it, never before.
 - Alert rows show the API's short `headline` and `summary` (`notification-phone-words.ts`, from
   `@pharmaceylon/shared`'s `notification-summary.ts`); the phone works the same words out when an
   older API leaves them off. The full title and message show once a row is opened.

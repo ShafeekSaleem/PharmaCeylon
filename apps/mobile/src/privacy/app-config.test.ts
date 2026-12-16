@@ -14,6 +14,11 @@ describe("Android permissions in app.json", () => {
     expect(blocked).not.toContain("android.permission.DETECT_SCREEN_CAPTURE");
   });
 
+  it("keeps the permission expo-haptics needs to buzz (Dec 16 swipe and buzz)", () => {
+    expect(Object.keys(packageJson.dependencies)).toContain("expo-haptics");
+    expect(blocked).not.toContain("android.permission.VIBRATE");
+  });
+
   it("still leaves out the photo-reading permissions the app doesn't use", () => {
     expect(blocked).toEqual(
       expect.arrayContaining([
