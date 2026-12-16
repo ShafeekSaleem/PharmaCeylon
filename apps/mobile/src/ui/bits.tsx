@@ -4,6 +4,7 @@ import { Linking, Pressable, Text, View } from "react-native";
 import { resolveWebBaseUrl, subscribeWebUrl, webUrl } from "../api/config";
 import { makeStyles, useTheme, ON_HERO } from "../theme";
 import { clockText, updatedText } from "./format";
+import { PressableRow } from "./motion";
 
 /**
  * Small pieces the Phase 2 tabs share (M2 #398): the "Updated" line, the offline banner, chips,
@@ -102,7 +103,8 @@ export function FilterChip({
   const styles = useStyles();
   const text = count === null || count === undefined ? label : `${label} ${count}`;
   return (
-    <Pressable
+    <PressableRow
+      feel="button"
       accessibilityRole="tab"
       accessibilityState={{ selected }}
       accessibilityLabel={text}
@@ -110,7 +112,7 @@ export function FilterChip({
       style={[styles.chip, selected && styles.chipSelected]}
     >
       <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{text}</Text>
-    </Pressable>
+    </PressableRow>
   );
 }
 

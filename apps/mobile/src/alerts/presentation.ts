@@ -1,4 +1,11 @@
-import type { AlertsView, NotificationItem, NotificationsResponse } from "../api/notifications";
+import type { Feather } from "@expo/vector-icons";
+import { notificationHeadline, notificationSummary } from "@pharmaceylon/shared";
+import type {
+  AlertsView,
+  NotificationCategory,
+  NotificationItem,
+  NotificationsResponse,
+} from "../api/notifications";
 import { type DecisionTarget, isDecisionKind } from "../approvals/decisions";
 import type { PushSetup } from "../push/device";
 
@@ -90,4 +97,91 @@ export function pushNote(setup: PushSetup | null, pushOn: boolean): string | nul
     default:
       return null;
   }
+}
+
+type FeatherName = React.ComponentProps<typeof Feather>["name"];
+
+/**
+ * The row's first line (Dec 15): the server's short headline, or the same words worked out here
+ * for an API that doesn't send them yet. The branch shows on the second line instead.
+ */
+export function alertHeadline(
+  item: Pick<NotificationItem, "headline" | "title" | "branch">,
+): string {
+  return item.headline?.trim() || notificationHeadline(item);
+}
+
+/** The row's second line: one short line, or the branch alone when the alert has none. */
+export function alertSummary(
+  item: Pick<
+    NotificationItem,
+    "summary" | "title" | "message" | "entityType" | "metadata" | "branch"
+  >,
+): string {
+  const line = item.summary === undefined ? notificationSummary(item) : item.summary;
+  return [item.branch?.name, line?.trim()].filter(Boolean).join(" · ");
+}
+
+/** The full words, shown once an alert is opened. */
+export function alertFullText(item: Pick<NotificationItem, "title" | "message">): string {
+  return [item.title.trim(), item.message?.trim()].filter(Boolean).join("\n");
+}
+
+export type AlertTone = "decide" | "critical" | "warning" | "info";
+
+/** The colour of the row's icon: teal for a decision, then red, amber or grey by severity. */
+export function alertTone(
+  item: Pick<NotificationItem, "actions" | "severity" | "archivedAt">,
+): AlertTone {
+  if (!item.archivedAt && decisionTargetOf(item)) return "decide";
+  if (item.severity === "critical") return "critical";
+  if (item.severity === "warning") return "warning";
+  return "info";
+}
+
+const CATEGORY_ICONS: Record<NotificationCategory, FeatherName> = {
+  inventory: "package",
+  expiry: "clock",
+  purchasing: "truck",
+  transfers: "repeat",
+  stocktakes: "clipboard",
+  sales: "shopping-bag",
+  compliance: "shield",
+  system: "settings",
+};
+
+/** The row's icon, by what the alert is about. */
+export function alertIcon(item: Pick<NotificationItem, "category">): FeatherName {
+  return CATEGORY_ICONS[item.category] ?? "bell";
+}
+
+export type AlertDay = { key: string; label: string; items: NotificationItem[] };
+
+function dayKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+/** "Today", "Yesterday", or "Mon 14 Dec" for the heading above a day's alerts. */
+export function dayLabel(at: string | number, now: number = Date.now()): string {
+  const day = new Date(at);
+  const today = new Date(now);
+  if (dayKey(day) === dayKey(today)) return "Today";
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (dayKey(day) === dayKey(yesterday)) return "Yesterday";
+  return day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+
+/** The list cut into days, newest first, keeping the order it came in (Dec 15 mockups). */
+export function groupByDay(
+  items: readonly NotificationItem[],
+  now: number = Date.now(),
+): AlertDay[] {
+  const days: AlertDay[] = [];
+  for (const item of items) {
+    const key = dayKey(new Date(item.createdAt));
+    const last = days[days.length - 1];
+    if (last && last.key === key) last.items.push(item);
+    else days.push({ key, label: dayLabel(item.createdAt, now), items: [item] });
+  }
+  return days;
 }

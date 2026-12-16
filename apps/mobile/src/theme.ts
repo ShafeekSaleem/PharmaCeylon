@@ -31,6 +31,8 @@ const light = {
     gradientEnd: "#0891b2",
     /** The days before today in Today's sales chart. */
     chartBar: "#a7dcd4",
+    /** A row or card while a finger is on it (Dec 15 mockups). */
+    pressed: "#e7edf3",
     /** Cards' soft shadow. */
     shadow: "0 1px 2px rgba(15,23,42,0.06), 0 4px 16px rgba(15,23,42,0.08)",
   },
@@ -71,6 +73,7 @@ const dark: Widen<Tokens> = {
     gradientStart: "#115e59",
     gradientEnd: "#155e75",
     chartBar: "#1f4f4c",
+    pressed: "#1f2c45",
     shadow: "0 1px 2px rgba(0,0,0,0.3)",
   },
   tones: {

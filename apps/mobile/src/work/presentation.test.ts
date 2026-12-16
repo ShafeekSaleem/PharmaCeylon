@@ -4,12 +4,15 @@ import assignment from "../../../../packages/shared/fixtures/daily-work-items-w1
 import overviewFixture from "../../../../packages/shared/fixtures/daily-work-w11-escalate-snooze-overview.json";
 import {
   canEscalate,
+  categoryIcon,
   cardAction,
   categoryLabel,
   dueLabel,
   groupByCategory,
   historyLine,
   ineligibleReason,
+  ownerText,
+  workSummary,
 } from "./presentation";
 
 const ZONE = "Asia/Colombo";
@@ -86,5 +89,37 @@ describe("Daily work presentation (M2 #398 Phase 2)", () => {
     const [, ravi] = assignment.assigneeCandidates;
     expect(ineligibleReason(ravi!.reason)).toBe("Asked for this, so can't approve it");
     expect(ineligibleReason(null)).toBeNull();
+  });
+});
+
+describe("Compact task rows (Dec 15)", () => {
+  it("says who has the task on the row's last line", () => {
+    expect(ownerText(item({ where: "counter" }))).toBe("Done at the counter");
+    expect(
+      ownerText(item({ where: "web", assignee: { id: "u1", name: "Nimal Perera" } } as never)),
+    ).toBe("Nimal Perera");
+    expect(ownerText(item({ where: "web", assignee: null, team: true } as never))).toBe(
+      "Nobody yet",
+    );
+  });
+
+  it("gives each category an icon", () => {
+    expect(categoryIcon("purchasing")).toBe("truck");
+    expect(categoryIcon("counter")).toBe("monitor");
+  });
+
+  it("sums up the list for the card at the top", () => {
+    expect(workSummary({ counts: { all: 9, overdue: 2, approvals: 3 }, dueToday: 4 })).toEqual({
+      open: 9,
+      overdue: 2,
+      dueToday: 4,
+      approvals: 3,
+    });
+    expect(workSummary({ counts: {} })).toEqual({
+      open: 0,
+      overdue: 0,
+      dueToday: 0,
+      approvals: 0,
+    });
   });
 });

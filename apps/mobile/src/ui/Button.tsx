@@ -1,5 +1,6 @@
-import { ActivityIndicator, Pressable, Text } from "react-native";
+import { ActivityIndicator, Text } from "react-native";
 import { makeStyles, useTheme } from "../theme";
+import { PressableRow } from "./motion";
 
 type Props = {
   label: string;
@@ -9,24 +10,28 @@ type Props = {
   disabled?: boolean;
 };
 
-/** The pill buttons from the mockups: filled teal, outlined, or a plain text link. */
+/**
+ * The pill buttons from the mockups: filled teal, outlined, or a plain text link. A press shrinks
+ * the button a little (Dec 15 "Touch and motion").
+ */
 export function Button({ label, onPress, variant = "primary", busy, disabled }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const off = disabled || busy;
   return (
-    <Pressable
+    <PressableRow
+      feel="button"
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.base,
         variant === "primary" && styles.primary,
         variant === "outline" && styles.outline,
         variant === "text" && styles.text,
-        (pressed || off) && styles.dim,
+        off && styles.dim,
       ]}
     >
       {busy ? (
@@ -38,7 +43,7 @@ export function Button({ label, onPress, variant = "primary", busy, disabled }: 
           {label}
         </Text>
       )}
-    </Pressable>
+    </PressableRow>
   );
 }
 

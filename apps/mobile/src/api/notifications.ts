@@ -37,6 +37,15 @@ export type NotificationItem = {
   createdAt: string;
   updatedAt: string;
   branch: { id: string; name: string; code: string } | null;
+  /** What the notice is about, e.g. `inventory_alert` (its figures are in `metadata`). */
+  entityType?: string | null;
+  metadata?: unknown;
+  /**
+   * Dec 15: the phone's one-line words, sent by newer APIs (`notification-phone-words.ts`). The
+   * app works them out itself when they are missing, with the same shared helpers.
+   */
+  headline?: string;
+  summary?: string | null;
   /** What the person can do from the notice (`notification-actions.ts` on the API). */
   actions?: NotificationAction[];
 };
