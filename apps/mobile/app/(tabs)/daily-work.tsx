@@ -31,6 +31,7 @@ import {
 } from "../../src/ui/bits";
 import { initialsOf } from "../../src/ui/format";
 import { EnterRow, PressableRow } from "../../src/ui/motion";
+import { SwipeRow } from "../../src/ui/SwipeRow";
 import { ScreenHeader } from "../../src/ui/ScreenHeader";
 import {
   cardAction,
@@ -235,66 +236,82 @@ function WorkRow({
   const owner = ownerText(item);
   const line = [item.reference, item.detail].filter(Boolean).join(" · ");
   return (
-    <PressableRow
-      accessibilityRole="button"
-      accessibilityLabel={`${item.title} ${item.reference}. ${due.text}. ${owner}`}
-      onPress={() => onOpen("details")}
-      style={[
-        styles.row,
-        first && styles.rowFirst,
-        last && styles.rowLast,
-        !first && styles.rowDivider,
-      ]}
+    <SwipeRow
+      // Swipe right to escalate, left to assign; both open the same sheet as the buttons.
+      left={
+        action === "escalate"
+          ? { ...ESCALATE_SWIPE, onAction: () => onOpen("escalate") }
+          : undefined
+      }
+      right={
+        action === "assign" ? { ...ASSIGN_SWIPE, onAction: () => onOpen("assign") } : undefined
+      }
+      style={[first && styles.swipeFirst, last && styles.swipeLast]}
     >
-      <View style={[styles.icon, { backgroundColor: palette.info }]}>
-        <Feather name={categoryIcon(item.category)} size={17} color={colors.textMuted} />
-      </View>
-      <View style={styles.rowText}>
-        <View style={styles.lineOne}>
-          <Text style={styles.title} numberOfLines={1}>
-            {item.title}
-          </Text>
-          {due.tone === "plain" ? (
-            <Text style={styles.metaText}>{due.text}</Text>
-          ) : (
-            <Pill tone={due.tone} text={due.text} />
-          )}
+      <PressableRow
+        accessibilityRole="button"
+        accessibilityLabel={`${item.title} ${item.reference}. ${due.text}. ${owner}`}
+        onPress={() => onOpen("details")}
+        style={[
+          styles.row,
+          first && styles.rowFirst,
+          last && styles.rowLast,
+          !first && styles.rowDivider,
+        ]}
+      >
+        <View style={[styles.icon, { backgroundColor: palette.info }]}>
+          <Feather name={categoryIcon(item.category)} size={17} color={colors.textMuted} />
         </View>
-        {line ? (
-          <Text style={styles.detail} numberOfLines={1}>
-            {line}
-          </Text>
-        ) : null}
-        <View style={styles.lineOne}>
-          <View style={styles.owner}>
-            {action === "counter" ? (
-              <Feather name="monitor" size={13} color={colors.textMuted} />
-            ) : item.assignee ? (
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initialsOf(item.assignee.name)}</Text>
-              </View>
-            ) : null}
-            <Text style={styles.metaText} numberOfLines={1}>
-              {showBranch && item.branchName ? `${owner} · ${item.branchName}` : owner}
+        <View style={styles.rowText}>
+          <View style={styles.lineOne}>
+            <Text style={styles.title} numberOfLines={1}>
+              {item.title}
             </Text>
+            {due.tone === "plain" ? (
+              <Text style={styles.metaText}>{due.text}</Text>
+            ) : (
+              <Pill tone={due.tone} text={due.text} />
+            )}
           </View>
-          {action === "assign" || action === "escalate" ? (
-            <PressableRow
-              feel="button"
-              accessibilityRole="button"
-              onPress={() => onOpen(action)}
-              style={styles.smallButton}
-            >
-              <Text style={styles.smallButtonText}>
-                {action === "assign" ? "Assign" : "Escalate"}
-              </Text>
-            </PressableRow>
+          {line ? (
+            <Text style={styles.detail} numberOfLines={1}>
+              {line}
+            </Text>
           ) : null}
+          <View style={styles.lineOne}>
+            <View style={styles.owner}>
+              {action === "counter" ? (
+                <Feather name="monitor" size={13} color={colors.textMuted} />
+              ) : item.assignee ? (
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{initialsOf(item.assignee.name)}</Text>
+                </View>
+              ) : null}
+              <Text style={styles.metaText} numberOfLines={1}>
+                {showBranch && item.branchName ? `${owner} · ${item.branchName}` : owner}
+              </Text>
+            </View>
+            {action === "assign" || action === "escalate" ? (
+              <PressableRow
+                feel="button"
+                accessibilityRole="button"
+                onPress={() => onOpen(action)}
+                style={styles.smallButton}
+              >
+                <Text style={styles.smallButtonText}>
+                  {action === "assign" ? "Assign" : "Escalate"}
+                </Text>
+              </PressableRow>
+            ) : null}
+          </View>
         </View>
-      </View>
-    </PressableRow>
+      </PressableRow>
+    </SwipeRow>
   );
 }
+
+const ESCALATE_SWIPE = { label: "Escalate", icon: "arrow-up-circle", tone: "warn" } as const;
+const ASSIGN_SWIPE = { label: "Assign", icon: "user-plus", tone: "plain" } as const;
 
 function ListFooter({ data }: { data: DailyWorkResponse }) {
   const more = data.truncated || data.total > data.items.length;
@@ -303,7 +320,7 @@ function ListFooter({ data }: { data: DailyWorkResponse }) {
       text={
         more
           ? `Showing ${data.items.length} of ${data.total} tasks. The rest are in Daily work on the web.`
-          : "Tasks are done on the web or at the counter. Here you can assign or escalate them."
+          : "Tasks are done on the web or at the counter. Here you can assign or escalate them, or swipe a row to do it."
       }
       path="/dashboard"
     />
@@ -343,8 +360,10 @@ const useStyles = makeStyles(({ colors, palette }) => ({
     borderBottomWidth: 1,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
-    marginBottom: 4,
   },
+  // The swipe wrapper clips to the same corners, so the action underneath stays inside the card.
+  swipeFirst: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+  swipeLast: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16, marginBottom: 4 },
   rowDivider: { borderTopWidth: 1, borderTopColor: colors.line },
   icon: {
     width: 36,

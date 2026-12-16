@@ -34,6 +34,7 @@ import { BottomSheet } from "../../src/ui/BottomSheet";
 import { Button } from "../../src/ui/Button";
 import { useCardStyle, LoadProblem, useNow, WebLink } from "../../src/ui/bits";
 import { clockText } from "../../src/ui/format";
+import { buzz } from "../../src/ui/haptics";
 
 /** One approval id per document version for the life of the app, as on the web. */
 const approvalIdFor = createApprovalIds(randomUUID);
@@ -148,6 +149,8 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
     });
     setOutcome(next);
     setProblem(null);
+    // A short buzz once the server has taken the decision (Dec 16, option 3).
+    buzz(next.kind);
     void queryClient.invalidateQueries({ queryKey: ["daily-work"] });
     void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     void queryClient.invalidateQueries({ queryKey: ["today"] });
