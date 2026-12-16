@@ -78,3 +78,8 @@ test('the counter message leaves out the branch', () => {
 test('shortenText leaves short text alone', () => {
   assert.equal(shortenText('  Short   text ', 20), 'Short text');
 });
+
+test("copes with a row that has no title, message or branch name", () => {
+  assert.equal(notificationHeadline({}), "");
+  assert.equal(notificationSummary({ message: 5, branch: {} }), null);
+});

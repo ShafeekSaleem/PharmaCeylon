@@ -34,17 +34,26 @@ export function shortenText(text: string, max: number): string {
   return `${base.replace(/[\s,;:·—-]+$/u, "")}…`;
 }
 
+/** The text when it is one, else "" (rows read from older data or test doubles may lack it). */
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function branchName(input: NotificationSummaryInput): string | undefined {
+  return textOf(input.branch?.name).trim() || undefined;
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** The title without "at "Branch"" (or "at Branch") and with the counter wording shortened. */
 export function notificationHeadline(input: NotificationSummaryInput): string {
-  let title = input.title.replace(/\s+/g, " ").trim();
+  let title = textOf(input.title).replace(/\s+/g, " ").trim();
   // "Approved — waiting at the counter · TR-0042" (work notifications for the counter).
   title = title.replace(/^Approved\s+[—-]\s+waiting at the counter\b/i, "Waiting at the counter");
   title = title.replace(/\s+at\s+"[^"]+"/g, "");
-  const branch = input.branch?.name?.trim();
+  const branch = branchName(input);
   if (branch) {
     title = title.replace(new RegExp(`\\s+at\\s+${escapeRegExp(branch)}(?=$|[\\s.,·])`, "g"), "");
   }
@@ -86,8 +95,8 @@ export function notificationSummary(input: NotificationSummaryInput): string | n
     if (expired > 0) return `${plural(expired, "expired batch", "expired batches")} still on hand`;
     return "Expiring soon";
   }
-  const message = input.message?.trim();
+  const message = textOf(input.message).trim();
   if (!message) return null;
-  const line = firstSentence(message, input.branch?.name?.trim());
+  const line = firstSentence(message, branchName(input));
   return line ? shortenText(line, SUMMARY_MAX) : null;
 }
