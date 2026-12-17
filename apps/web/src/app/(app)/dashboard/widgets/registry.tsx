@@ -62,11 +62,11 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "branch.financial",
-    title: "Financial snapshot",
+    title: "Sales & financial snapshot",
     roles: ["owner", "manager"],
     category: "Overview",
     width: "narrow",
-    rows: 10,
+    rows: 17,
   },
   // ── Shared ──
   {

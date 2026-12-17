@@ -98,7 +98,7 @@ it("counts due and overdue deliveries for a manager’s assigned branches at loc
   renderRole("manager");
 
   await screen.findByText("2 due today");
-  expect(screen.getByText("1 overdue deliveries")).toBeInTheDocument();
+  expect(screen.getByText("1 overdue delivery")).toBeInTheDocument();
   expect(
     request.mock.calls
       .filter(([path]) => path === ordersPath)

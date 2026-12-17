@@ -558,11 +558,11 @@ try {
       await overview.getByText("Visits").waitFor();
       await overview.getByText(/^1 new · 1 returning · [1-9]\d* walk-in$/).waitFor();
       await overview.getByText("vs yesterday", { exact: true }).nth(1).waitFor();
-      await overview.getByText("Stock", { exact: true }).waitFor();
-      await overview.getByText("Suppliers", { exact: true }).waitFor();
+      await overview.getByText("Average sale", { exact: true }).waitFor();
+      await overview.getByText("Daily target", { exact: true }).waitFor();
       if (role === "owner") {
         await overview.getByText(/30,000/).waitFor();
-        await overview.getByText("1 supplier owed company-wide").waitFor();
+        await overview.getByText(/owed to 1 supplier company-wide/).waitFor();
       }
       const inventoryHeading = page.getByRole("heading", { name: "Inventory Health", exact: true });
       const inventoryWidget = page.locator("section").filter({ has: inventoryHeading }).last();
@@ -639,7 +639,7 @@ try {
         1,
       );
       await page
-        .getByRole("region", { name: "Financial snapshot" })
+        .getByRole("region", { name: "Sales & financial snapshot" })
         .getByText(/LKR/, { exact: false })
         .first()
         .waitFor();

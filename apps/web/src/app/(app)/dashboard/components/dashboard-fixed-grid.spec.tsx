@@ -93,8 +93,8 @@ describe("DashboardFixedGrid overview slot", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("+25%")).toBeInTheDocument();
     expect(screen.getByText("vs yesterday")).toBeInTheDocument();
-    expect(screen.getByText("Stock", { exact: true })).toBeInTheDocument();
-    expect(screen.getByText("Suppliers")).toBeInTheDocument();
+    expect(screen.getByText("Average sale", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("Daily target")).toBeInTheDocument();
     expect(screen.queryByText("Needs attention today")).not.toBeInTheDocument();
     expect(screen.queryByTestId("branches-overview")).not.toBeInTheDocument();
   });

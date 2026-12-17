@@ -586,10 +586,6 @@ a.figure:hover {
   font-size: .8rem;
   color: var(--pc-muted-fg);
 }
-.operations a {
-  color: var(--pc-primary);
-  margin-left: auto;
-}
 .targetProgress {
   display: block;
   width: 100%;
@@ -597,3 +593,26 @@ a.figure:hover {
   accent-color: var(--pc-primary);
   margin-top: .35rem;
 }
+.operations:empty {display:none}
+.operations > :is(a,span) {
+  background: color-mix(in srgb,var(--pc-primary) 8%,var(--pc-card-bg));
+  color:var(--pc-primary);
+  border-radius:.5rem;
+  padding:.35rem .65rem;
+}
+.operations .lateOrder,.salesNote[data-down="true"] {
+  color:var(--pc-alert-error-text);
+  background:color-mix(in srgb,var(--pc-alert-error-text) 8%,var(--pc-card-bg));
+}
+.comparison {display:grid;gap:.5rem;padding:.8rem 1rem;font-size:.8rem}
+.salesLine,.salesHeadline {display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.salesLine {justify-content:space-between}
+.salesLine span,.salesBar {color:var(--pc-muted-fg)}
+.salesHeadline strong {font-size:1.22rem}
+.salesBar {display:grid;grid-template-columns:5em minmax(1rem,1fr) 7em;align-items:center;gap:.6rem}
+.salesBar b {text-align:right;overflow-wrap:anywhere;color:var(--pc-foreground)}
+.salesBar span,.salesBar i {display:block;height:.75rem;border-radius:1rem;background:var(--pc-border)}
+.salesNote {padding:.55rem .65rem;border-radius:.5rem;color:var(--pc-primary);background:color-mix(in srgb,var(--pc-primary) 8%,var(--pc-card-bg))}
+.profitPair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:.6rem}
+.profitPair .profitMetric:last-child {background:color-mix(in srgb,var(--pc-tone-indigo) 10%,var(--pc-card-bg))}
+.profitPair dd {font-size:1.05rem}
