@@ -433,7 +433,7 @@ function SendForm({ branch, onDone }: { branch: TenantBranch; onDone: (done: Don
   if (!to) {
     return (
       <Frame title={NEW_TITLES.send} reference={branch.name}>
-        <Text style={styles.muted}>There's no other branch to send stock to.</Text>
+        <Text style={styles.muted}>{"There's no other branch to send stock to."}</Text>
       </Frame>
     );
   }
@@ -559,7 +559,7 @@ function AskForm({ branch, onDone }: { branch: TenantBranch; onDone: (done: Done
   if (!from) {
     return (
       <Frame title={NEW_TITLES.ask} reference={branch.name}>
-        <Text style={styles.muted}>There's no other branch to ask.</Text>
+        <Text style={styles.muted}>{"There's no other branch to ask."}</Text>
       </Frame>
     );
   }
@@ -600,7 +600,9 @@ function AskForm({ branch, onDone }: { branch: TenantBranch; onDone: (done: Done
         {short.isPending ? (
           <ActivityIndicator color={colors.accent} />
         ) : short.error ? (
-          <Text style={styles.problem}>Couldn't read what is low here. Add products below.</Text>
+          <Text style={styles.problem}>
+            {"Couldn't read what is low here. Add products below."}
+          </Text>
         ) : (
           <LineList
             form={form}
