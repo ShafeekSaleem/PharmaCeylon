@@ -83,6 +83,9 @@ export const DAILY_WORK_KIND_DEFS: Readonly<Record<DailyWorkKind, KindDef>> = {
   "reorder.suggest": { executes: null },
   "batch.expiry_plan": { executes: null },
   "stock_request.respond": { executes: null },
+  // Phone Work phase 4: to-dos and routine runs are marked done from Work, never at the counter.
+  "todo.do": { executes: null },
+  "routine.check": { executes: null },
 };
 
 export function kindOperation(kind: DailyWorkKind): MutationKey | null {

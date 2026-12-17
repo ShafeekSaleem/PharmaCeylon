@@ -6,7 +6,9 @@ export type WorkCategory =
   | "counter"
   | "inventory"
   /** W8 #70: required get-started steps, supplied by the setup-readiness service. */
-  | "setup";
+  | "setup"
+  /** Phone Work phase 4: to-dos and routines, the only rows Daily work stores itself. */
+  | "todos";
 /** Every `WorkCategory`, for validating the `category` and `modules` query params. */
 export const WORK_CATEGORIES_FOR_FILTER = [
   "purchasing",
@@ -16,6 +18,7 @@ export const WORK_CATEGORIES_FOR_FILTER = [
   "counter",
   "inventory",
   "setup",
+  "todos",
 ] as const satisfies readonly WorkCategory[];
 export type WorkFilter =
   | "all"
@@ -100,6 +103,9 @@ export const DAILY_WORK_KINDS = [
   "reorder.suggest",
   "batch.expiry_plan",
   "stock_request.respond",
+  /** Phone Work phase 4: a to-do, and the run of a routine that is due. */
+  "todo.do",
+  "routine.check",
 ] as const;
 export type DailyWorkKind = (typeof DAILY_WORK_KINDS)[number];
 
@@ -155,6 +161,9 @@ export const DAILY_WORK_STEP_PERMISSIONS: Readonly<Record<DailyWorkKind, string>
   "reorder.suggest": "purchasing.manage",
   "batch.expiry_plan": "inventory.view",
   "stock_request.respond": "transfers.manage",
+  // Phone Work phase 4: anyone at the branch can be given a to-do. Every built-in role holds this.
+  "todo.do": "products.view",
+  "routine.check": "products.view",
 };
 
 /** Client-side kind guard: unknown kinds from newer APIs should be ignored, not rejected. */

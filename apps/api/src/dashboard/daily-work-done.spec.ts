@@ -3,7 +3,7 @@ import { DailyWorkService } from "./daily-work.service";
 
 const user = { tenantId: "tenant", userId: "user", branchRoles: [] } as never;
 
-function setup(permissions: string[], events: unknown[] = []) {
+function setup(permissions: string[], events: unknown[] = [], todos: unknown[] = []) {
   const prisma = {
     branch: {
       findFirst: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo" }),
@@ -16,6 +16,10 @@ function setup(permissions: string[], events: unknown[] = []) {
       findMany: jest.fn().mockResolvedValue([{ id: "po-1", poNumber: "PO-0042" }]),
     },
     transfer: { findMany: jest.fn().mockResolvedValue([]) },
+    workTodo: {
+      findMany: jest.fn().mockResolvedValue(todos),
+      count: jest.fn().mockResolvedValue(todos.length),
+    },
   };
   const access = {
     resolve: jest.fn().mockResolvedValue({ has: (key: string) => permissions.includes(key) }),
@@ -71,6 +75,41 @@ describe("Done today", () => {
     const { prisma, service } = setup([]);
     const result = await service.doneToday(user, "branch");
     expect(result).toMatchObject({ items: [], count: 0 });
+    expect(prisma.auditEvent.findMany).not.toHaveBeenCalled();
+  });
+
+  it("adds finished to-dos and routine runs, newest first, to someone's own", async () => {
+    const early = new Date(Date.now() - 60_000);
+    const late = new Date();
+    const { prisma, service } = setup(
+      ["products.view"],
+      [],
+      [
+        {
+          id: "t2",
+          title: "Fridge log",
+          routineId: "r1",
+          doneAt: late,
+          doer: { fullName: "Kamala" },
+        },
+        {
+          id: "t1",
+          title: "Call Hemas",
+          routineId: null,
+          doneAt: early,
+          doer: { fullName: "Kamala" },
+        },
+      ],
+    );
+    const result = await service.doneToday(user, "branch");
+    expect(result.count).toBe(2);
+    expect(result.items.map((row) => [row.title, row.eventName])).toEqual([
+      ["Fridge log", "work_routine.run_done"],
+      ["Call Hemas", "work_todo.done"],
+    ]);
+    // Not a manager: only what they finished or added.
+    const where = prisma.workTodo.findMany.mock.calls[0][0].where;
+    expect(where.OR).toEqual([{ doneBy: "user" }, { createdBy: "user" }]);
     expect(prisma.auditEvent.findMany).not.toHaveBeenCalled();
   });
 });

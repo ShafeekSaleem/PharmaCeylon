@@ -148,6 +148,7 @@ const {
   DAILY_WORK_SURFACE_COVERAGE,
   MOBILE_NATIVE_DECISION_KINDS,
   MOBILE_NATIVE_START_KINDS,
+  MOBILE_NATIVE_DONE_KINDS,
 } = require("../dist/daily-work-coverage.js");
 const { COUNTER_WORK_DAILY_KIND } = require("../dist/counter-work.js");
 
@@ -205,9 +206,12 @@ test("every kind has a step permission and a surface coverage row", () => {
     assert.equal(c.web, "available");
     // Native mobile (M2 #398, owners and managers) flips per kind as its screens land:
     // Phase 3 decides refunds, purchase orders, transfers and write-offs on the phone; Work
-    // phase 3b starts orders, transfers and expiry plans from suggestion rows.
+    // phase 3b starts orders, transfers and expiry plans from suggestion rows; phase 4 marks
+    // to-dos and routines done.
     const native =
-      MOBILE_NATIVE_DECISION_KINDS.includes(kind) || MOBILE_NATIVE_START_KINDS.includes(kind)
+      MOBILE_NATIVE_DECISION_KINDS.includes(kind) ||
+      MOBILE_NATIVE_START_KINDS.includes(kind) ||
+      MOBILE_NATIVE_DONE_KINDS.includes(kind)
         ? "available"
         : "planned";
     assert.equal(c.mobileNative, native, `${kind}: native mobile is ${native} under M2 #398`);

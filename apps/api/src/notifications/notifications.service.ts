@@ -210,6 +210,8 @@ const WORK_NOTIFICATION: Record<
   counter: { category: NotificationCategory.sales, enabled: "salesEnabled" },
   // Onboarding steps are not notified (workNotifications asks for explicit kinds); mapped for the type.
   setup: { category: NotificationCategory.system, enabled: "systemEnabled" },
+  // Phone Work phase 4: a to-do given to someone ("New task: Clean the fridge").
+  todos: { category: NotificationCategory.system, enabled: "systemEnabled" },
 };
 
 /** The notification category (and preference) a Daily work category's notices use. */

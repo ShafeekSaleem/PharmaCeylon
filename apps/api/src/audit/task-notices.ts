@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { DAILY_WORK_DONE_EVENTS } from "../dashboard/daily-work-done";
+import { DAILY_WORK_DONE_EVENTS, WORK_TODO_CLOSING_EVENTS } from "../dashboard/daily-work-done";
 
 /**
  * Phone Work phase 2 (plan 17 Dec 2026): task alerts clear themselves. When a step on a document
@@ -17,7 +17,11 @@ export async function closeTaskNotices(
   input: { tenantId: string; eventName: string; entityId: string },
   now: Date = new Date(),
 ): Promise<void> {
-  if (!Object.prototype.hasOwnProperty.call(DAILY_WORK_DONE_EVENTS, input.eventName)) return;
+  if (
+    !Object.prototype.hasOwnProperty.call(DAILY_WORK_DONE_EVENTS, input.eventName) &&
+    !WORK_TODO_CLOSING_EVENTS.includes(input.eventName)
+  )
+    return;
   // Unit tests pass stub clients that only know the audit table.
   const notifications = (client as Partial<Prisma.TransactionClient>).notification;
   if (typeof notifications?.updateMany !== "function") return;

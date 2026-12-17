@@ -50,6 +50,9 @@ export const MOBILE_NATIVE_START_KINDS: readonly DailyWorkKind[] = [
   "batch.expiry_plan",
 ];
 
+/** Phone Work phase 4: to-dos and routines, marked done on the phone. */
+export const MOBILE_NATIVE_DONE_KINDS: readonly DailyWorkKind[] = ["todo.do", "routine.check"];
+
 export const DAILY_WORK_SURFACE_COVERAGE: Readonly<Record<DailyWorkKind, DailyWorkSurfaceCoverage>> =
   Object.fromEntries(
     DAILY_WORK_KINDS.map((kind) => [
@@ -59,7 +62,9 @@ export const DAILY_WORK_SURFACE_COVERAGE: Readonly<Record<DailyWorkKind, DailyWo
         mobileWeb: "available",
         desktop: COUNTER_EXECUTED.includes(kind) ? "available" : "count_only",
         mobileNative:
-          MOBILE_NATIVE_DECISION_KINDS.includes(kind) || MOBILE_NATIVE_START_KINDS.includes(kind)
+          MOBILE_NATIVE_DECISION_KINDS.includes(kind) ||
+          MOBILE_NATIVE_START_KINDS.includes(kind) ||
+          MOBILE_NATIVE_DONE_KINDS.includes(kind)
             ? "available"
             : "planned",
       },

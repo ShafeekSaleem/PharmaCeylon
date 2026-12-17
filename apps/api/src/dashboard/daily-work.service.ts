@@ -74,6 +74,8 @@ import {
   DAILY_WORK_DONE_LIMIT,
   visibleDoneEvents,
 } from "./daily-work-done";
+import { canManageDailyWorkAssignment } from "./daily-work-access";
+import { routineWorkSource, todoWorkSource } from "./work-todo-sources";
 const PAGE_SIZE = 6;
 
 function emptyWorkCounts(): Record<WorkFilter, number> {
@@ -447,6 +449,14 @@ export class DailyWorkService {
       sources.push(stockRequestSource(tenant, branchId, today, deadline));
     if (allowed("inventory.view"))
       sources.push(expiryPlanSource(tenant, branchId, today, now, actor.has("costs.view")));
+
+    // Phone Work phase 4: to-dos and routine runs, marked done from Work.
+    if (allowed("products.view")) {
+      const manager =
+        Array.isArray(user.branchRoles) && canManageDailyWorkAssignment(user, branchId, actor);
+      sources.push(todoWorkSource(tenant, branchId, uid, manager));
+      sources.push(routineWorkSource(tenant, branchId, uid, manager, today, timezone, deadline));
+    }
 
     // W8 #70: required get-started steps, while the branch's setup journey is still open. The
     // readiness service owns what is done; only an owner sees them, as on the get-started page.
@@ -869,15 +879,59 @@ export class DailyWorkService {
     const timezone = safeTimeZone(branch.timezone);
     const now = new Date();
     const names = visibleDoneEvents((key) => actor.has(key));
-    if (names.length === 0) return { items: [], count: 0, asOf: now.toISOString(), timezone };
+    const dayStart = startOfBusinessDay(timezone, businessDateKey(timezone, now));
+    // Phone Work phase 4: finished to-dos and routine runs, from the table (a to-do can be
+    // reopened). Managers see the branch's; anyone else what they finished or added.
+    const todoWhere = {
+      tenantId: user.tenantId,
+      branchId,
+      doneAt: { gte: dayStart },
+      ...(Array.isArray(user.branchRoles) && canManageDailyWorkAssignment(user, branchId, actor)
+        ? {}
+        : { OR: [{ doneBy: user.userId }, { createdBy: user.userId }] }),
+    };
+    type DoneTodo = {
+      id: string;
+      title: string;
+      routineId: string | null;
+      doneAt: Date | null;
+      doer: { fullName: string } | null;
+    };
+    const todosPromise: Promise<[DoneTodo[], number]> = actor.has("products.view")
+      ? Promise.all([
+          this.prisma.workTodo.findMany({
+            where: todoWhere,
+            orderBy: { doneAt: "desc" },
+            take: DAILY_WORK_DONE_LIMIT,
+            select: {
+              id: true,
+              title: true,
+              routineId: true,
+              doneAt: true,
+              doer: { select: { fullName: true } },
+            },
+          }),
+          this.prisma.workTodo.count({ where: todoWhere }),
+        ])
+      : Promise.resolve([[], 0]);
     const where = {
       tenantId: user.tenantId,
       branchId,
       eventName: { in: names },
-      createdAt: { gte: startOfBusinessDay(timezone, businessDateKey(timezone, now)) },
+      createdAt: { gte: dayStart },
     };
-    const [events, count] = await Promise.all([
-      this.prisma.auditEvent.findMany({
+    type DoneEvent = {
+      id: string;
+      eventName: string;
+      entityName: string;
+      entityId: string;
+      createdAt: Date;
+      actor: { fullName: string } | null;
+    };
+    const [events, auditCount, [todos, todoCount]] = await Promise.all([
+      names.length === 0
+        ? Promise.resolve<DoneEvent[]>([])
+        : this.prisma.auditEvent.findMany({
         where,
         orderBy: { createdAt: "desc" },
         take: DAILY_WORK_DONE_LIMIT,
@@ -890,8 +944,10 @@ export class DailyWorkService {
           actor: { select: { fullName: true } },
         },
       }),
-      this.prisma.auditEvent.count({ where }),
+      names.length === 0 ? Promise.resolve<number>(0) : this.prisma.auditEvent.count({ where }),
+      todosPromise,
     ]);
+    const count = auditCount + todoCount;
     const idsOf = (entity: string) => [
       ...new Set(events.filter((row) => row.entityName === entity).map((row) => row.entityId)),
     ];
@@ -912,8 +968,8 @@ export class DailyWorkService {
     const references = new Map<string, string>();
     for (const row of orders) references.set(`purchase_order:${row.id}`, row.poNumber);
     for (const row of transfers) references.set(`transfer:${row.id}`, row.transferNumber);
-    return {
-      items: events.map((row) => ({
+    const items: DailyWorkDoneResponse["items"] = [
+      ...events.map((row) => ({
         id: row.id,
         eventName: row.eventName,
         title: DAILY_WORK_DONE_EVENTS[row.eventName]?.title ?? "Finished task",
@@ -921,6 +977,19 @@ export class DailyWorkService {
         actorName: row.actor?.fullName ?? null,
         at: row.createdAt.toISOString(),
       })),
+      ...todos.map((row) => ({
+        id: row.id,
+        eventName: row.routineId ? "work_routine.run_done" : "work_todo.done",
+        title: row.title,
+        reference: null,
+        actorName: row.doer?.fullName ?? null,
+        at: (row.doneAt ?? now).toISOString(),
+      })),
+    ]
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, DAILY_WORK_DONE_LIMIT);
+    return {
+      items,
       count,
       asOf: now.toISOString(),
       timezone,

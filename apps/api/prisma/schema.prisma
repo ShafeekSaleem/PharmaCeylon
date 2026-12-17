@@ -590,6 +590,8 @@ model Tenant {
   dailyWorkItemStates     DailyWorkItemState[]
   dailyWorkSnoozes        DailyWorkSnooze[]
   stockRequests           StockRequest[]
+  workTodos               WorkTodo[]
+  workRoutines            WorkRoutine[]
   loyaltyProgram          LoyaltyProgram?
   loyaltyTiers            LoyaltyTier[]
   loyaltyMembers          CustomerLoyalty[]
@@ -706,6 +708,8 @@ model Branch {
   quickKeys              BranchQuickKeys?
   stockRequestsAsked     StockRequest[]              @relation("StockRequestFromBranch")
   stockRequestsMade      StockRequest[]              @relation("StockRequestToBranch")
+  workTodos              WorkTodo[]
+  workRoutines           WorkRoutine[]
   loyaltyEnrolments      CustomerLoyalty[]           @relation("CustomerLoyaltyEnrolBranch")
   loyaltyLedgerEntries   LoyaltyLedgerEntry[]
   loyaltySales           LoyaltySale[]
@@ -1684,6 +1688,12 @@ model AppUser {
   dailyWorkSnoozes         DailyWorkSnooze[]
   stockRequestsMade        StockRequest[]           @relation("StockRequestRequester")
   stockRequestsDecided     StockRequest[]           @relation("StockRequestDecider")
+  workTodosCreated         WorkTodo[]               @relation("WorkTodoCreatedBy")
+  workTodosDone            WorkTodo[]               @relation("WorkTodoDoneBy")
+  workTodosCancelled       WorkTodo[]               @relation("WorkTodoCancelledBy")
+  workRoutinesAssigned     WorkRoutine[]            @relation("WorkRoutineAssignee")
+  workRoutinesCreated      WorkRoutine[]            @relation("WorkRoutineCreatedBy")
+  workRoutinesStopped      WorkRoutine[]            @relation("WorkRoutineStoppedBy")
   prescriptionsCreated     Prescription[]           @relation("PrescriptionCreator")
   prescriptionsChecked     Prescription[]           @relation("PrescriptionChecker")
   heldSales                HeldSale[]               @relation("HeldSaleHolder")
@@ -4533,6 +4543,71 @@ model StockRequest {
   @@index([tenantId, fromBranchId, status], map: "stock_request_tenant_from_status_idx")
   @@index([tenantId, toBranchId, status], map: "stock_request_tenant_to_status_idx")
   @@map("stock_request")
+}
+
+/// Phone Work phase 4 (Daily work plan, 17 Dec 2026): a routine is a to-do that comes back on a
+/// schedule, on some days of the week (`weekdays`, ISO 1 = Monday) or one day of the month
+/// (`monthDay`, 1 to 28). Runs are not stored ahead: Daily work shows the latest run that is due
+/// and not done; a run marked done is kept as a finished `WorkTodo` with `routineId` and `runDate`.
+model WorkRoutine {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  title          String    @db.VarChar(120)
+  note           String?   @db.VarChar(200)
+  /// Who each run is for; null means whoever set it up.
+  assigneeUserId String?   @map("assignee_user_id") @db.Uuid
+  weekdays       Int[]     @default([]) @db.SmallInt
+  monthDay       Int?      @map("month_day") @db.SmallInt
+  /// The first business date a run can fall on.
+  startsOn       DateTime  @map("starts_on") @db.Date
+  active         Boolean   @default(true)
+  createdBy      String    @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  stoppedBy      String?   @map("stopped_by") @db.Uuid
+  stoppedAt      DateTime? @map("stopped_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id])
+  branch   Branch     @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  assignee AppUser?   @relation("WorkRoutineAssignee", fields: [tenantId, assigneeUserId], references: [tenantId, id])
+  creator  AppUser    @relation("WorkRoutineCreatedBy", fields: [tenantId, createdBy], references: [tenantId, id])
+  stopper  AppUser?   @relation("WorkRoutineStoppedBy", fields: [tenantId, stoppedBy], references: [tenantId, id])
+  runs     WorkTodo[]
+
+  @@index([tenantId, branchId, active], map: "work_routine_tenant_branch_active_idx")
+  @@map("work_routine")
+}
+
+/// Phone Work phase 4: a to-do ("Call Hemas about the short delivery"). Who has it is the ordinary
+/// Daily work assignment of item `todo:<id>`. A routine's finished run is a row here too.
+model WorkTodo {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  title       String    @db.VarChar(120)
+  note        String?   @db.VarChar(200)
+  dueAt       DateTime? @map("due_at")
+  routineId   String?   @map("routine_id") @db.Uuid
+  runDate     DateTime? @map("run_date") @db.Date
+  createdBy   String    @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  doneBy      String?   @map("done_by") @db.Uuid
+  doneAt      DateTime? @map("done_at")
+  cancelledBy String?   @map("cancelled_by") @db.Uuid
+  cancelledAt DateTime? @map("cancelled_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  tenant    Tenant       @relation(fields: [tenantId], references: [id])
+  branch    Branch       @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  routine   WorkRoutine? @relation(fields: [routineId], references: [id])
+  creator   AppUser      @relation("WorkTodoCreatedBy", fields: [tenantId, createdBy], references: [tenantId, id])
+  doer      AppUser?     @relation("WorkTodoDoneBy", fields: [tenantId, doneBy], references: [tenantId, id])
+  canceller AppUser?     @relation("WorkTodoCancelledBy", fields: [tenantId, cancelledBy], references: [tenantId, id])
+
+  @@unique([routineId, runDate], map: "work_todo_routine_run_key")
+  @@index([tenantId, branchId, doneAt], map: "work_todo_tenant_branch_done_idx")
+  @@map("work_todo")
 }
 
 // ── C1 #397: customer loyalty ──────────────────────────────────────────────────────────────────

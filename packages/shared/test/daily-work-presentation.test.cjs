@@ -56,7 +56,7 @@ test("every kind gets a section and a primary action", () => {
     for (const approval of [true, false]) {
       const view = presentWorkItem(item({ kind, approval }), opts);
       assert.ok(WORK_SECTION_ORDER.includes(view.section), kind);
-      assert.ok(["review", "assign", "open", "start", "none"].includes(view.primaryAction), kind);
+      assert.ok(["review", "assign", "open", "start", "done", "none"].includes(view.primaryAction), kind);
       assert.ok(view.why.length > 0, kind);
     }
   }
@@ -281,4 +281,17 @@ test("phase 3b: a suggestion handed to someone else waits on them", () => {
   );
   assert.equal(view.primaryAction, "open");
   assert.equal(view.bucket, "waiting");
+});
+
+test("phase 4: a to-do or a routine's run is your work with a Mark done button", () => {
+  for (const kind of ["todo.do", "routine.check"]) {
+    const view = presentWorkItem(
+      item({ kind, category: "todos", id: "todo:1", canAssign: true, mine: false }),
+      opts,
+    );
+    assert.equal(view.section, "yours", kind);
+    assert.equal(view.primaryAction, "done", kind);
+  }
+  const mine = presentWorkItem(item({ kind: "todo.do", category: "todos", mine: true }), opts);
+  assert.equal(mine.primaryAction, "done");
 });
