@@ -920,9 +920,17 @@ export class DailyWorkService {
       eventName: { in: names },
       createdAt: { gte: dayStart },
     };
+    type DoneEvent = {
+      id: string;
+      eventName: string;
+      entityName: string;
+      entityId: string;
+      createdAt: Date;
+      actor: { fullName: string } | null;
+    };
     const [events, auditCount, [todos, todoCount]] = await Promise.all([
       names.length === 0
-        ? Promise.resolve([])
+        ? Promise.resolve<DoneEvent[]>([])
         : this.prisma.auditEvent.findMany({
         where,
         orderBy: { createdAt: "desc" },
@@ -936,7 +944,7 @@ export class DailyWorkService {
           actor: { select: { fullName: true } },
         },
       }),
-      names.length === 0 ? Promise.resolve(0) : this.prisma.auditEvent.count({ where }),
+      names.length === 0 ? Promise.resolve<number>(0) : this.prisma.auditEvent.count({ where }),
       todosPromise,
     ]);
     const count = auditCount + todoCount;

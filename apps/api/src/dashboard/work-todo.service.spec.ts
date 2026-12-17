@@ -89,9 +89,9 @@ describe("Phone Work phase 4: to-dos", () => {
 
   it("lets only a manager give a to-do to someone else, who must be eligible", async () => {
     const asStaff = setup();
-    asStaff.service["access"] = {
+    (asStaff.service as unknown as { access: unknown }).access = {
       resolve: jest.fn().mockResolvedValue({ has: () => false }),
-    } as never;
+    };
     await expect(
       asStaff.service.createTodo(staff, "b1", { title: "x", assigneeId: "kamala" }),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -159,7 +159,9 @@ describe("Phone Work phase 4: to-dos", () => {
       doneAt: new Date(),
       title: "x",
     });
-    service["access"] = { resolve: jest.fn().mockResolvedValue({ has: () => false }) } as never;
+    (service as unknown as { access: unknown }).access = {
+      resolve: jest.fn().mockResolvedValue({ has: () => false }),
+    };
     await expect(service.undoDone(staff, "b1", `todo:${TODO}`)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
@@ -180,9 +182,9 @@ describe("Phone Work phase 4: to-dos", () => {
 describe("Phone Work phase 4: routines", () => {
   it("are a manager's, with days of the week or a day of the month", async () => {
     const asStaff = setup();
-    asStaff.service["access"] = {
+    (asStaff.service as unknown as { access: unknown }).access = {
       resolve: jest.fn().mockResolvedValue({ has: () => false }),
-    } as never;
+    };
     await expect(
       asStaff.service.createRoutine(staff, "b1", { title: "Fridge log", weekdays: [1] }),
     ).rejects.toBeInstanceOf(ForbiddenException);
