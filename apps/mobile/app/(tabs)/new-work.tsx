@@ -27,7 +27,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, isNetworkError, myPermissionsQuery, type TenantBranch } from "../../src/api";
 import { NETWORK_ERROR_MESSAGE } from "../../src/api/client";
-import { stockRequestKeys } from "../../src/api/stock-requests";
+import { askedOfBranchQuery, stockRequestKeys } from "../../src/api/stock-requests";
 import {
   askBranchForLines,
   createPurchaseOrder,
@@ -48,6 +48,7 @@ import { formatMoney } from "../../src/ui/format";
 import {
   askCandidates,
   askResultText,
+  expiringLine,
   type FormLine,
   isNewKind,
   lineFromSearch,
@@ -55,6 +56,7 @@ import {
   type NewKind,
   poCandidates,
   poCreatedText,
+  requestLine,
   sendCandidates,
   shortBatchText,
 } from "../../src/work/new-work";
@@ -85,16 +87,52 @@ function errorText(failure: unknown, fallback: string): string {
 type Done = { text: string; approve: (() => void) | null };
 
 /**
+ * Phase 3b: what a suggestion fills in. `supplier` starts a purchase order at that supplier;
+ * `request` answers another branch's stock request; `to`, `product`, `name` and `qty` send one
+ * expiring product to a busier branch (from the expiry plan).
+ */
+type Prefill = {
+  supplier: string | null;
+  request: string | null;
+  to: { id: string; name: string } | null;
+  product: { id: string; name: string; qty: number } | null;
+};
+
+/**
  * "+ New" on Work (Daily work plan, phase 3): a purchase order, stock sent to a branch, stock
  * asked from a branch, or a stocktake, for one branch. Each form starts filled from stock levels
  * (five products at most), and every line can be changed, removed or added. The server checks
  * permission and every amount again.
  */
 export default function NewWorkScreen() {
-  const params = useLocalSearchParams<{ kind: string; branch: string }>();
+  const params = useLocalSearchParams<{
+    kind: string;
+    branch: string;
+    supplier?: string;
+    request?: string;
+    to?: string;
+    toName?: string;
+    product?: string;
+    name?: string;
+    qty?: string;
+  }>();
   const kind = param(params.kind);
   const { branches } = useScope();
   const branch = branches.find((entry) => entry.id === param(params.branch)) ?? null;
+  const toId = param(params.to);
+  const productId = param(params.product);
+  const prefill: Prefill = {
+    supplier: param(params.supplier) || null,
+    request: param(params.request) || null,
+    to: toId ? { id: toId, name: param(params.toName) || "the other branch" } : null,
+    product: productId
+      ? {
+          id: productId,
+          name: param(params.name) || "Product",
+          qty: Number(param(params.qty)) || 1,
+        }
+      : null,
+  };
 
   if (!isNewKind(kind) || !branch) {
     return (
@@ -103,10 +141,26 @@ export default function NewWorkScreen() {
       </Frame>
     );
   }
-  return <NewWork key={`${kind}:${branch.id}`} kind={kind} branch={branch} />;
+  const prefillKey = [prefill.supplier, prefill.request, toId, productId].join(":");
+  return (
+    <NewWork
+      key={`${kind}:${branch.id}:${prefillKey}`}
+      kind={kind}
+      branch={branch}
+      prefill={prefill}
+    />
+  );
 }
 
-function NewWork({ kind, branch }: { kind: NewKind; branch: TenantBranch }) {
+function NewWork({
+  kind,
+  branch,
+  prefill,
+}: {
+  kind: NewKind;
+  branch: TenantBranch;
+  prefill: Prefill;
+}) {
   const [done, setDone] = useState<Done | null>(null);
   if (done) {
     return (
@@ -117,9 +171,9 @@ function NewWork({ kind, branch }: { kind: NewKind; branch: TenantBranch }) {
   }
   switch (kind) {
     case "po":
-      return <PoForm branch={branch} onDone={setDone} />;
+      return <PoForm branch={branch} prefill={prefill} onDone={setDone} />;
     case "send":
-      return <SendForm branch={branch} onDone={setDone} />;
+      return <SendForm branch={branch} prefill={prefill} onDone={setDone} />;
     case "ask":
       return <AskForm branch={branch} onDone={setDone} />;
     case "stocktake":
@@ -136,14 +190,23 @@ type Priority = (typeof PRIORITIES)[number]["value"];
 
 const PURPOSE_OPTIONS = PO_PURPOSES.map((value) => ({ value, label: PO_PURPOSE_LABELS[value] }));
 
-function PoForm({ branch, onDone }: { branch: TenantBranch; onDone: (done: Done) => void }) {
+function PoForm({
+  branch,
+  prefill,
+  onDone,
+}: {
+  branch: TenantBranch;
+  prefill: Prefill;
+  onDone: (done: Done) => void;
+}) {
   const styles = useStyles();
   const { colors } = useTheme();
   const queryClient = useQueryClient();
   const permissions = useQuery(myPermissionsQuery(api, branch.id));
   const suppliers = useQuery(supplierPicksQuery(api, branch.id));
   const ordered = suppliers.data ? orderSupplierPicks(suppliers.data) : [];
-  const [supplierId, setSupplierId] = useState<string | null>(null);
+  // Phase 3b: "Create order" on a reorder suggestion starts at its supplier.
+  const [supplierId, setSupplierId] = useState<string | null>(prefill.supplier);
   const supplier = ordered.find((entry) => entry.id === supplierId) ?? ordered[0] ?? null;
   const reorder = useQuery({
     ...reorderForSupplierQuery(api, branch.id, supplier?.id ?? ""),
@@ -161,7 +224,9 @@ function PoForm({ branch, onDone }: { branch: TenantBranch; onDone: (done: Done)
       : undefined;
   const form = useFormLines(supplier?.id ?? "", candidates);
 
-  const [purpose, setPurpose] = useState<PoPurpose | null>(null);
+  const [purpose, setPurpose] = useState<PoPurpose | null>(
+    prefill.supplier ? "restock_low_stock" : null,
+  );
   const [purposeNote, setPurposeNote] = useState("");
   const [choicesAt] = useState(() => Date.now());
   const dates = expectedOnChoices(supplier?.leadTimeDays ?? 1, choicesAt, branch.timezone);
@@ -370,24 +435,64 @@ function usableQty(
     .reduce((sum, batch) => sum + Math.max(0, batch.availableQty), 0);
 }
 
-function SendForm({ branch, onDone }: { branch: TenantBranch; onDone: (done: Done) => void }) {
+function SendForm({
+  branch,
+  prefill,
+  onDone,
+}: {
+  branch: TenantBranch;
+  prefill: Prefill;
+  onDone: (done: Done) => void;
+}) {
   const styles = useStyles();
   const { colors } = useTheme();
   const queryClient = useQueryClient();
   const { branches } = useScope();
   const permissions = useQuery(myPermissionsQuery(api, branch.id));
+  // Phase 3b: "Send" on another branch's request answers it, for the product and amount asked.
+  const asked = useQuery({
+    ...askedOfBranchQuery(api, branch.id),
+    enabled: prefill.request !== null,
+  });
+  const request = prefill.request
+    ? (asked.data?.find((entry) => entry.id === prefill.request && entry.status === "open") ?? null)
+    : null;
+  const fixedTo = request ? request.toBranch : prefill.to;
   const others = branches.filter((entry) => entry.id !== branch.id);
-  const [toId, setToId] = useState<string | null>(null);
-  const to = others.find((entry) => entry.id === toId) ?? others[0] ?? null;
-  const short = useQuery({ ...shortStockQuery(api, to?.id ?? ""), enabled: to !== null });
-  const candidates: FormLine[] | undefined =
-    to && short.data
-      ? sendCandidates(short.data, branch.id, branch.name, to.name)
-      : short.error
-        ? []
-        : undefined;
-  const form = useFormLines(to?.id ?? "", candidates);
-  const [reason, setReason] = useState<TransferReason>("low_there");
+  // A branch outside this person's own list can still be sent to when a suggestion names it.
+  const choices: { id: string; name: string }[] =
+    fixedTo && !others.some((entry) => entry.id === fixedTo.id) ? [fixedTo, ...others] : others;
+  const [toId, setToId] = useState<string | null>(prefill.to?.id ?? null);
+  const to =
+    (request ? request.toBranch : null) ??
+    choices.find((entry) => entry.id === toId) ??
+    choices[0] ??
+    null;
+  const seeded = request !== null || prefill.product !== null;
+  const short = useQuery({
+    ...shortStockQuery(api, to?.id ?? ""),
+    enabled: to !== null && !seeded,
+  });
+  const candidates: FormLine[] | undefined = request
+    ? [requestLine(request)]
+    : prefill.product
+      ? [expiringLine(prefill.product.id, prefill.product.name, prefill.product.qty)]
+      : to && short.data
+        ? sendCandidates(short.data, branch.id, branch.name, to.name)
+        : short.error
+          ? []
+          : undefined;
+  const form = useFormLines(
+    request
+      ? `request:${request.id}`
+      : prefill.product
+        ? `expiring:${to?.id ?? ""}`
+        : (to?.id ?? ""),
+    candidates,
+  );
+  const [reason, setReason] = useState<TransferReason>(
+    prefill.product ? "expiring_here" : "low_there",
+  );
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -404,10 +509,12 @@ function SendForm({ branch, onDone }: { branch: TenantBranch; onDone: (done: Don
         toBranchId: to!.id,
         notes: transferNotes(reason, note),
         items,
+        stockRequestId: request?.id ?? null,
       });
     },
     onSuccess: (transfer) => {
       void queryClient.invalidateQueries({ queryKey: ["daily-work"] });
+      if (request) void queryClient.invalidateQueries({ queryKey: ["stock-requests"] });
       const keys = permissions.data?.keys ?? [];
       const mayApprove =
         transfer.status === "requested" &&
@@ -430,6 +537,29 @@ function SendForm({ branch, onDone }: { branch: TenantBranch; onDone: (done: Don
     onError: (failure) => setProblem(errorText(failure, "The transfer wasn't saved. Try again.")),
   });
 
+  if (prefill.request && asked.isPending) {
+    return (
+      <Frame title={NEW_TITLES.send} reference={branch.name}>
+        <ActivityIndicator color={colors.accent} />
+      </Frame>
+    );
+  }
+  if (prefill.request && !request) {
+    return (
+      <Frame title={NEW_TITLES.send} reference={branch.name}>
+        {asked.error ? (
+          <LoadProblem
+            message={errorText(asked.error, "Couldn't load the request.")}
+            onRetry={() => void asked.refetch()}
+          />
+        ) : (
+          <Text style={styles.muted}>
+            {"This request has already been answered or withdrawn. Nothing to send."}
+          </Text>
+        )}
+      </Frame>
+    );
+  }
   if (!to) {
     return (
       <Frame title={NEW_TITLES.send} reference={branch.name}>
@@ -463,20 +593,24 @@ function SendForm({ branch, onDone }: { branch: TenantBranch; onDone: (done: Don
         </View>
       }
     >
-      <Field label="Send to">
-        <ChipRow
-          options={others.map((entry) => ({ value: entry.id, label: entry.name }))}
-          value={to.id}
-          onChange={setToId}
-        />
+      <Field label="Send to" hint={request ? `Answers ${request.toBranch.name}'s request` : null}>
+        {request ? (
+          <Text style={styles.muted}>{request.toBranch.name}</Text>
+        ) : (
+          <ChipRow
+            options={choices.map((entry) => ({ value: entry.id, label: entry.name }))}
+            value={to.id}
+            onChange={setToId}
+          />
+        )}
       </Field>
       <Field label="Why">
         <ChipRow options={TRANSFER_REASONS} value={reason} onChange={setReason} wrap />
       </Field>
       <Field label="Products">
-        {short.isPending ? (
+        {!seeded && short.isPending ? (
           <ActivityIndicator color={colors.accent} />
-        ) : short.error ? (
+        ) : !seeded && short.error ? (
           <Text style={styles.problem}>
             {`Couldn't read what ${to.name} is short of. Add products below.`}
           </Text>

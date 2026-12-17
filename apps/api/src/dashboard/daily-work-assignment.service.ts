@@ -12,7 +12,8 @@ import {
   DAILY_WORK_ASSIGN_DUE_MAX_MS,
   DAILY_WORK_KINDS,
   DAILY_WORK_ASSIGN_NOTE_MAX,
-  DAILY_WORK_SNOOZE_MAX_MS,
+  dailyWorkSnoozeMaxMs,
+  isSuggestionKind,
   UNSNOOZABLE_DAILY_WORK_KINDS,
 } from "@pharmaceylon/shared";
 import type {
@@ -541,8 +542,13 @@ export class DailyWorkAssignmentService {
     if (Number.isNaN(until.getTime()) || until.getTime() <= now) {
       throw new BadRequestException("until must be in the future");
     }
-    if (until.getTime() > now + DAILY_WORK_SNOOZE_MAX_MS) {
-      throw new BadRequestException("A task can be snoozed for at most 3 days");
+    // Phone Work phase 3b: a suggestion can be put away for a week ("Not now").
+    if (until.getTime() > now + dailyWorkSnoozeMaxMs(item.kind)) {
+      throw new BadRequestException(
+        isSuggestionKind(item.kind)
+          ? "A suggestion can be put away for at most 7 days"
+          : "A task can be snoozed for at most 3 days",
+      );
     }
     const where = {
       tenantId_branchId_itemId_userId: { tenantId: user.tenantId, branchId, itemId, userId: user.userId },

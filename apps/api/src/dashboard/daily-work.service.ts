@@ -9,6 +9,7 @@ import {
   type DailyWorkItem,
   type DailyWorkResponse,
   type DailyWorkWebTaskCount,
+  type ExpiryPlanResponse,
   type WorkCategory,
   type WorkFilter,
 } from "@pharmaceylon/shared";
@@ -60,6 +61,13 @@ import {
 } from "./daily-work-enrichment";
 import { loadDailyWorkRequesters } from "./daily-work-requester";
 import { loadDailyWorkFacts, withDailyWorkFacts } from "./daily-work-facts";
+import {
+  type ExpiryPlanRow,
+  expiryPlanListSql,
+  expiryPlanSource,
+  reorderSuggestionSource,
+  stockRequestSource,
+} from "./daily-work-suggestions";
 import { autoPrioritySql, outOfStockSellerSql, priorityRulesSql } from "./daily-work-priority-rules";
 import {
   DAILY_WORK_DONE_EVENTS,
@@ -432,6 +440,14 @@ export class DailyWorkService {
       WHERE b.tenant_id = ${tenant}::uuid AND b.branch_id = ${branchId}::uuid AND NOT b.needs_expiry_review
         AND b.expiry_date <= ${today}::date + 30 AND bs.on_hand_qty > bs.quarantined_qty`);
 
+    // Phone Work phase 3b: suggestions to start from, and other branches' stock requests.
+    if (allowed("purchasing.view", "purchasing.manage"))
+      sources.push(reorderSuggestionSource(tenant, branchId, today, now));
+    if (allowed("transfers.view", "transfers.manage"))
+      sources.push(stockRequestSource(tenant, branchId, today, deadline));
+    if (allowed("inventory.view"))
+      sources.push(expiryPlanSource(tenant, branchId, today, now, actor.has("costs.view")));
+
     // W8 #70: required get-started steps, while the branch's setup journey is still open. The
     // readiness service owns what is done; only an owner sees them, as on the get-started page.
     if (
@@ -796,6 +812,47 @@ export class DailyWorkService {
       (item) => item.where === "web" && (item.mine || (item.approval && !item.blocked)),
     ).length;
     return { count, asOf: res.asOf, ...(res.truncated ? { truncated: true } : {}) };
+  }
+
+  /**
+   * Phone Work phase 3b: the batches behind the branch's expiry plan row, for the phone's Review
+   * screen. The route asks for `inventory.view`, like the row; the value at cost needs `costs.view`.
+   */
+  async expiryPlan(user: RequestUser, branchId: string): Promise<ExpiryPlanResponse> {
+    const actor = await this.access.resolve(user, branchId);
+    const branch = await this.prisma.branch.findFirst({
+      where: { tenantId: user.tenantId, id: branchId },
+      select: { timezone: true },
+    });
+    if (!branch) throw new NotFoundException("Branch not found");
+    const timezone = safeTimeZone(branch.timezone);
+    const now = new Date();
+    const today = businessToday(timezone, now);
+    const canSeeCosts = actor.has("costs.view");
+    const rows = await this.prisma.$queryRaw<ExpiryPlanRow[]>(
+      expiryPlanListSql(user.tenantId, branchId, today, now),
+    );
+    return {
+      asOf: now.toISOString(),
+      timezone,
+      batches: rows.map((row) => ({
+        batchId: row.batch_id,
+        productId: row.product_id,
+        productName: row.product_name,
+        batchNo: row.batch_no,
+        expiryDate: row.expiry_date.toISOString().slice(0, 10),
+        available: Number(row.available),
+        excess: Number(row.excess),
+        soldLast90Days: Number(row.sold_90),
+        value: canSeeCosts ? Number(row.cost_price) * Number(row.excess) : null,
+        supplier:
+          row.supplier_id && row.supplier_name ? { id: row.supplier_id, name: row.supplier_name } : null,
+        busierBranch:
+          row.busier_id && row.busier_name
+            ? { id: row.busier_id, name: row.busier_name, soldLast90Days: Number(row.busier_sold ?? 0) }
+            : null,
+      })),
+    };
   }
 
   /**

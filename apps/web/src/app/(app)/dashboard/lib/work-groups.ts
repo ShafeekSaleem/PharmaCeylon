@@ -37,6 +37,8 @@ const ORDER: WorkGroupKey[] = [
 
 const BY_KIND: Partial<Record<DailyWorkKind, WorkGroupKey>> = {
   "batch.expiry_review": "stock",
+  "batch.expiry_plan": "stock",
+  "stock_request.respond": "receiving",
   "offline_stock_case.review": "stock",
   "offline_stock_case.resolve": "stock",
   "held_adjustment.post": "stock",

@@ -3,6 +3,7 @@ import {
   addLines,
   askCandidates,
   askResultText,
+  expiringLine,
   isNewKind,
   lineFromSearch,
   newMenuFor,
@@ -10,6 +11,7 @@ import {
   poCreatedText,
   removeLine,
   removedText,
+  requestLine,
   restoreLine,
   sendCandidates,
   setLineQty,
@@ -142,5 +144,33 @@ describe("+ New on Work (phase 3)", () => {
     ).toBe("Asked Kandy for 1 product. Ventolin and 1 more didn't go: Already asked.");
     expect(shortBatchText("Panadol", 4)).toBe("Panadol: only 4 to send here.");
     expect(shortBatchText("Panadol", 0)).toBe("Panadol: none to send here.");
+  });
+});
+
+describe("Filled in from a suggestion (phase 3b)", () => {
+  it("answers a stock request with the product and amount asked", () => {
+    const line = requestLine({
+      id: "r1",
+      status: "open",
+      qty: 20,
+      neededBy: "2026-12-19",
+      note: null,
+      requestedAt: "2026-12-17T03:00:00.000Z",
+      decidedAt: null,
+      declineReason: null,
+      product: { id: "p1", sku: "PAN-500", name: "Panadol 500mg" },
+      fromBranch: { id: "b1", name: "Matale" },
+      toBranch: { id: "b2", name: "Kandy" },
+      requester: { id: "u1", fullName: "Nimal Perera" },
+      decider: null,
+      transfer: null,
+    });
+    expect(line).toMatchObject({ productId: "p1", name: "Panadol 500mg", qty: 20 });
+    expect(line.hint).toBe("Kandy asked for 20 · needed by 19 Dec");
+  });
+
+  it("sends the units of an expiring product that may not sell here", () => {
+    expect(expiringLine("p1", "Panadol 500mg", 30)).toMatchObject({ productId: "p1", qty: 30 });
+    expect(expiringLine("p1", "Panadol 500mg", Number.NaN).qty).toBe(1);
   });
 });

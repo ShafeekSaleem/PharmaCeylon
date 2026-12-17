@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type {
   DailyWorkAssigneeCandidate,
+  ExpiryPlanResponse,
   PoPurpose,
   StockRequestView,
   SupplierPick,
@@ -207,13 +208,33 @@ export function createTransfer(
     toBranchId: string;
     notes: string;
     items: { productId: string; batchId: string; qty: number }[];
+    /** Phase 3b: the other branch's request this transfer answers. */
+    stockRequestId?: string | null;
   },
 ): Promise<CreatedTransfer> {
   return client.post<CreatedTransfer>(
     "/transfers",
-    { toBranchId: input.toBranchId, notes: input.notes, items: input.items },
+    {
+      toBranchId: input.toBranchId,
+      notes: input.notes,
+      items: input.items,
+      ...(input.stockRequestId ? { stockRequestId: input.stockRequestId } : {}),
+    },
     { branchId: fromBranchId },
   );
+}
+
+/**
+ * Phase 3b: the batches behind the "Plan N batches expiring" suggestion
+ * (`GET /dashboard/work/expiry-plan`), soonest first.
+ */
+export function expiryPlanQuery(client: ApiClient, branchId: string) {
+  return queryOptions<ExpiryPlanResponse>({
+    queryKey: ["daily-work", "expiry-plan", branchId],
+    queryFn: ({ signal }) =>
+      client.get<ExpiryPlanResponse>("/dashboard/work/expiry-plan", { branchId, signal }),
+    staleTime: 60_000,
+  });
 }
 
 /**

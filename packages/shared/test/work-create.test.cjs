@@ -112,3 +112,10 @@ test('due date chips start today', () => {
   assert.equal(chips[1].label, 'Tomorrow');
   assert.equal(chips.length, 7);
 });
+
+test('sellingPaceText describes a branch selling pace in plain words', () => {
+  assert.equal(w.sellingPaceText(0), 'None sold here in 90 days');
+  assert.equal(w.sellingPaceText(90), 'Sells about 7 a week here');
+  assert.equal(w.sellingPaceText(6), 'Sells about 2 a month here');
+  assert.equal(w.sellingPaceText(1), 'Sells less than 1 a month here');
+});

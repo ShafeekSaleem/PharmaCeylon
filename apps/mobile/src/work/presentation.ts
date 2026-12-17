@@ -9,8 +9,11 @@ import {
   type WorkSection as WorkListSection,
   WORK_SECTION_ORDER,
   WORK_SECTION_TITLES,
+  DAILY_WORK_DISMISS_MS,
+  isSuggestionKind,
+  workStartLabel,
 } from "@pharmaceylon/shared";
-import { isDecisionKind } from "../approvals/decisions";
+import { entityIdOf, isDecisionKind } from "../approvals/decisions";
 import type { Feather } from "@expo/vector-icons";
 import { durationText } from "../ui/format";
 
@@ -315,7 +318,9 @@ export function groupBySection(
 export type RowButton =
   | { label: "Review"; go: "decide" }
   | { label: "Review" | "Open"; go: "details" }
-  | { label: "Assign"; go: "assign" };
+  | { label: "Assign"; go: "assign" }
+  /** Phase 3b: a suggestion or a stock request opens its form, filled in ("Create order"). */
+  | { label: string; go: "start" };
 
 export function rowButton(
   item: Pick<DailyWorkItem, "kind">,
@@ -330,9 +335,53 @@ export function rowButton(
       return { label: "Assign", go: "assign" };
     case "open":
       return { label: "Open", go: "details" };
+    case "start": {
+      const label = workStartLabel(item.kind);
+      return label ? { label, go: "start" } : { label: "Open", go: "details" };
+    }
     default:
       return null;
   }
+}
+
+/** Where a row's start button goes (phone Work phase 3b). */
+export type StartRoute =
+  | { pathname: "/new-work"; params: Record<string, string> }
+  | { pathname: "/expiry-plan"; params: { branch: string } };
+
+/**
+ * "Create order" opens a purchase order for the suggestion's supplier, "Send" opens Send stock
+ * answering the other branch's request, and "Review" opens the expiry plan. Null for any other
+ * kind.
+ */
+export function startRoute(
+  item: Pick<DailyWorkItem, "id" | "kind">,
+  branchId: string,
+): StartRoute | null {
+  const entityId = entityIdOf(item.id);
+  switch (item.kind) {
+    case "reorder.suggest":
+      return {
+        pathname: "/new-work",
+        params: { kind: "po", branch: branchId, supplier: entityId },
+      };
+    case "stock_request.respond":
+      return {
+        pathname: "/new-work",
+        params: { kind: "send", branch: branchId, request: entityId },
+      };
+    case "batch.expiry_plan":
+      return { pathname: "/expiry-plan", params: { branch: branchId } };
+    default:
+      return null;
+  }
+}
+
+/** What the sheet offers besides the start button: put a suggestion away, or decline a request. */
+export function startSideAction(kind: string): "not_now" | "decline" | null {
+  if (isSuggestionKind(kind)) return "not_now";
+  if (kind === "stock_request.respond") return "decline";
+  return null;
 }
 
 /** The summary at the top of Work: "3 to do now", then today's and done counts. */
@@ -345,4 +394,23 @@ export function workCounts(
     today: rows.filter((row) => row.view.bucket === "today").length,
     done,
   };
+}
+
+/**
+ * When "Not now" brings a suggestion back: a week ahead, less a minute so the API (which allows
+ * seven days from when it receives the call) never refuses it.
+ */
+export function notNowUntil(now: number): Date {
+  return new Date(now + DAILY_WORK_DISMISS_MS - 60_000);
+}
+
+/** The toast after "Not now": "Put away until Wed 24 Dec". */
+export function putAwayText(until: Date, timeZone?: string): string {
+  const day = until.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(timeZone ? { timeZone } : {}),
+  });
+  return `Put away until ${day}`;
 }

@@ -214,6 +214,23 @@ export function escalateWork(
   );
 }
 
+/**
+ * Phase 3b, "Not now": hide a task from this person's own list until `until`
+ * (`PUT /dashboard/work/:id/snooze`). Suggestions may be put away for a week.
+ */
+export function snoozeWork(
+  client: ApiClient,
+  branchId: string,
+  itemId: string,
+  until: Date,
+): Promise<DailyWorkItem> {
+  return client.put<DailyWorkItem>(
+    `/dashboard/work/${encodeURIComponent(itemId)}/snooze`,
+    { until: until.toISOString() },
+    { branchId },
+  );
+}
+
 /** The longest escalation reason the API accepts. */
 export const ESCALATE_REASON_MAX = 500;
 

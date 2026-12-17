@@ -2,9 +2,11 @@ import type { Feather } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
 import {
   type FillCandidate,
+  formatDayMonth,
   spareQty,
   STOCK_REQUEST_MAX_QTY,
   stockLineText,
+  type StockRequestView,
 } from "@pharmaceylon/shared";
 import type { StockListRow } from "../api/stock";
 import type { ReorderItem } from "../api/work-create";
@@ -224,4 +226,34 @@ export function askResultText(
 /** "Panadol 500 mg: only 4 to send here." when the batches can't cover a line. */
 export function shortBatchText(name: string, available: number): string {
   return available > 0 ? `${name}: only ${available} to send here.` : `${name}: none to send here.`;
+}
+
+/**
+ * Phase 3b, "Send" on another branch's request: the one line it asked for ("Kandy asked for 20 ·
+ * needed by 19 Dec"). The amount can still be changed before sending.
+ */
+export function requestLine(request: StockRequestView): FormLine {
+  const needed = request.neededBy
+    ? ` · needed by ${formatDayMonth(`${request.neededBy}T00:00:00Z`, { timeZone: "UTC" })}`
+    : "";
+  return {
+    productId: request.product.id,
+    name: request.product.name,
+    available: 0,
+    reorderLevel: 0,
+    qty: Math.max(1, Math.min(LINE_MAX_QTY, request.qty)),
+    hint: `${request.toBranch.name} asked for ${request.qty}${needed}`,
+  };
+}
+
+/** Phase 3b, "Send to Kandy" from the expiry plan: the batch's product, for what may not sell. */
+export function expiringLine(productId: string, name: string, qty: number): FormLine {
+  return {
+    productId,
+    name,
+    available: 0,
+    reorderLevel: 0,
+    qty: Math.max(1, Math.min(LINE_MAX_QTY, Math.floor(qty) || 1)),
+    hint: "May not sell here before it expires",
+  };
 }

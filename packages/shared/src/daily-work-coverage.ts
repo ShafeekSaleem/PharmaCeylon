@@ -40,6 +40,16 @@ export const MOBILE_NATIVE_DECISION_KINDS: readonly DailyWorkKind[] = [
   "held_delivery.approve",
 ];
 
+/**
+ * Phone Work phase 3b: rows whose button starts the next step on the phone itself (a purchase
+ * order, a transfer, the expiry plan), filled in from the row.
+ */
+export const MOBILE_NATIVE_START_KINDS: readonly DailyWorkKind[] = [
+  "reorder.suggest",
+  "stock_request.respond",
+  "batch.expiry_plan",
+];
+
 export const DAILY_WORK_SURFACE_COVERAGE: Readonly<Record<DailyWorkKind, DailyWorkSurfaceCoverage>> =
   Object.fromEntries(
     DAILY_WORK_KINDS.map((kind) => [
@@ -48,7 +58,10 @@ export const DAILY_WORK_SURFACE_COVERAGE: Readonly<Record<DailyWorkKind, DailyWo
         web: "available",
         mobileWeb: "available",
         desktop: COUNTER_EXECUTED.includes(kind) ? "available" : "count_only",
-        mobileNative: MOBILE_NATIVE_DECISION_KINDS.includes(kind) ? "available" : "planned",
+        mobileNative:
+          MOBILE_NATIVE_DECISION_KINDS.includes(kind) || MOBILE_NATIVE_START_KINDS.includes(kind)
+            ? "available"
+            : "planned",
       },
     ]),
   ) as Record<DailyWorkKind, DailyWorkSurfaceCoverage>;
