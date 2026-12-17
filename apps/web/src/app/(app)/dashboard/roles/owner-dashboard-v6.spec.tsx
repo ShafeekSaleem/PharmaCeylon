@@ -157,7 +157,7 @@ describe("OwnerDashboard v6 offline states", () => {
         counterLive={false}
       />,
     );
-    expect(screen.getByText("Customers today")).toBeInTheDocument();
+    expect(screen.getByText("Visits")).toBeInTheDocument();
     expect(screen.getByText("42 completed sales")).toBeInTheDocument();
   });
 });

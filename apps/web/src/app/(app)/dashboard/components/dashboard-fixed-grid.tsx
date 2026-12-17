@@ -1,12 +1,11 @@
 "use client";
 
+import { PerformanceFigures } from "./performance-figures";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import {
-  IconPackage,
   IconReceipt,
-  IconTruck,
   IconUsers,
 } from "@/components/icons";
 import { usePermissions } from "@/lib/permissions";
@@ -109,7 +108,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
   const figures = (
     <section className={css.figures} aria-label="Branch key figures">
       <Figure
-        title="Sales today"
+        title="Net sales today"
         value={salesReady ? formatMoney(data.netSalesToday?.sales ?? data.todaySalesTotal) : "—"}
         detail={
           salesReady ? (
@@ -129,7 +128,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
         href={salesReady && salesDay ? `/sales?date=${salesDay}` : undefined}
       />
       <Figure
-        title="Customers today"
+        title="Visits"
         value={customerMix?.total.toLocaleString(DISPLAY_LOCALE) ?? "—"}
         detail={
           customerMix ? (
@@ -141,7 +140,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
               </div>
               <DayChange
                 today={customerMix.total}
-                yesterday={customerMix.yesterdayTotal}
+                yesterday={customerMix.yesterdayToNow ?? customerMix.yesterdayTotal}
               />
             </>
           ) : canViewCustomers && customer.loading && !failed ? (
@@ -152,67 +151,17 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
         }
         icon={<IconUsers size={16} />}
       />
-      <Figure
-        title="Stock"
-        value={
-          lowStock == null
-            ? "—"
-            : `${lowStock.toLocaleString(DISPLAY_LOCALE)} low stock`
-        }
-        detail={
-          expiring == null
-            ? "Expiry data unavailable"
-            : `${expiring} near expiry (30 days)`
-        }
-        icon={<IconPackage size={16} />}
-      />
-      <Figure
-        title="Suppliers"
-        href={role === "manager" && overdueOrders != null ? "/purchasing?status=overdue" : undefined}
-        value={
-          payables
-            ? formatMoney(payables.payablesOutstanding)
-            : overdueOrders == null
-              ? "—"
-              : overdueOrders
-        }
-        detail={
-          <>
-            {payables ? (
-              <div>
-                {payables.payablesSupplierCount}{" "}
-                {payables.payablesSupplierCount === 1
-                  ? "supplier"
-                  : "suppliers"}{" "}
-                owed company-wide
-              </div>
-            ) : null}
-            {overdueOrders == null ? (
-              <div>
-                {payables
-                  ? "Purchase orders unavailable"
-                  : "Supplier figures unavailable"}
-              </div>
-            ) : (
-              <div className={payables ? css.dayChangeRow : undefined}>
-                {payables ? (
-                  <>
-                    <span
-                      className={`${css.dayChange} ${overdueOrders > 0 ? css.negative : ""}`}
-                    >
-                      {overdueOrders} overdue POs
-                    </span>{" "}
-                    at this branch
-                  </>
-                ) : (
-                  "Overdue POs at this branch"
-                )}
-              </div>
-            )}
-          </>
-        }
-        icon={<IconTruck size={16} />}
-      />
+      <PerformanceFigures records={data.netSalesToday ? [data.netSalesToday] : salesReady ? [{ sales: data.todaySalesTotal, completed: data.todaySalesCount }] : []} />
+      <div className={css.operations}>
+        <strong>Stock</strong>
+        {lowStock != null && <span className={lowStock ? css.negativeText : undefined}>{lowStock} low stock</span>}
+        {expiring != null && <span>{expiring} near expiry (30 days)</span>}
+        <strong>Suppliers</strong>
+        {payables && <><span>{formatMoney(payables.payablesOutstanding)}</span>
+          <span>{payables.payablesSupplierCount} {payables.payablesSupplierCount === 1 ? "supplier" : "suppliers"} owed company-wide</span></>}
+        {overdueOrders != null && <span className={overdueOrders ? css.negativeText : undefined}>{overdueOrders} overdue POs</span>}
+        <Link href="/dashboard?layout=insights">More insights →</Link>
+      </div>
     </section>
   );
   const priorities = (

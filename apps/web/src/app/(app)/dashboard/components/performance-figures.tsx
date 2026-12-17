@@ -1,0 +1,78 @@
+import { IconBanknote, IconTarget } from "@/components/icons";
+import { formatMoney } from "@/app/(app)/inventory/utils";
+import { Figure } from "./dashboard-figure";
+import css from "./branch-overview.module.css";
+
+type Performance = {
+  sales: number;
+  completed: number;
+  dailyTarget?: number | null;
+};
+
+export function PerformanceFigures({
+  records,
+  branches,
+}: {
+  records: Performance[];
+  branches?: number;
+}) {
+  const sales = records.reduce((total, row) => total + row.sales, 0);
+  const count = records.reduce((total, row) => total + row.completed, 0);
+  const targets = records.filter((row) => (row.dailyTarget ?? 0) > 0);
+  const met = targets.filter((row) => row.sales >= row.dailyTarget!).length;
+  const target = targets[0]?.dailyTarget;
+  const all = branches !== undefined;
+  const percent = all
+    ? targets.length
+      ? (100 * met) / targets.length
+      : null
+    : target
+      ? (100 * sales) / target
+      : null;
+  return (
+    <>
+      <Figure
+        title="Average sale"
+        icon={<IconBanknote size={16} />}
+        value={count ? formatMoney(sales / count) : "—"}
+        detail={
+          records.length
+            ? `Net sales across ${count} transactions${all && records.length < branches ? " · partial coverage" : ""}`
+            : "Sales unavailable"
+        }
+      />
+      <Figure
+        title={all ? "Branches at target" : "Daily target"}
+        icon={<IconTarget size={16} />}
+        value={
+          percent == null
+            ? "—"
+            : all
+              ? `${met} / ${targets.length}`
+              : `${Math.round(percent)}%`
+        }
+        detail={
+          <>
+            {all
+              ? `${targets.length} of ${branches} branches reporting targets`
+              : target
+                ? `${formatMoney(target)} target`
+                : records.length
+                  ? "No target set"
+                  : "Target unavailable"}
+            {percent != null && (
+              <progress
+                aria-label={
+                  all ? "Share of branches at target" : "Daily target progress"
+                }
+                className={css.targetProgress}
+                max={100}
+                value={Math.max(0, Math.min(100, percent))}
+              />
+            )}
+          </>
+        }
+      />
+    </>
+  );
+}
