@@ -109,6 +109,26 @@ describe("Daily work reads and writes", () => {
     expect(itemBranchId(answer.items[0]!, source)).toBe("00000000-0000-4000-8000-0000000000c2");
   });
 
+  it("sends a note and due time only with an assignee", async () => {
+    const item = overviewFixture.escalatedItem;
+    const { api, calls } = client(() => json(200, item));
+    await assignWork(api, "b1", item, "u-9", {
+      note: "  Call   the supplier first ",
+      dueAt: "2026-12-17T11:30:00.000Z",
+    });
+    await assignWork(api, "b1", item, null, { note: "ignored", dueAt: "2026-12-17T11:30:00.000Z" });
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
+      assigneeId: "u-9",
+      expectedVersion: 2,
+      note: "Call the supplier first",
+      dueAt: "2026-12-17T11:30:00.000Z",
+    });
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({
+      assigneeId: null,
+      expectedVersion: 2,
+    });
+  });
+
   it("sends the version it saw when assigning and escalating", async () => {
     const item = overviewFixture.escalatedItem;
     const { api, calls } = client(() => json(200, item));

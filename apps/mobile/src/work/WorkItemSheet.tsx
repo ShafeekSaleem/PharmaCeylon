@@ -1,10 +1,16 @@
 import { Feather } from "@expo/vector-icons";
-import type { DailyWorkItem } from "@pharmaceylon/shared";
+import {
+  DAILY_WORK_ASSIGN_NOTE_MAX,
+  type DailyWorkItem,
+  presentWorkItem,
+  workDueChoices,
+} from "@pharmaceylon/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { api } from "../api";
 import {
+  type AssignExtras,
   assignWork,
   ESCALATE_REASON_MAX,
   escalateWork,
@@ -17,11 +23,21 @@ import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
 import { WebLink } from "../ui/bits";
 import { clockText } from "../ui/format";
-import { canEscalate, historyLine, ineligibleReason } from "./presentation";
+import {
+  assignedText,
+  canEscalate,
+  historyLine,
+  pickerLine,
+  pickerName,
+  pickerRows,
+} from "./presentation";
 
 type Mode = "details" | "assign" | "escalate";
 
 const CONFLICT_MESSAGE = "Someone changed this task just now. The list has been refreshed.";
+
+/** What the Work screen needs to offer Undo after a pick: the task before and after it. */
+export type Assigned = { before: DailyWorkItem; after: DailyWorkItem; text: string };
 
 /**
  * One task, opened from Daily work (M2 #398 Phase 2): what it is, who has it, what happened to
@@ -31,13 +47,19 @@ const CONFLICT_MESSAGE = "Someone changed this task just now. The list has been 
 export function WorkItemSheet({
   item,
   branchId,
+  timeZone,
   initialMode = "details",
   onClose,
+  onAssigned,
 }: {
   item: DailyWorkItem | null;
   branchId: string;
+  /** The branch's time zone, for "Due by" choices at 5 PM there. */
+  timeZone?: string;
   initialMode?: Mode;
   onClose: () => void;
+  /** Phase 2: a pick closes the sheet and the Work screen offers Undo for a few seconds. */
+  onAssigned?: (assigned: Assigned) => void;
 }) {
   return (
     <BottomSheet visible={item !== null} onClose={onClose}>
@@ -46,7 +68,9 @@ export function WorkItemSheet({
           key={`${item.id}:${initialMode}`}
           item={item}
           branchId={branchId}
+          timeZone={timeZone}
           initialMode={initialMode}
+          onAssigned={onAssigned}
         />
       ) : null}
     </BottomSheet>
@@ -56,11 +80,15 @@ export function WorkItemSheet({
 function SheetContent({
   item,
   branchId,
+  timeZone,
   initialMode,
+  onAssigned,
 }: {
   item: DailyWorkItem;
   branchId: string;
+  timeZone?: string;
   initialMode: Mode;
+  onAssigned?: (assigned: Assigned) => void;
 }) {
   const styles = useStyles();
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -76,12 +104,14 @@ function SheetContent({
       <Text style={styles.reference}>{item.reference}</Text>
       {message ? <Text style={styles.message}>{message}</Text> : null}
       {mode === "details" ? (
-        <Details item={item} branchId={branchId} onMode={setMode} />
+        <Details item={item} branchId={branchId} timeZone={timeZone} onMode={setMode} />
       ) : mode === "assign" ? (
         <AssignPicker
           item={item}
           branchId={branchId}
+          timeZone={timeZone}
           onDone={done}
+          onAssigned={onAssigned}
           onBack={() => setMode("details")}
         />
       ) : (
@@ -99,10 +129,12 @@ function SheetContent({
 function Details({
   item,
   branchId,
+  timeZone,
   onMode,
 }: {
   item: DailyWorkItem;
   branchId: string;
+  timeZone?: string;
   onMode: (mode: Mode) => void;
 }) {
   const styles = useStyles();
@@ -118,6 +150,21 @@ function Details({
         icon="user"
         text={item.assignee ? `Assigned to ${item.assignee.name}` : "Not assigned to anyone"}
       />
+      {item.assignmentNote ? (
+        <Fact icon="message-square" text={`Note: ${item.assignmentNote}`} />
+      ) : null}
+      {item.assignmentDueAt ? (
+        <Fact
+          icon="clock"
+          text={`Due by ${new Date(item.assignmentDueAt).toLocaleString("en-GB", {
+            weekday: "short",
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true,
+            ...(timeZone ? { timeZone } : {}),
+          })}`}
+        />
+      ) : null}
       {urgentReason ? <Fact icon="alert-triangle" text={`Urgent: ${urgentReason}`} /> : null}
       {item.where === "counter" ? (
         <Fact icon="monitor" text="Done at the counter, in PharmaCeylon POS." />
@@ -178,15 +225,26 @@ function useWorkChanged(branchId: string, itemId: string) {
   };
 }
 
+/**
+ * Assign v2 (17 Dec 2026, phase 2): two taps from the row. The best five people come first, you
+ * at the top as "Assign to me", each with their role, whether they are on shift and how much they
+ * have open. Someone who can't take the task is greyed with the reason. A note and a "due by"
+ * time are optional and set before tapping a name. A pick closes the sheet; the Work screen then
+ * offers Undo.
+ */
 function AssignPicker({
   item,
   branchId,
+  timeZone,
   onDone,
+  onAssigned,
   onBack,
 }: {
   item: DailyWorkItem;
   branchId: string;
+  timeZone?: string;
   onDone: (message: string) => void;
+  onAssigned?: (assigned: Assigned) => void;
   onBack: () => void;
 }) {
   const styles = useStyles();
@@ -194,12 +252,24 @@ function AssignPicker({
   const candidates = useQuery(workAssigneesQuery(api, branchId, item.id));
   const changed = useWorkChanged(branchId, item.id);
   const [error, setError] = useState<string | null>(null);
+  const [everyone, setEveryone] = useState(false);
+  const [search, setSearch] = useState("");
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [dueAt, setDueAt] = useState<string | null>(null);
+  const [choicesAt] = useState(() => Date.now());
+  const dueChoices = workDueChoices(choicesAt, timeZone);
   const assign = useMutation({
-    mutationFn: (person: { id: string; name: string } | null) =>
-      assignWork(api, branchId, item, person?.id ?? null),
-    onSuccess: (_, person) => {
+    mutationFn: (pick: { person: { id: string; name: string; self?: boolean } | null }) =>
+      assignWork(api, branchId, item, pick.person?.id ?? null, {
+        note: noteOpen ? note : null,
+        dueAt,
+      } satisfies AssignExtras),
+    onSuccess: (after, pick) => {
       changed();
-      onDone(person ? `Assigned to ${person.name}.` : "No longer assigned to anyone.");
+      const text = assignedText(pick.person);
+      if (onAssigned) onAssigned({ before: item, after, text });
+      else onDone(`${text}.`);
     },
     onError: (failure) => {
       if (isConflict(failure)) {
@@ -210,11 +280,28 @@ function AssignPicker({
       setError(failure instanceof Error ? failure.message : "Couldn't assign this task.");
     },
   });
+  const shown = candidates.data
+    ? pickerRows(candidates.data, { everyone, search })
+    : { rows: [], more: 0 };
+  // Plain words for where the task stands, as on its row.
+  const why = presentWorkItem(item, { now: choicesAt, timeZone }).why;
 
   return (
     <View style={styles.section}>
+      <Text style={styles.muted}>{why}</Text>
       <Text style={styles.heading}>Assign to</Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
+      {everyone ? (
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search by name"
+          placeholderTextColor={colors.textMuted}
+          style={styles.search}
+          accessibilityLabel="Search by name"
+          autoCorrect={false}
+        />
+      ) : null}
       {candidates.isPending ? (
         <ActivityIndicator color={colors.accent} />
       ) : candidates.error ? (
@@ -222,36 +309,86 @@ function AssignPicker({
           {candidates.error instanceof Error ? candidates.error.message : "Couldn't load people."}
         </Text>
       ) : (
-        candidates.data.map((person) => {
-          const current = item.assignee?.id === person.id;
-          const why = person.eligible ? null : ineligibleReason(person.reason);
+        <>
+          {shown.rows.length === 0 ? <Text style={styles.muted}>Nobody matches.</Text> : null}
+          {shown.rows.map((person) => {
+            const current = item.assignee?.id === person.id;
+            return (
+              <Pressable
+                key={person.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${pickerName(person)}. ${pickerLine(person)}`}
+                accessibilityState={{
+                  disabled: !person.eligible || current || assign.isPending,
+                  selected: current,
+                }}
+                disabled={!person.eligible || current || assign.isPending}
+                onPress={() =>
+                  assign.mutate({
+                    person: { id: person.id, name: person.name, self: person.self },
+                  })
+                }
+                style={[styles.person, current && styles.personCurrent]}
+              >
+                <View style={styles.personText}>
+                  <Text style={[styles.personName, !person.eligible && styles.dim]}>
+                    {pickerName(person)}
+                  </Text>
+                  <Text style={styles.muted}>{pickerLine(person)}</Text>
+                </View>
+                {current ? <Feather name="check" size={20} color={colors.accent} /> : null}
+              </Pressable>
+            );
+          })}
+          {!everyone && shown.more > 0 ? (
+            <Button
+              label={`Show everyone (${candidates.data.length})`}
+              variant="text"
+              onPress={() => setEveryone(true)}
+            />
+          ) : null}
+        </>
+      )}
+
+      <Text style={styles.heading}>Due by</Text>
+      <View style={styles.chipRow}>
+        {dueChoices.map((choice) => {
+          const selected = dueAt === choice.at;
           return (
             <Pressable
-              key={person.id}
+              key={choice.at}
               accessibilityRole="button"
-              accessibilityState={{ disabled: !person.eligible || assign.isPending }}
-              disabled={!person.eligible || current || assign.isPending}
-              onPress={() => assign.mutate({ id: person.id, name: person.name })}
-              style={[styles.person, current && styles.personCurrent]}
+              accessibilityState={{ selected }}
+              onPress={() => setDueAt(selected ? null : choice.at)}
+              style={[styles.chip, selected && styles.chipOn]}
             >
-              <View style={styles.personText}>
-                <Text style={[styles.personName, !person.eligible && styles.dim]}>
-                  {person.name}
-                </Text>
-                <Text style={styles.muted}>{why ?? person.role}</Text>
-              </View>
-              {current ? <Feather name="check" size={20} color={colors.accent} /> : null}
+              <Text style={[styles.chipText, selected && styles.chipTextOn]}>{choice.label}</Text>
             </Pressable>
           );
-        })
+        })}
+      </View>
+      {noteOpen ? (
+        <TextInput
+          value={note}
+          onChangeText={setNote}
+          placeholder="A short note for them"
+          placeholderTextColor={colors.textMuted}
+          maxLength={DAILY_WORK_ASSIGN_NOTE_MAX}
+          multiline
+          style={styles.noteInput}
+          accessibilityLabel="Note"
+        />
+      ) : (
+        <Button label="Add a note" variant="text" onPress={() => setNoteOpen(true)} />
       )}
+
       <View style={styles.actions}>
         {item.assignee ? (
           <Button
             label="Take off"
             variant="outline"
             busy={assign.isPending}
-            onPress={() => assign.mutate(null)}
+            onPress={() => assign.mutate({ person: null })}
           />
         ) : null}
         <Button label="Back" variant="text" onPress={onBack} />
@@ -361,6 +498,37 @@ const useStyles = makeStyles(({ colors, palette }) => ({
   personName: { fontSize: 16, fontWeight: "600", color: colors.text },
   dim: { color: colors.textMuted },
   error: { fontSize: 14, color: palette.danger, lineHeight: 20 },
+  search: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: palette.field,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    color: colors.text,
+  },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    justifyContent: "center",
+  },
+  chipOn: { backgroundColor: palette.accentSoft, borderColor: colors.accent },
+  chipText: { fontSize: 14, color: colors.text },
+  chipTextOn: { color: colors.accent, fontWeight: "600" },
+  noteInput: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderColor: palette.field,
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 16,
+    color: colors.text,
+    textAlignVertical: "top",
+  },
   input: {
     minHeight: 96,
     borderWidth: 1,

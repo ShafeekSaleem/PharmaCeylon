@@ -173,16 +173,29 @@ export function workAssigneesQuery(client: ApiClient, branchId: string, itemId: 
   });
 }
 
-/** Give the task to someone, or take it off them (`null`). Refused if someone changed it first. */
+/** What may go with an assignment (phone Work phase 2): a short note and a time it is due by. */
+export type AssignExtras = { note?: string | null; dueAt?: string | null };
+
+/**
+ * Give the task to someone, or take it off them (`null`). Refused if someone changed it first.
+ * The note and due time are sent only when given, so an undo can put the old ones back.
+ */
 export function assignWork(
   client: ApiClient,
   branchId: string,
   item: Pick<DailyWorkItem, "id" | "assignmentVersion">,
   assigneeId: string | null,
+  extras: AssignExtras = {},
 ): Promise<DailyWorkItem> {
+  const note = extras.note?.replace(/\s+/g, " ").trim();
   return client.put<DailyWorkItem>(
     `/dashboard/work/${encodeURIComponent(item.id)}/assignment`,
-    { assigneeId, expectedVersion: item.assignmentVersion },
+    {
+      assigneeId,
+      expectedVersion: item.assignmentVersion,
+      ...(assigneeId && note ? { note } : {}),
+      ...(assigneeId && extras.dueAt ? { dueAt: extras.dueAt } : {}),
+    },
     { branchId },
   );
 }

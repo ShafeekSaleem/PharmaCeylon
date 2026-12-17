@@ -107,6 +107,10 @@ export class UpdateApprovalsSettingsDto {
   @IsOptional() @IsNumber() @Min(0) approvalRequiredReturnThreshold?: number | null;
   /** Write-offs worth at least this much wait for an approver. Null turns the rule off. */
   @IsOptional() @IsNumber() @Min(0) approvalRequiredWriteOffThreshold?: number | null;
+  /** Phone Work phase 2: hours a decision waits before it is raised to high priority. */
+  @IsOptional() @IsInt() @Min(1) @Max(720) workDecisionRaiseHours?: number;
+  /** Hours a decision waits before the pharmacy's owners get an alert about it. */
+  @IsOptional() @IsInt() @Min(1) @Max(720) workDecisionAlertHours?: number;
   /**
    * `Role.key`s whose holders may approve requests they raised themselves. Validated against
    * the tenant's roles in the service. An empty list means nobody self-approves.

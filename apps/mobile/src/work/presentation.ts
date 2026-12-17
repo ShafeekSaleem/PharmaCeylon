@@ -1,4 +1,5 @@
 import {
+  type DailyWorkAssigneeCandidate,
   type DailyWorkAuditHistoryEntry,
   type DailyWorkItem,
   formatDayMonth,
@@ -149,8 +150,80 @@ const HISTORY_LABELS: Record<string, string> = {
 export function historyLine(entry: DailyWorkAuditHistoryEntry): string {
   const what = HISTORY_LABELS[entry.eventName] ?? "Changed";
   const who = entry.actorName ? ` by ${entry.actorName}` : "";
-  const reason = typeof entry.payload?.reason === "string" ? entry.payload.reason.trim() : "";
+  const said = entry.payload?.reason ?? entry.payload?.note;
+  const reason = typeof said === "string" ? said.trim() : "";
   return reason ? `${what}${who}: ${reason}` : `${what}${who}`;
+}
+
+/** How many people the Assign list shows before "Show everyone". */
+export const PICKER_TOP = 5;
+
+/**
+ * Who shows in the Assign list (phone Work phase 2). The API sends people best first: you, then
+ * whoever is on shift, then in today, then with fewer open tasks. The list shows the first five
+ * who can take the task; "Show everyone" adds the rest, and a search narrows by name.
+ */
+export function pickerRows(
+  candidates: readonly DailyWorkAssigneeCandidate[],
+  opts: { everyone: boolean; search?: string },
+): { rows: DailyWorkAssigneeCandidate[]; more: number } {
+  const search = (opts.search ?? "").trim().toLowerCase();
+  if (opts.everyone) {
+    const rows = search
+      ? candidates.filter((person) => person.name.toLowerCase().includes(search))
+      : [...candidates];
+    return { rows, more: 0 };
+  }
+  const rows = candidates.filter((person) => person.eligible).slice(0, PICKER_TOP);
+  return { rows, more: candidates.length - rows.length };
+}
+
+/** The name on a row of the Assign list: "Assign to me" for yourself. */
+export function pickerName(person: Pick<DailyWorkAssigneeCandidate, "name" | "self">): string {
+  return person.self ? "Assign to me" : person.name;
+}
+
+/**
+ * The line under a name: "Pharmacist · on shift · 3 open", or why they can't take it.
+ * Shift and open tasks show only when the API knows them.
+ */
+export function pickerLine(
+  person: Pick<
+    DailyWorkAssigneeCandidate,
+    "role" | "eligible" | "reason" | "onShift" | "inToday" | "openTasks"
+  >,
+): string {
+  if (!person.eligible) return ineligibleReason(person.reason) ?? "Can't take this task";
+  const parts = [person.role];
+  if (person.onShift) parts.push("on shift");
+  else if (person.inToday) parts.push("in today");
+  if (typeof person.openTasks === "number") {
+    parts.push(person.openTasks === 0 ? "nothing open" : `${person.openTasks} open`);
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * What an Undo sends back: the person, note and due time the task had before. A due time that
+ * has passed since is left out, because the API takes only times still ahead.
+ */
+export function undoAssignment(
+  before: Pick<DailyWorkItem, "assignee" | "assignmentNote" | "assignmentDueAt">,
+  now: number,
+): { assigneeId: string | null; note: string | null; dueAt: string | null } {
+  const assigneeId = before.assignee?.id ?? null;
+  const due = before.assignmentDueAt ?? null;
+  return {
+    assigneeId,
+    note: assigneeId ? (before.assignmentNote ?? null) : null,
+    dueAt: assigneeId && due && Date.parse(due) > now ? due : null,
+  };
+}
+
+/** The toast after a pick: "Assigned to Nimal", "Assigned to you" or "Taken off". */
+export function assignedText(person: { name: string; self?: boolean } | null): string {
+  if (!person) return "No longer assigned to anyone";
+  return person.self ? "Assigned to you" : `Assigned to ${person.name}`;
 }
 
 /** Explains why someone can't be picked in the Assign list. */

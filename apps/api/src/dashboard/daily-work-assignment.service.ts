@@ -9,6 +9,8 @@ import {
 } from "@nestjs/common";
 import { Prisma, RoleName } from "@prisma/client";
 import {
+  DAILY_WORK_ASSIGN_DUE_MAX_MS,
+  DAILY_WORK_ASSIGN_NOTE_MAX,
   DAILY_WORK_SNOOZE_MAX_MS,
   UNSNOOZABLE_DAILY_WORK_KINDS,
 } from "@pharmaceylon/shared";
@@ -19,6 +21,7 @@ import type {
   DailyWorkPriorityOverride,
 } from "@pharmaceylon/shared";
 import { AuditService } from "../audit/audit.service";
+import { businessDateKey, safeTimeZone, startOfBusinessDay } from "../common/business-date.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { AccessService } from "../security/access.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
@@ -28,6 +31,14 @@ import { DailyWorkService } from "./daily-work.service";
 import { dailyWorkStepPermission } from "./daily-work-kind-permissions";
 import { enrichDailyWorkItems, type RawDailyWorkRow } from "./daily-work-enrichment";
 import { ownerLabelsForTeamWork } from "./daily-work-team";
+import {
+  type AssigneeFacts,
+  comparePickerCandidates,
+  DAILY_WORK_FINISH_EVENTS,
+  LAST_DID_WINDOW_MS,
+  withAssigneeFacts,
+} from "./daily-work-assignee-facts";
+import type { DailyWorkQueryDto } from "./dto/daily-work-query.dto";
 import type {
   DailyWorkAssignmentDto,
   DailyWorkEscalateDto,
@@ -148,17 +159,131 @@ export class DailyWorkAssignmentService {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  /**
+   * Phone Work phase 2: the people picker. The same people and eligibility as
+   * {@link listAssignees}, with who is on shift, how many open tasks each has here and when they
+   * last did this kind of task, best first ({@link comparePickerCandidates}).
+   */
+  async pickAssignees(
+    user: RequestUser,
+    branchId: string,
+    itemId: string,
+  ): Promise<DailyWorkAssigneeCandidate[]> {
+    await this.assertCanAssign(user, branchId);
+    const item = await this.requireItem(user, branchId, itemId);
+    const rows = await this.listAssignees(user, branchId, itemId, item);
+    const facts = await this.assigneeFacts(
+      user,
+      branchId,
+      item.kind,
+      rows.map((row) => row.id),
+    );
+    return withAssigneeFacts(rows, facts, user.userId).sort(comparePickerCandidates);
+  }
+
+  private async assigneeFacts(
+    user: RequestUser,
+    branchId: string,
+    kind: DailyWorkItem["kind"],
+    ids: string[],
+  ): Promise<AssigneeFacts> {
+    const tenantId = user.tenantId;
+    const now = new Date();
+    const branch = await this.prisma.branch.findFirst({
+      where: { tenantId, id: branchId },
+      select: { timezone: true },
+    });
+    const timezone = safeTimeZone(branch?.timezone ?? "Asia/Colombo");
+    const dayStart = startOfBusinessDay(timezone, businessDateKey(timezone, now));
+    const finishEvents = [...(DAILY_WORK_FINISH_EVENTS[kind] ?? [])];
+    const [shifts, counterSignIns, signIns, lastDone, work] = await Promise.all([
+      this.prisma.tillShift.findMany({
+        where: { tenantId, branchId, closedAt: null, staffUserId: { in: ids } },
+        select: { staffUserId: true },
+      }),
+      this.prisma.terminalStaffSession.findMany({
+        where: { tenantId, branchId, closedAt: null, staffUserId: { in: ids } },
+        select: { staffUserId: true },
+      }),
+      this.prisma.session.findMany({
+        where: {
+          tenantId,
+          userId: { in: ids },
+          revokedAt: null,
+          OR: [{ lastUsedAt: { gte: dayStart } }, { createdAt: { gte: dayStart } }],
+        },
+        select: { userId: true },
+      }),
+      finishEvents.length === 0
+        ? Promise.resolve([] as Array<{ actorUserId: string | null; createdAt: Date }>)
+        : this.prisma.auditEvent.findMany({
+            where: {
+              tenantId,
+              branchId,
+              eventName: { in: finishEvents },
+              actorUserId: { in: ids },
+              createdAt: { gte: new Date(now.getTime() - LAST_DID_WINDOW_MS) },
+            },
+            orderBy: { createdAt: "desc" },
+            take: 200,
+            select: { actorUserId: true, createdAt: true },
+          }),
+      // Open tasks: what this manager's list holds at the branch, counted by assignee.
+      this.work
+        .get(user, branchId, { filter: "all", page: 1 } as DailyWorkQueryDto, {
+          snapshot: true,
+          facts: false,
+          includeSnoozed: true,
+        })
+        .catch(() => null),
+    ]);
+    const openTasks = new Map<string, number>();
+    for (const row of work?.items ?? []) {
+      const assigneeId = row.assignee?.id;
+      if (assigneeId) openTasks.set(assigneeId, (openTasks.get(assigneeId) ?? 0) + 1);
+    }
+    const lastDidAt = new Map<string, Date>();
+    for (const row of lastDone) {
+      if (row.actorUserId && !lastDidAt.has(row.actorUserId)) {
+        lastDidAt.set(row.actorUserId, row.createdAt);
+      }
+    }
+    return {
+      onShift: new Set([
+        ...shifts.map((row) => row.staffUserId),
+        ...counterSignIns.map((row) => row.staffUserId),
+      ]),
+      inToday: new Set(signIns.map((row) => row.userId)),
+      openTasks,
+      lastDidAt,
+    };
+  }
+
   async putAssignment(
     user: RequestUser,
     branchId: string,
     itemId: string,
     dto: DailyWorkAssignmentDto,
   ): Promise<DailyWorkItem> {
+    return (await this.assign(user, branchId, itemId, dto)).item;
+  }
+
+  /**
+   * {@link putAssignment}, also saying who had the task before this write, so the caller can tell
+   * a person newly given the task (phone Work phase 2) and stay quiet on a re-save or an undo.
+   */
+  async assign(
+    user: RequestUser,
+    branchId: string,
+    itemId: string,
+    dto: DailyWorkAssignmentDto,
+  ): Promise<{ item: DailyWorkItem; previousAssigneeId: string | null }> {
     await this.assertCanAssign(user, branchId);
     const item = await this.requireItem(user, branchId, itemId);
     if (this.isNoOpUnassign(item, dto)) {
-      return item;
+      return { item, previousAssigneeId: null };
     }
+    let previousAssigneeId: string | null = null;
     if (dto.assigneeId) {
       const candidates = await this.listAssignees(user, branchId, itemId, item);
       const pick = candidates.find((row) => row.id === dto.assigneeId);
@@ -169,19 +294,26 @@ export class DailyWorkAssignmentService {
         });
       }
     }
+    const { note, dueAt } = assignmentExtras(dto);
     const eventName = dto.assigneeId ? "daily_work.assigned" : "daily_work.unassigned";
     const stateAfter = await this.writeState(user, branchId, itemId, item, dto.expectedVersion, async (tx, state, previousVersion) => {
       const from = state?.assigneeUserId ?? null;
+      previousAssigneeId = from;
+      // Phase 2: the note and due time belong to this assignment; taking the task off clears them.
       const data = dto.assigneeId
         ? {
             assigneeUserId: dto.assigneeId,
             assignedByUserId: user.userId,
             assignedAt: new Date(),
+            note,
+            dueAt,
           }
         : {
             assigneeUserId: null,
             assignedByUserId: user.userId,
             assignedAt: new Date(),
+            note: null,
+            dueAt: null,
           };
       const row = await this.upsertState(
         tx,
@@ -208,13 +340,15 @@ export class DailyWorkAssignmentService {
             branchId,
             previousVersion,
             itemId,
+            ...(dto.assigneeId && note ? { note } : {}),
+            ...(dto.assigneeId && dueAt ? { dueAt: dueAt.toISOString() } : {}),
           },
         },
         tx,
       );
       return row;
     });
-    return this.presentItem(user, branchId, item, stateAfter);
+    return { item: await this.presentItem(user, branchId, item, stateAfter), previousAssigneeId };
   }
 
   async putPriority(
@@ -611,6 +745,8 @@ export class DailyWorkAssignmentService {
         priority_reason AS "priorityReason",
         priority_set_by AS "prioritySetBy",
         priority_set_at AS "prioritySetAt",
+        note,
+        due_at AS "dueAt",
         version,
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -777,8 +913,53 @@ export class DailyWorkAssignmentService {
       prioritySetAt: state?.prioritySetAt?.toISOString() ?? null,
       assignmentVersion: state?.version ?? 0,
       priority: (state?.priorityOverride ?? item.priorityAuto) as 0 | 1 | 2,
+      ...withAssignmentDue(item, state),
     };
     const requesters = new Map([[item.id, item.requester]]);
     return enrichDailyWorkItems([raw], user, branchId, actor, cards, requesters)[0]!;
   }
+}
+
+/** Phase 2: the note and due time sent with an assignment, checked. */
+export function assignmentExtras(
+  dto: Pick<DailyWorkAssignmentDto, "assigneeId" | "note" | "dueAt">,
+  now: number = Date.now(),
+): { note: string | null; dueAt: Date | null } {
+  if (!dto.assigneeId) return { note: null, dueAt: null };
+  const note = (dto.note ?? "").replace(/\s+/g, " ").trim();
+  if (note.length > DAILY_WORK_ASSIGN_NOTE_MAX) throw new BadRequestException("note is too long");
+  let dueAt: Date | null = null;
+  if (dto.dueAt) {
+    dueAt = new Date(dto.dueAt);
+    if (Number.isNaN(dueAt.getTime()) || dueAt.getTime() <= now) {
+      throw new BadRequestException("dueAt must be in the future");
+    }
+    if (dueAt.getTime() > now + DAILY_WORK_ASSIGN_DUE_MAX_MS) {
+      throw new BadRequestException("dueAt can be at most 60 days ahead");
+    }
+  }
+  return { note: note || null, dueAt };
+}
+
+/**
+ * The item's note, due time and deadline after a write. The list counts the earlier of the
+ * document's deadline and the assignment's; an earlier assignment due time is the only change a
+ * write can make to it here, and the next read of the list settles the rest.
+ */
+function withAssignmentDue(
+  item: DailyWorkItem,
+  state: { note?: string | null; dueAt?: Date | null } | null,
+): Pick<DailyWorkItem, "assignmentNote" | "assignmentDueAt" | "dueAt" | "overdue"> {
+  const assignmentDueAt = state?.dueAt ?? null;
+  const current = item.dueAt ? Date.parse(item.dueAt) : null;
+  const dueAt =
+    assignmentDueAt && (current === null || assignmentDueAt.getTime() < current)
+      ? assignmentDueAt.toISOString()
+      : item.dueAt;
+  return {
+    assignmentNote: state?.note ?? null,
+    assignmentDueAt: assignmentDueAt?.toISOString() ?? null,
+    dueAt,
+    overdue: dueAt ? Date.parse(dueAt) <= Date.now() : item.overdue,
+  };
 }

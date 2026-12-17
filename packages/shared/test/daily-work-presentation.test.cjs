@@ -7,6 +7,8 @@ const {
   workFactsOf,
   workDurationText,
   WORK_SECTION_ORDER,
+  workDueChoices,
+  wallClockToUtc,
 } = require("../dist/daily-work-presentation.js");
 
 const NOW = Date.parse("2026-12-17T08:00:00.000Z"); // 13:30 in Colombo
@@ -188,4 +190,54 @@ test("durations read as people say them", () => {
   assert.equal(workDurationText(35 * 60 * 1000), "35 min");
   assert.equal(workDurationText(10 * HOUR), "10 h");
   assert.equal(workDurationText(72 * HOUR), "3 days");
+});
+
+test("phase 2: an assignment's due time and note show on the row", () => {
+  const due = Date.parse("2026-12-17T11:30:00.000Z"); // 5 PM in Colombo
+  const view = presentWorkItem(
+    item({
+      mine: true,
+      assignee: { id: "me", name: "Shafeek Saleem", role: "manager" },
+      dueAt: new Date(due).toISOString(),
+      assignmentDueAt: new Date(due).toISOString(),
+      assignmentNote: "  Check the cold chain box first ",
+    }),
+    opts,
+  );
+  assert.equal(view.why, "Due by 5 PM");
+  assert.equal(view.bucket, "today");
+  assert.equal(view.note, "Check the cold chain box first");
+});
+
+test("phase 2: a row with someone else says who has it", () => {
+  const view = presentWorkItem(
+    item({
+      approval: true,
+      kind: "purchase_order.approve",
+      assignee: { id: "u2", name: "Nimal Perera", role: "Pharmacist" },
+      createdAt: new Date(NOW - 2 * HOUR).toISOString(),
+    }),
+    opts,
+  );
+  assert.equal(view.why, "Waiting 2 h · with Nimal");
+  assert.equal(view.note, null);
+});
+
+test("phase 2: due choices fall at 5 PM in the branch's time zone", () => {
+  assert.equal(
+    new Date(wallClockToUtc(2026, 12, 17, 17, TZ)).toISOString(),
+    "2026-12-17T11:30:00.000Z",
+  );
+  const choices = workDueChoices(NOW, TZ);
+  assert.equal(choices.length, 7);
+  assert.deepEqual(choices.slice(0, 3).map((c) => c.label), [
+    "Today 5 PM",
+    "Tomorrow 5 PM",
+    "Sat 19 Dec",
+  ]);
+  assert.equal(choices[1].at, "2026-12-18T11:30:00.000Z");
+  // After 5 PM, today is no longer offered.
+  const evening = workDueChoices(Date.parse("2026-12-17T12:00:00.000Z"), TZ);
+  assert.equal(evening[0].label, "Tomorrow 5 PM");
+  assert.equal(evening.length, 6);
 });

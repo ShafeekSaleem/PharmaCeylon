@@ -242,7 +242,23 @@ export type DailyWorkItem = {
    * server has nothing beyond `detail`; clients fall back to splitting `detail`.
    */
   facts?: string[];
+  /**
+   * Phone Work phase 2 (17 Dec 2026): the one-line note the manager left for the assignee, and the
+   * time they want it done by. A due time set here also counts as `dueAt` (overdue, sort order).
+   */
+  assignmentNote?: string | null;
+  assignmentDueAt?: string | null;
+  /**
+   * Why the automatic priority is what it is, when a rule raised it above the document's own
+   * priority: "Customer money waiting", "Waiting 24 h", "Expires within 7 days".
+   */
+  priorityAutoReason?: string | null;
 };
+
+/** Longest note a manager can leave when assigning a task. */
+export const DAILY_WORK_ASSIGN_NOTE_MAX = 200;
+/** The furthest ahead an assignment's due time may be: 60 days. */
+export const DAILY_WORK_ASSIGN_DUE_MAX_MS = 60 * 24 * 60 * 60 * 1000;
 
 /**
  * W11 #145 (decision 7 Dec 2026): kinds nobody may snooze, because they are recovery work that
@@ -289,6 +305,19 @@ export type DailyWorkAssigneeCandidate = {
     | "account_disabled"
     | "no_branch_role"
     | null;
+  // Phone Work phase 2 (17 Dec 2026), for the people picker. The list comes back best first:
+  // the caller ("Assign to me"), then people who may do the step, on shift first, then those with
+  // fewer open tasks, then whoever did this kind of task most recently at the branch.
+  /** The caller themselves. */
+  self?: boolean;
+  /** Signed in at a counter of this branch, or with a till shift open there, right now. */
+  onShift?: boolean;
+  /** Signed in to PharmaCeylon today (web or phone), though not at a counter. */
+  inToday?: boolean;
+  /** Open tasks assigned to them at this branch. */
+  openTasks?: number;
+  /** When they last finished this kind of task at the branch (ISO), within the last 90 days. */
+  lastDidAt?: string | null;
 };
 
 export type DailyWorkAssignmentConflict = {

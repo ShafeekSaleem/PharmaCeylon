@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { closeTaskNotices } from "./task-notices";
 
 export type AuditInput = {
   tenantId: string;
@@ -33,5 +34,7 @@ export class AuditService {
         payload: input.payload ?? {},
       },
     });
+    // A finished step closes the alerts that asked for it (phone Work phase 2).
+    await closeTaskNotices(client, input);
   }
 }

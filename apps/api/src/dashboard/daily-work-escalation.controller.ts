@@ -1,4 +1,4 @@
-import { Body, Controller, Param, Post } from "@nestjs/common";
+import { Body, Controller, Param, Post, Put } from "@nestjs/common";
 import { NotificationSeverity } from "@prisma/client";
 import type { DailyWorkItem } from "@pharmaceylon/shared";
 import {
@@ -10,7 +10,7 @@ import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { DailyWorkAssignmentService } from "./daily-work-assignment.service";
-import { DailyWorkEscalateDto } from "./dto/daily-work-assignment.dto";
+import { DailyWorkAssignmentDto, DailyWorkEscalateDto } from "./dto/daily-work-assignment.dto";
 
 /**
  * W11 #145: Escalate. A separate controller (and module) because it both writes Daily work
@@ -24,6 +24,41 @@ export class DailyWorkEscalationController {
     private readonly workAssignment: DailyWorkAssignmentService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  /**
+   * Assign or take off a task. Lives here, not on DashboardController, because phone Work phase 2
+   * tells the new assignee ("New task: ...") once the write commits. Access is checked inside
+   * {@link DailyWorkAssignmentService.putAssignment} (owner/manager with `tenant.management`).
+   */
+  @Put("work/:itemId/assignment")
+  async putAssignment(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("itemId") itemId: string,
+    @Body() dto: DailyWorkAssignmentDto,
+  ): Promise<DailyWorkItem> {
+    const { item, previousAssigneeId } = await this.workAssignment.assign(
+      user,
+      branchId,
+      itemId,
+      dto,
+    );
+    const to = item.assignee?.id ?? null;
+    // After the write commits; a failed notice never undoes the assignment.
+    if (previousAssigneeId && previousAssigneeId !== to) {
+      // Whoever had it no longer sees a "New task" alert for it.
+      await this.notifications
+        .closeAssigned(user.tenantId, previousAssigneeId, itemId)
+        .catch(() => undefined);
+    }
+    // Only a person newly given the task hears about it, and never the one who assigned it.
+    if (to && to !== previousAssigneeId && to !== user.userId) {
+      await this.notifications
+        .notifyAssigned(user.tenantId, branchId, to, item, user.fullName)
+        .catch(() => undefined);
+    }
+    return item;
+  }
 
   @Post("work/:itemId/escalate")
   async escalate(

@@ -1,4 +1,4 @@
-import type { DailyWorkItem } from "@pharmaceylon/shared";
+import type { DailyWorkAssigneeCandidate, DailyWorkItem } from "@pharmaceylon/shared";
 import baseline from "../../../../packages/shared/fixtures/daily-work-items-baseline.json";
 import assignment from "../../../../packages/shared/fixtures/daily-work-items-w11-assignment.json";
 import overviewFixture from "../../../../packages/shared/fixtures/daily-work-w11-escalate-snooze-overview.json";
@@ -13,7 +13,12 @@ import {
   ineligibleReason,
   groupBySection,
   ownerText,
+  assignedText,
+  pickerLine,
+  pickerName,
+  pickerRows,
   rowButton,
+  undoAssignment,
   workBadgeCount,
   workCounts,
   workSummary,
@@ -194,5 +199,67 @@ describe("One Work list (17 Dec 2026, phase 1)", () => {
     );
     // The decision has waited weeks, so it is for today too.
     expect(workCounts(rows, 4)).toEqual({ now: 1, today: 2, done: 4 });
+  });
+});
+
+describe("Assign v2 (17 Dec 2026, phase 2)", () => {
+  const person = (over: Partial<DailyWorkAssigneeCandidate>): DailyWorkAssigneeCandidate =>
+    ({
+      id: "u",
+      name: "Someone",
+      role: "Pharmacist",
+      eligible: true,
+      reason: null,
+      ...over,
+    }) as DailyWorkAssigneeCandidate;
+
+  it("shows the first five who can take it, and the rest behind Show everyone", () => {
+    const people = [
+      person({ id: "me", name: "Shafeek", self: true }),
+      ...["A", "B", "C", "D", "E"].map((name) => person({ id: name, name })),
+      person({ id: "x", name: "Xavi", eligible: false, reason: "missing_permission" }),
+    ];
+    const top = pickerRows(people, { everyone: false });
+    expect(top.rows.map((row) => row.id)).toEqual(["me", "A", "B", "C", "D"]);
+    expect(top.more).toBe(2);
+    expect(pickerRows(people, { everyone: true }).rows).toHaveLength(7);
+    expect(pickerRows(people, { everyone: true, search: " xa " }).rows.map((r) => r.id)).toEqual([
+      "x",
+    ]);
+  });
+
+  it("says who is on shift and how much they have open", () => {
+    expect(pickerLine(person({ onShift: true, openTasks: 3 }))).toBe(
+      "Pharmacist · on shift · 3 open",
+    );
+    expect(pickerLine(person({ inToday: true, openTasks: 0 }))).toBe(
+      "Pharmacist · in today · nothing open",
+    );
+    expect(pickerLine(person({}))).toBe("Pharmacist");
+    expect(pickerLine(person({ eligible: false, reason: "requester_cannot_approve" }))).toBe(
+      "Asked for this, so can't approve it",
+    );
+    expect(pickerName(person({ self: true }))).toBe("Assign to me");
+    expect(pickerName(person({ name: "Nimal" }))).toBe("Nimal");
+  });
+
+  it("puts back who had it before on Undo, without a due time that has passed", () => {
+    const now = Date.parse("2026-12-17T10:00:00.000Z");
+    const before = {
+      assignee: { id: "u-1", name: "Nimal", role: "Pharmacist" },
+      assignmentNote: "Call first",
+      assignmentDueAt: "2026-12-17T09:00:00.000Z",
+    } as Pick<DailyWorkItem, "assignee" | "assignmentNote" | "assignmentDueAt">;
+    expect(undoAssignment(before, now)).toEqual({
+      assigneeId: "u-1",
+      note: "Call first",
+      dueAt: null,
+    });
+    expect(
+      undoAssignment({ assignee: null, assignmentNote: "x", assignmentDueAt: null }, now),
+    ).toEqual({ assigneeId: null, note: null, dueAt: null });
+    expect(assignedText({ name: "Nimal" })).toBe("Assigned to Nimal");
+    expect(assignedText({ name: "Shafeek", self: true })).toBe("Assigned to you");
+    expect(assignedText(null)).toBe("No longer assigned to anyone");
   });
 });
