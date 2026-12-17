@@ -53,6 +53,7 @@ import {
   type WorkRowView,
   undoAssignment,
 } from "../../src/work/presentation";
+import { NewWorkMenu } from "../../src/work/NewWorkMenu";
 import { type Assigned, WorkItemSheet } from "../../src/work/WorkItemSheet";
 
 /** How long "Assigned to Nimal · Undo" stays at the bottom of Work. */
@@ -80,6 +81,8 @@ export default function DailyWorkScreen() {
   const [opened, setOpened] = useState<Opened | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [showDone, setShowDone] = useState(false);
+  // Phase 3: "+ New" opens what this person may start at the branch.
+  const [newOpen, setNewOpen] = useState(false);
   const now = useNow();
   const decided = useDecidedRecently();
   const queryClient = useQueryClient();
@@ -230,7 +233,21 @@ export default function DailyWorkScreen() {
 
   const header = (
     <View style={styles.headerBlock}>
-      {everything ? <Text style={styles.summary}>{summaryText(summary)}</Text> : null}
+      <View style={styles.summaryRow}>
+        <Text style={styles.summary}>{everything ? summaryText(summary) : ""}</Text>
+        {ready && shownBranches.length > 0 ? (
+          <PressableRow
+            feel="button"
+            accessibilityRole="button"
+            accessibilityLabel="New"
+            onPress={() => setNewOpen(true)}
+            style={styles.newButton}
+          >
+            <Feather name="plus" size={18} color={colors.accentInk} />
+            <Text style={styles.newButtonText}>New</Text>
+          </PressableRow>
+        ) : null}
+      </View>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -333,6 +350,12 @@ export default function DailyWorkScreen() {
         />
       )}
 
+      <NewWorkMenu
+        visible={newOpen}
+        onClose={() => setNewOpen(false)}
+        branches={shownBranches}
+        defaultBranchId={onlyBranch ?? branchId}
+      />
       <WorkItemSheet
         item={openedItem}
         branchId={openedItem ? itemBranchId(openedItem, source) : ""}
@@ -552,7 +575,18 @@ function ListFooter({ data }: { data: DailyWorkResponse }) {
 const useStyles = makeStyles(({ colors, palette }) => ({
   root: { flex: 1, backgroundColor: colors.canvas },
   headerBlock: { gap: 12, paddingBottom: 4 },
-  summary: { fontSize: 18, fontWeight: "700", color: colors.text },
+  summaryRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  summary: { flex: 1, fontSize: 18, fontWeight: "700", color: colors.text },
+  newButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    backgroundColor: colors.accent,
+  },
+  newButtonText: { fontSize: 15, fontWeight: "600", color: colors.accentInk },
   chips: { gap: 8, paddingVertical: 2 },
   loading: { marginTop: 48 },
   list: { padding: 16, gap: 0 },

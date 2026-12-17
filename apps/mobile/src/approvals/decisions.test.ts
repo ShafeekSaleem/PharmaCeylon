@@ -7,6 +7,7 @@ import {
   methodWords,
   NoLongerWaitingError,
   purchaseOrderTotal,
+  purposeText,
   stocktakeBlocker,
 } from "./decisions";
 
@@ -364,5 +365,15 @@ describe("Approval decisions (M2 #398 Phase 3)", () => {
   it("names why a delivery was held", () => {
     expect(heldDeliveryReasons(["over_delivery"])).toBe("More than ordered");
     expect(heldDeliveryReasons([])).toBeNull();
+  });
+});
+
+describe("purposeText", () => {
+  it("names the purpose a phone order was raised for", () => {
+    expect(purposeText("restock_low_stock", null)).toBe("Restock low stock");
+    expect(purposeText("other", "  Clinic order ")).toBe("Clinic order");
+    expect(purposeText("other", "")).toBe("Other");
+    expect(purposeText(null, null)).toBeNull();
+    expect(purposeText("something_else", null)).toBeNull();
   });
 });

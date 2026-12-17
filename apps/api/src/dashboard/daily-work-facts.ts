@@ -1,5 +1,5 @@
 import type { DailyWorkItem } from "@pharmaceylon/shared";
-import { formatAmount, WEB_CURRENCY } from "@pharmaceylon/shared";
+import { formatAmount, poPurposeFact, WEB_CURRENCY } from "@pharmaceylon/shared";
 import { linesValue } from "../common/approval-threshold.util";
 import type { PrismaService } from "../prisma/prisma.service";
 
@@ -20,8 +20,8 @@ function countText(count: number, one: string): string {
 
 /**
  * Phone Work list (17 Dec 2026): the short facts shown under a task's title, read in one query per
- * document type for the rows on the page. Purchase orders give the supplier, the number of lines
- * and, only with `costs.view`, the order total; transfers give the route and the number of lines.
+ * document type for the rows on the page. Purchase orders give the supplier, what the order is for
+ * (when it says), the number of lines and, only with `costs.view`, the order total; transfers give the route and the number of lines.
  * Other kinds have no entry, and clients split `detail` instead.
  */
 export async function loadDailyWorkFacts(
@@ -41,6 +41,8 @@ export async function loadDailyWorkFacts(
           select: {
             id: true,
             shippingCharges: true,
+            purpose: true,
+            purposeNote: true,
             supplier: { select: { name: true } },
             items: {
               select: {
@@ -60,9 +62,10 @@ export async function loadDailyWorkFacts(
         }),
   ]);
   for (const order of orders) {
-    const lines = [order.supplier.name, countText(order.items.length, "item")];
+    const size = countText(order.items.length, "item");
+    let total: string | null = null;
     if (canSeeCosts && order.items.length > 0) {
-      const total = linesValue(
+      const value = linesValue(
         order.items.map((line) => ({
           qty: line.orderedQty,
           unitAmount: line.unitCost,
@@ -71,8 +74,14 @@ export async function loadDailyWorkFacts(
         })),
         order.shippingCharges,
       );
-      lines.push(`${WEB_CURRENCY} ${formatAmount(Number(total))}`);
+      total = `${WEB_CURRENCY} ${formatAmount(Number(value))}`;
     }
+    // Phone Work phase 3: what the order is for comes second, and the size and total share a
+    // line, so the three facts read "Hemas · For restock low stock · 8 items · LKR 84,500.00".
+    const purpose = poPurposeFact(order.purpose, order.purposeNote);
+    const lines = purpose
+      ? [order.supplier.name, purpose, total ? `${size} · ${total}` : size]
+      : [order.supplier.name, size, ...(total ? [total] : [])];
     facts.set(`${PO_PREFIX}${order.id}`, lines);
   }
   const details = new Map(items.map((item) => [item.id, item.detail]));

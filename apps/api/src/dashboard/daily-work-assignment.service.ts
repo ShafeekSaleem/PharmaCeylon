@@ -10,6 +10,7 @@ import {
 import { Prisma, RoleName } from "@prisma/client";
 import {
   DAILY_WORK_ASSIGN_DUE_MAX_MS,
+  DAILY_WORK_KINDS,
   DAILY_WORK_ASSIGN_NOTE_MAX,
   DAILY_WORK_SNOOZE_MAX_MS,
   UNSNOOZABLE_DAILY_WORK_KINDS,
@@ -172,6 +173,30 @@ export class DailyWorkAssignmentService {
     await this.assertCanAssign(user, branchId);
     const item = await this.requireItem(user, branchId, itemId);
     const rows = await this.listAssignees(user, branchId, itemId, item);
+    const facts = await this.assigneeFacts(
+      user,
+      branchId,
+      item.kind,
+      rows.map((row) => row.id),
+    );
+    return withAssigneeFacts(rows, facts, user.userId).sort(comparePickerCandidates);
+  }
+
+  /**
+   * Phone Work phase 3: the picker for a task that doesn't exist yet (who counts a new
+   * stocktake). Nobody is the requester, so only the step's permission and an active account count.
+   */
+  async pickPeopleForKind(
+    user: RequestUser,
+    branchId: string,
+    kind: string,
+  ): Promise<DailyWorkAssigneeCandidate[]> {
+    if (!(DAILY_WORK_KINDS as readonly string[]).includes(kind)) {
+      throw new BadRequestException("Unknown kind of task.");
+    }
+    await this.assertCanAssign(user, branchId);
+    const item = { kind, approval: false, requester: null } as unknown as DailyWorkItem;
+    const rows = await this.listAssignees(user, branchId, "", item);
     const facts = await this.assigneeFacts(
       user,
       branchId,

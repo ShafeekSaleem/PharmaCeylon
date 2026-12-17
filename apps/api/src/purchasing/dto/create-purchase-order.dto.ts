@@ -1,10 +1,12 @@
 import { Type } from "class-transformer";
+import { PO_PURPOSE_NOTE_MAX, PO_PURPOSES, type PoPurpose } from "@pharmaceylon/shared";
 import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -85,6 +87,19 @@ export class CreatePurchaseOrderDto {
   @IsOptional()
   @IsEnum(CreatePoPriority)
   priority?: CreatePoPriority;
+
+  /**
+   * What the order is for (phone Work phase 3). The phone always sends it; the web will once its
+   * form asks. "other" needs `purposeNote`.
+   */
+  @IsOptional()
+  @IsIn(PO_PURPOSES)
+  purpose?: PoPurpose | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(PO_PURPOSE_NOTE_MAX)
+  purposeNote?: string | null;
 
   @IsOptional()
   @IsString()

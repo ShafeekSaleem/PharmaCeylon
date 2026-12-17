@@ -1,0 +1,146 @@
+import type { StockListRow } from "../api/stock";
+import {
+  addLines,
+  askCandidates,
+  askResultText,
+  isNewKind,
+  lineFromSearch,
+  newMenuFor,
+  poCandidates,
+  poCreatedText,
+  removeLine,
+  removedText,
+  restoreLine,
+  sendCandidates,
+  setLineQty,
+  shortBatchText,
+} from "./new-work";
+
+const row = (
+  id: string,
+  available: number,
+  reorderLevel: number,
+  others: { branchId: string; name: string; available: number }[],
+): StockListRow => ({
+  productId: id,
+  qtyOnHand: available,
+  availableQty: available,
+  quarantinedQty: 0,
+  reservedQty: 0,
+  expiredQty: 0,
+  stockStatus: available <= 0 ? "out" : "low",
+  reorderGap: Math.max(0, reorderLevel - available),
+  batchCount: 1,
+  nearExpiryBatchCount: 0,
+  nextExpiry: null,
+  lastSoldAt: null,
+  otherBranches: others,
+  product: {
+    id,
+    sku: id,
+    name: `Product ${id}`,
+    genericName: null,
+    brandName: null,
+    strength: null,
+    dosageForm: null,
+    unit: null,
+    reorderLevel,
+    isControlled: false,
+    requiresPrescription: false,
+  },
+});
+
+describe("+ New on Work (phase 3)", () => {
+  it("shows only what the person may start at the branch", () => {
+    expect(newMenuFor([]).map((e) => e.kind)).toEqual([]);
+    expect(newMenuFor(["purchasing.manage"]).map((e) => e.kind)).toEqual([]);
+    expect(
+      newMenuFor(["purchasing.manage", "costs.view", "transfers.manage", "stocktakes.use"]).map(
+        (e) => e.kind,
+      ),
+    ).toEqual(["po", "send", "ask", "stocktake"]);
+    expect(newMenuFor(["transfers.manage"]).map((e) => e.kind)).toEqual(["send", "ask"]);
+    expect(isNewKind("po")).toBe(true);
+    expect(isNewKind("todo")).toBe(false);
+  });
+
+  it("fills a purchase order line with the suggested amount and the stock line", () => {
+    const [line] = poCandidates([
+      {
+        productId: "p1",
+        sku: "P1",
+        name: "Panadol",
+        available: 3,
+        reorderLevel: 20,
+        suggestedQty: 40,
+        suggestedPacks: null,
+        unitsPerPack: 1,
+        packLabel: null,
+        unitCost: "10.00",
+        reason: "at_or_below_reorder_level",
+      },
+    ]);
+    expect(line).toMatchObject({ productId: "p1", qty: 40, hint: "3 left · reorder at 20" });
+  });
+
+  it("asks a branch only for what it has, up to the gap here", () => {
+    const lines = askCandidates(
+      [
+        row("a", 2, 20, [{ branchId: "kandy", name: "Kandy", available: 40 }]),
+        row("b", 0, 10, [{ branchId: "kandy", name: "Kandy", available: 4 }]),
+        row("c", 1, 10, [{ branchId: "galle", name: "Galle", available: 9 }]),
+      ],
+      "kandy",
+    );
+    expect(lines.map((l) => [l.productId, l.qty])).toEqual([
+      ["a", 18],
+      ["b", 4],
+    ]);
+    expect(lines[0]!.hint).toBe("2 left · reorder at 20 · they have 40");
+  });
+
+  it("sends what the other branch is short of and this branch can spare", () => {
+    const lines = sendCandidates(
+      [
+        row("a", 0, 10, [{ branchId: "matale", name: "Matale", available: 24 }]),
+        row("b", 2, 10, [{ branchId: "matale", name: "Matale", available: 8 }]),
+        row("c", 1, 10, []),
+      ],
+      "matale",
+      "Matale",
+      "Kandy",
+    );
+    expect(lines.map((l) => [l.productId, l.qty])).toEqual([["a", 10]]);
+    expect(lines[0]!.hint).toBe("Kandy: none left · Matale has 24");
+  });
+
+  it("changes, removes, puts back and adds lines", () => {
+    const a = lineFromSearch(row("a", 5, 10, []), 3);
+    const b = lineFromSearch(row("b", 0, 10, []));
+    let lines = addLines([], [a, b]);
+    lines = setLineQty(lines, "a", 0);
+    expect(lines[0]!.qty).toBe(1);
+    lines = setLineQty(lines, "a", 12);
+    expect(lines[0]!.qty).toBe(12);
+    const { lines: fewer, removed } = removeLine(lines, "a");
+    expect(fewer.map((l) => l.productId)).toEqual(["b"]);
+    expect(removedText(removed!)).toBe("Removed Product a");
+    expect(restoreLine(fewer, removed!).map((l) => l.productId)).toEqual(["a", "b"]);
+    expect(addLines(lines, [a]).length).toBe(2);
+    expect(removeLine(lines, "zz").removed).toBeNull();
+  });
+
+  it("says what happened in plain words", () => {
+    expect(poCreatedText("PO-0042", "pending_approval")).toBe("PO-0042 is waiting for approval.");
+    expect(poCreatedText("PO-0043", "draft")).toBe("PO-0043 is saved as a draft.");
+    expect(askResultText("Kandy", 2, [])).toBe("Asked Kandy for 2 products.");
+    expect(
+      askResultText("Kandy", 1, [
+        { name: "Ventolin", message: "Already asked." },
+        { name: "Amoxil", message: "x" },
+      ]),
+    ).toBe("Asked Kandy for 1 product. Ventolin and 1 more didn't go: Already asked.");
+    expect(shortBatchText("Panadol", 4)).toBe("Panadol: only 4 to send here.");
+    expect(shortBatchText("Panadol", 0)).toBe("Panadol: none to send here.");
+  });
+});

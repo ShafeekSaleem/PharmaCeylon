@@ -1,4 +1,4 @@
-import { formatDisplayDate } from "@pharmaceylon/shared";
+import { formatDisplayDate, PO_PURPOSE_LABELS, isPoPurpose } from "@pharmaceylon/shared";
 import type { ApiClient } from "../api/client";
 import { formatMoney } from "../ui/format";
 
@@ -223,6 +223,9 @@ type PurchaseOrder = {
   creator?: { fullName?: string | null } | null;
   shippingCharges?: string | number | null;
   expectedOn?: string | null;
+  /** Phone Work phase 3: what the order is for, and the words for "Other". */
+  purpose?: string | null;
+  purposeNote?: string | null;
   notes?: string | null;
   supplier?: { name?: string | null } | null;
   items?: PurchaseOrderLine[];
@@ -443,6 +446,7 @@ export async function loadDecision(
           .filter((line): line is string => line !== null),
         facts: facts([
           ["Supplier", po.supplier?.name],
+          ["For", purposeText(po.purpose, po.purposeNote)],
           ["Expected", po.expectedOn ? formatDisplayDate(po.expectedOn) : null],
         ]),
         next: "If you approve, the order is issued to the supplier.",
@@ -701,4 +705,14 @@ export async function loadDecision(
       };
     }
   }
+}
+
+/** "Restock low stock", or the person's own words for Other. */
+export function purposeText(
+  purpose: string | null | undefined,
+  note: string | null | undefined,
+): string | null {
+  if (!isPoPurpose(purpose)) return null;
+  if (purpose === "other") return note?.trim() || PO_PURPOSE_LABELS.other;
+  return PO_PURPOSE_LABELS[purpose];
 }
