@@ -1,6 +1,5 @@
 "use client";
 
-import { ManagementOverview } from "./components/management-overview";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AllBranchesOverview } from "./components/all-branches-overview";
@@ -37,16 +36,6 @@ import { FirstStepsCard } from "./components/first-steps-card";
 export default function DashboardPage() {
   const { branchId, user } = useAuth();
   const params = useSearchParams();
-  const { userRoles } = useRoleAccess();
-  const role = resolvePrimaryDashboardRole(userRoles);
-  const current = params.get("scope") !== "branches";
-  if (branchId && params.get("layout") === "insights" && !params.get("work") &&
-    (role === "owner" || role === "manager") && (current || isDailyWorkBranchesOverviewEligible(user?.branchRoles))) {
-    return <div className={css.page}>
-      <Link href={current ? "/dashboard" : "/dashboard?scope=branches"}>← Back to overview</Link>
-      <ManagementOverview current={current} key={branchId + String(current)} />
-    </div>;
-  }
   if (
     params.get("scope") === "branches" &&
     !params.get("work") &&

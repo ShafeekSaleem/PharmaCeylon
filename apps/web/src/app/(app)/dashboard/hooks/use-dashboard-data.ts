@@ -308,7 +308,7 @@ export function useDashboardData({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [netSalesToday, setNetSalesToday] = useState<{
-    branchId: string; sales: number; previousSales: number; completed: number; dailyTarget?: number | null;
+    branchId: string; sales: number; previousSales: number; completed: number; asOf?: string; dailyTarget?: number | null;
   } | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [recentRefresh, setRecentRefresh] = useState(false);
@@ -470,7 +470,7 @@ export function useDashboardData({
 
       if (canViewSales && canLoadNetSales) {
         tasks.push(
-          request<{ sales: number; previousSales: number; completed: number; dailyTarget?: number | null }>("/dashboard/performance-today")
+          request<{ sales: number; previousSales: number; completed: number; asOf?: string; dailyTarget?: number | null }>("/dashboard/performance-today")
             .then((metrics) => safe(setNetSalesToday)({ ...metrics, branchId }))
             .catch(() => safe(setNetSalesToday)(null)),
         );

@@ -1,6 +1,7 @@
 "use client";
 
 import { PerformanceFigures } from "./performance-figures";
+import { FinancialSnapshot } from "./financial-snapshot";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -91,18 +92,10 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
 
   const customerMix =
     canViewCustomers && !failed ? customer.data?.activity : null;
-  const lowStock = missing(["Inventory summary", "Stock metrics"])
-    ? null
-    : role === "owner"
-      ? data.ownerLowStock
-      : data.inventory?.lowStock;
   const overdueOrders =
     !data.canViewPurchasing || missing(["Purchase orders"])
       ? null
       : data.overduePos;
-  const expiring = missing(["Inventory summary", "Expiry batches"])
-    ? null
-    : data.nearExpiryReviewCount ?? data.nearExpiryCount;
   const payables = role === "owner" && data.canViewReports ? financial : null;
 
   const figures = (
@@ -152,16 +145,18 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
         icon={<IconUsers size={16} />}
       />
       <PerformanceFigures records={data.netSalesToday ? [data.netSalesToday] : salesReady ? [{ sales: data.todaySalesTotal, completed: data.todaySalesCount }] : []} />
-      <div className={css.operations}>
-        <strong>Stock</strong>
-        {lowStock != null && <span className={lowStock ? css.negativeText : undefined}>{lowStock} low stock</span>}
-        {expiring != null && <span>{expiring} near expiry (30 days)</span>}
-        <strong>Suppliers</strong>
-        {payables && <><span>{formatMoney(payables.payablesOutstanding)}</span>
-          <span>{payables.payablesSupplierCount} {payables.payablesSupplierCount === 1 ? "supplier" : "suppliers"} owed company-wide</span></>}
-        {overdueOrders != null && <span className={overdueOrders ? css.negativeText : undefined}>{overdueOrders} overdue POs</span>}
-        <Link href="/dashboard?layout=insights">More insights →</Link>
-      </div>
+      {((overdueOrders ?? 0) > 0 || (payables?.payablesOutstanding ?? 0) > 0) && (
+        <div className={css.operations}>
+          {overdueOrders != null && overdueOrders > 0 && (
+            <Link className={css.lateOrder} href="/purchasing?status=overdue">
+              {overdueOrders} overdue purchase {overdueOrders === 1 ? "order" : "orders"} →
+            </Link>
+          )}
+          {payables && payables.payablesOutstanding > 0 && (
+            <Link href="/suppliers">{formatMoney(payables.payablesOutstanding)} owed to {payables.payablesSupplierCount} {payables.payablesSupplierCount === 1 ? "supplier" : "suppliers"} company-wide →</Link>
+          )}
+        </div>
+      )}
     </section>
   );
   const priorities = (
@@ -276,46 +271,8 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       compact
     />
   );
-  const financeRows = [
-    {
-      label: "Gross profit",
-      hint: "Last 30 days",
-      value: missing(["Product margins"])
-        ? "Unavailable"
-        : data.hasMarginData
-          ? formatMoney(data.ownerGrossProfit30d)
-          : "No margin data",
-    },
-    {
-      label: "Credit sales recorded",
-      value: financial
-        ? formatMoney(financial.receivablesOutstanding)
-        : "Unavailable",
-    },
-  ];
   const financialSnapshot = data.canViewReports ? (
-    <section className={css.panel} aria-labelledby="branch-financial-title">
-      <header className={css.header}>
-        <h2 id="branch-financial-title">Financial snapshot</h2>
-        <DashboardWidgetLink href="/reports?category=profitability&report=gross-profit&scope=branch">
-          Financial reports
-        </DashboardWidgetLink>
-      </header>
-      <dl className={css.financeMetrics}>
-        {financeRows.map(({ label, hint, value }, index) => (
-          <div
-            key={label}
-            className={index === 0 ? css.profitMetric : css.financeMetric}
-          >
-            <dt>
-              {label}
-              {hint ? <span>{hint}</span> : null}
-            </dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <FinancialSnapshot data={data} financial={financial} marginFailed={missing(["Product margins"])} />
   ) : null;
 
   if (!catalog || !layout)

@@ -327,6 +327,8 @@ export function AllBranchesOverview() {
   const deliveries = showDeliveries
     ? rows.flatMap((row) => row.deliveries ?? [])
     : [];
+  const dueOrders = deliveries.reduce((n, item) => n + item.due, 0);
+  const lateOrders = deliveries.reduce((n, item) => n + item.overdue, 0);
   const coverage = (count: number) =>
     count < rows.length ? ` · ${count} of ${rows.length} branches` : "";
   const salesDetail =
@@ -432,15 +434,12 @@ export function AllBranchesOverview() {
         />
         <PerformanceFigures records={sales} branches={rows.length} />
         <div className={css.operations}>
-          {stock.length > 0 && <span>{stock.reduce((n, item) => n + item.low, 0)} low stock{coverage(stock.length)}</span>}
-          {expiry.length > 0 && <span>{expiry.reduce((n, count) => n + count, 0)} near expiry (30 days){coverage(expiry.length)}</span>}
-          {ownerReport && payables && <><span>{formatMoney(payables.payablesOutstanding)}</span>
-            <span>Outstanding payables · {payables.payablesSupplierCount} suppliers company-wide</span></>}
-          {deliveries.length > 0 && <>
-            <span>{deliveries.reduce((n, item) => n + item.due, 0)} due today</span>
-            <span>{deliveries.reduce((n, item) => n + item.overdue, 0)} overdue deliveries{coverage(deliveries.length)}</span>
-          </>}
-          <Link href="/dashboard?scope=branches&layout=insights">More insights →</Link>
+          {stock.some(item => item.low > 0) && <span>{stock.reduce((n, item) => n + item.low, 0)} low stock{coverage(stock.length)}</span>}
+          {expiry.some(count => count > 0) && <span>{expiry.reduce((n, count) => n + count, 0)} near expiry (30 days){coverage(expiry.length)}</span>}
+          {ownerReport && payables && payables.payablesOutstanding > 0 && <Link href="/suppliers">{formatMoney(payables.payablesOutstanding)} ·
+            <span>Outstanding payables · {payables.payablesSupplierCount} suppliers company-wide</span></Link>}
+          {dueOrders > 0 && <span>{dueOrders} due today</span>}
+          {lateOrders > 0 && <span className={css.lateOrder}>{lateOrders} overdue {lateOrders === 1 ? "delivery" : "deliveries"}{coverage(deliveries.length)}</span>}
         </div>
       </section>
       <div className={css.allOverviewGrid}>
