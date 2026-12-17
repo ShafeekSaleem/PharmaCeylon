@@ -86,7 +86,7 @@ describe("DashboardFixedGrid overview slot", () => {
     expect(
       screen.getByRole("button", { name: "Due now · 3" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Customers today")).toBeInTheDocument();
+    expect(screen.getByText("Visits")).toBeInTheDocument();
     expect(screen.getByText("20")).toBeInTheDocument();
     expect(
       screen.getByText("3 new · 5 returning · 12 walk-in"),
