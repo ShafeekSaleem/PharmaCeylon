@@ -97,6 +97,10 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   (`shouldOfferStockRequest`, `transfers.manage` at the branch), same starting quantity, one open
   request per product and branch. It only asks; the other branch sends a normal transfer. The
   sheet shows an open request instead of asking twice.
+- Chips under a branch on Today open what they count (Dec 17): low stock opens Stock on Low (or
+  Out), overdue tasks open Daily work on Overdue, each with `?branch=` so "All branches" narrows
+  to that branch; a quiet counter opens the web's Counters page. Target tabs apply the params
+  once and clear them. The Stock list is paged (Previous, Page n of m, Next), not "Show more".
 - Alert rows show the API's short `headline` and `summary` (`notification-phone-words.ts`, from
   `@pharmaceylon/shared`'s `notification-summary.ts`); the phone works the same words out when an
   older API leaves them off. The full title and message show once a row is opened.
@@ -128,8 +132,8 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   can't see (403) is left out; no connection fails the read so the kept copy stays on screen.
 - Writes on a Daily work row go to the row's own branch (`itemBranchId`), with the
   `assignmentVersion` the phone saw; a 409 means someone changed it first, so refresh.
-- The offline copy keeps `me`, `branches`, `my-permissions`, `today`, `daily-work` and
-  `notifications` in the app's document folder. It is read back only when a kept sign-in opens on
+- The offline copy keeps `me`, `branches`, `my-permissions`, `today`, `sales-trend` (Today's
+  chart, so it opens in place), `daily-work` and `notifications` in the app's document folder. It is read back only when a kept sign-in opens on
   the unlock screen, dropped after 7 days or a `CACHE_VERSION` change, and deleted on sign-out.
   Nothing can be changed from it.
 - Web links only open paths on `EXPO_PUBLIC_WEB_URL` (`webUrl`); without it they are hidden.

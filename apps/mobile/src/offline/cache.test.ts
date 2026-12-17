@@ -37,6 +37,7 @@ describe("offline copy (M2 #398 Phase 2)", () => {
     client.setQueryData(["today", "branch", "b1"], { sales: { total: 1, count: 1 } });
     client.setQueryData(["daily-work", "b1", "all"], { items: [] });
     client.setQueryData(["notifications", "list", "all", "all"], { items: [] });
+    client.setQueryData(["sales-trend", "b1"], []);
     client.setQueryData(["work-history", "b1", "po:1"], []);
     client.setQueryData(["work-assignees", "b1", "po:1"], []);
     const kept = JSON.parse(serializeCache(client));
@@ -44,6 +45,7 @@ describe("offline copy (M2 #398 Phase 2)", () => {
     expect(kept.state.queries.map((q: { queryKey: unknown[] }) => q.queryKey[0]).sort()).toEqual([
       "daily-work",
       "notifications",
+      "sales-trend",
       "today",
     ]);
   });

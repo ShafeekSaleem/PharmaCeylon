@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { ApiClient } from "./client";
 
 /**
@@ -19,7 +19,7 @@ export const STOCK_CHIPS: readonly { chip: StockChip; label: string }[] = [
   { chip: "expiring", label: "Expiring" },
 ];
 
-/** Rows read at a time. More show with "Show more". */
+/** Rows on one page of the list (Dec 17: pages with Previous and Next, not "Show more"). */
 export const STOCK_PAGE_SIZE = 30;
 
 export type StockProduct = {
@@ -103,8 +103,8 @@ export type ProductStockResponse = {
 };
 
 export const stockKeys = {
-  list: (branchId: string, chip: StockChip, q: string) =>
-    ["stock", "list", branchId, chip, q] as const,
+  list: (branchId: string, chip: StockChip, q: string, page: number) =>
+    ["stock", "list", branchId, chip, q, page] as const,
   counts: (branchId: string) => ["stock", "counts", branchId] as const,
   product: (branchId: string, productId: string) =>
     ["stock", "product", branchId, productId] as const,
@@ -120,25 +120,32 @@ export function stockListParams(chip: StockChip, q: string, skip: number, take: 
   return query;
 }
 
-/** Where the next page starts, or `undefined` once every product is loaded. */
-export function nextStockSkip(page: StockListResponse): number | undefined {
-  const next = page.skip + page.items.length;
-  return page.items.length > 0 && next < page.total ? next : undefined;
+/** How many pages `total` products take; at least one, so an empty list is page 1 of 1. */
+export function stockPageCount(total: number, size: number = STOCK_PAGE_SIZE): number {
+  return Math.max(1, Math.ceil(total / size));
 }
 
-/** The list for one chip and search, a page at a time ("Show more" reads the next). */
-export function stockPagesQuery(client: ApiClient, branchId: string, chip: StockChip, q: string) {
+/**
+ * One page of the list for one chip and search, counted from 0. The page on screen stays while
+ * the next one loads, so Next doesn't blank the list.
+ */
+export function stockPageQuery(
+  client: ApiClient,
+  branchId: string,
+  chip: StockChip,
+  q: string,
+  page: number,
+) {
   const text = q.trim();
-  return infiniteQueryOptions({
-    queryKey: stockKeys.list(branchId, chip, text),
-    initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) =>
+  return queryOptions<StockListResponse>({
+    queryKey: stockKeys.list(branchId, chip, text, page),
+    queryFn: ({ signal }) =>
       client.get<StockListResponse>("/inventory/stock-by-product", {
         branchId,
-        query: stockListParams(chip, text, pageParam, STOCK_PAGE_SIZE),
+        query: stockListParams(chip, text, page * STOCK_PAGE_SIZE, STOCK_PAGE_SIZE),
         signal,
       }),
-    getNextPageParam: nextStockSkip,
+    placeholderData: keepPreviousData,
   });
 }
 

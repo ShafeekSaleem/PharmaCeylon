@@ -66,8 +66,21 @@ export type Tone = "warn" | "danger" | "plain";
 
 type FeatherName = React.ComponentProps<typeof Feather>["name"];
 
-/** A small rounded label: amber for something to look at, red for late, with an optional icon. */
-export function Pill({ tone, text, icon }: { tone: Tone; text: string; icon?: FeatherName }) {
+/**
+ * A small rounded label: amber for something to look at, red for late, with an optional icon.
+ * `chevron` adds a ">" at the end, for a pill that opens something when tapped.
+ */
+export function Pill({
+  tone,
+  text,
+  icon,
+  chevron = false,
+}: {
+  tone: Tone;
+  text: string;
+  icon?: FeatherName;
+  chevron?: boolean;
+}) {
   const styles = useStyles();
   const { colors, tones } = useTheme();
   const ink =
@@ -84,6 +97,7 @@ export function Pill({ tone, text, icon }: { tone: Tone; text: string; icon?: Fe
       >
         {text}
       </Text>
+      {chevron ? <Feather name="chevron-right" size={13} color={ink} /> : null}
     </View>
   );
 }

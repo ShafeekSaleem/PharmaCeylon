@@ -73,7 +73,15 @@ export function taskCountsByBranch(
 }
 
 export type IssueTone = "warn" | "danger";
-export type BranchIssue = { tone: IssueTone; text: string };
+/**
+ * A chip under a branch. `kind` says what it is about, so a tap can open the right tab (Dec 17):
+ * low stock opens Stock on the Low (or Out) chip, overdue tasks open Daily work on Overdue, both
+ * for that branch. A quiet counter has no tab on the phone; it opens the web's Counters page.
+ */
+export type BranchIssue =
+  | { tone: IssueTone; text: string; kind: "counter" }
+  | { tone: IssueTone; text: string; kind: "stock"; stockChip: "low" | "out" }
+  | { tone: IssueTone; text: string; kind: "tasks" };
 
 /** The chips under a branch: quiet counters and low stock in amber, overdue tasks in red. */
 export function branchIssues(
@@ -86,14 +94,53 @@ export function branchIssues(
     issues.push({
       tone: "warn",
       text: `${counter.label} offline · ${durationText(counter.forMs)}`,
+      kind: "counter",
     });
   }
   const short = stock ? stock.low + stock.out : 0;
-  if (short > 0) issues.push({ tone: "warn", text: `Low stock · ${plural(short, "item")}` });
+  if (stock && short > 0) {
+    issues.push({
+      tone: "warn",
+      text: `Low stock · ${plural(short, "item")}`,
+      kind: "stock",
+      // Out of stock alone opens the Out chip; otherwise Low, which most of them are.
+      stockChip: stock.low === 0 ? "out" : "low",
+    });
+  }
   if (tasks && tasks.overdue > 0) {
-    issues.push({ tone: "danger", text: `${plural(tasks.overdue, "task")} overdue` });
+    issues.push({
+      tone: "danger",
+      text: `${plural(tasks.overdue, "task")} overdue`,
+      kind: "tasks",
+    });
   }
   return issues;
+}
+
+/** The web page a quiet counter's chip opens. */
+export const COUNTERS_WEB_PATH = "/settings/counters";
+
+export type IssueRoute =
+  | { pathname: "/stock"; params: { branch: string; chip: "low" | "out" } }
+  | { pathname: "/daily-work"; params: { branch: string; filter: "overdue" } };
+
+/**
+ * Where a branch chip goes on the phone: the tab, and the branch and filter it opens on. `null`
+ * when the phone has no page for it (a quiet counter) or the tab isn't shown to this person.
+ */
+export function issueRoute(
+  issue: BranchIssue,
+  branchId: string,
+  tabs: readonly string[],
+): IssueRoute | null {
+  if (issue.kind === "stock") {
+    if (!tabs.includes("stock")) return null;
+    return { pathname: "/stock", params: { branch: branchId, chip: issue.stockChip } };
+  }
+  if (issue.kind === "tasks") {
+    return { pathname: "/daily-work", params: { branch: branchId, filter: "overdue" } };
+  }
+  return null;
 }
 
 export type TodayTotals = {

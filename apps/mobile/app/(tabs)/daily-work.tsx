@@ -1,8 +1,8 @@
 import { Feather } from "@expo/vector-icons";
 import { type DailyWorkItem, type DailyWorkResponse } from "@pharmaceylon/shared";
 import { useQuery } from "@tanstack/react-query";
-import { router, useIsFocused } from "expo-router";
-import { useState } from "react";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -59,10 +59,39 @@ type Opened = { id: string; mode: "details" | "assign" | "escalate" };
 export default function DailyWorkScreen() {
   const styles = useStyles();
   const { colors } = useTheme();
-  const { ready, workSource, overview } = useScope();
+  const { ready, workSource, overview, branches, scopeKey } = useScope();
   const [filter, setFilter] = useState<WorkChipFilter>("all");
   const [opened, setOpened] = useState<Opened | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  // A chip on Today ("2 tasks overdue" under a branch) opens this tab on that filter, and under
+  // "All branches" on that branch only (Dec 17). The params are cleared once applied, so the same
+  // chip tapped again opens it again.
+  const params = useLocalSearchParams<{ branch?: string; filter?: string }>();
+  const [onlyBranch, setOnlyBranch] = useState<string | null>(null);
+  const asked =
+    params.branch || params.filter ? `${params.branch ?? ""}|${params.filter ?? ""}` : "";
+  const [seenAsk, setSeenAsk] = useState("");
+  if (asked !== seenAsk) {
+    setSeenAsk(asked);
+    if (asked) {
+      const wanted = WORK_CHIPS.find((chip) => chip.filter === params.filter);
+      if (wanted) setFilter(wanted.filter);
+      setOnlyBranch(overview && params.branch ? params.branch : null);
+    }
+  }
+  useEffect(() => {
+    if (asked) router.setParams({ branch: undefined, filter: undefined });
+  }, [asked]);
+  // Picking another scope at the top shows everything in it again.
+  const [seenScope, setSeenScope] = useState(scopeKey);
+  if (scopeKey !== seenScope) {
+    setSeenScope(scopeKey);
+    if (!asked) setOnlyBranch(null);
+  }
+  const onlyBranchName = onlyBranch
+    ? (branches.find((branch) => branch.id === onlyBranch)?.name ?? "One branch")
+    : null;
 
   const source: WorkSource = workSource ?? { kind: "branch", branchId: "" };
   const refetchInterval = useIsFocused() ? LIVE_REFRESH_MS : false;
@@ -80,7 +109,12 @@ export default function DailyWorkScreen() {
 
   const data = work.data;
   const offline = isNetworkError(work.error) && data !== undefined;
-  const sections = data ? groupByCategory(data.items) : [];
+  const items = data
+    ? onlyBranch
+      ? data.items.filter((item) => itemBranchId(item, source) === onlyBranch)
+      : data.items
+    : [];
+  const sections = groupByCategory(items);
   const openedItem = opened ? (data?.items.find((item) => item.id === opened.id) ?? null) : null;
 
   async function refresh() {
@@ -108,6 +142,23 @@ export default function DailyWorkScreen() {
           />
         ))}
       </ScrollView>
+      {onlyBranchName ? (
+        <View style={styles.onlyBranch}>
+          <Feather name="home" size={15} color={colors.textMuted} />
+          <Text style={styles.onlyBranchText} numberOfLines={1}>
+            Only {onlyBranchName}
+          </Text>
+          <PressableRow
+            feel="button"
+            accessibilityRole="button"
+            accessibilityLabel="Show every branch"
+            onPress={() => setOnlyBranch(null)}
+            style={styles.onlyBranchClear}
+          >
+            <Text style={styles.onlyBranchClearText}>Show all</Text>
+          </PressableRow>
+        </View>
+      ) : null}
       {offline ? <OfflineBanner at={work.dataUpdatedAt} /> : null}
     </View>
   );
@@ -398,4 +449,16 @@ const useStyles = makeStyles(({ colors, palette }) => ({
   },
   smallButtonText: { fontSize: 13, fontWeight: "600", color: colors.accent },
   empty: { fontSize: 15, color: colors.textMuted, textAlign: "center", paddingVertical: 32 },
+  onlyBranch: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: palette.accentSoft,
+  },
+  onlyBranchText: { flex: 1, fontSize: 14, fontWeight: "600", color: colors.text },
+  onlyBranchClear: { paddingHorizontal: 8, paddingVertical: 4 },
+  onlyBranchClearText: { fontSize: 14, fontWeight: "600", color: colors.accent },
 }));

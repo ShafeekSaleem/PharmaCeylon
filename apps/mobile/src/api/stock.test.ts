@@ -1,6 +1,7 @@
 import {
-  nextStockSkip,
   productStockQuery,
+  stockPageCount,
+  stockPageQuery,
   stockCountsQuery,
   type StockListResponse,
   stockListParams,
@@ -33,10 +34,27 @@ describe("Stock reads (Dec 15, option 2)", () => {
     expect(stockListParams("expiring", "", 0, 30)).not.toHaveProperty("status");
   });
 
-  it("reads the next page until every product is in", () => {
-    expect(nextStockSkip(page(0, 30, 75))).toBe(30);
-    expect(nextStockSkip(page(60, 15, 75))).toBeUndefined();
-    expect(nextStockSkip(page(0, 0, 0))).toBeUndefined();
+  it("splits the list into pages of 30", () => {
+    expect(stockPageCount(75)).toBe(3);
+    expect(stockPageCount(60)).toBe(2);
+    expect(stockPageCount(0)).toBe(1);
+  });
+
+  it("reads the page asked for, 30 rows at a time", async () => {
+    const get = jest.fn(async () => page(60, 15, 75));
+    const client = { get } as unknown as ApiClient;
+    const query = stockPageQuery(client, "b1", "low", " para ", 2);
+    expect(query.queryKey).toEqual(["stock", "list", "b1", "low", "para", 2]);
+    await (query.queryFn as (context: { signal: AbortSignal }) => Promise<unknown>)({
+      signal: new AbortController().signal,
+    });
+    expect(get).toHaveBeenCalledWith(
+      "/inventory/stock-by-product",
+      expect.objectContaining({
+        branchId: "b1",
+        query: expect.objectContaining({ skip: 60, take: 30, status: "low", q: "para" }),
+      }),
+    );
   });
 
   it("counts each chip in the branch it looks in", async () => {

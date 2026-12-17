@@ -113,6 +113,19 @@ export function weekChangeText(change: number): string {
   return `${change > 0 ? "Up" : "Down"} ${Math.abs(change)}% on the week before`;
 }
 
+/**
+ * The short words in the chip beside "Sales today", so it fits a small phone next to the label
+ * (Dec 17): "12% vs last week", with an up or down arrow drawn beside it. `weekChangeText` stays
+ * the full sentence for screen readers.
+ */
+export function weekChangeShort(change: number): {
+  text: string;
+  direction: "up" | "down" | "same";
+} {
+  if (change === 0) return { text: "Same as last week", direction: "same" };
+  return { text: `${Math.abs(change)}% vs last week`, direction: change > 0 ? "up" : "down" };
+}
+
 /** Each bar's height as a percent of the tallest day; a day with sales shows at least a sliver. */
 export function barHeights(points: readonly TrendPoint[]): number[] {
   const max = Math.max(0, ...points.map((point) => point.value));

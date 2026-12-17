@@ -38,6 +38,9 @@ export const PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "branches",
   "my-permissions",
   "today",
+  // The 7-day chart on Today, so a kept copy opens with the chart in place (Dec 17: without it
+  // the card opened without the chart and then grew when the chart arrived).
+  "sales-trend",
   "daily-work",
   "notifications",
 ]);

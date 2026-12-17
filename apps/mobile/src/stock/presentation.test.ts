@@ -7,9 +7,9 @@ import {
   formIcon,
   heldUnits,
   otherBranchLabel,
+  pageRangeText,
   productLine,
   sheetSubtitle,
-  showingText,
   sortOtherBranches,
   stockNote,
   stockTag,
@@ -111,11 +111,15 @@ describe("Stock presentation (Dec 15, option 2)", () => {
     expect(elsewhereText([{ branchId: "g", name: "Galle", available: 0 }])).toBeNull();
   });
 
-  it("says why a list is empty and how much is still to show", () => {
+  it("says why a list is empty", () => {
     expect(emptyStockText("all", "amox")).toBe("No products match “amox”.");
     expect(emptyStockText("out", "")).toBe("Nothing is out of stock.");
-    expect(showingText(30, 1284)).toBe("Showing 30 of 1,284 products.");
-    expect(showingText(12, 12)).toBeNull();
+  });
+
+  it("names the rows on a page between Previous and Next", () => {
+    expect(pageRangeText(0, 30, 1284)).toBe("1–30 of 1,284");
+    expect(pageRangeText(1260, 24, 1284)).toBe("1,261–1,284 of 1,284");
+    expect(pageRangeText(0, 12, 12)).toBeNull();
   });
 
   it("marks prescription and controlled products in the sheet", () => {

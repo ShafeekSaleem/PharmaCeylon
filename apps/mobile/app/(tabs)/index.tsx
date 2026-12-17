@@ -3,7 +3,15 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { setStatusBarStyle } from "expo-status-bar";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
 import {
   dailyWorkQuery,
@@ -24,7 +32,10 @@ import { visibleTabs } from "../../src/navigation/tabs";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 import {
+  type BranchIssue,
   branchIssues,
+  COUNTERS_WEB_PATH,
+  issueRoute,
   salesLine,
   salesShare,
   summarizeCounters,
@@ -41,7 +52,9 @@ import {
   SectionTitle,
   UpdatedLabel,
   useNow,
+  useWebUrl,
 } from "../../src/ui/bits";
+import { PressableRow } from "../../src/ui/motion";
 import {
   barHeights,
   dayLabel,
@@ -51,6 +64,7 @@ import {
   TREND_REFRESH_MS,
   type TrendPoint,
   weekChange,
+  weekChangeShort,
   weekChangeText,
 } from "../../src/today/trend";
 import { formatMoney, greeting, plural } from "../../src/ui/format";
@@ -97,9 +111,13 @@ export default function TodayScreen() {
     })),
   });
   const trend = mergeTrends(trendQueries.map((query) => query.data));
+  // The chart's first read is still on its way: keep its place so the card doesn't open without
+  // the chart and then grow (Dec 17).
+  const trendLoading = trend === null && trendQueries.some((query) => query.isPending);
 
   const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
-  const showApprovals = visibleTabs(permissions.data?.keys ?? []).includes("approvals");
+  const tabs = visibleTabs(permissions.data?.keys ?? []);
+  const showApprovals = tabs.includes("approvals");
   const approvalSource = workSource ?? { kind: "branch" as const, branchId: "" };
   const approvals = useQuery({
     ...dailyWorkQuery(api, approvalSource, "approvals"),
@@ -174,6 +192,7 @@ export default function TodayScreen() {
               overview={overview}
               anySales={snapshots.some((snapshot) => snapshot?.sales)}
               trend={trend}
+              trendLoading={trendLoading}
             />
 
             {showApprovals && waiting.length ? <ApprovalsCard rows={waiting} now={now} /> : null}
@@ -188,6 +207,7 @@ export default function TodayScreen() {
                 dayTotal={totals.total}
                 overview={overview}
                 now={now}
+                tabs={tabs}
               />
             ))}
           </>
@@ -220,21 +240,25 @@ function SalesCard({
   overview,
   anySales,
   trend,
+  trendLoading,
 }: {
   totals: ReturnType<typeof todayTotals>;
   overview: boolean;
   anySales: boolean;
   /** The last 7 days, or `null` when this person can't see sales trends. */
   trend: TrendPoint[] | null;
+  /** The chart hasn't been read yet; its place is kept with grey bars. */
+  trendLoading: boolean;
 }) {
   const cardStyle = useCardStyle();
   const styles = useStyles();
-  const { colors } = useTheme();
+  const { colors, palette, tones } = useTheme();
   // A past day picked on the chart; `null` shows today.
   const [picked, setPicked] = useState<number | null>(null);
   const points = trend && trend.length ? trend : null;
   const pastDay = points && picked !== null && picked < points.length - 1 ? points[picked] : null;
   const change = points ? weekChange(points) : null;
+  const short = change !== null ? weekChangeShort(change) : null;
   const heights = points ? barHeights(points) : [];
   const weekTotal = points ? points.reduce((sum, point) => sum + point.value, 0) : 0;
 
@@ -245,14 +269,25 @@ function SalesCard({
         <Text style={styles.cardLabel}>
           {pastDay ? `Sales on ${dayTitle(pastDay.date)}` : "Sales today"}
         </Text>
-        {change !== null ? (
-          <Text
+        {/* The 7-day change is about the week, so it shows beside "Sales today" only. Short
+            words and a wrapping row keep it whole on a small phone or with large text (Dec 17). */}
+        {change !== null && short && !pastDay ? (
+          <View
             style={[styles.change, change < 0 && styles.changeDown]}
-            numberOfLines={1}
+            accessible
             accessibilityLabel={`Last 7 days: ${weekChangeText(change)}`}
           >
-            {weekChangeText(change)}
-          </Text>
+            {short.direction !== "same" ? (
+              <Feather
+                name={short.direction === "up" ? "arrow-up-right" : "arrow-down-right"}
+                size={12}
+                color={change < 0 ? tones.warnInk : palette.success}
+              />
+            ) : null}
+            <Text style={[styles.changeText, change < 0 && styles.changeTextDown]}>
+              {short.text}
+            </Text>
+          </View>
         ) : null}
       </View>
 
@@ -308,6 +343,8 @@ function SalesCard({
             })}
           </View>
         </View>
+      ) : trendLoading ? (
+        <ChartPlaceholder />
       ) : (
         <View style={styles.divider} />
       )}
@@ -326,6 +363,31 @@ function SalesCard({
             totals.counters ? `${totals.counters.open} of ${totals.counters.total}` : "Not shown"
           }
         />
+      </View>
+    </View>
+  );
+}
+
+/** Grey bars in the chart's place while its first read is on the way, at the chart's height. */
+const PLACEHOLDER_HEIGHTS = [45, 60, 38, 70, 52, 64, 80];
+
+function ChartPlaceholder() {
+  const styles = useStyles();
+  return (
+    <View accessible accessibilityLabel="Loading the last 7 days">
+      <View style={styles.chart}>
+        {PLACEHOLDER_HEIGHTS.map((height, index) => (
+          <View key={index} style={styles.barSlot}>
+            <View style={[styles.bar, styles.barWaiting, { height: `${height}%` }]} />
+          </View>
+        ))}
+      </View>
+      <View style={styles.dayRow}>
+        {PLACEHOLDER_HEIGHTS.map((_, index) => (
+          <Text key={index} style={styles.dayText}>
+            {" "}
+          </Text>
+        ))}
       </View>
     </View>
   );
@@ -388,6 +450,7 @@ function BranchCard({
   dayTotal,
   overview,
   now,
+  tabs,
 }: {
   branch: TenantBranch;
   snapshot: TodayBranchSnapshot | undefined;
@@ -395,6 +458,7 @@ function BranchCard({
   dayTotal: number;
   overview: boolean;
   now: number;
+  tabs: readonly string[];
 }) {
   const cardStyle = useCardStyle();
   const styles = useStyles();
@@ -445,17 +509,59 @@ function BranchCard({
         {issues.length ? (
           <View style={styles.chips}>
             {issues.map((issue) => (
-              <Pill
-                key={issue.text}
-                tone={issue.tone}
-                text={issue.text}
-                icon={issue.tone === "danger" ? "clock" : "alert-triangle"}
-              />
+              <IssueChip key={issue.text} issue={issue} branch={branch} tabs={tabs} />
             ))}
           </View>
         ) : null}
       </View>
     </View>
+  );
+}
+
+/**
+ * A chip under a branch that opens what it counts (Dec 17): low stock opens Stock on the Low (or
+ * Out) chip, overdue tasks open Daily work on Overdue, each for this branch. A quiet counter opens
+ * the web's Counters page when the web address is known; otherwise the chip only informs.
+ */
+function IssueChip({
+  issue,
+  branch,
+  tabs,
+}: {
+  issue: BranchIssue;
+  branch: TenantBranch;
+  tabs: readonly string[];
+}) {
+  const route = issueRoute(issue, branch.id, tabs);
+  const counterUrl = useWebUrl(issue.kind === "counter" ? COUNTERS_WEB_PATH : null);
+  const opens = route !== null || counterUrl !== null;
+  const pill = (
+    <Pill
+      tone={issue.tone}
+      text={issue.text}
+      icon={issue.tone === "danger" ? "clock" : "alert-triangle"}
+      chevron={opens}
+    />
+  );
+  if (!opens) return pill;
+  const where =
+    issue.kind === "stock"
+      ? "Stock"
+      : issue.kind === "tasks"
+        ? "Daily work"
+        : "Counters on the web";
+  return (
+    <PressableRow
+      feel="button"
+      accessibilityRole={route ? "button" : "link"}
+      accessibilityLabel={`${issue.text} at ${branch.name}. Open ${where}`}
+      onPress={() => {
+        if (route) router.navigate(route);
+        else if (counterUrl) void Linking.openURL(counterUrl);
+      }}
+    >
+      {pill}
+    </PressableRow>
   );
 }
 
@@ -478,21 +584,21 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
     borderRadius: 20,
     boxShadow: palette.shadow,
   },
-  salesTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+  salesTop: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, rowGap: 6 },
   cardLabel: { fontSize: 14, fontWeight: "600", color: colors.textMuted },
   change: {
     marginLeft: "auto",
-    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 10,
-    overflow: "hidden",
     backgroundColor: palette.successSoft,
-    color: palette.success,
-    fontSize: 12,
-    fontWeight: "600",
   },
-  changeDown: { backgroundColor: tones.warnBg, color: tones.warnInk },
+  changeDown: { backgroundColor: tones.warnBg },
+  changeText: { color: palette.success, fontSize: 12, fontWeight: "600" },
+  changeTextDown: { color: tones.warnInk },
   bigNumber: { fontSize: 30, fontWeight: "700", color: colors.text, marginTop: 4 },
   muted: { fontSize: 14, color: colors.textMuted, lineHeight: 20, marginTop: 2 },
   divider: { height: 1, backgroundColor: colors.line, marginVertical: 12 },
@@ -510,6 +616,7 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
   bar: { borderTopLeftRadius: 6, borderTopRightRadius: 6, borderRadius: 3 },
   barOn: { backgroundColor: colors.accent },
   barOff: { backgroundColor: palette.chartBar },
+  barWaiting: { backgroundColor: palette.info },
   dayRow: { flexDirection: "row", gap: 8, marginTop: 6, marginBottom: 12 },
   dayText: { flex: 1, textAlign: "center", fontSize: 12, color: colors.textMuted },
   dayTextOn: { color: colors.accent, fontWeight: "700" },
