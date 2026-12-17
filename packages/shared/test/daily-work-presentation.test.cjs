@@ -9,6 +9,7 @@ const {
   WORK_SECTION_ORDER,
   workDueChoices,
   wallClockToUtc,
+  workStartLabel,
 } = require("../dist/daily-work-presentation.js");
 
 const NOW = Date.parse("2026-12-17T08:00:00.000Z"); // 13:30 in Colombo
@@ -55,7 +56,7 @@ test("every kind gets a section and a primary action", () => {
     for (const approval of [true, false]) {
       const view = presentWorkItem(item({ kind, approval }), opts);
       assert.ok(WORK_SECTION_ORDER.includes(view.section), kind);
-      assert.ok(["review", "assign", "open", "none"].includes(view.primaryAction), kind);
+      assert.ok(["review", "assign", "open", "start", "none"].includes(view.primaryAction), kind);
       assert.ok(view.why.length > 0, kind);
     }
   }
@@ -240,4 +241,44 @@ test("phase 2: due choices fall at 5 PM in the branch's time zone", () => {
   const evening = workDueChoices(Date.parse("2026-12-17T12:00:00.000Z"), TZ);
   assert.equal(evening[0].label, "Tomorrow 5 PM");
   assert.equal(evening.length, 6);
+});
+
+test("phase 3b: suggestions sit in Suggested, this week, and start their own step", () => {
+  const reorder = presentWorkItem(
+    item({ id: "reorder:s1", kind: "reorder.suggest", canAssign: true, detail: "9 items low, 3 out" }),
+    opts,
+  );
+  assert.equal(reorder.section, "suggested");
+  assert.equal(reorder.bucket, "week");
+  assert.equal(reorder.primaryAction, "start");
+  assert.equal(reorder.why, "Low stock, nothing on order");
+  assert.equal(workStartLabel("reorder.suggest"), "Create order");
+
+  const plan = presentWorkItem(item({ id: "expiryplan:b1", kind: "batch.expiry_plan" }), opts);
+  assert.equal(plan.section, "suggested");
+  assert.equal(workStartLabel("batch.expiry_plan"), "Review");
+
+  // A branch's stock request is ordinary work, due when they need it, with a Send button.
+  const asked = presentWorkItem(
+    item({
+      id: "stockrequest:r1",
+      kind: "stock_request.respond",
+      dueAt: new Date(NOW + 2 * HOUR).toISOString(),
+    }),
+    opts,
+  );
+  assert.equal(asked.section, "yours");
+  assert.equal(asked.primaryAction, "start");
+  assert.equal(asked.bucket, "today");
+  assert.equal(workStartLabel("stock_request.respond"), "Send");
+  assert.equal(workStartLabel("purchase_order.receive"), null);
+});
+
+test("phase 3b: a suggestion handed to someone else waits on them", () => {
+  const view = presentWorkItem(
+    item({ kind: "reorder.suggest", assignee: { id: "u2", name: "Nimal Perera" } }),
+    opts,
+  );
+  assert.equal(view.primaryAction, "open");
+  assert.equal(view.bucket, "waiting");
 });

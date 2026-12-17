@@ -78,6 +78,11 @@ export const DAILY_WORK_KIND_DEFS: Readonly<Record<DailyWorkKind, KindDef>> = {
   "setup.enroll_counter": { executes: null },
   "setup.checkout": { executes: null },
   "setup.invite_team": { executes: null },
+  // Phone Work phase 3b: suggestions start a document (an order, a transfer); answering a
+  // branch's stock request sends a transfer. Each is the web's or the phone's, never the counter's.
+  "reorder.suggest": { executes: null },
+  "batch.expiry_plan": { executes: null },
+  "stock_request.respond": { executes: null },
 };
 
 export function kindOperation(kind: DailyWorkKind): MutationKey | null {

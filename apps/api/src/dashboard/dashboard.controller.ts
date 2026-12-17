@@ -60,6 +60,13 @@ export class DashboardController {
     return this.work.doneToday(user, branchId);
   }
 
+  /** Phone Work phase 3b: the batches behind the expiry plan row. */
+  @RequirePermission("inventory.view")
+  @Get("work/expiry-plan")
+  getExpiryPlan(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
+    return this.work.expiryPlan(user, branchId);
+  }
+
   /**
    * Phone Work phase 3: the people picker for work that doesn't exist yet, such as who counts a
    * new stocktake (`kind=stocktake.count`). Same people, order and checks as the assignees list.

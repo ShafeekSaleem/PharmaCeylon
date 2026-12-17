@@ -1,17 +1,25 @@
-import { UNSNOOZABLE_DAILY_WORK_KINDS, type DailyWorkItem, type DailyWorkKind } from "./dashboard";
+import {
+  isSuggestionKind,
+  UNSNOOZABLE_DAILY_WORK_KINDS,
+  type DailyWorkItem,
+  type DailyWorkKind,
+} from "./dashboard";
 import { DISPLAY_LOCALE } from "./display-format";
 
 /**
  * Phone Work list, phase 1 (plan 17 Dec 2026): one list with four sections, one button per row,
  * and a "why now" line under the facts. Pure, so the API, the phone and the tests agree.
  */
-export type WorkSection = "decision" | "fix" | "yours" | "counter";
+export type WorkSection = "decision" | "fix" | "yours" | "suggested" | "counter";
 /** When the task wants doing: the Top 3 on Today and the summary count use `now` and `today`. */
 export type WorkBucket = "now" | "today" | "week" | "waiting";
 /** `late` is drawn red, `soon` amber, `calm` grey. */
 export type WorkTone = "late" | "soon" | "calm";
-/** The one button on a row. `none` rows have no button (counter steps, blocked decisions). */
-export type WorkPrimaryAction = "review" | "assign" | "open" | "none";
+/**
+ * The one button on a row. `none` rows have no button (counter steps, blocked decisions). `start`
+ * (phase 3b) opens the create flow filled in from the row: see {@link workStartLabel}.
+ */
+export type WorkPrimaryAction = "review" | "assign" | "open" | "start" | "none";
 
 export type WorkPresentation = {
   section: WorkSection;
@@ -25,13 +33,38 @@ export type WorkPresentation = {
   note: string | null;
 };
 
-export const WORK_SECTION_ORDER: readonly WorkSection[] = ["decision", "fix", "yours", "counter"];
+export const WORK_SECTION_ORDER: readonly WorkSection[] = [
+  "decision",
+  "fix",
+  "yours",
+  "suggested",
+  "counter",
+];
 
 export const WORK_SECTION_TITLES: Readonly<Record<WorkSection, string>> = {
   decision: "Needs your decision",
   fix: "Fix first",
   yours: "Your work",
+  suggested: "Suggested",
   counter: "At the counter",
+};
+
+/** Phase 3b: rows whose button starts the next step, filled in, and the button's words. */
+const START_LABELS: Readonly<Partial<Record<DailyWorkKind, string>>> = {
+  "reorder.suggest": "Create order",
+  "stock_request.respond": "Send",
+  "batch.expiry_plan": "Review",
+};
+
+/** The button on a `start` row: "Create order", "Send" or "Review". */
+export function workStartLabel(kind: string): string | null {
+  return START_LABELS[kind as DailyWorkKind] ?? null;
+}
+
+/** Why a suggestion is on the list, in a few words. */
+const SUGGESTION_WHY: Readonly<Partial<Record<DailyWorkKind, string>>> = {
+  "reorder.suggest": "Low stock, nothing on order",
+  "batch.expiry_plan": "Expires within 90 days",
 };
 
 /** Recovery work that has to be fixed before ordinary tasks: the unsnoozable kinds and mismatches. */
@@ -117,6 +150,7 @@ export function workSectionOf(
   if (item.where === "counter") return "counter";
   if (item.approval) return "decision";
   if (FIX_KINDS.has(item.kind)) return "fix";
+  if (isSuggestionKind(item.kind)) return "suggested";
   return "yours";
 }
 
@@ -159,10 +193,13 @@ export function presentWorkItem(
     due !== null && !item.overdue && dayKey(due, opts.timeZone) === dayKey(now, opts.timeZone);
   const withSomeoneElse = item.assignee != null && !item.mine;
   const money = MONEY_KINDS.has(item.kind);
+  const suggestion = section === "suggested";
 
   let primaryAction: WorkPrimaryAction;
   if (section === "counter") primaryAction = "none";
   else if (item.approval) primaryAction = item.blocked ? "none" : "review";
+  // Phase 3b: a suggestion or a branch's stock request starts its own step, whoever has it.
+  else if (workStartLabel(item.kind) && !withSomeoneElse) primaryAction = "start";
   else if (item.assignee == null && item.canAssign && !item.mine) primaryAction = "assign";
   else primaryAction = "open";
 
@@ -186,6 +223,8 @@ export function presentWorkItem(
     why = `Due ${weekdayDayMonth(due, opts.timeZone)}`;
   } else if (withSomeoneElse) {
     why = `With ${firstName(item.assignee!.name)}`;
+  } else if (suggestion) {
+    why = SUGGESTION_WHY[item.kind] ?? "Suggested";
   } else if (money) {
     why = "Money waiting";
     tone = "soon";
@@ -203,6 +242,8 @@ export function presentWorkItem(
   let bucket: WorkBucket;
   if (item.overdue || (item.priority === 0 && !item.blocked) || (money && section === "fix"))
     bucket = "now";
+  // Plan: suggestions and expiry plans belong to "This week".
+  else if (suggestion && !withSomeoneElse) bucket = "week";
   else if (item.blocked || (withSomeoneElse && section !== "decision")) bucket = "waiting";
   else if (
     dueToday ||
@@ -305,7 +346,8 @@ const SECTION_RANK: Readonly<Record<WorkSection, number>> = {
   fix: 0,
   decision: 1,
   yours: 2,
-  counter: 3,
+  suggested: 3,
+  counter: 4,
 };
 
 /**

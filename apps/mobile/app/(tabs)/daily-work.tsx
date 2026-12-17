@@ -52,6 +52,7 @@ import {
   workCounts,
   type WorkRowView,
   undoAssignment,
+  startRoute,
 } from "../../src/work/presentation";
 import { NewWorkMenu } from "../../src/work/NewWorkMenu";
 import { type Assigned, WorkItemSheet } from "../../src/work/WorkItemSheet";
@@ -228,7 +229,15 @@ export default function DailyWorkScreen() {
       });
       return;
     }
+    // Phase 3b: a suggestion's row opens its sheet (with "Not now" or "Decline"); its button starts.
     setOpened({ id: row.item.id, mode: button?.go === "assign" ? "assign" : "details" });
+  }
+
+  function start(item: DailyWorkItem) {
+    const route = startRoute(item, itemBranchId(item, source));
+    if (!route) return;
+    setOpened(null);
+    router.push(route);
   }
 
   const header = (
@@ -331,6 +340,7 @@ export default function DailyWorkScreen() {
                 first={index === 0}
                 last={index === section.data.length - 1}
                 onPress={() => press(row)}
+                onStart={() => start(row.item)}
               />
             </EnterRow>
           )}
@@ -367,6 +377,12 @@ export default function DailyWorkScreen() {
           setOpened(null);
           setUndoNote(null);
           setUndo({ ...assigned, branchId: at });
+        }}
+        onStart={start}
+        onGone={(text) => {
+          setOpened(null);
+          setUndo(null);
+          setUndoNote(text);
         }}
       />
       {undo || undoNote ? (
@@ -443,12 +459,15 @@ function WorkRow({
   first,
   last,
   onPress,
+  onStart,
 }: {
   row: WorkRowView;
   showBranch: boolean;
   first: boolean;
   last: boolean;
   onPress: () => void;
+  /** Phase 3b: the row's "Create order", "Send" or "Review" button. */
+  onStart: () => void;
 }) {
   const styles = useStyles();
   const { colors, palette, tones } = useTheme();
@@ -465,7 +484,9 @@ function WorkRow({
   return (
     <PressableRow
       accessibilityRole="button"
-      accessibilityLabel={[item.title, facts, why, button?.label].filter(Boolean).join(". ")}
+      accessibilityLabel={[item.title, facts, why, button?.go === "start" ? null : button?.label]
+        .filter(Boolean)
+        .join(". ")}
       onPress={onPress}
       style={[
         styles.row,
@@ -495,7 +516,17 @@ function WorkRow({
           </Text>
         ) : null}
       </View>
-      {button ? (
+      {button?.go === "start" ? (
+        <PressableRow
+          feel="button"
+          accessibilityRole="button"
+          accessibilityLabel={button.label}
+          onPress={onStart}
+          style={styles.button}
+        >
+          <Text style={styles.buttonText}>{button.label}</Text>
+        </PressableRow>
+      ) : button ? (
         <View style={styles.button}>
           <Text style={styles.buttonText}>{button.label}</Text>
         </View>

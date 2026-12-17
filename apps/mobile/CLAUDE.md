@@ -21,7 +21,8 @@ app/sign-in.tsx    sign in, then the "Lock the app with your phone" sheet
 app/unlock.tsx     "PharmaCeylon is locked"
 app/(tabs)/        Today, Work (daily-work.tsx), Stock, Alerts; _layout.tsx holds ScopeProvider;
                    decide.tsx is the hidden decision screen (from Work, Today and Alerts);
-                   new-work.tsx is the hidden "+ New" form screen (kind and branch params)
+                   new-work.tsx is the hidden "+ New" form screen (kind and branch params);
+                   expiry-plan.tsx is the hidden expiry plan (branch param)
 src/api/           client.ts (bearer fetch client, one refresh then retry on 401), query-client.ts,
                    permissions.ts (me, branches, my-permissions queries), idempotency.ts
 src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
@@ -163,6 +164,14 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   `poDraftTotal` (supplier discount, then 18% tax). Transfers pick batches FEFO on the phone
   (`pickBatchesFefo`), asking sends one stock request per product, and a stocktake's counters
   come from `GET /dashboard/work/people?kind=stocktake.count`. Counting stays on the desktop.
+- Suggestions (phase 3b): Daily work adds `reorder.suggest` (one row per usual supplier),
+  `stock_request.respond` (another branch asked this one) and `batch.expiry_plan` (one row for
+  batches expiring in 31 to 90 days that may not sell in time), all read by SQL in
+  `apps/api/src/dashboard/daily-work-suggestions.ts`. Their row button ("Create order", "Send",
+  "Review") goes to `startRoute`: new-work with `supplier=` or `request=` filled in, or
+  `/expiry-plan` (`GET /dashboard/work/expiry-plan`). Tapping the row opens the sheet, which adds
+  "Not now" (snooze up to 7 days, `DAILY_WORK_DISMISS_MS`) for suggestions and "Decline" (with a
+  reason) for stock requests. A send that answers a request passes `stockRequestId`.
 - Push alerts (Phase 3 part 2): after unlock the phone registers its Expo token with
   `POST /notifications/devices` (phone sessions only) and takes it back with `DELETE` at
   sign-out (`beforeSignOut`). The API's `NotificationPushService` pushes each new notification

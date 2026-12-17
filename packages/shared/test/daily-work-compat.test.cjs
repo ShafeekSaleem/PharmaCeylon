@@ -144,7 +144,11 @@ const {
   dailyWorkTaskStage,
   dailyWorkUrgency,
 } = require("../dist/dashboard.js");
-const { DAILY_WORK_SURFACE_COVERAGE, MOBILE_NATIVE_DECISION_KINDS } = require("../dist/daily-work-coverage.js");
+const {
+  DAILY_WORK_SURFACE_COVERAGE,
+  MOBILE_NATIVE_DECISION_KINDS,
+  MOBILE_NATIVE_START_KINDS,
+} = require("../dist/daily-work-coverage.js");
 const { COUNTER_WORK_DAILY_KIND } = require("../dist/counter-work.js");
 
 const ASSIGNMENT_FIELDS = Object.keys(assignment.items[0]);
@@ -200,8 +204,12 @@ test("every kind has a step permission and a surface coverage row", () => {
     assert.ok(c, kind);
     assert.equal(c.web, "available");
     // Native mobile (M2 #398, owners and managers) flips per kind as its screens land:
-    // Phase 3 decides refunds, purchase orders, transfers and write-offs on the phone.
-    const native = MOBILE_NATIVE_DECISION_KINDS.includes(kind) ? "available" : "planned";
+    // Phase 3 decides refunds, purchase orders, transfers and write-offs on the phone; Work
+    // phase 3b starts orders, transfers and expiry plans from suggestion rows.
+    const native =
+      MOBILE_NATIVE_DECISION_KINDS.includes(kind) || MOBILE_NATIVE_START_KINDS.includes(kind)
+        ? "available"
+        : "planned";
     assert.equal(c.mobileNative, native, `${kind}: native mobile is ${native} under M2 #398`);
   }
 });
@@ -215,4 +223,18 @@ test("the desktop runs exactly the counter-work kinds and counts the rest", () =
       kind,
     );
   }
+});
+
+test("phase 3b: suggestions can be put away for a week, other tasks for 3 days", () => {
+  const {
+    dailyWorkSnoozeMaxMs,
+    isSuggestionKind,
+    DAILY_WORK_DISMISS_MS,
+    DAILY_WORK_SNOOZE_MAX_MS,
+  } = require("../dist/dashboard.js");
+  assert.equal(DAILY_WORK_DISMISS_MS, 7 * 24 * 60 * 60 * 1000);
+  assert.equal(dailyWorkSnoozeMaxMs("reorder.suggest"), DAILY_WORK_DISMISS_MS);
+  assert.equal(dailyWorkSnoozeMaxMs("batch.expiry_plan"), DAILY_WORK_DISMISS_MS);
+  assert.equal(dailyWorkSnoozeMaxMs("stock_request.respond"), DAILY_WORK_SNOOZE_MAX_MS);
+  assert.equal(isSuggestionKind("purchase_order.approve"), false);
 });

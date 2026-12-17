@@ -65,7 +65,7 @@ import {
   weekChangeText,
 } from "../../src/today/trend";
 import { formatMoney, greeting, plural } from "../../src/ui/format";
-import { categoryIcon, rowButton, type WorkRowView } from "../../src/work/presentation";
+import { categoryIcon, rowButton, startRoute, type WorkRowView } from "../../src/work/presentation";
 import { HERO_OVERLAP, ScreenHeader } from "../../src/ui/ScreenHeader";
 
 /**
@@ -221,6 +221,14 @@ export default function TodayScreen() {
                         ...(row.item.requester?.name ? { who: row.item.requester.name } : {}),
                       },
                     });
+                  } else if (button?.go === "start") {
+                    // Phase 3b: a suggestion opens its form, filled in.
+                    const route = startRoute(
+                      row.item,
+                      itemBranchId(row.item, workSource ?? { kind: "branch", branchId: "" }),
+                    );
+                    if (route) router.push(route);
+                    else router.navigate("/daily-work");
                   } else {
                     router.navigate("/daily-work");
                   }

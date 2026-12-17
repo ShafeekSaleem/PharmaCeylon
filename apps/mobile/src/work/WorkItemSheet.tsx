@@ -3,7 +3,9 @@ import {
   DAILY_WORK_ASSIGN_NOTE_MAX,
   type DailyWorkItem,
   presentWorkItem,
+  STOCK_REQUEST_TEXT_MAX,
   workDueChoices,
+  workStartLabel,
 } from "@pharmaceylon/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -15,9 +17,12 @@ import {
   ESCALATE_REASON_MAX,
   escalateWork,
   isConflict,
+  snoozeWork,
   workAssigneesQuery,
   workHistoryQuery,
 } from "../api/dashboard";
+import { declineStockRequest } from "../api/stock-requests";
+import { entityIdOf } from "../approvals/decisions";
 import { makeStyles, useTheme } from "../theme";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
@@ -30,9 +35,12 @@ import {
   pickerLine,
   pickerName,
   pickerRows,
+  notNowUntil,
+  putAwayText,
+  startSideAction,
 } from "./presentation";
 
-type Mode = "details" | "assign" | "escalate";
+type Mode = "details" | "assign" | "escalate" | "decline";
 
 const CONFLICT_MESSAGE = "Someone changed this task just now. The list has been refreshed.";
 
@@ -51,6 +59,8 @@ export function WorkItemSheet({
   initialMode = "details",
   onClose,
   onAssigned,
+  onStart,
+  onGone,
 }: {
   item: DailyWorkItem | null;
   branchId: string;
@@ -60,6 +70,10 @@ export function WorkItemSheet({
   onClose: () => void;
   /** Phase 2: a pick closes the sheet and the Work screen offers Undo for a few seconds. */
   onAssigned?: (assigned: Assigned) => void;
+  /** Phase 3b: opens the suggestion's form ("Create order", "Send", "Review"). */
+  onStart?: (item: DailyWorkItem) => void;
+  /** Phase 3b: the task left this person's list ("Not now", "Decline"); the text is for a toast. */
+  onGone?: (text: string) => void;
 }) {
   return (
     <BottomSheet visible={item !== null} onClose={onClose}>
@@ -71,6 +85,8 @@ export function WorkItemSheet({
           timeZone={timeZone}
           initialMode={initialMode}
           onAssigned={onAssigned}
+          onStart={onStart}
+          onGone={onGone}
         />
       ) : null}
     </BottomSheet>
@@ -83,12 +99,16 @@ function SheetContent({
   timeZone,
   initialMode,
   onAssigned,
+  onStart,
+  onGone,
 }: {
   item: DailyWorkItem;
   branchId: string;
   timeZone?: string;
   initialMode: Mode;
   onAssigned?: (assigned: Assigned) => void;
+  onStart?: (item: DailyWorkItem) => void;
+  onGone?: (text: string) => void;
 }) {
   const styles = useStyles();
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -104,7 +124,21 @@ function SheetContent({
       <Text style={styles.reference}>{item.reference}</Text>
       {message ? <Text style={styles.message}>{message}</Text> : null}
       {mode === "details" ? (
-        <Details item={item} branchId={branchId} timeZone={timeZone} onMode={setMode} />
+        <Details
+          item={item}
+          branchId={branchId}
+          timeZone={timeZone}
+          onMode={setMode}
+          onStart={onStart}
+          onGone={(text) => (onGone ? onGone(text) : done(text))}
+        />
+      ) : mode === "decline" ? (
+        <DeclineForm
+          item={item}
+          branchId={branchId}
+          onDone={(text) => (onGone ? onGone(text) : done(text))}
+          onBack={() => setMode("details")}
+        />
       ) : mode === "assign" ? (
         <AssignPicker
           item={item}
@@ -131,16 +165,35 @@ function Details({
   branchId,
   timeZone,
   onMode,
+  onStart,
+  onGone,
 }: {
   item: DailyWorkItem;
   branchId: string;
   timeZone?: string;
   onMode: (mode: Mode) => void;
+  onStart?: (item: DailyWorkItem) => void;
+  onGone: (text: string) => void;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const history = useQuery(workHistoryQuery(api, branchId, item.id));
   const urgentReason = item.priorityOverride?.level === 0 ? item.priorityOverride.reason : null;
+  const startLabel = onStart ? workStartLabel(item.kind) : null;
+  const side = startSideAction(item.kind);
+  const changed = useWorkChanged(branchId, item.id);
+  const [notNowProblem, setNotNowProblem] = useState<string | null>(null);
+  const notNow = useMutation({
+    mutationFn: (until: Date) => snoozeWork(api, branchId, item.id, until),
+    onSuccess: (_row, until) => {
+      changed();
+      onGone(putAwayText(until, timeZone));
+    },
+    onError: (failure) =>
+      setNotNowProblem(
+        failure instanceof Error && failure.message ? failure.message : "Couldn't put this away.",
+      ),
+  });
 
   return (
     <View style={styles.section}>
@@ -185,11 +238,30 @@ function Details({
         ))
       )}
 
+      {notNowProblem ? <Text style={styles.error}>{notNowProblem}</Text> : null}
       <View style={styles.actions}>
-        {item.canAssign && item.where !== "counter" ? (
-          <Button label="Assign" onPress={() => onMode("assign")} />
+        {startLabel && onStart ? <Button label={startLabel} onPress={() => onStart(item)} /> : null}
+        {side === "not_now" ? (
+          <Button
+            label="Not now"
+            variant="outline"
+            busy={notNow.isPending}
+            onPress={() => {
+              setNotNowProblem(null);
+              notNow.mutate(notNowUntil(Date.now()));
+            }}
+          />
+        ) : side === "decline" ? (
+          <Button label="Decline" variant="outline" onPress={() => onMode("decline")} />
         ) : null}
-        {canEscalate(item) ? (
+        {item.canAssign && item.where !== "counter" ? (
+          <Button
+            label="Assign"
+            variant={startLabel ? "outline" : undefined}
+            onPress={() => onMode("assign")}
+          />
+        ) : null}
+        {canEscalate(item) && !side ? (
           <Button label="Escalate" variant="outline" onPress={() => onMode("escalate")} />
         ) : null}
         <View style={styles.webLink}>
@@ -454,6 +526,69 @@ function EscalateForm({
           onPress={() => {
             setError(null);
             escalate.mutate();
+          }}
+        />
+        <Button label="Back" variant="text" onPress={onBack} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Phase 3b: the branch asked for stock says no. The reason goes to whoever asked, so it is
+ * required, as on the web.
+ */
+function DeclineForm({
+  item,
+  branchId,
+  onDone,
+  onBack,
+}: {
+  item: DailyWorkItem;
+  branchId: string;
+  onDone: (message: string) => void;
+  onBack: () => void;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const changed = useWorkChanged(branchId, item.id);
+  const queryClient = useQueryClient();
+  const decline = useMutation({
+    mutationFn: () => declineStockRequest(api, branchId, entityIdOf(item.id), reason),
+    onSuccess: (request) => {
+      changed();
+      void queryClient.invalidateQueries({ queryKey: ["stock-requests"] });
+      onDone(`Declined. ${request.toBranch.name} has been told why.`);
+    },
+    onError: (failure) =>
+      setError(failure instanceof Error && failure.message ? failure.message : "Couldn't decline."),
+  });
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.heading}>Decline</Text>
+      <Text style={styles.muted}>The branch that asked reads your reason.</Text>
+      <TextInput
+        value={reason}
+        onChangeText={setReason}
+        placeholder="Why can't you send it?"
+        placeholderTextColor={colors.textMuted}
+        maxLength={STOCK_REQUEST_TEXT_MAX}
+        multiline
+        style={styles.input}
+        accessibilityLabel="Reason"
+      />
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <View style={styles.actions}>
+        <Button
+          label="Decline"
+          busy={decline.isPending}
+          disabled={reason.trim().length === 0}
+          onPress={() => {
+            setError(null);
+            decline.mutate();
           }}
         />
         <Button label="Back" variant="text" onPress={onBack} />

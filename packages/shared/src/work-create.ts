@@ -276,3 +276,36 @@ export function dueDateChoices(now: number = Date.now(), timeZone?: string): Dat
   }
   return choices;
 }
+
+/**
+ * Phone Work phase 3b: one batch on the expiry plan (`GET /dashboard/work/expiry-plan`). `excess`
+ * is what may not sell before its date at this branch's pace; `value` is that at cost, only for
+ * someone with `costs.view`. `busierBranch` sold more of the product than here in 90 days.
+ */
+export type ExpiryPlanBatch = {
+  batchId: string;
+  productId: string;
+  productName: string;
+  batchNo: string;
+  /** Date only (YYYY-MM-DD). */
+  expiryDate: string;
+  available: number;
+  excess: number;
+  soldLast90Days: number;
+  value: number | null;
+  supplier: { id: string; name: string } | null;
+  busierBranch: { id: string; name: string; soldLast90Days: number } | null;
+};
+
+export type ExpiryPlanResponse = { asOf: string; timezone: string; batches: ExpiryPlanBatch[] };
+
+/** "Sells about 4 a week here" from 90 days of sales, or that none sold. */
+export function sellingPaceText(soldLast90Days: number): string {
+  if (soldLast90Days <= 0) return "None sold here in 90 days";
+  const perWeek = (soldLast90Days / 90) * 7;
+  if (perWeek >= 1) return `Sells about ${Math.round(perWeek)} a week here`;
+  const perMonth = (soldLast90Days / 90) * 30;
+  return perMonth >= 1
+    ? `Sells about ${Math.round(perMonth)} a month here`
+    : "Sells less than 1 a month here";
+}

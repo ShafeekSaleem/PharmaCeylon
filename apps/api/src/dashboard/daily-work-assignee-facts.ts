@@ -34,6 +34,11 @@ export const DAILY_WORK_FINISH_EVENTS: Partial<Record<DailyWorkKind, readonly st
   "counter_mismatch.review": ["counter_work.mismatch_dismissed"],
   "offline_stock_case.resolve": ["offline_stock_case.resolved"],
   "import_stock.post": ["import_stock.posted"],
+  "stock_request.respond": [
+    "transfer.created",
+    "transfer.created_and_approved",
+    "stock_request.declined",
+  ],
 };
 
 /** How far back "did this kind of task last" looks. */

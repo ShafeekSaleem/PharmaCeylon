@@ -17,7 +17,11 @@ import {
   pickerLine,
   pickerName,
   pickerRows,
+  notNowUntil,
+  putAwayText,
   rowButton,
+  startRoute,
+  startSideAction,
   undoAssignment,
   workBadgeCount,
   workCounts,
@@ -261,5 +265,51 @@ describe("Assign v2 (17 Dec 2026, phase 2)", () => {
     expect(assignedText({ name: "Nimal" })).toBe("Assigned to Nimal");
     expect(assignedText({ name: "Shafeek", self: true })).toBe("Assigned to you");
     expect(assignedText(null)).toBe("No longer assigned to anyone");
+  });
+});
+
+describe("Daily work suggestions (phone Work phase 3b)", () => {
+  it("gives a suggestion and a stock request a start button with the plan's words", () => {
+    expect(rowButton(item({ kind: "reorder.suggest" }), { primaryAction: "start" })).toEqual({
+      label: "Create order",
+      go: "start",
+    });
+    expect(rowButton(item({ kind: "stock_request.respond" }), { primaryAction: "start" })).toEqual({
+      label: "Send",
+      go: "start",
+    });
+    expect(rowButton(item({ kind: "batch.expiry_plan" }), { primaryAction: "start" })).toEqual({
+      label: "Review",
+      go: "start",
+    });
+  });
+
+  it("opens each one's form, filled in, at the row's branch", () => {
+    expect(startRoute(item({ id: "reorder:sup-1", kind: "reorder.suggest" }), "b1")).toEqual({
+      pathname: "/new-work",
+      params: { kind: "po", branch: "b1", supplier: "sup-1" },
+    });
+    expect(
+      startRoute(item({ id: "stockrequest:req-9", kind: "stock_request.respond" }), "b1"),
+    ).toEqual({ pathname: "/new-work", params: { kind: "send", branch: "b1", request: "req-9" } });
+    expect(startRoute(item({ id: "expiryplan:b1", kind: "batch.expiry_plan" }), "b1")).toEqual({
+      pathname: "/expiry-plan",
+      params: { branch: "b1" },
+    });
+    expect(startRoute(item({ kind: "purchase_order.approve" }), "b1")).toBeNull();
+  });
+
+  it("offers Not now on suggestions and Decline on stock requests", () => {
+    expect(startSideAction("reorder.suggest")).toBe("not_now");
+    expect(startSideAction("batch.expiry_plan")).toBe("not_now");
+    expect(startSideAction("stock_request.respond")).toBe("decline");
+    expect(startSideAction("purchase_order.approve")).toBeNull();
+  });
+
+  it("puts a suggestion away for just under a week, and says until when", () => {
+    const now = Date.parse("2026-12-17T06:00:00.000Z");
+    const until = notNowUntil(now);
+    expect(until.getTime()).toBe(now + 7 * 24 * 3_600_000 - 60_000);
+    expect(putAwayText(until, ZONE)).toBe("Put away until Thu 24 Dec");
   });
 });

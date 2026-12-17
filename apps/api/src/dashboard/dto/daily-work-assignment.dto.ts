@@ -55,7 +55,10 @@ export class DailyWorkEscalateDto {
   expectedVersion!: number;
 }
 
-/** W11 #145 (decision 7 Dec 2026): hide a task from my own list until `until` (ISO, at most 3 days). */
+/**
+ * W11 #145 (decision 7 Dec 2026): hide a task from my own list until `until` (ISO, at most 3 days;
+ * a suggestion, at most 7).
+ */
 export class DailyWorkSnoozeDto {
   @IsISO8601({ strict: true })
   until!: string;

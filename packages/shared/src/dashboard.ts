@@ -96,6 +96,10 @@ export const DAILY_WORK_KINDS = [
   "setup.enroll_counter",
   "setup.checkout",
   "setup.invite_team",
+  /** Phone Work phase 3b: suggestions the branch can start from, and a branch's stock request. */
+  "reorder.suggest",
+  "batch.expiry_plan",
+  "stock_request.respond",
 ] as const;
 export type DailyWorkKind = (typeof DAILY_WORK_KINDS)[number];
 
@@ -148,6 +152,9 @@ export const DAILY_WORK_STEP_PERMISSIONS: Readonly<Record<DailyWorkKind, string>
   "setup.enroll_counter": "tenant.management",
   "setup.checkout": "tenant.management",
   "setup.invite_team": "tenant.management",
+  "reorder.suggest": "purchasing.manage",
+  "batch.expiry_plan": "inventory.view",
+  "stock_request.respond": "transfers.manage",
 };
 
 /** Client-side kind guard: unknown kinds from newer APIs should be ignored, not rejected. */
@@ -284,6 +291,27 @@ export type DailyWorkWebTaskCount = {
 
 /** The furthest ahead a snooze may end: 3 days. */
 export const DAILY_WORK_SNOOZE_MAX_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * Phone Work phase 3b: suggestions are not owed to anyone, so they can be put away for a week
+ * ("Not now"). They come back by themselves if they still apply.
+ */
+export const SUGGESTION_DAILY_WORK_KINDS = [
+  "reorder.suggest",
+  "batch.expiry_plan",
+] as const satisfies readonly DailyWorkKind[];
+
+/** How long "Not now" hides a suggestion: 7 days. */
+export const DAILY_WORK_DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function isSuggestionKind(kind: string): boolean {
+  return (SUGGESTION_DAILY_WORK_KINDS as readonly string[]).includes(kind);
+}
+
+/** The furthest ahead this kind of task may be snoozed: a week for suggestions, else 3 days. */
+export function dailyWorkSnoozeMaxMs(kind: string): number {
+  return isSuggestionKind(kind) ? DAILY_WORK_DISMISS_MS : DAILY_WORK_SNOOZE_MAX_MS;
+}
 
 /** Whether the viewer may snooze this task now (the server checks again). */
 export function canSnoozeDailyWorkItem(item: Pick<DailyWorkItem, "kind" | "blocked" | "overdue">): boolean {
