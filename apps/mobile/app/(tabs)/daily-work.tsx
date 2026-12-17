@@ -1,6 +1,10 @@
 import { Feather } from "@expo/vector-icons";
-import { type DailyWorkItem, type DailyWorkResponse } from "@pharmaceylon/shared";
-import { useQuery } from "@tanstack/react-query";
+import {
+  type DailyWorkDoneEntry,
+  type DailyWorkItem,
+  type DailyWorkResponse,
+} from "@pharmaceylon/shared";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -11,13 +15,18 @@ import {
   Text,
   View,
 } from "react-native";
-import { api, isNetworkError } from "../../src/api";
+import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
+import { type DecidedEntry, useDecidedRecently } from "../../src/approvals/decided";
+import { entityIdOf, isDecisionKind, KIND_WORDS } from "../../src/approvals/decisions";
 import {
   dailyWorkQuery,
   itemBranchId,
   LIVE_REFRESH_MS,
   type WorkSource,
+  workDoneQuery,
 } from "../../src/api/dashboard";
+import { canDecide } from "../../src/navigation/tabs";
+import { useBlockScreenshots } from "../../src/privacy/screen-capture";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 import {
@@ -25,44 +34,48 @@ import {
   Footnote,
   LoadProblem,
   OfflineBanner,
-  Pill,
   SectionTitle,
   UpdatedLabel,
+  useNow,
 } from "../../src/ui/bits";
-import { initialsOf } from "../../src/ui/format";
+import { clockText } from "../../src/ui/format";
 import { EnterRow, PressableRow } from "../../src/ui/motion";
-import { SwipeRow } from "../../src/ui/SwipeRow";
 import { ScreenHeader } from "../../src/ui/ScreenHeader";
 import {
-  cardAction,
   categoryIcon,
-  dueLabel,
-  groupByCategory,
-  ownerText,
+  groupBySection,
+  rowButton,
   WORK_CHIPS,
   type WorkChipFilter,
-  workSummary,
+  workCounts,
+  type WorkRowView,
 } from "../../src/work/presentation";
 import { WorkItemSheet } from "../../src/work/WorkItemSheet";
 
-type Opened = { id: string; mode: "details" | "assign" | "escalate" };
+type Opened = { id: string; mode: "details" | "assign" };
+
+/** One line in "Done today": something this phone decided, or the day's record from the API. */
+type DoneLine = { key: string; title: string; detail: string; at: number };
 
 /**
- * Daily work (M2 #398 Phase 2): the same task list as the web's Daily work, for the branch picked
- * or every branch. Tasks can be assigned or escalated here; the work itself is done on the web or
- * at the counter.
- *
- * Dec 15: a summary card at the top (open, overdue, due today, approvals waiting), then each
- * category as one card of compact rows: an icon, the task and its due label, the reference and
- * details on one line, and who has it.
+ * Work (17 Dec 2026, phase 1 of the Daily work plan): one list of what needs doing, with what
+ * used to be the Approvals tab as its first part, "Needs your decision". Each row says what it
+ * is, the facts that matter and why it is here now, and has one button. There are no swipes.
+ * Below the list, "Done today" shows what got done.
  */
 export default function DailyWorkScreen() {
+  // Decision rows show amounts and names; keep them out of screenshots, as Approvals did.
+  useBlockScreenshots("work");
   const styles = useStyles();
   const { colors } = useTheme();
-  const { ready, workSource, overview, branches, scopeKey } = useScope();
+  const { ready, workSource, overview, branches, shownBranches, branchId, scopeKey, me } =
+    useScope();
   const [filter, setFilter] = useState<WorkChipFilter>("all");
   const [opened, setOpened] = useState<Opened | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [showDone, setShowDone] = useState(false);
+  const now = useNow();
+  const decided = useDecidedRecently();
 
   // A chip on Today ("2 tasks overdue" under a branch) opens this tab on that filter, and under
   // "All branches" on that branch only (Dec 17). The params are cleared once applied, so the same
@@ -93,6 +106,11 @@ export default function DailyWorkScreen() {
     ? (branches.find((branch) => branch.id === onlyBranch)?.name ?? "One branch")
     : null;
 
+  // "Needs my decision" shows only to someone who may decide something (it was the Approvals tab).
+  const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
+  const decides = canDecide(permissions.data?.keys ?? []);
+  const chips = WORK_CHIPS.filter((chip) => chip.filter !== "approvals" || decides);
+
   const source: WorkSource = workSource ?? { kind: "branch", branchId: "" };
   const refetchInterval = useIsFocused() ? LIVE_REFRESH_MS : false;
   const work = useQuery({
@@ -100,43 +118,87 @@ export default function DailyWorkScreen() {
     enabled: ready && workSource !== null,
     refetchInterval,
   });
-  // The counts on the chips come from the "All" list, so they don't jump while a chip loads.
+  // The counts on the chips and the summary come from the "All" list, so they don't jump while
+  // a chip loads.
   const all = useQuery({
     ...dailyWorkQuery(api, source, "all"),
     enabled: ready && workSource !== null,
   });
-  const counts = (work.data ?? all.data)?.counts;
+  const doneBranchIds = overview ? shownBranches.map((branch) => branch.id) : [branchId ?? ""];
+  const doneQueries = useQueries({
+    queries: doneBranchIds.map((id) => ({
+      ...workDoneQuery(api, id),
+      enabled: ready && id !== "",
+      refetchInterval,
+    })),
+  });
 
   const data = work.data;
   const offline = isNetworkError(work.error) && data !== undefined;
-  const items = data
-    ? onlyBranch
-      ? data.items.filter((item) => itemBranchId(item, source) === onlyBranch)
-      : data.items
-    : [];
-  const sections = groupByCategory(items);
+  const viewerId = me?.id ?? null;
+  // A decision made on this phone leaves the list at once, before the next read confirms it.
+  const decidedIds = new Set(decided.map((entry) => entry.entityId));
+  const stillWaiting = (item: DailyWorkItem) =>
+    !(isDecisionKind(item.kind) && decidedIds.has(entityIdOf(item.id)));
+  const items = (data?.items ?? []).filter(
+    (item) => (!onlyBranch || itemBranchId(item, source) === onlyBranch) && stillWaiting(item),
+  );
+  const groups = groupBySection(items, { now, timeZone: data?.timezone, viewerId });
+
+  const everything = all.data ?? data;
+  const allRows = groupBySection((everything?.items ?? []).filter(stillWaiting), {
+    now,
+    timeZone: everything?.timezone,
+    viewerId,
+  }).flatMap((group) => group.rows);
+  const apiDone = doneQueries.flatMap((query) => query.data?.items ?? []);
+  const doneLines = mergeDone(decided, apiDone);
+  const apiDoneCount = doneQueries.reduce((sum, query) => sum + (query.data?.count ?? 0), 0);
+  // The API's count, plus decisions made here that its record doesn't show yet.
+  const doneCount = apiDoneCount + Math.max(0, doneLines.length - apiDone.length);
+  const summary = workCounts(allRows, doneCount);
   const openedItem = opened ? (data?.items.find((item) => item.id === opened.id) ?? null) : null;
 
   async function refresh() {
     setRefreshing(true);
-    await Promise.allSettled([work.refetch(), all.refetch()]);
+    await Promise.allSettled([
+      work.refetch(),
+      all.refetch(),
+      ...doneQueries.map((query) => query.refetch()),
+    ]);
     setRefreshing(false);
   }
 
-  const summarySource = all.data ?? data;
+  function press(row: WorkRowView) {
+    const button = rowButton(row.item, row.view);
+    if (button?.go === "decide") {
+      router.push({
+        pathname: "/decide",
+        params: {
+          kind: row.item.kind,
+          id: entityIdOf(row.item.id),
+          branch: itemBranchId(row.item, source),
+          ...(row.item.requester?.name ? { who: row.item.requester.name } : {}),
+        },
+      });
+      return;
+    }
+    setOpened({ id: row.item.id, mode: button?.go === "assign" ? "assign" : "details" });
+  }
+
   const header = (
     <View style={styles.headerBlock}>
-      {summarySource ? <WorkSummaryCard data={summarySource} /> : null}
+      {everything ? <Text style={styles.summary}>{summaryText(summary)}</Text> : null}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chips}
       >
-        {WORK_CHIPS.map((chip) => (
+        {chips.map((chip) => (
           <FilterChip
             key={chip.filter}
             label={chip.label}
-            count={counts?.[chip.filter]}
+            count={everything?.counts?.[chip.filter]}
             selected={filter === chip.filter}
             onPress={() => setFilter(chip.filter)}
           />
@@ -165,10 +227,7 @@ export default function DailyWorkScreen() {
 
   return (
     <View style={styles.root}>
-      <ScreenHeader
-        title="Daily work"
-        status={data ? <UpdatedLabel at={work.dataUpdatedAt} /> : null}
-      />
+      <ScreenHeader title="Work" status={data ? <UpdatedLabel at={work.dataUpdatedAt} /> : null} />
       {!ready || (work.isPending && !work.error) ? (
         <>
           {header}
@@ -181,15 +240,15 @@ export default function DailyWorkScreen() {
             message={
               work.error instanceof Error && work.error.message
                 ? work.error.message
-                : "Couldn't load Daily work."
+                : "Couldn't load your work."
             }
             onRetry={() => void refresh()}
           />
         </>
       ) : (
         <SectionList
-          sections={sections.map((section) => ({ ...section, data: section.items }))}
-          keyExtractor={(item) => item.id}
+          sections={groups.map((group) => ({ ...group, key: group.section, data: group.rows }))}
+          keyExtractor={(row) => row.item.id}
           ListHeaderComponent={header}
           contentContainerStyle={styles.list}
           stickySectionHeadersEnabled={false}
@@ -202,23 +261,33 @@ export default function DailyWorkScreen() {
           }
           renderSectionHeader={({ section }) => (
             <View style={styles.sectionTitle}>
-              <SectionTitle>{section.title}</SectionTitle>
+              <SectionTitle>{`${section.title} · ${section.rows.length}`}</SectionTitle>
             </View>
           )}
-          renderItem={({ item, index, section }) => (
+          renderItem={({ item: row, index, section }) => (
             <EnterRow index={index}>
               <WorkRow
-                item={item}
-                data={data}
+                row={row}
                 showBranch={overview}
                 first={index === 0}
                 last={index === section.data.length - 1}
-                onOpen={(mode) => setOpened({ id: item.id, mode })}
+                onPress={() => press(row)}
               />
             </EnterRow>
           )}
           ListEmptyComponent={<Text style={styles.empty}>Nothing here right now.</Text>}
-          ListFooterComponent={<ListFooter data={data} />}
+          ListFooterComponent={
+            <View style={styles.footer}>
+              <DoneToday
+                lines={doneLines}
+                count={doneCount}
+                open={showDone}
+                onToggle={() => setShowDone((shown) => !shown)}
+                now={now}
+              />
+              <ListFooter data={data} />
+            </View>
+          }
         />
       )}
 
@@ -232,137 +301,162 @@ export default function DailyWorkScreen() {
   );
 }
 
-function WorkSummaryCard({ data }: { data: DailyWorkResponse }) {
-  const styles = useStyles();
-  const summary = workSummary(data);
-  return (
-    <View style={styles.summaryCard}>
-      <Text style={styles.summaryCount}>
-        {summary.open === 1 ? "1 task open" : `${summary.open} tasks open`}
-      </Text>
-      <View style={styles.summaryPills}>
-        {summary.overdue > 0 ? (
-          <Pill tone="danger" icon="alert-circle" text={`${summary.overdue} overdue`} />
-        ) : null}
-        {summary.dueToday > 0 ? (
-          <Pill tone="warn" icon="clock" text={`${summary.dueToday} due today`} />
-        ) : null}
-        {summary.approvals > 0 ? (
-          <PressableRow
-            feel="button"
-            accessibilityRole="link"
-            accessibilityLabel={`${summary.approvals} approvals waiting. Open Approvals`}
-            onPress={() => router.navigate("/approvals")}
-          >
-            <Pill tone="plain" icon="shield" text={`${summary.approvals} approvals`} />
-          </PressableRow>
-        ) : null}
-        {summary.overdue + summary.dueToday + summary.approvals === 0 ? (
-          <Text style={styles.metaText}>Nothing late or due today.</Text>
-        ) : null}
-      </View>
-    </View>
-  );
+/** "3 to do now · 5 today · 7 done today", leaving out the parts that are zero. */
+function summaryText(counts: { now: number; today: number; done: number }): string {
+  const parts = [
+    counts.now ? `${counts.now} to do now` : "",
+    counts.today ? `${counts.today} today` : "",
+    counts.done ? `${counts.done} done today` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Nothing needs you right now";
+}
+
+/** This phone's own decisions and the API's record, newest first, without repeats. */
+function mergeDone(
+  decided: readonly DecidedEntry[],
+  done: readonly DailyWorkDoneEntry[],
+): DoneLine[] {
+  const lines: DoneLine[] = [
+    ...done.map((entry) => ({
+      key: `done:${entry.id}`,
+      title: entry.title,
+      detail: [entry.reference, entry.actorName].filter(Boolean).join(" · "),
+      at: Date.parse(entry.at),
+    })),
+    ...decided.map((entry) => ({
+      key: `decided:${entry.entityId}`,
+      title: `${KIND_WORDS[entry.kind].label} ${entry.outcome}`,
+      detail: entry.subject,
+      at: entry.at,
+    })),
+  ];
+  // A decision made here shows up in the API's record a moment later; the record wins.
+  const seen = new Set<string>();
+  return lines
+    .filter((line) => {
+      const same = `${line.title.toLowerCase()}|${line.detail.split(" · ")[0]}`;
+      if (seen.has(same)) return false;
+      seen.add(same);
+      return true;
+    })
+    .sort((a, b) => b.at - a.at);
 }
 
 function WorkRow({
-  item,
-  data,
+  row,
   showBranch,
   first,
   last,
-  onOpen,
+  onPress,
 }: {
-  item: DailyWorkItem;
-  data: DailyWorkResponse;
+  row: WorkRowView;
   showBranch: boolean;
   first: boolean;
   last: boolean;
-  onOpen: (mode: "details" | "assign" | "escalate") => void;
+  onPress: () => void;
 }) {
   const styles = useStyles();
-  const { colors, palette } = useTheme();
-  const due = dueLabel(item, data.asOf, data.timezone);
-  const action = cardAction(item);
-  const owner = ownerText(item);
-  const line = [item.reference, item.detail].filter(Boolean).join(" · ");
+  const { colors, palette, tones } = useTheme();
+  const { item, view } = row;
+  const button = rowButton(item, view);
+  const facts = view.facts.join(" · ");
+  const whyColor =
+    view.tone === "late"
+      ? tones.dangerInk
+      : view.tone === "soon"
+        ? tones.warnInk
+        : colors.textMuted;
+  const why = showBranch && item.branchName ? `${view.why} · ${item.branchName}` : view.why;
   return (
-    <SwipeRow
-      // Swipe right to escalate, left to assign; both open the same sheet as the buttons.
-      left={
-        action === "escalate"
-          ? { ...ESCALATE_SWIPE, onAction: () => onOpen("escalate") }
-          : undefined
-      }
-      right={
-        action === "assign" ? { ...ASSIGN_SWIPE, onAction: () => onOpen("assign") } : undefined
-      }
-      style={[first && styles.swipeFirst, last && styles.swipeLast]}
+    <PressableRow
+      accessibilityRole="button"
+      accessibilityLabel={[item.title, facts, why, button?.label].filter(Boolean).join(". ")}
+      onPress={onPress}
+      style={[
+        styles.row,
+        first && styles.rowFirst,
+        last && styles.rowLast,
+        !first && styles.rowDivider,
+      ]}
     >
-      <PressableRow
-        accessibilityRole="button"
-        accessibilityLabel={`${item.title} ${item.reference}. ${due.text}. ${owner}`}
-        onPress={() => onOpen("details")}
-        style={[
-          styles.row,
-          first && styles.rowFirst,
-          last && styles.rowLast,
-          !first && styles.rowDivider,
-        ]}
-      >
-        <View style={[styles.icon, { backgroundColor: palette.info }]}>
-          <Feather name={categoryIcon(item.category)} size={17} color={colors.textMuted} />
+      <View style={[styles.icon, { backgroundColor: palette.info }]}>
+        <Feather name={rowIcon(item)} size={17} color={colors.textMuted} />
+      </View>
+      <View style={styles.rowText}>
+        <Text style={styles.title} numberOfLines={1}>
+          {item.title}
+        </Text>
+        {facts ? (
+          <Text style={styles.detail} numberOfLines={2}>
+            {facts}
+          </Text>
+        ) : null}
+        <Text style={[styles.why, { color: whyColor }]} numberOfLines={1}>
+          {why}
+        </Text>
+      </View>
+      {button ? (
+        <View style={styles.button}>
+          <Text style={styles.buttonText}>{button.label}</Text>
         </View>
-        <View style={styles.rowText}>
-          <View style={styles.lineOne}>
-            <Text style={styles.title} numberOfLines={1}>
-              {item.title}
-            </Text>
-            {due.tone === "plain" ? (
-              <Text style={styles.metaText}>{due.text}</Text>
-            ) : (
-              <Pill tone={due.tone} text={due.text} />
-            )}
-          </View>
-          {line ? (
-            <Text style={styles.detail} numberOfLines={1}>
-              {line}
-            </Text>
-          ) : null}
-          <View style={styles.lineOne}>
-            <View style={styles.owner}>
-              {action === "counter" ? (
-                <Feather name="monitor" size={13} color={colors.textMuted} />
-              ) : item.assignee ? (
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{initialsOf(item.assignee.name)}</Text>
-                </View>
-              ) : null}
-              <Text style={styles.metaText} numberOfLines={1}>
-                {showBranch && item.branchName ? `${owner} · ${item.branchName}` : owner}
-              </Text>
-            </View>
-            {action === "assign" || action === "escalate" ? (
-              <PressableRow
-                feel="button"
-                accessibilityRole="button"
-                onPress={() => onOpen(action)}
-                style={styles.smallButton}
-              >
-                <Text style={styles.smallButtonText}>
-                  {action === "assign" ? "Assign" : "Escalate"}
-                </Text>
-              </PressableRow>
-            ) : null}
-          </View>
-        </View>
-      </PressableRow>
-    </SwipeRow>
+      ) : null}
+    </PressableRow>
   );
 }
 
-const ESCALATE_SWIPE = { label: "Escalate", icon: "arrow-up-circle", tone: "warn" } as const;
-const ASSIGN_SWIPE = { label: "Assign", icon: "user-plus", tone: "plain" } as const;
+function rowIcon(item: DailyWorkItem): React.ComponentProps<typeof Feather>["name"] {
+  return isDecisionKind(item.kind) ? KIND_WORDS[item.kind].icon : categoryIcon(item.category);
+}
+
+function DoneToday({
+  lines,
+  count,
+  open,
+  onToggle,
+  now,
+}: {
+  lines: DoneLine[];
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  now: number;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  if (count === 0) return null;
+  return (
+    <View style={styles.done}>
+      <PressableRow
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`Done today, ${count}. ${open ? "Hide" : "Show"}`}
+        onPress={onToggle}
+        style={styles.doneHeader}
+      >
+        <SectionTitle>{`Done today · ${count}`}</SectionTitle>
+        <Feather name={open ? "chevron-up" : "chevron-down"} size={18} color={colors.textMuted} />
+      </PressableRow>
+      {open
+        ? lines.map((line) => (
+            <View key={line.key} style={styles.doneRow}>
+              <Feather name="check-circle" size={15} color={colors.textMuted} />
+              <View style={styles.rowText}>
+                <Text style={styles.doneTitle} numberOfLines={1}>
+                  {line.title}
+                </Text>
+                {line.detail ? (
+                  <Text style={styles.detail} numberOfLines={1}>
+                    {line.detail}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={styles.doneTime}>{clockText(line.at, now)}</Text>
+            </View>
+          ))
+        : null}
+    </View>
+  );
+}
 
 function ListFooter({ data }: { data: DailyWorkResponse }) {
   const more = data.truncated || data.total > data.items.length;
@@ -371,7 +465,7 @@ function ListFooter({ data }: { data: DailyWorkResponse }) {
       text={
         more
           ? `Showing ${data.items.length} of ${data.total} tasks. The rest are in Daily work on the web.`
-          : "Tasks are done on the web or at the counter. Here you can assign or escalate them, or swipe a row to do it."
+          : "Decisions can be made here. Other tasks are done on the web or at the counter; you can assign them here."
       }
       path="/dashboard"
     />
@@ -381,23 +475,14 @@ function ListFooter({ data }: { data: DailyWorkResponse }) {
 const useStyles = makeStyles(({ colors, palette }) => ({
   root: { flex: 1, backgroundColor: colors.canvas },
   headerBlock: { gap: 12, paddingBottom: 4 },
+  summary: { fontSize: 18, fontWeight: "700", color: colors.text },
   chips: { gap: 8, paddingVertical: 2 },
   loading: { marginTop: 48 },
   list: { padding: 16, gap: 0 },
-  summaryCard: {
-    gap: 10,
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-  },
-  summaryCount: { fontSize: 18, fontWeight: "700", color: colors.text },
-  summaryPills: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  sectionTitle: { paddingTop: 8, paddingBottom: 8 },
+  sectionTitle: { paddingTop: 12, paddingBottom: 8 },
   row: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -411,44 +496,35 @@ const useStyles = makeStyles(({ colors, palette }) => ({
     borderBottomWidth: 1,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
+    marginBottom: 4,
   },
-  // The swipe wrapper clips to the same corners, so the action underneath stays inside the card.
-  swipeFirst: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
-  swipeLast: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16, marginBottom: 4 },
   rowDivider: { borderTopWidth: 1, borderTopColor: colors.line },
-  icon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 2,
-  },
-  rowText: { flex: 1, gap: 3 },
-  lineOne: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  title: { flex: 1, fontSize: 15, fontWeight: "600", color: colors.text },
+  icon: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  rowText: { flex: 1, gap: 2 },
+  title: { fontSize: 15, fontWeight: "600", color: colors.text },
   detail: { fontSize: 13, color: colors.textMuted, lineHeight: 18 },
-  owner: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
-  avatar: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: palette.accentSoft,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: { fontSize: 10, fontWeight: "700", color: colors.accent },
-  metaText: { flexShrink: 1, fontSize: 12, color: colors.textMuted },
-  smallButton: {
-    minHeight: 32,
+  why: { fontSize: 13, fontWeight: "600" },
+  button: {
+    minHeight: 36,
     paddingHorizontal: 14,
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1.5,
     borderColor: colors.accent,
     justifyContent: "center",
   },
-  smallButtonText: { fontSize: 13, fontWeight: "600", color: colors.accent },
+  buttonText: { fontSize: 14, fontWeight: "600", color: colors.accent },
   empty: { fontSize: 15, color: colors.textMuted, textAlign: "center", paddingVertical: 32 },
+  footer: { gap: 12, paddingTop: 8 },
+  done: { gap: 6 },
+  doneHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 8,
+  },
+  doneRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 },
+  doneTitle: { fontSize: 14, fontWeight: "600", color: colors.text },
+  doneTime: { fontSize: 12, color: colors.textMuted },
   onlyBranch: {
     flexDirection: "row",
     alignItems: "center",

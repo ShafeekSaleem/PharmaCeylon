@@ -46,7 +46,7 @@ function param(value: string | string[] | undefined): string {
 }
 
 /**
- * One decision (M2 #398 Phase 3), opened from Approvals or an alert: the document read fresh
+ * One decision (M2 #398 Phase 3), opened from Work or an alert: the document read fresh
  * from its module, Approve after the phone's own check (D2), and Reject with a reason. Both need
  * a connection, and the server checks permission, self-approval and staleness again.
  */
@@ -107,7 +107,7 @@ function ItemLines({ lines }: { lines: string[] }) {
 
 function goBack() {
   if (router.canGoBack()) router.back();
-  else router.replace("/approvals");
+  else router.replace("/daily-work");
 }
 
 function Decision({ target, who }: { target: DecisionTarget; who: string | null }) {
@@ -200,7 +200,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
       reference={data?.reference ?? null}
       footer={
         outcome ? (
-          <Button label="Back to approvals" onPress={goBack} />
+          <Button label="Back to work" onPress={goBack} />
         ) : data && (data.canReject || (!ownBlocked && !data.waitsOnWeb)) ? (
           <Footer
             data={data}
@@ -232,7 +232,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
         outcome ? null : decision.error instanceof NoLongerWaitingError ? (
           <View style={[cardStyle, styles.card]}>
             <Text style={styles.body}>{decision.error.message}</Text>
-            <Button label="Back to approvals" variant="outline" onPress={goBack} />
+            <Button label="Back to work" variant="outline" onPress={goBack} />
           </View>
         ) : (
           <LoadProblem

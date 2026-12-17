@@ -4,6 +4,7 @@ import {
   DEFAULT_DAILY_WORK_SNAPSHOT_CAP,
   UNSNOOZABLE_DAILY_WORK_KINDS,
   type DailyWorkBranchSummary,
+  type DailyWorkDoneResponse,
   type DailyWorkKind,
   type DailyWorkItem,
   type DailyWorkResponse,
@@ -11,7 +12,12 @@ import {
   type WorkCategory,
   type WorkFilter,
 } from "@pharmaceylon/shared";
-import { businessToday, safeTimeZone } from "../common/business-date.util";
+import {
+  businessDateKey,
+  businessToday,
+  safeTimeZone,
+  startOfBusinessDay,
+} from "../common/business-date.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { SetupReadinessService } from "../setup/setup-readiness.service";
 import {
@@ -53,6 +59,12 @@ import {
   type RawDailyWorkRow,
 } from "./daily-work-enrichment";
 import { loadDailyWorkRequesters } from "./daily-work-requester";
+import { loadDailyWorkFacts, withDailyWorkFacts } from "./daily-work-facts";
+import {
+  DAILY_WORK_DONE_EVENTS,
+  DAILY_WORK_DONE_LIMIT,
+  visibleDoneEvents,
+} from "./daily-work-done";
 const PAGE_SIZE = 6;
 
 function emptyWorkCounts(): Record<WorkFilter, number> {
@@ -94,6 +106,8 @@ export class DailyWorkService {
       snapshotCap?: number;
       /** Keep tasks the viewer snoozed (look-ups by id, which must find them to un-snooze). */
       includeSnoozed?: boolean;
+      /** Read the phone's short facts for the rows (default on); counts and look-ups skip it. */
+      facts?: boolean;
     } = {},
   ): Promise<DailyWorkResponse> {
     const pageSize = opts.pageSize ?? query.pageSize ?? PAGE_SIZE;
@@ -558,7 +572,13 @@ export class DailyWorkService {
       branchId,
       actor,
     );
-    const enrichedItems = items.map((item) => enrichCounterExecution(item));
+    const facts =
+      opts.facts === false
+        ? new Map<string, string[]>()
+        : await loadDailyWorkFacts(this.prisma, tenant, items, actor.has("costs.view"));
+    const enrichedItems = items.map((item) =>
+      withDailyWorkFacts(enrichCounterExecution(item), facts),
+    );
     const truncated =
       snapshot &&
       isWorkScopeTruncated(
@@ -742,11 +762,88 @@ export class DailyWorkService {
    * decision they may make now. Snoozed tasks are left out, as in their own list.
    */
   async webTaskCount(user: RequestUser, branchId: string): Promise<DailyWorkWebTaskCount> {
-    const res = await this.get(user, branchId, { filter: "all", page: 1 }, { snapshot: true });
+    const res = await this.get(
+      user,
+      branchId,
+      { filter: "all", page: 1 },
+      { snapshot: true, facts: false },
+    );
     const count = res.items.filter(
       (item) => item.where === "web" && (item.mine || (item.approval && !item.blocked)),
     ).length;
     return { count, asOf: res.asOf, ...(res.truncated ? { truncated: true } : {}) };
+  }
+
+  /**
+   * Phone Work list (17 Dec 2026): steps finished at this branch since the start of its business
+   * day, newest first, from the audit trail. Only events whose open task the viewer could see.
+   */
+  async doneToday(user: RequestUser, branchId: string): Promise<DailyWorkDoneResponse> {
+    const actor = await this.access.resolve(user, branchId);
+    const branch = await this.prisma.branch.findFirst({
+      where: { tenantId: user.tenantId, id: branchId },
+      select: { timezone: true },
+    });
+    if (!branch) throw new NotFoundException("Branch not found");
+    const timezone = safeTimeZone(branch.timezone);
+    const now = new Date();
+    const names = visibleDoneEvents((key) => actor.has(key));
+    if (names.length === 0) return { items: [], count: 0, asOf: now.toISOString(), timezone };
+    const where = {
+      tenantId: user.tenantId,
+      branchId,
+      eventName: { in: names },
+      createdAt: { gte: startOfBusinessDay(timezone, businessDateKey(timezone, now)) },
+    };
+    const [events, count] = await Promise.all([
+      this.prisma.auditEvent.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: DAILY_WORK_DONE_LIMIT,
+        select: {
+          id: true,
+          eventName: true,
+          entityName: true,
+          entityId: true,
+          createdAt: true,
+          actor: { select: { fullName: true } },
+        },
+      }),
+      this.prisma.auditEvent.count({ where }),
+    ]);
+    const idsOf = (entity: string) => [
+      ...new Set(events.filter((row) => row.entityName === entity).map((row) => row.entityId)),
+    ];
+    const [orders, transfers] = await Promise.all([
+      idsOf("purchase_order").length === 0
+        ? Promise.resolve([])
+        : this.prisma.purchaseOrder.findMany({
+            where: { tenantId: user.tenantId, id: { in: idsOf("purchase_order") } },
+            select: { id: true, poNumber: true },
+          }),
+      idsOf("transfer").length === 0
+        ? Promise.resolve([])
+        : this.prisma.transfer.findMany({
+            where: { tenantId: user.tenantId, id: { in: idsOf("transfer") } },
+            select: { id: true, transferNumber: true },
+          }),
+    ]);
+    const references = new Map<string, string>();
+    for (const row of orders) references.set(`purchase_order:${row.id}`, row.poNumber);
+    for (const row of transfers) references.set(`transfer:${row.id}`, row.transferNumber);
+    return {
+      items: events.map((row) => ({
+        id: row.id,
+        eventName: row.eventName,
+        title: DAILY_WORK_DONE_EVENTS[row.eventName]?.title ?? "Finished task",
+        reference: references.get(`${row.entityName}:${row.entityId}`) ?? null,
+        actorName: row.actor?.fullName ?? null,
+        at: row.createdAt.toISOString(),
+      })),
+      count,
+      asOf: now.toISOString(),
+      timezone,
+    };
   }
 
   /** Resolve one queue row for write paths (`x-branch-id` must match the item branch). */
@@ -759,7 +856,7 @@ export class DailyWorkService {
       user,
       branchId,
       { filter: "all", page: 1, pageSize: 25 },
-      { snapshot: true, includeSnoozed: true },
+      { snapshot: true, includeSnoozed: true, facts: false },
     );
     return response.items.find((row) => row.id === itemId);
   }

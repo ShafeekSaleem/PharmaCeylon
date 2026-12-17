@@ -1,7 +1,7 @@
-import { visibleTabs } from "./tabs";
+import { canDecide, visibleTabs } from "./tabs";
 
-describe("tabs from permissions (M2 #398 Phase 1)", () => {
-  it("shows Approvals to someone who may approve any of the decisions", () => {
+describe("tabs from permissions (17 Dec 2026: Approvals joined Work)", () => {
+  it("never shows an Approvals tab; deciding is part of Work", () => {
     for (const key of [
       "returns.approve",
       "purchasing.approve",
@@ -10,24 +10,14 @@ describe("tabs from permissions (M2 #398 Phase 1)", () => {
       "suppliers.pay",
       "stocktakes.review",
     ]) {
-      expect(visibleTabs(["sales.view", key])).toEqual(["today", "work", "approvals", "alerts"]);
-      expect(visibleTabs(["inventory.view", key])).toEqual([
-        "today",
-        "work",
-        "approvals",
-        "stock",
-        "alerts",
-      ]);
+      expect(visibleTabs(["sales.view", key])).toEqual(["today", "work", "alerts"]);
+      expect(visibleTabs(["inventory.view", key])).toEqual(["today", "work", "stock", "alerts"]);
+      expect(canDecide(["sales.view", key])).toBe(true);
     }
   });
 
-  it("hides Approvals from someone who can't approve anything", () => {
-    expect(visibleTabs(["sales.view", "inventory.view"])).toEqual([
-      "today",
-      "work",
-      "stock",
-      "alerts",
-    ]);
+  it("knows who can't decide anything", () => {
+    expect(canDecide(["sales.view", "inventory.view"])).toBe(false);
     expect(visibleTabs([])).toEqual(["today", "work", "alerts"]);
   });
 

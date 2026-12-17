@@ -60,7 +60,9 @@ export function createPendingOpen() {
 export type PendingOpen = ReturnType<typeof createPendingOpen>;
 
 /** Where a tapped push goes, once the alert has been read. */
-export function routeForAlert(item: Pick<NotificationItem, "id" | "actions" | "archivedAt">): Href {
+export function routeForAlert(
+  item: Pick<NotificationItem, "id" | "actions" | "archivedAt" | "metadata">,
+): Href {
   const decision = item.archivedAt ? null : decisionTargetOf(item);
   if (decision) {
     return {
@@ -68,5 +70,18 @@ export function routeForAlert(item: Pick<NotificationItem, "id" | "actions" | "a
       params: { kind: decision.kind, id: decision.entityId, branch: decision.branchId },
     };
   }
+  // A notice that stands for a task opens Work, where the task is (17 Dec 2026): Alerts lists
+  // only things to know.
+  if (!item.archivedAt && isTaskNotice(item)) return { pathname: "/daily-work" };
   return { pathname: "/alerts", params: { open: item.id } };
+}
+
+/** Task notices carry the Daily work item they stand for in `metadata.itemId`. */
+export function isTaskNotice(item: Pick<NotificationItem, "metadata">): boolean {
+  const meta = item.metadata;
+  return (
+    typeof meta === "object" &&
+    meta !== null &&
+    typeof (meta as { itemId?: unknown }).itemId === "string"
+  );
 }

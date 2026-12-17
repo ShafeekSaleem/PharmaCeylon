@@ -88,7 +88,7 @@ export function notificationsQuery(client: ApiClient, scopeKey: string, view: Al
     queryKey: notificationKeys.list(scopeKey, view),
     queryFn: ({ signal }) =>
       client.get<NotificationsResponse>("/notifications", {
-        query: { status: view, take: ALERTS_PAGE_SIZE, skip: 0 },
+        query: { status: view, take: ALERTS_PAGE_SIZE, skip: 0, tasks: "exclude" },
         signal,
       }),
   });
@@ -110,19 +110,28 @@ export function alertPagesQuery(client: ApiClient, scopeKey: string, view: Alert
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) =>
       client.get<NotificationsResponse>("/notifications", {
-        query: { status: view, take: ALERTS_PAGE_SIZE, skip: pageParam },
+        query: { status: view, take: ALERTS_PAGE_SIZE, skip: pageParam, tasks: "exclude" },
         signal,
       }),
     getNextPageParam: nextAlertsSkip,
   });
 }
 
-/** For the number on the Alerts tab. */
+/**
+ * For the number on the Alerts tab. Alerts shows only things to know (17 Dec 2026): notices that
+ * stand for a task are on the Work tab, so the list and this count leave them out
+ * (`tasks=exclude`). The API learned the parameter in the same change, so it ships first.
+ */
 export function unreadCountQuery(client: ApiClient, scopeKey: string) {
   return queryOptions<number>({
     queryKey: notificationKeys.unread(scopeKey),
     queryFn: async ({ signal }) =>
-      (await client.get<{ unread: number }>("/notifications/unread-count", { signal })).unread,
+      (
+        await client.get<{ unread: number }>("/notifications/unread-count", {
+          query: { tasks: "exclude" },
+          signal,
+        })
+      ).unread,
     refetchInterval: 60_000,
   });
 }

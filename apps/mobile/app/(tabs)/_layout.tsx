@@ -4,9 +4,11 @@ import { router, Tabs } from "expo-router";
 import { useEffect, useSyncExternalStore } from "react";
 import { type ColorValue, Text, View } from "react-native";
 import { api, myPermissionsQuery } from "../../src/api";
+import { dailyWorkQuery } from "../../src/api/dashboard";
 import { notificationQuery, unreadCountQuery } from "../../src/api/notifications";
 import { pendingOpen, pushDevice, routeForAlert } from "../../src/push";
 import { visibleTabs } from "../../src/navigation/tabs";
+import { workBadgeCount } from "../../src/work/presentation";
 import { ScopeProvider, useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 
@@ -38,9 +40,15 @@ function tabIcon(name: IconName) {
 function AppTabs() {
   const styles = useStyles();
   const { colors } = useTheme();
-  const { branchId, ready, error, scopeKey } = useScope();
+  const { branchId, ready, error, scopeKey, workSource } = useScope();
   const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
   const unread = useQuery({ ...unreadCountQuery(api, scopeKey), enabled: ready }).data ?? 0;
+  // Work's number: decisions waiting on this person and their own late tasks (17 Dec 2026).
+  const work = useQuery({
+    ...dailyWorkQuery(api, workSource ?? { kind: "branch", branchId: "" }, "all"),
+    enabled: ready && workSource !== null,
+  });
+  const workBadge = work.data ? workBadgeCount(work.data.items) : 0;
   const tabs = visibleTabs(permissions.data?.keys ?? []);
   usePushAlerts(ready);
 
@@ -70,14 +78,11 @@ function AppTabs() {
       <Tabs.Screen name="index" options={{ title: "Today", tabBarIcon: tabIcon("grid") }} />
       <Tabs.Screen
         name="daily-work"
-        options={{ title: "Daily work", tabBarIcon: tabIcon("check-square") }}
-      />
-      <Tabs.Screen
-        name="approvals"
         options={{
-          title: "Approvals",
-          tabBarIcon: tabIcon("shield"),
-          href: tabs.includes("approvals") ? undefined : null,
+          title: "Work",
+          tabBarIcon: tabIcon("check-square"),
+          tabBarBadge: workBadge > 0 ? (workBadge > 99 ? "99+" : workBadge) : undefined,
+          tabBarBadgeStyle: styles.badge,
         }}
       />
       <Tabs.Screen

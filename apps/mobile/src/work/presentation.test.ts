@@ -11,7 +11,11 @@ import {
   groupByCategory,
   historyLine,
   ineligibleReason,
+  groupBySection,
   ownerText,
+  rowButton,
+  workBadgeCount,
+  workCounts,
   workSummary,
 } from "./presentation";
 
@@ -121,5 +125,74 @@ describe("Compact task rows (Dec 15)", () => {
       dueToday: 0,
       approvals: 0,
     });
+  });
+});
+
+describe("One Work list (17 Dec 2026, phase 1)", () => {
+  const now = Date.parse(AS_OF);
+  const decision = item({ id: "po:1", approval: true, kind: "purchase_order.approve" });
+  const counter = item({
+    id: "c:1",
+    approval: false,
+    where: "counter",
+    kind: "held_sale.resume",
+    category: "counter",
+  } as never);
+  const fix = item({
+    id: "neg:1",
+    approval: false,
+    kind: "offline_journal.review",
+    category: "counter",
+  } as never);
+  const mine = item({
+    id: "rcv:1",
+    approval: false,
+    kind: "purchase_order.receive",
+    mine: true,
+    overdue: true,
+    dueAt: "2026-12-11T06:00:00.000Z",
+  } as never);
+
+  it("puts decisions first, then fixes, my work and counter steps", () => {
+    const groups = groupBySection([counter, mine, fix, decision], { now, timeZone: ZONE });
+    expect(groups.map((group) => group.title)).toEqual([
+      "Needs your decision",
+      "Fix first",
+      "Your work",
+      "At the counter",
+    ]);
+    expect(groups[2]!.rows[0]!.view.why).toBe("24 h late");
+  });
+
+  it("gives each row one button: Review, Assign or Open, and none at the counter", () => {
+    const [d] = groupBySection([decision], { now }).flatMap((group) => group.rows);
+    expect(rowButton(d!.item, d!.view)).toEqual({ label: "Review", go: "decide" });
+    expect(rowButton(item({ kind: "goods_return.approve" }), { primaryAction: "review" })).toEqual({
+      label: "Review",
+      go: "details",
+    });
+    expect(rowButton(item({}), { primaryAction: "assign" })).toEqual({
+      label: "Assign",
+      go: "assign",
+    });
+    expect(rowButton(item({}), { primaryAction: "open" })).toEqual({
+      label: "Open",
+      go: "details",
+    });
+    expect(rowButton(counter, { primaryAction: "none" })).toBeNull();
+  });
+
+  it("counts decisions waiting and my late tasks on the tab", () => {
+    expect(
+      workBadgeCount([decision, mine, fix, item({ approval: true, blocked: true } as never)]),
+    ).toBe(2);
+  });
+
+  it("sums up the list as now, today and done", () => {
+    const rows = groupBySection([mine, fix, decision], { now, timeZone: ZONE }).flatMap(
+      (group) => group.rows,
+    );
+    // The decision has waited weeks, so it is for today too.
+    expect(workCounts(rows, 4)).toEqual({ now: 1, today: 2, done: 4 });
   });
 });

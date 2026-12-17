@@ -3,6 +3,7 @@ import {
   ApiError,
   type DailyWorkAssigneeCandidate,
   type DailyWorkAuditHistoryEntry,
+  type DailyWorkDoneResponse,
   type DailyWorkItem,
   type DailyWorkResponse,
   type DashboardSalesMetrics,
@@ -26,6 +27,8 @@ export const DAILY_WORK_PAGE_SIZE = 100;
 export const dashboardKeys = {
   today: (mode: TodayMode, branchId: string) => ["today", mode, branchId] as const,
   dailyWork: (scopeKey: string, filter: WorkFilter) => ["daily-work", scopeKey, filter] as const,
+  /** Kept under the "daily-work" root so the offline copy keeps it with the list. */
+  workDone: (branchId: string) => ["daily-work", "done", branchId] as const,
   workHistory: (branchId: string, itemId: string) => ["work-history", branchId, itemId] as const,
   workAssignees: (branchId: string, itemId: string) =>
     ["work-assignees", branchId, itemId] as const,
@@ -204,4 +207,16 @@ export const ESCALATE_REASON_MAX = 500;
 /** A write refused because someone else changed the task first (HTTP 409). */
 export function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409;
+}
+
+/**
+ * Work list, phase 1 (17 Dec 2026): what was finished at one branch today, newest first, from the
+ * audit trail (`GET /dashboard/work/done`). Under "All branches" the tab reads each branch.
+ */
+export function workDoneQuery(client: ApiClient, branchId: string) {
+  return queryOptions<DailyWorkDoneResponse>({
+    queryKey: dashboardKeys.workDone(branchId),
+    queryFn: ({ signal }) =>
+      client.get<DailyWorkDoneResponse>("/dashboard/work/done", { branchId, signal }),
+  });
 }
