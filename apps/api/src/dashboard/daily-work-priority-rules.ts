@@ -79,18 +79,19 @@ export function autoPriority(
  * the tenant's settings. Keep in step with {@link autoPriority}.
  */
 export function autoPrioritySql(now: Date): { priority: Prisma.Sql; reason: Prisma.Sql } {
-  const money = Prisma.join(MONEY_WAITING_KINDS.map((kind) => Prisma.sql`${kind}`));
+  // `= ANY(array)`, not `IN (...)`: the list query's counter routing is the one `kind IN`.
+  const money = Prisma.sql`w.kind = ANY(${[...MONEY_WAITING_KINDS]}::text[])`;
   const raised = Prisma.sql`(w.approval AND NOT w.blocked AND w.created_at <= ${now}::timestamp - make_interval(hours => r.raise_hours))`;
   const expiresWithin = (days: number) =>
     Prisma.sql`(w.kind = 'batch.expiry_review' AND w.due_at <= ${now}::timestamp + make_interval(days => ${days}::int))`;
   const priority = Prisma.sql`LEAST(w.priority_auto, CASE
-      WHEN w.kind IN (${money}) THEN 0
+      WHEN ${money} THEN 0
       WHEN ${expiresWithin(7)} THEN 1
       WHEN ${expiresWithin(30)} THEN 2
       WHEN ${raised} THEN 1
       ELSE w.priority_auto END)`;
   const reason = Prisma.sql`CASE
-      WHEN w.kind IN (${money}) AND w.priority_auto > 0 THEN 'Customer money waiting'
+      WHEN ${money} AND w.priority_auto > 0 THEN 'Customer money waiting'
       WHEN ${expiresWithin(7)} AND w.priority_auto > 1 THEN 'Expires within 7 days'
       WHEN ${expiresWithin(30)} AND w.priority_auto > 2 THEN 'Expires within 30 days'
       WHEN ${raised} AND w.priority_auto > 1 THEN 'Waiting over ' || r.raise_hours || ' h'
