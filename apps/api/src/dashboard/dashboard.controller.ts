@@ -60,6 +60,19 @@ export class DashboardController {
     return this.work.doneToday(user, branchId);
   }
 
+  /**
+   * Phone Work phase 3: the people picker for work that doesn't exist yet, such as who counts a
+   * new stocktake (`kind=stocktake.count`). Same people, order and checks as the assignees list.
+   */
+  @Get("work/people")
+  listWorkPeople(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Query("kind") kind: string,
+  ) {
+    return this.workAssignment.pickPeopleForKind(user, branchId, kind);
+  }
+
   @Get("work/:itemId/assignees")
   listWorkAssignees(
     @CurrentUser() user: RequestUser,

@@ -53,6 +53,15 @@ enum PoStatus {
   cancelled
 }
 
+enum PoPurpose {
+  restock_low_stock
+  customer_order
+  replace_expired_damaged
+  new_product
+  seasonal_demand
+  other
+}
+
 enum PoPriority {
   low
   normal
@@ -2863,6 +2872,10 @@ model PurchaseOrder {
   poNumber             String     @map("po_number")
   status               PoStatus   @default(draft)
   priority             PoPriority @default(normal)
+  /// What the order is for (phone Work phase 3). Null on orders raised before it was asked.
+  purpose              PoPurpose?
+  /// The person's words for "Other", or a short note with any purpose.
+  purposeNote          String?    @map("purpose_note") @db.VarChar(200)
   expectedOn           DateTime?  @map("expected_on") @db.Date
   supplierReference    String?    @map("supplier_reference") @db.VarChar(128)
   notes                String?

@@ -65,7 +65,7 @@ export function workDurationText(ms: number): string {
   return `${Math.floor(age / DAY)} days`;
 }
 
-function dayKey(at: number, timeZone: string | undefined): string {
+export function dayKey(at: number, timeZone: string | undefined): string {
   return new Intl.DateTimeFormat("en-CA", {
     year: "numeric",
     month: "2-digit",
@@ -89,7 +89,7 @@ function clockOf(at: number, timeZone: string | undefined): string {
 }
 
 /** "Fri 19 Dec". */
-function weekdayDayMonth(at: number, timeZone: string | undefined): string {
+export function weekdayDayMonth(at: number, timeZone: string | undefined): string {
   const parts: Partial<Record<string, string>> = {};
   const fmt = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
     weekday: "short",

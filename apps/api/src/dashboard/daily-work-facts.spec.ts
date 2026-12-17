@@ -53,6 +53,33 @@ describe("loadDailyWorkFacts", () => {
     expect(facts.get(`po:${order.id}`)).toEqual(["Global Pharma", "2 items"]);
   });
 
+  it("puts what the order is for second, with the size and total on one line", async () => {
+    const prisma = prismaWith([{ ...order, purpose: "restock_low_stock", purposeNote: null }], []);
+    const facts = await loadDailyWorkFacts(
+      prisma as never,
+      "tenant",
+      [{ id: `po:${order.id}`, detail: "Global Pharma" }],
+      true,
+    );
+    expect(facts.get(`po:${order.id}`)).toEqual([
+      "Global Pharma",
+      "For restock low stock",
+      "2 items · LKR 1,100.00",
+    ]);
+    const other = prismaWith([{ ...order, purpose: "other", purposeNote: "Clinic order" }], []);
+    const noCost = await loadDailyWorkFacts(
+      other as never,
+      "tenant",
+      [{ id: `po:${order.id}`, detail: "Global Pharma" }],
+      false,
+    );
+    expect(noCost.get(`po:${order.id}`)).toEqual([
+      "Global Pharma",
+      "For: Clinic order",
+      "2 items",
+    ]);
+  });
+
   it("gives a transfer its route, lines and units", async () => {
     const prisma = prismaWith([], [{ id: "t1", items: [{ qty: 4 }, { qty: 1 }] }]);
     const facts = await loadDailyWorkFacts(

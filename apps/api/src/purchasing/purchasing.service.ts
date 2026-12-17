@@ -2,7 +2,9 @@ import type { ManagementApprovalEvidence } from "@pharmaceylon/shared";
 import {
   OPEN_HELD_DELIVERY_STATUSES,
   OPEN_PREPARED_RECEIPT_STATUSES,
+  PO_DEFAULT_TAX_PERCENT,
   PO_STATUSES_WITH_DELIVERIES,
+  poPurposeProblem,
   poWaitingDelivery,
 } from "@pharmaceylon/shared";
 import {
@@ -222,7 +224,7 @@ export class PurchasingService {
         packCost: packCost ?? (unitsPerPack > 1 ? packCostFromUnit(unitCost, unitsPerPack) : null),
         unitCost,
         discountPercent: item.discountPercent ?? Number(price?.discountPercent ?? 0),
-        taxPercent: item.taxPercent ?? 18,
+        taxPercent: item.taxPercent ?? PO_DEFAULT_TAX_PERCENT,
       };
     });
   }
@@ -395,6 +397,11 @@ export class PurchasingService {
         ? PoStatus.pending_approval
         : PoStatus.draft;
     const priority = (dto.priority as PoPriority | undefined) ?? PoPriority.normal;
+    const purposeNote = dto.purposeNote?.trim() || null;
+    if (dto.purpose) {
+      const problem = poPurposeProblem(dto.purpose, purposeNote);
+      if (problem) throw new BadRequestException(problem);
+    }
     const paymentTermsDays = dto.paymentTermsDays ?? supplier.paymentTermsDays ?? 30;
 
     return this.prisma.$transaction(async (tx) => {
@@ -407,6 +414,8 @@ export class PurchasingService {
           poNumber,
           status,
           priority,
+          purpose: dto.purpose ?? null,
+          purposeNote: dto.purpose ? purposeNote : null,
           expectedOn: dto.expectedOn ? new Date(dto.expectedOn) : null,
           supplierReference: dto.supplierReference?.trim() || null,
           notes: dto.notes?.trim() || null,
@@ -1517,6 +1526,30 @@ export class PurchasingService {
   }
 
   /**
+   * Phone Work phase 3: the suppliers a new order can go to, with their usual lead time and when
+   * this branch last ordered from them (the phone puts the last three used first).
+   */
+  async supplierPicks(tenantId: string, branchId: string) {
+    const [suppliers, recent] = await Promise.all([
+      this.prisma.supplier.findMany({
+        where: { tenantId, status: "active" },
+        select: { id: true, code: true, name: true, leadTimeDays: true },
+        orderBy: { name: "asc" },
+      }),
+      this.prisma.purchaseOrder.groupBy({
+        by: ["supplierId"],
+        where: { tenantId, branchId },
+        _max: { createdAt: true },
+      }),
+    ]);
+    const last = new Map(recent.map((row) => [row.supplierId, row._max.createdAt]));
+    return suppliers.map((supplier) => ({
+      ...supplier,
+      lastOrderedAt: last.get(supplier.id)?.toISOString() ?? null,
+    }));
+  }
+
+  /**
    * What to order, per supplier.
    *
    * The old recommendation summed the whole ledger, so it counted quarantined and expired units
@@ -1527,9 +1560,12 @@ export class PurchasingService {
   async reorderSuggestions(
     tenantId: string,
     branchId: string,
-    opts: { canViewCost?: boolean } = {},
+    opts: { canViewCost?: boolean; supplierId?: string | null } = {},
   ) {
     const canViewCost = opts.canViewCost !== false;
+    // Phone Work phase 3: a new order for this supplier fills from everything they list, not only
+    // the products they are cheapest for.
+    const preferred = opts.supplierId ?? null;
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { timezone: true },
@@ -1654,7 +1690,7 @@ export class PurchasingService {
         const diff = Number(a.unitCost) - Number(b.unitCost);
         return diff !== 0 ? diff : a.supplier.name.localeCompare(b.supplier.name);
       });
-      const chosen = candidates[0];
+      const chosen = candidates.find((c) => c.supplierId === preferred) ?? candidates[0];
 
       const suggestion: Suggestion = {
         productId: product.id,

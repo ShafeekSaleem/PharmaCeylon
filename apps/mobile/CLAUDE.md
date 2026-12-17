@@ -20,7 +20,8 @@ app/_layout.tsx    providers, launch, lock after time away, and which screens ex
 app/sign-in.tsx    sign in, then the "Lock the app with your phone" sheet
 app/unlock.tsx     "PharmaCeylon is locked"
 app/(tabs)/        Today, Work (daily-work.tsx), Stock, Alerts; _layout.tsx holds ScopeProvider;
-                   decide.tsx is the hidden decision screen (from Work, Today and Alerts)
+                   decide.tsx is the hidden decision screen (from Work, Today and Alerts);
+                   new-work.tsx is the hidden "+ New" form screen (kind and branch params)
 src/api/           client.ts (bearer fetch client, one refresh then retry on 401), query-client.ts,
                    permissions.ts (me, branches, my-permissions queries), idempotency.ts
 src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
@@ -152,6 +153,16 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   (`event:work-assigned:`, also hidden by `tasks=exclude`). A pick closes the sheet and Work
   shows Undo for 5 s (`undoAssignment`). Any audit event in `DAILY_WORK_DONE_EVENTS` closes the
   document's task notices at once (`apps/api/src/audit/task-notices.ts`).
+- "+ New" on Work (phase 3): `src/work/NewWorkMenu.tsx` lists what the person may start at the
+  branch (`newMenuFor` on `/tenant/my-permissions`); `app/(tabs)/new-work.tsx` holds the four
+  forms. Each form starts with the five lowest products (`fillLines`): a PO from
+  `reorder-suggestions?supplierId=` (priced lines only, the API refuses unpriced ones), send
+  from what the other branch is short of and this one can spare, ask from what is low here and
+  the other branch has. Lines can be changed, removed (Undo 5 s) and added by search. A PO needs
+  a purpose (`PO_PURPOSES`, saved on `purchase_order.purpose`); the phone total is
+  `poDraftTotal` (supplier discount, then 18% tax). Transfers pick batches FEFO on the phone
+  (`pickBatchesFefo`), asking sends one stock request per product, and a stocktake's counters
+  come from `GET /dashboard/work/people?kind=stocktake.count`. Counting stays on the desktop.
 - Push alerts (Phase 3 part 2): after unlock the phone registers its Expo token with
   `POST /notifications/devices` (phone sessions only) and takes it back with `DELETE` at
   sign-out (`beforeSignOut`). The API's `NotificationPushService` pushes each new notification

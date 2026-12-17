@@ -104,6 +104,7 @@ function AppTabs() {
       />
       <Tabs.Screen name="decide" options={{ href: null, tabBarStyle: { display: "none" } }} />
       <Tabs.Screen name="profile" options={{ href: null, tabBarStyle: { display: "none" } }} />
+      <Tabs.Screen name="new-work" options={{ href: null, tabBarStyle: { display: "none" } }} />
     </Tabs>
   );
 }

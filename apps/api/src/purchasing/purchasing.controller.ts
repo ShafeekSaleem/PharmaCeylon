@@ -127,11 +127,20 @@ export class PurchasingController {
   async reorderSuggestions(
     @CurrentUser() user: RequestUser,
     @RequireBranchId() branchId: string,
+    @Query("supplierId", new ParseUUIDPipe({ optional: true })) supplierId?: string,
   ) {
     const access = await this.access.resolve(user, branchId);
     return this.purchasing.reorderSuggestions(user.tenantId, branchId, {
       canViewCost: access.has("costs.view"),
+      supplierId: supplierId ?? null,
     });
+  }
+
+  /** Phone Work phase 3: who a new order can go to, last used first on the phone. */
+  @RequirePermission("purchasing.manage")
+  @Get("supplier-picks")
+  supplierPicks(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
+    return this.purchasing.supplierPicks(user.tenantId, branchId);
   }
 
   @RequirePermission("purchasing.view")
