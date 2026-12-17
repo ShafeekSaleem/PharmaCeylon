@@ -17,7 +17,7 @@ import {
   AuthenticatedRequest,
   RequestUser,
 } from "../security/interfaces/authenticated-request.interface";
-import { ListNotificationsDto } from "./dto/list-notifications.dto";
+import { ListNotificationsDto, UnreadCountDto } from "./dto/list-notifications.dto";
 import { BulkNotificationsDto, SnoozeNotificationDto } from "./dto/notification-actions.dto";
 import { CounterNotificationsSyncDto } from "./dto/counter-notifications.dto";
 import { NotificationCounterService } from "./notification-counter.service";
@@ -70,8 +70,9 @@ export class NotificationsController {
   unreadCount(
     @CurrentUser() user: RequestUser,
     @Req() req: AuthenticatedRequest,
+    @Query() query: UnreadCountDto,
   ) {
-    return this.notifications.unreadCount(user, req.branchId);
+    return this.notifications.unreadCount(user, req.branchId, query);
   }
 
   @Get("preferences")

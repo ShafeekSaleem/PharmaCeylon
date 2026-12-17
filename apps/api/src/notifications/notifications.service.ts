@@ -39,7 +39,11 @@ import { incidentNotesWhere } from "../terminals/support-queue-predicates";
 import { PERMISSION_KEYS } from "../security/permission-catalog";
 import { PermissionsService } from "../security/permissions.service";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
-import { ListNotificationsDto } from "./dto/list-notifications.dto";
+import {
+  ListNotificationsDto,
+  type NotificationTaskFilter,
+  UnreadCountDto,
+} from "./dto/list-notifications.dto";
 import { notificationActions } from "./notification-actions";
 import { phoneWords } from "./notification-phone-words";
 import { UpdateNotificationPreferencesDto } from "./dto/update-notification-preferences.dto";
@@ -101,6 +105,16 @@ export const OPERATIONAL_REFRESH_MS = 20_000;
 /** Rows not hidden by a snooze that is still running. */
 export function notSnoozed(now = new Date()): Prisma.NotificationWhereInput {
   return { AND: [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] }] };
+}
+
+/**
+ * Notices that stand for a Daily work task carry `operational:<branch>:work:<item>:<kind>`.
+ * The phone lists those tasks on Work, so its Alerts tab asks with `tasks=exclude`.
+ */
+export function withoutTaskNotices(
+  tasks: NotificationTaskFilter | undefined,
+): Prisma.NotificationWhereInput {
+  return tasks === "exclude" ? { NOT: { dedupeKey: { contains: ":work:" } } } : {};
 }
 
 /** The stored key of an event notification: stable when the caller names the event. */
@@ -379,7 +393,7 @@ export class NotificationsService {
   }
 
   /** Cheap enough to poll: reads the stored rows, which the background scan keeps current. */
-  async unreadCount(user: RequestUser, branchId?: string) {
+  async unreadCount(user: RequestUser, branchId?: string, query: UnreadCountDto = {}) {
     const unread = await this.prisma.notification.count({
       where: {
         tenantId: user.tenantId,
@@ -389,6 +403,7 @@ export class NotificationsService {
         readAt: null,
         ...notSnoozed(),
         ...branchScope(branchId, branchIdsOf(user)),
+        ...withoutTaskNotices(query.tasks),
       },
     });
     return { unread };
@@ -776,6 +791,7 @@ export class NotificationsService {
       ...(query.status === "unread" ? { readAt: null } : {}),
       ...(query.status === "action_required" ? { requiresAction: true } : {}),
       ...(query.category ? { category: query.category } : {}),
+      ...withoutTaskNotices(query.tasks),
       ...(q || lifecycle.AND
         ? {
             AND: [
@@ -1185,7 +1201,7 @@ export class NotificationsService {
     preferences: Preferences,
   ): Promise<DesiredNotification[]> {
     const scan = (filter: "all" | "approvals", kinds: readonly DailyWorkKind[], pageSize: number) =>
-      this.work.get(user, branchId, { filter, page: 1 }, { pageSize, kinds });
+      this.work.get(user, branchId, { filter, page: 1 }, { pageSize, kinds, facts: false });
     const [decisions, followUps, ...recoveryByKind] = await Promise.all([
       scan("approvals", NOTIFIED_DECISION_KINDS, MAX_ACTION_ITEMS),
       scan("all", NOTIFIED_FOLLOW_UP_KINDS, MAX_ACTION_ITEMS),

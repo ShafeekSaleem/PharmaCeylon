@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { topWorkItems } from "@pharmaceylon/shared";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { setStatusBarStyle } from "expo-status-bar";
@@ -15,19 +16,15 @@ import {
 import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
 import {
   dailyWorkQuery,
+  itemBranchId,
   LIVE_REFRESH_MS,
   type TodayBranchSnapshot,
   todayBranchQuery,
+  workDoneQuery,
 } from "../../src/api/dashboard";
 import type { TenantBranch } from "../../src/api/permissions";
 import { useDecidedRecently } from "../../src/approvals/decided";
-import { DECISION_KINDS, KIND_WORDS } from "../../src/approvals/decisions";
-import {
-  type ApprovalRow,
-  chipCounts,
-  splitApprovals,
-  waitingText,
-} from "../../src/approvals/presentation";
+import { entityIdOf, isDecisionKind, KIND_WORDS } from "../../src/approvals/decisions";
 import { visibleTabs } from "../../src/navigation/tabs";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
@@ -68,6 +65,7 @@ import {
   weekChangeText,
 } from "../../src/today/trend";
 import { formatMoney, greeting, plural } from "../../src/ui/format";
+import { categoryIcon, rowButton, type WorkRowView } from "../../src/work/presentation";
 import { HERO_OVERLAP, ScreenHeader } from "../../src/ui/ScreenHeader";
 
 /**
@@ -75,7 +73,9 @@ import { HERO_OVERLAP, ScreenHeader } from "../../src/ui/ScreenHeader";
  * at the top, or for every branch the person runs. Read-only; reports and settings stay on the web.
  *
  * The new look (Dec 14 mockups): a teal band with a greeting, a 7-day sales chart in the first
- * card, a card for approvals waiting, and icons on the figures and branches.
+ * card and icons on the figures and branches. Since 17 Dec 2026 (Daily work plan, phase 1) the
+ * approvals card is replaced by "Top 3 for you": the three things on the Work list that matter
+ * most to this person right now.
  */
 export default function TodayScreen() {
   const cardStyle = useCardStyle();
@@ -117,20 +117,25 @@ export default function TodayScreen() {
 
   const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
   const tabs = visibleTabs(permissions.data?.keys ?? []);
-  const showApprovals = tabs.includes("approvals");
-  const approvalSource = workSource ?? { kind: "branch" as const, branchId: "" };
-  const approvals = useQuery({
-    ...dailyWorkQuery(api, approvalSource, "approvals"),
-    enabled: ready && workSource !== null && showApprovals,
-    refetchInterval,
+  const doneQueries = useQueries({
+    queries: shownBranches.map((branch) => ({
+      ...workDoneQuery(api, branch.id),
+      enabled: ready,
+      refetchInterval,
+    })),
   });
+  const doneToday = doneQueries.reduce((sum, query) => sum + (query.data?.count ?? 0), 0);
+  // A decision made on this phone leaves the Top 3 at once, before the next read confirms it.
   const decided = useDecidedRecently();
   const decidedIds = new Set(decided.map((entry) => entry.entityId));
-  const waiting = approvals.data
-    ? splitApprovals(approvals.data.items, approvalSource).rows.filter(
-        (row) => !decidedIds.has(row.target.entityId),
-      )
-    : [];
+  const workItems = (work.data?.items ?? []).filter(
+    (item) => !(isDecisionKind(item.kind) && decidedIds.has(entityIdOf(item.id))),
+  );
+  const top = topWorkItems(workItems, {
+    now,
+    timeZone: work.data?.timezone,
+    viewerId: me?.id ?? null,
+  });
 
   const queries = [...branchQueries, work];
   const loaded = queries.filter((query) => query.data !== undefined);
@@ -146,7 +151,7 @@ export default function TodayScreen() {
   async function refresh() {
     setRefreshing(true);
     await Promise.allSettled(
-      [...queries, ...trendQueries, approvals].map((query) => query.refetch()),
+      [...queries, ...trendQueries, ...doneQueries].map((query) => query.refetch()),
     );
     setRefreshing(false);
   }
@@ -195,7 +200,33 @@ export default function TodayScreen() {
               trendLoading={trendLoading}
             />
 
-            {showApprovals && waiting.length ? <ApprovalsCard rows={waiting} now={now} /> : null}
+            {work.data ? (
+              <TopThreeCard
+                rows={top}
+                open={work.data.total}
+                done={doneToday}
+                showBranch={overview}
+                onOpen={(row) => {
+                  const button = rowButton(row.item, row.view);
+                  if (button?.go === "decide") {
+                    router.push({
+                      pathname: "/decide",
+                      params: {
+                        kind: row.item.kind,
+                        id: entityIdOf(row.item.id),
+                        branch: itemBranchId(
+                          row.item,
+                          workSource ?? { kind: "branch", branchId: "" },
+                        ),
+                        ...(row.item.requester?.name ? { who: row.item.requester.name } : {}),
+                      },
+                    });
+                  } else {
+                    router.navigate("/daily-work");
+                  }
+                }}
+              />
+            ) : null}
 
             <SectionTitle>{overview ? "Branches" : "This branch"}</SectionTitle>
             {shownBranches.map((branch, index) => (
@@ -407,39 +438,88 @@ function Tile({ icon, label, value }: { icon: FeatherName; label: string; value:
   );
 }
 
-/** "6 approvals need your decision", with the kinds, opening the Approvals tab. */
-function ApprovalsCard({ rows, now }: { rows: ApprovalRow[]; now: number }) {
+/**
+ * "Top 3 for you" (17 Dec 2026): the three things on the Work list that matter most to this
+ * person now, each with why it is here, and a link to the whole list.
+ */
+function TopThreeCard({
+  rows,
+  open,
+  done,
+  showBranch,
+  onOpen,
+}: {
+  rows: WorkRowView[];
+  open: number;
+  done: number;
+  showBranch: boolean;
+  onOpen: (row: WorkRowView) => void;
+}) {
   const cardStyle = useCardStyle();
   const styles = useStyles();
-  const { colors } = useTheme();
-  const counts = chipCounts(rows);
-  const kinds = DECISION_KINDS.filter((kind) => counts[kind] > 0)
-    .map((kind) => plural(counts[kind], KIND_WORDS[kind].noun))
+  const { colors, tones } = useTheme();
+  const footer = [plural(open, "open", "open"), done ? `${done} done today` : ""]
+    .filter(Boolean)
     .join(", ");
-  const oldest = rows.reduce(
-    (first, row) => (row.item.createdAt < first ? row.item.createdAt : first),
-    rows[0]!.item.createdAt,
-  );
-  const wait = waitingText(oldest, now);
-  const title = `${plural(rows.length, "approval")} ${rows.length === 1 ? "needs" : "need"} your decision`;
-
   return (
-    <Pressable
-      style={[cardStyle, styles.approvals]}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}. ${kinds}`}
-      onPress={() => router.navigate("/approvals")}
-    >
-      <View style={styles.iconBox}>
-        <Feather name="shield" size={22} color={colors.accent} />
-      </View>
-      <View style={styles.approvalsText}>
-        <Text style={styles.approvalsTitle}>{title}</Text>
-        <Text style={styles.muted}>{kinds}</Text>
-        {wait.long ? <Text style={styles.oldest}>Oldest {wait.text.toLowerCase()}</Text> : null}
-      </View>
-      <Feather name="chevron-right" size={20} color={colors.textMuted} />
-    </Pressable>
+    <View style={[cardStyle, styles.top]}>
+      <Text style={styles.topTitle}>Top 3 for you</Text>
+      {rows.length === 0 ? (
+        <Text style={styles.muted}>Nothing needs you right now.</Text>
+      ) : (
+        rows.map((row, index) => {
+          const button = rowButton(row.item, row.view);
+          const why =
+            showBranch && row.item.branchName
+              ? `${row.view.why} · ${row.item.branchName}`
+              : row.view.why;
+          const whyColor =
+            row.view.tone === "late"
+              ? tones.dangerInk
+              : row.view.tone === "soon"
+                ? tones.warnInk
+                : colors.textMuted;
+          return (
+            <PressableRow
+              key={row.item.id}
+              accessibilityRole="button"
+              accessibilityLabel={[row.item.title, why, button?.label].filter(Boolean).join(". ")}
+              onPress={() => onOpen(row)}
+              style={[styles.topRow, index > 0 && styles.topDivider]}
+            >
+              <Feather
+                name={
+                  isDecisionKind(row.item.kind)
+                    ? KIND_WORDS[row.item.kind].icon
+                    : categoryIcon(row.item.category)
+                }
+                size={18}
+                color={colors.accent}
+              />
+              <View style={styles.topText}>
+                <Text style={styles.topRowTitle} numberOfLines={1}>
+                  {row.item.title}
+                </Text>
+                <Text style={[styles.topWhy, { color: whyColor }]} numberOfLines={1}>
+                  {why}
+                </Text>
+              </View>
+              {button ? <Text style={styles.topButton}>{button.label}</Text> : null}
+            </PressableRow>
+          );
+        })
+      )}
+      <PressableRow
+        feel="button"
+        accessibilityRole="link"
+        accessibilityLabel={`See all work. ${footer}`}
+        onPress={() => router.navigate("/daily-work")}
+        style={styles.topAll}
+      >
+        <Text style={styles.topAllText}>See all work · {footer}</Text>
+        <Feather name="chevron-right" size={18} color={colors.accent} />
+      </PressableRow>
+    </View>
   );
 }
 
@@ -632,10 +712,23 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  approvals: { flexDirection: "row", alignItems: "center", gap: 14, borderRadius: 20 },
-  approvalsText: { flex: 1 },
-  approvalsTitle: { fontSize: 16, fontWeight: "600", color: colors.text },
-  oldest: { fontSize: 13, color: tones.warnInk, marginTop: 2 },
+  top: { gap: 4, borderRadius: 20 },
+  topTitle: { fontSize: 16, fontWeight: "700", color: colors.text, marginBottom: 4 },
+  topRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
+  topDivider: { borderTopWidth: 1, borderTopColor: colors.line },
+  topText: { flex: 1, gap: 2 },
+  topRowTitle: { fontSize: 15, fontWeight: "600", color: colors.text },
+  topWhy: { fontSize: 13, fontWeight: "600" },
+  topButton: { fontSize: 14, fontWeight: "600", color: colors.accent },
+  topAll: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
+  topAllText: { fontSize: 14, fontWeight: "600", color: colors.accent },
   branchCard: { flexDirection: "row", gap: 12, borderRadius: 20 },
   branchIcon: { width: 40, height: 40, borderRadius: 12 },
   branchBody: { flex: 1, gap: 8 },

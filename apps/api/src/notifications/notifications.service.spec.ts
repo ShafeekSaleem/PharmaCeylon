@@ -350,6 +350,25 @@ describe("NotificationsService", () => {
       expect(prisma.notification.count).toHaveBeenCalledTimes(1);
     });
 
+    it("leaves task notices out of the unread count and the list when the phone asks", async () => {
+      const { prisma, service, user } = setup();
+      prisma.$executeRaw.mockResolvedValue(0);
+
+      await service.unreadCount(user, "branch-1", { tasks: "exclude" });
+      await service.list(user, "branch-1", { tasks: "exclude" });
+      await service.unreadCount(user, "branch-1");
+
+      const wheres = prisma.notification.count.mock.calls.map(
+        (call) => (call[0] as { where: Record<string, unknown> }).where,
+      );
+      const findWhere = (
+        prisma.notification.findMany.mock.calls[0]![0] as { where: Record<string, unknown> }
+      ).where;
+      expect(wheres[0]).toMatchObject({ NOT: { dedupeKey: { contains: ":work:" } } });
+      expect(findWhere).toMatchObject({ NOT: { dedupeKey: { contains: ":work:" } } });
+      expect(wheres[wheres.length - 1]).not.toHaveProperty("NOT");
+    });
+
     it("skips the scan when another request refreshed this person and branch moments ago", async () => {
       const { prisma, service, user, work } = setup();
       prisma.$executeRaw.mockResolvedValue(0);

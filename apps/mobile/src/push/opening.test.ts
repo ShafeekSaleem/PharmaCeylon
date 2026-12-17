@@ -50,4 +50,17 @@ describe("opening a push (M2 #398 Phase 3 part 2)", () => {
       params: { open: ID },
     });
   });
+
+  it("opens Work for a notice that stands for a task (17 Dec 2026)", () => {
+    const task = { kind: "transfer.receive", where: "web", itemId: "transfer:tr-1" };
+    expect(routeForAlert({ id: ID, archivedAt: null, actions: [], metadata: task })).toEqual({
+      pathname: "/daily-work",
+    });
+    expect(
+      routeForAlert({ id: ID, archivedAt: "2026-12-14T00:00:00Z", actions: [], metadata: task }),
+    ).toEqual({ pathname: "/alerts", params: { open: ID } });
+    expect(
+      routeForAlert({ id: ID, archivedAt: null, actions: [], metadata: { ratio: 2 } }),
+    ).toEqual({ pathname: "/alerts", params: { open: ID } });
+  });
 });

@@ -19,8 +19,8 @@ receiving or stock moves): revised D10 in `docs/POS_V1_CONTRACT.md` stays as it 
 app/_layout.tsx    providers, launch, lock after time away, and which screens exist (Stack.Protected)
 app/sign-in.tsx    sign in, then the "Lock the app with your phone" sheet
 app/unlock.tsx     "PharmaCeylon is locked"
-app/(tabs)/        Today, Daily work, Approvals, Stock, Alerts; _layout.tsx holds ScopeProvider;
-                   decide.tsx is the hidden decision screen (from Approvals and Alerts)
+app/(tabs)/        Today, Work (daily-work.tsx), Stock, Alerts; _layout.tsx holds ScopeProvider;
+                   decide.tsx is the hidden decision screen (from Work, Today and Alerts)
 src/api/           client.ts (bearer fetch client, one refresh then retry on 401), query-client.ts,
                    permissions.ts (me, branches, my-permissions queries), idempotency.ts
 src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
@@ -89,7 +89,7 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   `animateNextLayout()` first. All of them do nothing when the phone asks for less motion.
 - Swipes are shortcuts only (Dec 16): every swipe action is also a button on the row or in its
   sheet, and `SwipeRow` hands the same actions to screen readers. Alerts: right snoozes, left
-  archives. Daily work: right escalates, left assigns (both open the sheet). `SwipeRow` uses
+  archives. Work has no swipes (17 Dec): each row has one button. `SwipeRow` uses
   gesture-handler with React Native's own Animated (no reanimated), so the root layout keeps
   `GestureHandlerRootView`. `buzz()` only confirms: a swipe past the line, and a decision after
   the server took it, never before.
@@ -138,6 +138,13 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   Nothing can be changed from it.
 - Web links only open paths on `EXPO_PUBLIC_WEB_URL` (`webUrl`); without it they are hidden.
 - Counter steps show "Done at the counter" and nothing else (D6).
+- Work (17 Dec 2026, Daily work plan phase 1) is one list in four parts: Needs your decision
+  (what the Approvals tab was), Fix first, Your work, At the counter. How a row reads (section,
+  why line, facts, its one button, Today's "Top 3 for you") is decided in
+  `packages/shared/src/daily-work-presentation.ts`, so the web can use the same rules later.
+  Facts come from the API (`facts` on a task) when it has them. "Done today" reads
+  `GET /dashboard/work/done`. Alerts asks the API to leave task notices out (`tasks=exclude`):
+  tasks live on Work, and a task's push opens Work.
 - Push alerts (Phase 3 part 2): after unlock the phone registers its Expo token with
   `POST /notifications/devices` (phone sessions only) and takes it back with `DELETE` at
   sign-out (`beforeSignOut`). The API's `NotificationPushService` pushes each new notification
@@ -145,7 +152,7 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   with a phone session still signed in, push on (`pushEnabled`) and the category on. The push
   carries only the notification's id; a tap waits for unlock, reads `GET /notifications/:id`,
   and opens the decision screen for a decision or the Alerts tab on that alert (`?open=`).
-- Screenshots (Phase 4): Approvals and the decision screen call `useBlockScreenshots(key)` from
+- Screenshots (Phase 4): Work and the decision screen call `useBlockScreenshots(key)` from
   `src/privacy/screen-capture.ts`, which blocks screenshots, screen recording and the app
   switcher preview only while that screen is focused (tab screens stay mounted). Give each
   screen its own key. `expo-screen-capture` also asks for photo-reading permissions for its

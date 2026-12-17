@@ -55,6 +55,12 @@ export class DashboardController {
     return this.work.get(user, branchId, query);
   }
 
+  /** Phone Work list: what was finished at the branch today. Events filter by the viewer's permissions. */
+  @Get("work/done")
+  getWorkDone(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
+    return this.work.doneToday(user, branchId);
+  }
+
   @Get("work/:itemId/assignees")
   listWorkAssignees(
     @CurrentUser() user: RequestUser,

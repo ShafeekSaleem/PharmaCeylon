@@ -2,8 +2,14 @@ import {
   type DailyWorkAuditHistoryEntry,
   type DailyWorkItem,
   formatDayMonth,
+  presentWorkItem,
   type WorkCategory,
+  type WorkPresentation,
+  type WorkSection as WorkListSection,
+  WORK_SECTION_ORDER,
+  WORK_SECTION_TITLES,
 } from "@pharmaceylon/shared";
+import { isDecisionKind } from "../approvals/decisions";
 import type { Feather } from "@expo/vector-icons";
 import { durationText } from "../ui/format";
 
@@ -42,9 +48,13 @@ export function categoryLabel(category: WorkCategory): string {
   return CATEGORY_LABELS[category] ?? "Other";
 }
 
-/** The chips across the top of the tab, in the mockups' order. */
+/**
+ * The chips across the top of the tab. "Needs my decision" (17 Dec 2026) is what the Approvals
+ * tab used to list; it shows only to someone who may decide something.
+ */
 export const WORK_CHIPS = [
   { filter: "all", label: "All" },
+  { filter: "approvals", label: "Needs my decision" },
   { filter: "mine", label: "Mine" },
   { filter: "overdue", label: "Overdue" },
   { filter: "counter", label: "At the counter" },
@@ -184,5 +194,82 @@ export function workSummary(data: { counts: Record<string, number>; dueToday?: n
     overdue: data.counts.overdue ?? 0,
     dueToday: data.dueToday ?? 0,
     approvals: data.counts.approvals ?? 0,
+  };
+}
+
+/**
+ * The number on the Work tab (17 Dec 2026): decisions waiting on this person that they may make,
+ * and their own late tasks.
+ */
+export function workBadgeCount(
+  items: readonly Pick<DailyWorkItem, "approval" | "blocked" | "mine" | "overdue">[],
+): number {
+  return items.filter((item) => (item.approval && !item.blocked) || (item.mine && item.overdue))
+    .length;
+}
+
+export type WorkRowView = { item: DailyWorkItem; view: WorkPresentation };
+
+export type WorkListGroup = { section: WorkListSection; title: string; rows: WorkRowView[] };
+
+/**
+ * The Work list's parts, in order: Needs your decision, Fix first, Your work, At the counter.
+ * Inside a part the API's order (most urgent first) is kept. Empty parts are left out.
+ */
+export function groupBySection(
+  items: readonly DailyWorkItem[],
+  opts: { now: number; timeZone?: string; viewerId?: string | null },
+): WorkListGroup[] {
+  const groups = new Map<WorkListSection, WorkRowView[]>();
+  for (const item of items) {
+    const view = presentWorkItem(item, opts);
+    const rows = groups.get(view.section) ?? [];
+    rows.push({ item, view });
+    groups.set(view.section, rows);
+  }
+  return WORK_SECTION_ORDER.filter((section) => groups.has(section)).map((section) => ({
+    section,
+    title: WORK_SECTION_TITLES[section],
+    rows: groups.get(section)!,
+  }));
+}
+
+/**
+ * What the one button on a row does. Review opens the decision screen for the kinds the phone
+ * can decide, and the task's sheet (with its web link) for the rest; Assign opens the sheet on
+ * the person picker; Open opens the sheet.
+ */
+export type RowButton =
+  | { label: "Review"; go: "decide" }
+  | { label: "Review" | "Open"; go: "details" }
+  | { label: "Assign"; go: "assign" };
+
+export function rowButton(
+  item: Pick<DailyWorkItem, "kind">,
+  view: Pick<WorkPresentation, "primaryAction">,
+): RowButton | null {
+  switch (view.primaryAction) {
+    case "review":
+      return isDecisionKind(item.kind)
+        ? { label: "Review", go: "decide" }
+        : { label: "Review", go: "details" };
+    case "assign":
+      return { label: "Assign", go: "assign" };
+    case "open":
+      return { label: "Open", go: "details" };
+    default:
+      return null;
+  }
+}
+
+/** The summary at the top of Work: "3 to do now", then today's and done counts. */
+export function workCounts(
+  rows: readonly Pick<WorkRowView, "view">[],
+  done: number,
+): { now: number; today: number; done: number } {
+  return {
+    now: rows.filter((row) => row.view.bucket === "now").length,
+    today: rows.filter((row) => row.view.bucket === "today").length,
+    done,
   };
 }

@@ -236,6 +236,12 @@ export type DailyWorkItem = {
    * with `snoozed=only` carry one; snoozed rows are otherwise left out of the viewer's list.
    */
   snoozedUntil?: string | null;
+  /**
+   * Phone Work list (17 Dec 2026): up to three short facts read from the document, e.g. the
+   * supplier, "14 items" and the order total (total only with `costs.view`). Left out when the
+   * server has nothing beyond `detail`; clients fall back to splitting `detail`.
+   */
+  facts?: string[];
 };
 
 /**
