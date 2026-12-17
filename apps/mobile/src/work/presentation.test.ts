@@ -313,3 +313,16 @@ describe("Daily work suggestions (phone Work phase 3b)", () => {
     expect(putAwayText(until, ZONE)).toBe("Put away until Thu 24 Dec");
   });
 });
+
+describe("Daily work to-dos (phone Work phase 4)", () => {
+  it("gives a to-do and a routine's run a Mark done button", () => {
+    expect(rowButton(item({ kind: "todo.do" }), { primaryAction: "done" })).toEqual({
+      label: "Mark done",
+      go: "done",
+    });
+    expect(rowButton(item({ kind: "routine.check" }), { primaryAction: "done" })).toEqual({
+      label: "Mark done",
+      go: "done",
+    });
+  });
+});

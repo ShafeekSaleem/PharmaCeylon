@@ -155,7 +155,7 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   shows Undo for 5 s (`undoAssignment`). Any audit event in `DAILY_WORK_DONE_EVENTS` closes the
   document's task notices at once (`apps/api/src/audit/task-notices.ts`).
 - "+ New" on Work (phase 3): `src/work/NewWorkMenu.tsx` lists what the person may start at the
-  branch (`newMenuFor` on `/tenant/my-permissions`); `app/(tabs)/new-work.tsx` holds the four
+  branch (`newMenuFor` on `/tenant/my-permissions`); `app/(tabs)/new-work.tsx` holds the
   forms. Each form starts with the five lowest products (`fillLines`): a PO from
   `reorder-suggestions?supplierId=` (priced lines only, the API refuses unpriced ones), send
   from what the other branch is short of and this one can spare, ask from what is low here and
@@ -172,6 +172,14 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   `/expiry-plan` (`GET /dashboard/work/expiry-plan`). Tapping the row opens the sheet, which adds
   "Not now" (snooze up to 7 days, `DAILY_WORK_DISMISS_MS`) for suggestions and "Decline" (with a
   reason) for stock requests. A send that answers a request passes `stockRequestId`.
+- To-dos and routines (Daily work phase 4): "+ New" > To-do (`TodoForm` in new-work.tsx) adds a
+  `todo.do` row (`POST /dashboard/work/todos`); owners and managers there (`managesBranch`, the
+  API's `canManageDailyWorkAssignment`) may give it to someone (`people?kind=todo.do`) or set it
+  to repeat weekly or monthly, which makes a routine (`POST /dashboard/work/routines`). Runs are
+  not stored ahead: Daily work shows each routine's latest due, undone run as `routine.check`
+  (`routine:<id>:<date>`), read by SQL in `apps/api/src/dashboard/work-todo-sources.ts`. The
+  row's "Mark done" (`POST /dashboard/work/:itemId/done`) hides it at once with Undo for 5 s
+  (`DELETE` the same path). The sheet adds "Delete to-do" and "Stop repeating", each tapped twice.
 - Push alerts (Phase 3 part 2): after unlock the phone registers its Expo token with
   `POST /notifications/devices` (phone sessions only) and takes it back with `DELETE` at
   sign-out (`beforeSignOut`). The API's `NotificationPushService` pushes each new notification

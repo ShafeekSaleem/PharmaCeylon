@@ -29,6 +29,7 @@ const CATEGORY_LABELS: Record<WorkCategory, string> = {
   counter: "Counter",
   inventory: "Stock safety",
   setup: "Getting started",
+  todos: "To-dos",
 };
 
 export function workCategoryLabel(category: WorkCategory): string {

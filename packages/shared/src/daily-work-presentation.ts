@@ -5,6 +5,7 @@ import {
   type DailyWorkKind,
 } from "./dashboard";
 import { DISPLAY_LOCALE } from "./display-format";
+import { isWorkTodoKind } from "./work-todos";
 
 /**
  * Phone Work list, phase 1 (plan 17 Dec 2026): one list with four sections, one button per row,
@@ -17,9 +18,10 @@ export type WorkBucket = "now" | "today" | "week" | "waiting";
 export type WorkTone = "late" | "soon" | "calm";
 /**
  * The one button on a row. `none` rows have no button (counter steps, blocked decisions). `start`
- * (phase 3b) opens the create flow filled in from the row: see {@link workStartLabel}.
+ * (phase 3b) opens the create flow filled in from the row: see {@link workStartLabel}. `done`
+ * (phase 4) is "Mark done" on a to-do or a routine's run.
  */
-export type WorkPrimaryAction = "review" | "assign" | "open" | "start" | "none";
+export type WorkPrimaryAction = "review" | "assign" | "open" | "start" | "done" | "none";
 
 export type WorkPresentation = {
   section: WorkSection;
@@ -200,6 +202,8 @@ export function presentWorkItem(
   else if (item.approval) primaryAction = item.blocked ? "none" : "review";
   // Phase 3b: a suggestion or a branch's stock request starts its own step, whoever has it.
   else if (workStartLabel(item.kind) && !withSomeoneElse) primaryAction = "start";
+  // Phase 4: anyone who sees a to-do or a routine's run may mark it done.
+  else if (isWorkTodoKind(item.kind)) primaryAction = "done";
   else if (item.assignee == null && item.canAssign && !item.mine) primaryAction = "assign";
   else primaryAction = "open";
 

@@ -6,6 +6,8 @@ import {
   expiringLine,
   isNewKind,
   lineFromSearch,
+  managesBranch,
+  MONTH_DAY_OPTIONS,
   newMenuFor,
   poCandidates,
   poCreatedText,
@@ -16,6 +18,8 @@ import {
   sendCandidates,
   setLineQty,
   shortBatchText,
+  todoAddedText,
+  todoProblem,
 } from "./new-work";
 
 const row = (
@@ -62,8 +66,10 @@ describe("+ New on Work (phase 3)", () => {
       ),
     ).toEqual(["po", "send", "ask", "stocktake"]);
     expect(newMenuFor(["transfers.manage"]).map((e) => e.kind)).toEqual(["send", "ask"]);
+    expect(newMenuFor(["products.view"]).map((e) => e.kind)).toEqual(["todo"]);
     expect(isNewKind("po")).toBe(true);
-    expect(isNewKind("todo")).toBe(false);
+    expect(isNewKind("todo")).toBe(true);
+    expect(isNewKind("routine")).toBe(false);
   });
 
   it("fills a purchase order line with the suggested amount and the stock line", () => {
@@ -172,5 +178,35 @@ describe("Filled in from a suggestion (phase 3b)", () => {
   it("sends the units of an expiring product that may not sell here", () => {
     expect(expiringLine("p1", "Panadol 500mg", 30)).toMatchObject({ productId: "p1", qty: 30 });
     expect(expiringLine("p1", "Panadol 500mg", Number.NaN).qty).toBe(1);
+  });
+});
+
+describe("New to-do (phase 4)", () => {
+  it("lets only an owner or manager there with management give to-dos and set routines", () => {
+    const roles = [
+      { branchId: "b1", role: "manager" },
+      { branchId: "b2", role: "pharmacist" },
+    ];
+    expect(managesBranch(["tenant.management"], roles, "b1")).toBe(true);
+    expect(managesBranch(["tenant.management"], roles, "b2")).toBe(false);
+    expect(managesBranch([], roles, "b1")).toBe(false);
+    expect(managesBranch(["tenant.management"], undefined, "b1")).toBe(false);
+  });
+
+  it("says what the form is missing", () => {
+    expect(todoProblem("  ", "once", [], "")).toBe("Say what needs doing.");
+    expect(todoProblem("Check fridge log", "weekly", [], "")).toBe("Pick the days it repeats on.");
+    expect(todoProblem("Pay rent", "monthly", [], "")).toBe("Pick the day of the month.");
+    expect(todoProblem("Check fridge log", "weekly", [1], "")).toBeNull();
+    expect(todoProblem("Call Hemas", "once", [], "")).toBeNull();
+  });
+
+  it("says when a routine's first one shows", () => {
+    expect(todoAddedText(null, "2026-12-17")).toBe("Added to Work.");
+    expect(todoAddedText("2026-12-17", "2026-12-17")).toBe(
+      "Added to Work. The first one is today.",
+    );
+    expect(todoAddedText("2026-12-21", "2026-12-17")).toBe("Added. The first one shows on 21 Dec.");
+    expect(MONTH_DAY_OPTIONS).toHaveLength(28);
   });
 });

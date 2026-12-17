@@ -27,6 +27,7 @@ import {
   type WorkSource,
   workDoneQuery,
 } from "../../src/api/dashboard";
+import { markWorkDone, undoWorkDone } from "../../src/api/work-todos";
 import { canDecide } from "../../src/navigation/tabs";
 import { useBlockScreenshots } from "../../src/privacy/screen-capture";
 import { useScope } from "../../src/scope";
@@ -96,6 +97,21 @@ export default function DailyWorkScreen() {
     const timer = setTimeout(() => setUndo(null), UNDO_MS);
     return () => clearTimeout(timer);
   }, [undo]);
+  // Phase 4: a to-do marked done leaves the list at once, with "Marked done · Undo" for 5 seconds.
+  const [markedDone, setMarkedDone] = useState<ReadonlySet<string>>(new Set());
+  const [doneUndo, setDoneUndo] = useState<{ itemId: string; branchId: string } | null>(null);
+  useEffect(() => {
+    if (!doneUndo) return;
+    const timer = setTimeout(() => setDoneUndo(null), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [doneUndo]);
+  function showAgain(itemId: string) {
+    setMarkedDone((now) => {
+      const next = new Set(now);
+      next.delete(itemId);
+      return next;
+    });
+  }
   useEffect(() => {
     if (!undoNote) return;
     const timer = setTimeout(() => setUndoNote(null), UNDO_MS);
@@ -185,7 +201,7 @@ export default function DailyWorkScreen() {
   // A decision made on this phone leaves the list at once, before the next read confirms it.
   const decidedIds = new Set(decided.map((entry) => entry.entityId));
   const stillWaiting = (item: DailyWorkItem) =>
-    !(isDecisionKind(item.kind) && decidedIds.has(entityIdOf(item.id)));
+    !(isDecisionKind(item.kind) && decidedIds.has(entityIdOf(item.id))) && !markedDone.has(item.id);
   const items = (data?.items ?? []).filter(
     (item) => (!onlyBranch || itemBranchId(item, source) === onlyBranch) && stillWaiting(item),
   );
@@ -238,6 +254,49 @@ export default function DailyWorkScreen() {
     if (!route) return;
     setOpened(null);
     router.push(route);
+  }
+
+  async function markDone(item: DailyWorkItem) {
+    const at = itemBranchId(item, source);
+    setOpened(null);
+    setUndo(null);
+    setDoneUndo(null);
+    setUndoNote(null);
+    setMarkedDone((now) => new Set(now).add(item.id));
+    try {
+      await markWorkDone(api, at, item.id);
+      setDoneUndo({ itemId: item.id, branchId: at });
+    } catch (failure) {
+      if (isConflict(failure)) {
+        setUndoNote("Someone marked this done just now.");
+      } else {
+        showAgain(item.id);
+        setUndoNote(
+          isNetworkError(failure)
+            ? "No connection, so it wasn't marked done."
+            : "Couldn't mark it done. Try again.",
+        );
+      }
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: ["daily-work"] });
+    }
+  }
+
+  async function runDoneUndo() {
+    if (!doneUndo || undoing) return;
+    const { itemId, branchId: at } = doneUndo;
+    setUndoing(true);
+    try {
+      await undoWorkDone(api, at, itemId);
+      showAgain(itemId);
+      setUndoNote("Put back on the list");
+    } catch {
+      setUndoNote("Couldn't undo. It stays done.");
+    } finally {
+      setDoneUndo(null);
+      setUndoing(false);
+      void queryClient.invalidateQueries({ queryKey: ["daily-work"] });
+    }
   }
 
   const header = (
@@ -341,6 +400,7 @@ export default function DailyWorkScreen() {
                 last={index === section.data.length - 1}
                 onPress={() => press(row)}
                 onStart={() => start(row.item)}
+                onDone={() => void markDone(row.item)}
               />
             </EnterRow>
           )}
@@ -376,27 +436,30 @@ export default function DailyWorkScreen() {
           const at = itemBranchId(assigned.before, source);
           setOpened(null);
           setUndoNote(null);
+          setDoneUndo(null);
           setUndo({ ...assigned, branchId: at });
         }}
         onStart={start}
         onGone={(text) => {
           setOpened(null);
           setUndo(null);
+          setDoneUndo(null);
           setUndoNote(text);
         }}
+        onMarkDone={(item) => void markDone(item)}
       />
-      {undo || undoNote ? (
+      {undo || doneUndo || undoNote ? (
         <View style={styles.toast} accessibilityLiveRegion="polite">
           <Text style={styles.toastText} numberOfLines={2}>
-            {undo ? undo.text : undoNote}
+            {undo ? undo.text : doneUndo ? "Marked done" : undoNote}
           </Text>
-          {undo ? (
+          {undo || doneUndo ? (
             <PressableRow
               feel="button"
               accessibilityRole="button"
               accessibilityLabel="Undo"
               disabled={undoing}
-              onPress={() => void runUndo()}
+              onPress={() => void (undo ? runUndo() : runDoneUndo())}
               style={styles.toastButton}
             >
               {undoing ? (
@@ -460,6 +523,7 @@ function WorkRow({
   last,
   onPress,
   onStart,
+  onDone,
 }: {
   row: WorkRowView;
   showBranch: boolean;
@@ -468,12 +532,16 @@ function WorkRow({
   onPress: () => void;
   /** Phase 3b: the row's "Create order", "Send" or "Review" button. */
   onStart: () => void;
+  /** Phase 4: a to-do's "Mark done". */
+  onDone: () => void;
 }) {
   const styles = useStyles();
   const { colors, palette, tones } = useTheme();
   const { item, view } = row;
   const button = rowButton(item, view);
   const facts = view.facts.join(" · ");
+  // These buttons act on their own; the others say what tapping the row does.
+  const ownButton = button?.go === "start" || button?.go === "done";
   const whyColor =
     view.tone === "late"
       ? tones.dangerInk
@@ -484,7 +552,7 @@ function WorkRow({
   return (
     <PressableRow
       accessibilityRole="button"
-      accessibilityLabel={[item.title, facts, why, button?.go === "start" ? null : button?.label]
+      accessibilityLabel={[item.title, facts, why, ownButton ? null : button?.label]
         .filter(Boolean)
         .join(". ")}
       onPress={onPress}
@@ -516,12 +584,12 @@ function WorkRow({
           </Text>
         ) : null}
       </View>
-      {button?.go === "start" ? (
+      {ownButton ? (
         <PressableRow
           feel="button"
           accessibilityRole="button"
           accessibilityLabel={button.label}
-          onPress={onStart}
+          onPress={button.go === "done" ? onDone : onStart}
           style={styles.button}
         >
           <Text style={styles.buttonText}>{button.label}</Text>

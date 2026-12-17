@@ -30,6 +30,7 @@ const CATEGORY_LABELS: Record<WorkCategory, string> = {
   counter: "Counter",
   inventory: "Stock safety",
   setup: "Getting started",
+  todos: "To-dos",
 };
 
 const CATEGORY_ICONS: Record<WorkCategory, React.ComponentProps<typeof Feather>["name"]> = {
@@ -40,6 +41,7 @@ const CATEGORY_ICONS: Record<WorkCategory, React.ComponentProps<typeof Feather>[
   counter: "monitor",
   inventory: "package",
   setup: "flag",
+  todos: "check-square",
 };
 
 /** The icon at the start of a task row (Dec 15 mockups). */
@@ -313,14 +315,16 @@ export function groupBySection(
 /**
  * What the one button on a row does. Review opens the decision screen for the kinds the phone
  * can decide, and the task's sheet (with its web link) for the rest; Assign opens the sheet on
- * the person picker; Open opens the sheet.
+ * the person picker; Open opens the sheet; Mark done closes a to-do or a routine's run.
  */
 export type RowButton =
   | { label: "Review"; go: "decide" }
   | { label: "Review" | "Open"; go: "details" }
   | { label: "Assign"; go: "assign" }
   /** Phase 3b: a suggestion or a stock request opens its form, filled in ("Create order"). */
-  | { label: string; go: "start" };
+  | { label: string; go: "start" }
+  /** Phase 4: a to-do or a routine's run is marked done from the row, with Undo after. */
+  | { label: "Mark done"; go: "done" };
 
 export function rowButton(
   item: Pick<DailyWorkItem, "kind">,
@@ -339,6 +343,8 @@ export function rowButton(
       const label = workStartLabel(item.kind);
       return label ? { label, go: "start" } : { label: "Open", go: "details" };
     }
+    case "done":
+      return { label: "Mark done", go: "done" };
     default:
       return null;
   }

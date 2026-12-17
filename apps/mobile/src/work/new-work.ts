@@ -18,7 +18,7 @@ import { suggestedAskQty } from "../stock/ask";
  * Undo) or added by name or barcode.
  */
 
-export type NewKind = "po" | "send" | "ask" | "stocktake";
+export type NewKind = "po" | "send" | "ask" | "stocktake" | "todo";
 
 type IconName = ComponentProps<typeof Feather>["name"];
 
@@ -61,6 +61,14 @@ export const NEW_MENU: readonly NewMenuEntry[] = [
     icon: "clipboard",
     needs: ["stocktakes.use"],
   },
+  {
+    // Phase 4: a free task, for yourself or (managers) someone at the branch, once or on repeat.
+    kind: "todo",
+    label: "To-do",
+    detail: "Once, or every week or month",
+    icon: "check-square",
+    needs: ["products.view"],
+  },
 ];
 
 /** The menu entries the person may use at the branch, from `/tenant/my-permissions`. */
@@ -78,6 +86,7 @@ export const NEW_TITLES: Readonly<Record<NewKind, string>> = {
   send: "Send stock",
   ask: "Ask for stock",
   stocktake: "New stocktake",
+  todo: "New to-do",
 };
 
 /** A line on a form. `hint` is the stock line under the name ("3 left · reorder at 20"). */
@@ -256,4 +265,53 @@ export function expiringLine(productId: string, name: string, qty: number): Form
     qty: Math.max(1, Math.min(LINE_MAX_QTY, Math.floor(qty) || 1)),
     hint: "May not sell here before it expires",
   };
+}
+
+/**
+ * Phase 4: may this person give a to-do to someone else, or set one to repeat, at the branch?
+ * The same test as the API's: the management permission and an owner or manager role there.
+ */
+export function managesBranch(
+  keys: readonly string[],
+  branchRoles: readonly { branchId: string; role: string }[] | undefined,
+  branchId: string,
+): boolean {
+  if (!keys.includes("tenant.management")) return false;
+  return (branchRoles ?? []).some(
+    (entry) => entry.branchId === branchId && (entry.role === "owner" || entry.role === "manager"),
+  );
+}
+
+export type RepeatChoice = "once" | "weekly" | "monthly";
+
+export const REPEAT_OPTIONS: readonly { value: RepeatChoice; label: string }[] = [
+  { value: "once", label: "Doesn't repeat" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+];
+
+/** Monthly routines run on day 1 to 28, so every month has the day. */
+export const MONTH_DAY_OPTIONS: readonly { value: string; label: string }[] = Array.from(
+  { length: 28 },
+  (_, index) => ({ value: String(index + 1), label: String(index + 1) }),
+);
+
+/** What a new to-do form is missing, in the person's words; null when it can be added. */
+export function todoProblem(
+  title: string,
+  repeat: RepeatChoice,
+  weekdays: readonly number[],
+  monthDay: string,
+): string | null {
+  if (!title.trim()) return "Say what needs doing.";
+  if (repeat === "weekly" && weekdays.length === 0) return "Pick the days it repeats on.";
+  if (repeat === "monthly" && !monthDay) return "Pick the day of the month.";
+  return null;
+}
+
+/** The note after a to-do or routine is added. `firstRun` is a routine's first date. */
+export function todoAddedText(firstRun: string | null, today: string): string {
+  if (!firstRun) return "Added to Work.";
+  if (firstRun <= today) return "Added to Work. The first one is today.";
+  return `Added. The first one shows on ${formatDayMonth(`${firstRun}T00:00:00Z`, { timeZone: "UTC" })}.`;
 }

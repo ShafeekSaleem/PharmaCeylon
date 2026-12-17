@@ -2,6 +2,8 @@ import { Feather } from "@expo/vector-icons";
 import {
   DAILY_WORK_ASSIGN_NOTE_MAX,
   type DailyWorkItem,
+  isWorkTodoKind,
+  parseWorkTodoItemId,
   presentWorkItem,
   STOCK_REQUEST_TEXT_MAX,
   workDueChoices,
@@ -22,6 +24,7 @@ import {
   workHistoryQuery,
 } from "../api/dashboard";
 import { declineStockRequest } from "../api/stock-requests";
+import { deleteTodo, stopRoutine } from "../api/work-todos";
 import { entityIdOf } from "../approvals/decisions";
 import { makeStyles, useTheme } from "../theme";
 import { BottomSheet } from "../ui/BottomSheet";
@@ -61,6 +64,7 @@ export function WorkItemSheet({
   onAssigned,
   onStart,
   onGone,
+  onMarkDone,
 }: {
   item: DailyWorkItem | null;
   branchId: string;
@@ -74,6 +78,8 @@ export function WorkItemSheet({
   onStart?: (item: DailyWorkItem) => void;
   /** Phase 3b: the task left this person's list ("Not now", "Decline"); the text is for a toast. */
   onGone?: (text: string) => void;
+  /** Phase 4: "Mark done" on a to-do; the Work screen offers Undo. */
+  onMarkDone?: (item: DailyWorkItem) => void;
 }) {
   return (
     <BottomSheet visible={item !== null} onClose={onClose}>
@@ -87,6 +93,7 @@ export function WorkItemSheet({
           onAssigned={onAssigned}
           onStart={onStart}
           onGone={onGone}
+          onMarkDone={onMarkDone}
         />
       ) : null}
     </BottomSheet>
@@ -101,6 +108,7 @@ function SheetContent({
   onAssigned,
   onStart,
   onGone,
+  onMarkDone,
 }: {
   item: DailyWorkItem;
   branchId: string;
@@ -109,6 +117,7 @@ function SheetContent({
   onAssigned?: (assigned: Assigned) => void;
   onStart?: (item: DailyWorkItem) => void;
   onGone?: (text: string) => void;
+  onMarkDone?: (item: DailyWorkItem) => void;
 }) {
   const styles = useStyles();
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -131,6 +140,7 @@ function SheetContent({
           onMode={setMode}
           onStart={onStart}
           onGone={(text) => (onGone ? onGone(text) : done(text))}
+          onMarkDone={onMarkDone}
         />
       ) : mode === "decline" ? (
         <DeclineForm
@@ -167,6 +177,7 @@ function Details({
   onMode,
   onStart,
   onGone,
+  onMarkDone,
 }: {
   item: DailyWorkItem;
   branchId: string;
@@ -174,6 +185,7 @@ function Details({
   onMode: (mode: Mode) => void;
   onStart?: (item: DailyWorkItem) => void;
   onGone: (text: string) => void;
+  onMarkDone?: (item: DailyWorkItem) => void;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -194,6 +206,8 @@ function Details({
         failure instanceof Error && failure.message ? failure.message : "Couldn't put this away.",
       ),
   });
+
+  const todo = isWorkTodoKind(item.kind);
 
   return (
     <View style={styles.section}>
@@ -240,6 +254,7 @@ function Details({
 
       {notNowProblem ? <Text style={styles.error}>{notNowProblem}</Text> : null}
       <View style={styles.actions}>
+        {todo && onMarkDone ? <Button label="Mark done" onPress={() => onMarkDone(item)} /> : null}
         {startLabel && onStart ? <Button label={startLabel} onPress={() => onStart(item)} /> : null}
         {side === "not_now" ? (
           <Button
@@ -257,17 +272,82 @@ function Details({
         {item.canAssign && item.where !== "counter" ? (
           <Button
             label="Assign"
-            variant={startLabel ? "outline" : undefined}
+            variant={startLabel || todo ? "outline" : undefined}
             onPress={() => onMode("assign")}
           />
         ) : null}
         {canEscalate(item) && !side ? (
           <Button label="Escalate" variant="outline" onPress={() => onMode("escalate")} />
         ) : null}
-        <View style={styles.webLink}>
-          <WebLink path={item.href} label={`${item.action || "Open"} on the web`} />
-        </View>
+        {todo ? (
+          <TodoRemove item={item} branchId={branchId} onGone={onGone} />
+        ) : (
+          <View style={styles.webLink}>
+            <WebLink path={item.href} label={`${item.action || "Open"} on the web`} />
+          </View>
+        )}
       </View>
+    </View>
+  );
+}
+
+/**
+ * Phase 4: "Delete to-do" (whoever added it, or a manager) or "Stop repeating" (managers), each
+ * asked twice because neither can be undone from the phone. The API checks who may.
+ */
+function TodoRemove({
+  item,
+  branchId,
+  onGone,
+}: {
+  item: DailyWorkItem;
+  branchId: string;
+  onGone: (text: string) => void;
+}) {
+  const styles = useStyles();
+  const changed = useWorkChanged(branchId, item.id);
+  const ref = parseWorkTodoItemId(item.id);
+  const [sure, setSure] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const remove = useMutation({
+    mutationFn: () =>
+      ref?.type === "routine"
+        ? stopRoutine(api, branchId, ref.routineId)
+        : deleteTodo(api, branchId, ref?.type === "todo" ? ref.todoId : ""),
+    onSuccess: () => {
+      changed();
+      onGone(ref?.type === "routine" ? "It won't come back." : "To-do deleted");
+    },
+    onError: (failure) =>
+      setProblem(
+        isConflict(failure)
+          ? "This was marked done just now."
+          : failure instanceof Error && failure.message
+            ? failure.message
+            : "Couldn't do that. Try again.",
+      ),
+  });
+  if (!ref) return null;
+  const routine = ref.type === "routine";
+  // Only a manager may stop a routine; a to-do's creator or a manager may delete it.
+  if (routine ? !item.canAssign : !(item.mine || item.canAssign)) return null;
+  const label = routine ? "Stop repeating" : "Delete to-do";
+  return (
+    <View style={styles.actions}>
+      {problem ? <Text style={styles.error}>{problem}</Text> : null}
+      <Button
+        label={sure ? (routine ? "Yes, stop repeating" : "Yes, delete it") : label}
+        variant={sure ? "outline" : "text"}
+        busy={remove.isPending}
+        onPress={() => {
+          if (!sure) {
+            setSure(true);
+            return;
+          }
+          setProblem(null);
+          remove.mutate();
+        }}
+      />
     </View>
   );
 }

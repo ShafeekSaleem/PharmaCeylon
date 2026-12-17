@@ -10,6 +10,7 @@ import { DashboardLayoutService } from "./dashboard-layout.service";
 import { DailyWorkAssignmentService } from "./daily-work-assignment.service";
 import { DailyWorkService } from "./daily-work.service";
 import { DashboardMetricsService } from "./dashboard-metrics.service";
+import { WorkTodoService } from "./work-todo.service";
 
 @Module({
   imports: [SetupModule, AuditModule, ReportsModule, AnalyticsModule],
@@ -20,7 +21,8 @@ import { DashboardMetricsService } from "./dashboard-metrics.service";
     DailyWorkService,
     DailyWorkAssignmentService,
     DashboardMetricsService,
+    WorkTodoService,
   ],
-  exports: [DailyWorkService, DailyWorkAssignmentService],
+  exports: [DailyWorkService, DailyWorkAssignmentService, WorkTodoService],
 })
 export class DashboardModule {}

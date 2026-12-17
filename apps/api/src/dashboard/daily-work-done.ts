@@ -148,3 +148,10 @@ export function visibleDoneEvents(has: (permission: string) => boolean): string[
 
 /** How many finished steps the phone lists; the count still covers the whole day. */
 export const DAILY_WORK_DONE_LIMIT = 50;
+
+/**
+ * Phone Work phase 4: finished to-dos and routine runs. "Done today" reads them from `work_todo`
+ * (a to-do can be reopened, which the audit trail can't take back), so they are not in the list
+ * above; these events only close the task's alerts.
+ */
+export const WORK_TODO_CLOSING_EVENTS: readonly string[] = ["work_todo.done", "work_todo.cancelled"];
