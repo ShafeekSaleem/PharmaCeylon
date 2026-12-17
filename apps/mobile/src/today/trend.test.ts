@@ -8,6 +8,7 @@ import {
   type TrendPoint,
   trendFromPulse,
   weekChange,
+  weekChangeShort,
   weekChangeText,
 } from "./trend";
 
@@ -101,6 +102,12 @@ describe("weekChange", () => {
     expect(weekChangeText(8)).toBe("Up 8% on the week before");
     expect(weekChangeText(-3)).toBe("Down 3% on the week before");
     expect(weekChangeText(0)).toBe("Same as the week before");
+  });
+
+  it("keeps the chip's words short enough for a small phone", () => {
+    expect(weekChangeShort(-12)).toEqual({ text: "12% vs last week", direction: "down" });
+    expect(weekChangeShort(8)).toEqual({ text: "8% vs last week", direction: "up" });
+    expect(weekChangeShort(0)).toEqual({ text: "Same as last week", direction: "same" });
   });
 
   it("says nothing when the week before had no sales", () => {

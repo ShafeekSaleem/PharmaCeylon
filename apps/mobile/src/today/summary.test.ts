@@ -3,6 +3,7 @@ import overviewFixture from "../../../../packages/shared/fixtures/daily-work-w11
 import type { TodayBranchSnapshot } from "../api/dashboard";
 import {
   branchIssues,
+  issueRoute,
   QUIET_AFTER_MS,
   salesLine,
   salesShare,
@@ -132,10 +133,47 @@ describe("Today summary (M2 #398 Phase 2)", () => {
       NOW,
     );
     expect(branchIssues(counters, { low: 10, out: 4 }, { all: 5, overdue: 1 })).toEqual([
-      { tone: "warn", text: "Counter 2 offline · 35 min" },
-      { tone: "warn", text: "Low stock · 14 items" },
-      { tone: "danger", text: "1 task overdue" },
+      { tone: "warn", text: "Counter 2 offline · 35 min", kind: "counter" },
+      { tone: "warn", text: "Low stock · 14 items", kind: "stock", stockChip: "low" },
+      { tone: "danger", text: "1 task overdue", kind: "tasks" },
     ]);
     expect(branchIssues(null, { low: 0, out: 0 }, { all: 3, overdue: 0 })).toEqual([]);
+  });
+
+  it("opens the Out chip when every short item is out", () => {
+    expect(branchIssues(null, { low: 0, out: 2 }, undefined)).toEqual([
+      { tone: "warn", text: "Low stock · 2 items", kind: "stock", stockChip: "out" },
+    ]);
+  });
+});
+
+describe("issueRoute", () => {
+  const tabs = ["today", "work", "stock", "alerts"];
+  const lowStock = {
+    tone: "warn",
+    text: "Low stock · 3 items",
+    kind: "stock",
+    stockChip: "low",
+  } as const;
+
+  it("opens Stock on the right chip for that branch", () => {
+    expect(issueRoute(lowStock, "b1", tabs)).toEqual({
+      pathname: "/stock",
+      params: { branch: "b1", chip: "low" },
+    });
+  });
+
+  it("opens Daily work on Overdue for that branch", () => {
+    const overdue = { tone: "danger", text: "2 tasks overdue", kind: "tasks" } as const;
+    expect(issueRoute(overdue, "b2", tabs)).toEqual({
+      pathname: "/daily-work",
+      params: { branch: "b2", filter: "overdue" },
+    });
+  });
+
+  it("goes nowhere on the phone for a quiet counter, or Stock someone can't see", () => {
+    const quiet = { tone: "warn", text: "Counter 1 offline", kind: "counter" } as const;
+    expect(issueRoute(quiet, "b1", tabs)).toBeNull();
+    expect(issueRoute(lowStock, "b1", ["today", "work", "alerts"])).toBeNull();
   });
 });

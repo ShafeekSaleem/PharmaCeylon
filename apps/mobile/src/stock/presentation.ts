@@ -98,10 +98,16 @@ export function emptyStockText(chip: StockChip, q: string): string {
   }
 }
 
-/** "Showing 30 of 1,284 products." under the list, or null once every row is shown. */
-export function showingText(shown: number, total: number): string | null {
-  if (shown >= total) return null;
-  return `Showing ${formatAmountWhole(shown)} of ${formatAmountWhole(total)} products.`;
+/**
+ * The line between Previous and Next: "31–60 of 1,284". `null` when everything fits on one page.
+ * `skip` is where the page starts and `shown` how many rows it holds.
+ */
+export function pageRangeText(skip: number, shown: number, total: number): string | null {
+  if (total <= shown && skip === 0) return null;
+  if (shown === 0) return `0 of ${formatAmountWhole(total)}`;
+  const first = formatAmountWhole(skip + 1);
+  const last = formatAmountWhole(skip + shown);
+  return `${first}–${last} of ${formatAmountWhole(total)}`;
 }
 
 /** The detail sheet's subtitle: "Tablet · 500 mg · 10 x 10 · Prescription". */

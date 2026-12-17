@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -18,7 +19,8 @@ import {
   type StockChip,
   stockCountsQuery,
   type StockListRow,
-  stockPagesQuery,
+  stockPageCount,
+  stockPageQuery,
 } from "../../src/api/stock";
 import { useScope } from "../../src/scope";
 import { AskBranch } from "../../src/stock/AskBranch";
@@ -29,10 +31,10 @@ import {
   formIcon,
   heldUnits,
   otherBranchLabel,
+  pageRangeText,
   productLine,
   quantityText,
   sheetSubtitle,
-  showingText,
   sortOtherBranches,
   stockNote,
   stockTag,
@@ -63,8 +65,29 @@ export default function StockScreen() {
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
   const [chip, setChip] = useState<StockChip>("all");
+  const [page, setPage] = useState(0);
   const [opened, setOpened] = useState<StockListRow | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const listRef = useRef<FlatList<StockListRow>>(null);
+
+  // A "Low stock" chip on Today opens this tab on Low (or Out) for that branch (Dec 17). The
+  // params are cleared once applied, so the same chip tapped again opens it again.
+  const params = useLocalSearchParams<{ branch?: string; chip?: string }>();
+  const asked = params.branch || params.chip ? `${params.branch ?? ""}|${params.chip ?? ""}` : "";
+  const [seenAsk, setSeenAsk] = useState("");
+  if (asked !== seenAsk) {
+    setSeenAsk(asked);
+    if (asked) {
+      const wanted = STOCK_CHIPS.find((option) => option.chip === params.chip);
+      if (wanted) setChip(wanted.chip);
+      if (params.branch) setLookIn(params.branch);
+      setTyped("");
+      setSearch("");
+    }
+  }
+  useEffect(() => {
+    if (asked) router.setParams({ branch: undefined, chip: undefined });
+  }, [asked]);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(typed.trim()), SEARCH_PAUSE_MS);
@@ -77,8 +100,16 @@ export default function StockScreen() {
     shownBranches[0]?.id ??
     null;
 
-  const list = useInfiniteQuery({
-    ...stockPagesQuery(api, branchId ?? "", chip, search),
+  // Back to the first page whenever the branch, chip or search changes.
+  const listKey = `${branchId ?? ""}|${chip}|${search}`;
+  const [seenListKey, setSeenListKey] = useState(listKey);
+  if (listKey !== seenListKey) {
+    setSeenListKey(listKey);
+    setPage(0);
+  }
+
+  const list = useQuery({
+    ...stockPageQuery(api, branchId ?? "", chip, search, page),
     enabled: ready && branchId !== null,
   });
   const counts = useQuery({
@@ -86,10 +117,17 @@ export default function StockScreen() {
     enabled: ready && branchId !== null,
   });
 
-  const pages = list.data?.pages ?? [];
-  const rows = pages.flatMap((page) => page.items);
-  const total = pages[0]?.total ?? 0;
+  const rows = list.data?.items ?? [];
+  const total = list.data?.total ?? 0;
+  const pageCount = stockPageCount(total);
   const offline = isNetworkError(list.error) && list.data !== undefined;
+  // The page on screen stays while the one asked for loads.
+  const turning = list.isPlaceholderData;
+
+  function goToPage(next: number) {
+    setPage(Math.min(Math.max(0, next), pageCount - 1));
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }
 
   async function refresh() {
     setRefreshing(true);
@@ -170,7 +208,7 @@ export default function StockScreen() {
     </View>
   );
 
-  const showing = showingText(rows.length, total);
+  const range = pageRangeText(list.data?.skip ?? 0, rows.length, total);
 
   return (
     <View style={styles.root}>
@@ -197,6 +235,7 @@ export default function StockScreen() {
         </View>
       ) : (
         <FlatList
+          ref={listRef}
           data={rows}
           keyExtractor={(row) => row.productId}
           ListHeaderComponent={header}
@@ -227,24 +266,46 @@ export default function StockScreen() {
             </View>
           }
           ListFooterComponent={
-            <View style={styles.footer}>
-              {showing ? <Text style={styles.footnote}>{showing}</Text> : null}
-              {list.hasNextPage ? (
+            pageCount > 1 ? (
+              <View style={styles.pager}>
                 <PressableRow
                   feel="button"
                   accessibilityRole="button"
-                  disabled={list.isFetchingNextPage}
-                  onPress={() => void list.fetchNextPage()}
-                  style={styles.more}
+                  accessibilityLabel="Previous page"
+                  accessibilityState={{ disabled: page === 0 || turning }}
+                  disabled={page === 0 || turning}
+                  onPress={() => goToPage(page - 1)}
+                  style={[styles.pageButton, page === 0 && styles.pageButtonOff]}
                 >
-                  {list.isFetchingNextPage ? (
+                  <Feather name="chevron-left" size={18} color={colors.accent} />
+                  <Text style={styles.pageButtonText}>Previous</Text>
+                </PressableRow>
+                <View style={styles.pageMiddle}>
+                  {turning ? (
                     <ActivityIndicator color={colors.accent} />
                   ) : (
-                    <Text style={styles.moreText}>Show more</Text>
+                    <>
+                      <Text style={styles.pageNumber}>
+                        Page {page + 1} of {pageCount}
+                      </Text>
+                      {range ? <Text style={styles.footnote}>{range}</Text> : null}
+                    </>
                   )}
+                </View>
+                <PressableRow
+                  feel="button"
+                  accessibilityRole="button"
+                  accessibilityLabel="Next page"
+                  accessibilityState={{ disabled: page >= pageCount - 1 || turning }}
+                  disabled={page >= pageCount - 1 || turning}
+                  onPress={() => goToPage(page + 1)}
+                  style={[styles.pageButton, page >= pageCount - 1 && styles.pageButtonOff]}
+                >
+                  <Text style={styles.pageButtonText}>Next</Text>
+                  <Feather name="chevron-right" size={18} color={colors.accent} />
                 </PressableRow>
-              ) : null}
-            </View>
+              </View>
+            ) : undefined
           }
         />
       )}
@@ -578,17 +639,28 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
   qtyUnit: { fontSize: 11, color: colors.textMuted },
   empty: { alignItems: "center", gap: 10, paddingVertical: 40 },
   emptyText: { fontSize: 15, color: colors.textMuted, textAlign: "center" },
-  footer: { gap: 12, paddingTop: 12, alignItems: "center" },
-  footnote: { fontSize: 13, color: colors.textMuted, textAlign: "center" },
-  more: {
+  footnote: { fontSize: 12, color: colors.textMuted, textAlign: "center" },
+  pager: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingTop: 14,
+  },
+  pageButton: {
     minHeight: 40,
-    paddingHorizontal: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingHorizontal: 12,
     borderRadius: 20,
     borderWidth: 1.5,
     borderColor: colors.accent,
-    justifyContent: "center",
   },
-  moreText: { fontSize: 14, fontWeight: "600", color: colors.accent },
+  pageButtonOff: { opacity: 0.35 },
+  pageButtonText: { fontSize: 14, fontWeight: "600", color: colors.accent },
+  pageMiddle: { flex: 1, alignItems: "center", gap: 2 },
+  pageNumber: { fontSize: 14, fontWeight: "600", color: colors.text },
   sheet: { gap: 14 },
   sheetTop: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   sheetTitles: { flex: 1, gap: 2 },
