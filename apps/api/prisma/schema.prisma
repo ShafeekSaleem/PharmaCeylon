@@ -1536,6 +1536,12 @@ model TenantSettings {
   /// the system denied existed.
   goodsReceiptOverTolerancePercent Decimal @default(0) @map("goods_receipt_over_tolerance_percent") @db.Decimal(5, 2)
 
+  // ── Daily work (phone Work, phase 2) ──
+  /// A decision that has waited this many hours is raised to high priority.
+  workDecisionRaiseHours Int @default(24) @map("work_decision_raise_hours")
+  /// A decision that has waited this many hours raises an alert for the pharmacy's owners.
+  workDecisionAlertHours Int @default(48) @map("work_decision_alert_hours")
+
   /// How much dearer than the agreed price a delivery may be before an approver has to accept
   /// it. 0 means every price rise is someone's decision. A price *drop* never needs approval —
   /// nobody disputes paying less — but it is recorded just the same.
@@ -3910,6 +3916,9 @@ model DailyWorkItemState {
   priorityReason   String?   @map("priority_reason") @db.VarChar(500)
   prioritySetBy    String?   @map("priority_set_by") @db.Uuid
   prioritySetAt    DateTime? @map("priority_set_at")
+  /// Phone Work phase 2: a one-line note for the assignee, and when the manager wants it done.
+  note             String?   @db.VarChar(200)
+  dueAt            DateTime? @map("due_at")
   version          Int       @default(1)
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")

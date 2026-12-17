@@ -21,6 +21,8 @@ export type WorkPresentation = {
   primaryAction: WorkPrimaryAction;
   /** At most three short facts, e.g. "Global Pharma", "14 items", "LKR 186,400.00". */
   facts: string[];
+  /** Phase 2: the note the manager left with the assignment, shown under the facts. */
+  note: string | null;
 };
 
 export const WORK_SECTION_ORDER: readonly WorkSection[] = ["decision", "fix", "yours", "counter"];
@@ -70,6 +72,20 @@ function dayKey(at: number, timeZone: string | undefined): string {
     day: "2-digit",
     ...(timeZone ? { timeZone } : {}),
   }).format(new Date(at));
+}
+
+/** "5 PM", "5:30 PM". */
+function clockOf(at: number, timeZone: string | undefined): string {
+  const parts: Partial<Record<string, string>> = {};
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    ...(timeZone ? { timeZone } : {}),
+  });
+  for (const part of fmt.formatToParts(new Date(at))) parts[part.type] = part.value;
+  const minute = parts.minute && parts.minute !== "00" ? `:${parts.minute}` : "";
+  return `${parts.hour}${minute} ${(parts.dayPeriod ?? "").toUpperCase()}`.trim();
 }
 
 /** "Fri 19 Dec". */
@@ -164,7 +180,7 @@ export function presentWorkItem(
     why = `Waiting ${workDurationText(waited)}`;
     tone = waited >= DECISION_WAIT_SOON_MS ? "soon" : "calm";
   } else if (dueToday) {
-    why = "Due today";
+    why = item.assignmentDueAt ? `Due by ${clockOf(due!, opts.timeZone)}` : "Due today";
     tone = "soon";
   } else if (due !== null && due > now) {
     why = `Due ${weekdayDayMonth(due, opts.timeZone)}`;
@@ -177,6 +193,10 @@ export function presentWorkItem(
     why = "Nobody has it yet";
   } else {
     why = `Open ${workDurationText(waited)}`;
+  }
+  // Phase 2: a row that is with someone else says so, whatever else it says ("Due today · with Nimal").
+  if (withSomeoneElse && !why.startsWith("With ") && !item.blocked) {
+    why = `${why} · with ${firstName(item.assignee!.name)}`;
   }
   if (item.priority === 0 && tone === "calm" && !item.blocked) tone = "soon";
 
@@ -201,7 +221,78 @@ export function presentWorkItem(
     tone,
     primaryAction,
     facts: workFactsOf(item, opts.viewerId),
+    note: item.assignmentNote?.trim() ? item.assignmentNote.trim() : null,
   };
+}
+
+/** One "Due by" choice in the people picker. `at` is an ISO time. */
+export type WorkDueChoice = { key: string; label: string; at: string };
+
+/** The hour (in the branch's time zone) a "Due by" choice falls on. */
+export const WORK_DUE_HOUR = 17;
+
+/** The UTC time of a wall-clock time in a time zone (or the device's zone when none is given). */
+export function wallClockToUtc(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  timeZone?: string,
+): number {
+  if (!timeZone) return new Date(year, month - 1, day, hour).getTime();
+  const guess = Date.UTC(year, month - 1, day, hour);
+  const offsetAt = (at: number) => {
+    const parts: Partial<Record<string, string>> = {};
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    for (const part of fmt.formatToParts(new Date(at))) parts[part.type] = part.value;
+    const asUtc = Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour) % 24,
+      Number(parts.minute),
+    );
+    return asUtc - at;
+  };
+  const first = guess - offsetAt(guess);
+  return guess - offsetAt(first);
+}
+
+/**
+ * Phase 2 "Due by" choices for the people picker: today at 5 PM (while it is still ahead), then
+ * tomorrow and the next five days at 5 PM, in the branch's time zone. The phone has no date picker,
+ * so a week of days stands in for "pick a date".
+ */
+export function workDueChoices(now: number = Date.now(), timeZone?: string): WorkDueChoice[] {
+  const [y, m, d] = dayKey(now, timeZone).split("-").map(Number) as [number, number, number];
+  const choices: WorkDueChoice[] = [];
+  for (let offset = 0; offset <= 6; offset += 1) {
+    const date = new Date(Date.UTC(y, m - 1, d + offset));
+    const at = wallClockToUtc(
+      date.getUTCFullYear(),
+      date.getUTCMonth() + 1,
+      date.getUTCDate(),
+      WORK_DUE_HOUR,
+      timeZone,
+    );
+    if (at <= now) continue;
+    const label =
+      offset === 0
+        ? "Today 5 PM"
+        : offset === 1
+          ? "Tomorrow 5 PM"
+          : weekdayDayMonth(at, timeZone);
+    choices.push({ key: dayKey(at, timeZone), label, at: new Date(at).toISOString() });
+  }
+  return choices;
 }
 
 const BUCKET_RANK: Readonly<Record<WorkBucket, number>> = {

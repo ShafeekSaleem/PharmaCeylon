@@ -16,6 +16,10 @@ import {
   type WorkCategory,
 } from "@pharmaceylon/shared";
 import { approvedWaitingKinds } from "../dashboard/daily-work-kinds";
+import {
+  DEFAULT_DECISION_ALERT_HOURS,
+  DEFAULT_DECISION_RAISE_HOURS,
+} from "../dashboard/daily-work-priority-rules";
 import { DailyWorkService } from "../dashboard/daily-work.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { StockReadService } from "../inventory/stock/stock-read.service";
@@ -70,6 +74,8 @@ export type AdminNotificationInput = {
    * then lands once. Leave it out for events that can genuinely repeat.
    */
   eventKey?: string;
+  /** Extra facts for the apps, such as `{ kind, where, itemId }` on a task notice (phone Work). */
+  metadata?: Prisma.InputJsonValue;
 };
 
 type Preferences = NotificationPreference;
@@ -108,13 +114,29 @@ export function notSnoozed(now = new Date()): Prisma.NotificationWhereInput {
 }
 
 /**
- * Notices that stand for a Daily work task carry `operational:<branch>:work:<item>:<kind>`.
+ * Notices that stand for a Daily work task carry `operational:<branch>:work:<item>:<kind>`, and
+ * the "New task" notice sent with an assignment carries `event:work-assigned:<item>:<time>`.
  * The phone lists those tasks on Work, so its Alerts tab asks with `tasks=exclude`.
  */
 export function withoutTaskNotices(
   tasks: NotificationTaskFilter | undefined,
 ): Prisma.NotificationWhereInput {
-  return tasks === "exclude" ? { NOT: { dedupeKey: { contains: ":work:" } } } : {};
+  return tasks === "exclude"
+    ? {
+        NOT: [
+          { dedupeKey: { contains: ":work:" } },
+          { dedupeKey: { contains: WORK_ASSIGNED_MARK } },
+        ],
+      }
+    : {};
+}
+
+const WORK_ASSIGNED_MARK = ":work-assigned:";
+
+/** The event key of a "New task" notice: the task and when it was assigned. */
+export function workAssignedEventKey(itemId: string, assignedAt: string | Date): string {
+  const at = typeof assignedAt === "string" ? assignedAt : assignedAt.toISOString();
+  return `work-assigned:${itemId}:${at}`;
 }
 
 /** The stored key of an event notification: stable when the caller names the event. */
@@ -638,6 +660,7 @@ export class NotificationsService {
         dedupeKey: eventDedupeKey(input.eventKey),
         requiresAction: input.requiresAction ?? false,
         criticalSince: input.severity === NotificationSeverity.critical ? new Date() : null,
+        ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
       })),
       // A named event already delivered to this person stays as it is.
       skipDuplicates: true,
@@ -657,6 +680,62 @@ export class NotificationsService {
     opts: { branchId?: string } = {},
   ): Promise<void> {
     await this.deliver(tenantId, [recipientUserId], category, input, opts.branchId);
+  }
+
+  /**
+   * Phone Work phase 2: tells the person a task was just given to them. The push shows only the
+   * task's name and branch ("New task: Approve PO 0142 at Matale"), never an amount, and opens
+   * Work on that task. The notice closes itself once the task is done (`closeTaskNotices`) and
+   * stays off the Alerts tab, because the task is already on their Work list.
+   */
+  async notifyAssigned(
+    tenantId: string,
+    branchId: string,
+    assigneeUserId: string,
+    item: Pick<DailyWorkItem, "id" | "kind" | "title" | "category" | "href" | "action"> & {
+      assignmentNote?: string | null;
+      assignedAt?: string | null;
+    },
+    assignedByName: string,
+  ): Promise<void> {
+    const branch = await this.prisma.branch.findFirst({
+      where: { id: branchId, tenantId },
+      select: { name: true },
+    });
+    const separator = item.id.indexOf(":");
+    await this.notifyUser(
+      tenantId,
+      assigneeUserId,
+      workNotificationCategory(item.category),
+      {
+        severity: NotificationSeverity.info,
+        title: branch?.name ? `New task: ${item.title} at ${branch.name}` : `New task: ${item.title}`,
+        message: item.assignmentNote?.trim() || `Assigned by ${assignedByName}`,
+        actionLabel: item.action,
+        actionHref: item.href,
+        // The document, like the task's other notices, so a finished step closes this one too.
+        entityType: item.kind.slice(0, item.kind.indexOf(".")),
+        entityId: item.id.slice(separator + 1),
+        requiresAction: false,
+        eventKey: workAssignedEventKey(item.id, item.assignedAt ?? new Date()),
+        metadata: { kind: item.kind, itemId: item.id, where: branch?.name ?? null },
+      },
+      { branchId },
+    );
+  }
+
+  /** Closes the "New task" notice a person got for a task that has since gone to someone else. */
+  async closeAssigned(tenantId: string, recipientUserId: string, itemId: string): Promise<void> {
+    const now = new Date();
+    await this.prisma.notification.updateMany({
+      where: {
+        tenantId,
+        recipientUserId,
+        resolvedAt: null,
+        dedupeKey: { startsWith: eventDedupeKey(`work-assigned:${itemId}:`) },
+      },
+      data: { resolvedAt: now, readAt: now },
+    });
   }
 
   private async resolveRecipientsByPermission(
@@ -1220,10 +1299,48 @@ export class NotificationsService {
       ...recoveryByKind.flatMap((result) => result.items),
     ];
     const seen = new Set<string>();
-    return items
+    const notices = items
       .filter((item) => !seen.has(item.id) && Boolean(seen.add(item.id)))
+      .filter((item) => preferences[WORK_NOTIFICATION[item.category].enabled]);
+    const late = isOwner(user.branchRoles)
+      ? await this.lateDecisionNotices(
+          user.tenantId,
+          decisions.items.filter((item) => item.approval && !item.blocked),
+          branchId,
+          preferences,
+        )
+      : [];
+    return [...notices.map((item) => workNotification(item, branchId, branchName)), ...late];
+  }
+
+  /**
+   * Phone Work phase 2: a decision still waiting after the pharmacy's alert time (48 h unless
+   * changed) also reaches the owner on Alerts, once, as a reminder. It is a different notice from
+   * the task itself, which stays on Work, and it closes with the task.
+   */
+  private async lateDecisionNotices(
+    tenantId: string,
+    decisions: DailyWorkItem[],
+    branchId: string,
+    preferences: Preferences,
+    now = new Date(),
+  ): Promise<DesiredNotification[]> {
+    if (!decisions.length) return [];
+    // A reminder is extra: if the setting can't be read, the default hours apply.
+    let settings: Parameters<typeof lateDecisionHours>[0] = null;
+    try {
+      settings = await this.prisma.tenantSettings.findUnique({
+        where: { tenantId },
+        select: { workDecisionRaiseHours: true, workDecisionAlertHours: true },
+      });
+    } catch {
+      settings = null;
+    }
+    const hours = lateDecisionHours(settings);
+    return decisions
       .filter((item) => preferences[WORK_NOTIFICATION[item.category].enabled])
-      .map((item) => workNotification(item, branchId, branchName));
+      .filter((item) => now.getTime() - new Date(item.createdAt).getTime() >= hours * 3_600_000)
+      .map((item) => lateDecisionNotification(item, branchId, hours));
   }
 
   /** W7 `fallback_changed`: "ending" is a time rather than an event, so the scan raises it. */
@@ -1433,6 +1550,42 @@ function telemetryNotification(
     // `Notification.entityId` is a uuid: branch-wide counts point at the branch.
     entityId: alert.entityId ?? branchId,
     requiresAction: alert.severity !== "info",
+  };
+}
+
+/** When a waiting decision reaches the owner's Alerts: never before it is first raised. */
+export function lateDecisionHours(
+  settings: { workDecisionRaiseHours?: number | null; workDecisionAlertHours?: number | null } | null,
+): number {
+  const raise = settings?.workDecisionRaiseHours ?? DEFAULT_DECISION_RAISE_HOURS;
+  const alert = settings?.workDecisionAlertHours ?? DEFAULT_DECISION_ALERT_HOURS;
+  return Math.max(raise, alert);
+}
+
+/**
+ * The owner's reminder about a decision left waiting. Its key has `work-late`, not `work:`, so
+ * the phone shows it on Alerts while the task itself stays on Work. No amounts.
+ */
+export function lateDecisionNotification(
+  item: DailyWorkItem,
+  branchId: string,
+  hours: number,
+): DesiredNotification {
+  const days = hours % 24 === 0 ? hours / 24 : null;
+  const waited = days ? `${days} day${days === 1 ? "" : "s"}` : `${hours} hours`;
+  return {
+    dedupeKey: `operational:${branchId}:work-late:${item.id}`,
+    branchId,
+    category: WORK_NOTIFICATION[item.category].category,
+    severity: NotificationSeverity.warning,
+    title: `Still waiting: ${item.title} ${item.reference}`.trim(),
+    message: `Nobody has decided this for over ${waited}.`,
+    actionLabel: item.action,
+    actionHref: item.href,
+    entityType: item.kind.slice(0, item.kind.indexOf(".")),
+    entityId: item.id.slice(item.id.indexOf(":") + 1),
+    requiresAction: false,
+    metadata: { kind: item.kind, where: item.where, lateFor: item.id },
   };
 }
 

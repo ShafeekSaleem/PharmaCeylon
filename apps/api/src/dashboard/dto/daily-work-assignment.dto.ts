@@ -6,6 +6,19 @@ export class DailyWorkAssignmentDto {
   @IsUUID("4")
   assigneeId!: string | null;
 
+  /** Phone Work phase 2: one line for the assignee. Ignored when taking the task off. */
+  @IsOptional()
+  @ValidateIf((dto: DailyWorkAssignmentDto) => dto.note !== null)
+  @IsString()
+  @MaxLength(200)
+  note?: string | null;
+
+  /** Phone Work phase 2: when the manager wants it done (ISO, in the future, at most 60 days). */
+  @IsOptional()
+  @ValidateIf((dto: DailyWorkAssignmentDto) => dto.dueAt !== null)
+  @IsISO8601({ strict: true })
+  dueAt?: string | null;
+
   @Type(() => Number)
   @IsInt()
   @Min(0)

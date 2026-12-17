@@ -145,6 +145,13 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   Facts come from the API (`facts` on a task) when it has them. "Done today" reads
   `GET /dashboard/work/done`. Alerts asks the API to leave task notices out (`tasks=exclude`):
   tasks live on Work, and a task's push opens Work.
+- Assign (phase 2): `GET .../assignees` comes back best first with `self`, `onShift`, `inToday`,
+  `openTasks`; the picker shows five who can take it and "Show everyone". A note and a "Due by"
+  chip (5 PM branch time, `workDueChoices`) go with the PUT, which now lives on
+  `DailyWorkEscalationController` because it sends the assignee a "New task" notice
+  (`event:work-assigned:`, also hidden by `tasks=exclude`). A pick closes the sheet and Work
+  shows Undo for 5 s (`undoAssignment`). Any audit event in `DAILY_WORK_DONE_EVENTS` closes the
+  document's task notices at once (`apps/api/src/audit/task-notices.ts`).
 - Push alerts (Phase 3 part 2): after unlock the phone registers its Expo token with
   `POST /notifications/devices` (phone sessions only) and takes it back with `DELETE` at
   sign-out (`beforeSignOut`). The API's `NotificationPushService` pushes each new notification

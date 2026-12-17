@@ -292,7 +292,7 @@
   {
     "method": "PUT",
     "path": "/api/v1/dashboard/work/:itemId/assignment",
-    "source": "apps/api/src/dashboard/dashboard.controller.ts"
+    "source": "apps/api/src/dashboard/daily-work-escalation.controller.ts"
   },
   {
     "method": "POST",

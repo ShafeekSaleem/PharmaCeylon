@@ -7,7 +7,6 @@ import { assertDailyWorkBranchesScopeEligible, branchIncludedInOverview } from "
 import { DailyWorkService } from "./daily-work.service";
 import { overviewFiltersActive } from "./daily-work-filter";
 import {
-  DailyWorkAssignmentDto,
   DailyWorkPriorityDto,
   DailyWorkSnoozeDto,
 } from "./dto/daily-work-assignment.dto";
@@ -67,7 +66,7 @@ export class DashboardController {
     @RequireBranchId() branchId: string,
     @Param("itemId") itemId: string,
   ) {
-    return this.workAssignment.listAssignees(user, branchId, itemId);
+    return this.workAssignment.pickAssignees(user, branchId, itemId);
   }
 
   @Get("work/:itemId/history")
@@ -79,15 +78,7 @@ export class DashboardController {
     return this.workAssignment.getHistory(user, branchId, itemId);
   }
 
-  @Put("work/:itemId/assignment")
-  putWorkAssignment(
-    @CurrentUser() user: RequestUser,
-    @RequireBranchId() branchId: string,
-    @Param("itemId") itemId: string,
-    @Body() dto: DailyWorkAssignmentDto,
-  ) {
-    return this.workAssignment.putAssignment(user, branchId, itemId, dto);
-  }
+  // `PUT work/:itemId/assignment` lives on DailyWorkEscalationController: it notifies the assignee.
 
   @Put("work/:itemId/priority")
   putWorkPriority(

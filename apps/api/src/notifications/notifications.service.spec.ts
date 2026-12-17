@@ -364,8 +364,14 @@ describe("NotificationsService", () => {
       const findWhere = (
         prisma.notification.findMany.mock.calls[0]![0] as { where: Record<string, unknown> }
       ).where;
-      expect(wheres[0]).toMatchObject({ NOT: { dedupeKey: { contains: ":work:" } } });
-      expect(findWhere).toMatchObject({ NOT: { dedupeKey: { contains: ":work:" } } });
+      const hidden = {
+        NOT: [
+          { dedupeKey: { contains: ":work:" } },
+          { dedupeKey: { contains: ":work-assigned:" } },
+        ],
+      };
+      expect(wheres[0]).toMatchObject(hidden);
+      expect(findWhere).toMatchObject(hidden);
       expect(wheres[wheres.length - 1]).not.toHaveProperty("NOT");
     });
 

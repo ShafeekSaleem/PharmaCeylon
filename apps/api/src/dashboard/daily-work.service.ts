@@ -60,6 +60,7 @@ import {
 } from "./daily-work-enrichment";
 import { loadDailyWorkRequesters } from "./daily-work-requester";
 import { loadDailyWorkFacts, withDailyWorkFacts } from "./daily-work-facts";
+import { autoPrioritySql, outOfStockSellerSql, priorityRulesSql } from "./daily-work-priority-rules";
 import {
   DAILY_WORK_DONE_EVENTS,
   DAILY_WORK_DONE_LIMIT,
@@ -155,7 +156,13 @@ export class DailyWorkService {
           (p.status = 'draft' AND p.created_by = ${uid}::uuid) AS source_mine,
           (p.status = 'pending_approval') AS approval,
           (p.status = 'pending_approval' AND ${blocked(Prisma.sql`p.created_by`)}) AS blocked,
-          CASE WHEN p.priority = 'urgent' THEN 0 WHEN p.priority = 'high' THEN 1 ELSE 2 END AS priority_auto
+          CASE WHEN p.priority = 'urgent' THEN 0 WHEN p.priority = 'high' THEN 1
+            WHEN p.status = 'pending_approval' AND ${outOfStockSellerSql(
+              tenant,
+              now,
+              Prisma.sql`(SELECT i.product_id FROM purchase_order_item i WHERE i.tenant_id = p.tenant_id AND i.purchase_order_id = p.id) li`,
+              Prisma.sql`p.branch_id`,
+            )} THEN 1 ELSE 2 END AS priority_auto
         FROM purchase_order p JOIN supplier s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
           JOIN app_user u ON u.id = p.created_by
         WHERE p.tenant_id = ${tenant}::uuid AND p.branch_id = ${branchId}::uuid AND (
@@ -190,7 +197,8 @@ export class DailyWorkService {
         concat(p.name, ' · ', h.qty, ' units · ', h.kind), b.batch_no, h.status::text,
         '/inventory?heldAdjustment=' || h.id, CASE WHEN h.status = 'approved' THEN 'Post write-off' ELSE 'Review write-off' END, h.requested_at, NULL::timestamp,
         'Branch approvers', false, (h.status = 'awaiting_approval'),
-        (h.status = 'awaiting_approval' AND ${blocked(Prisma.sql`h.requested_by`)}), 1
+        (h.status = 'awaiting_approval' AND ${blocked(Prisma.sql`h.requested_by`)}),
+        CASE WHEN p.is_controlled AND h.status = 'awaiting_approval' THEN 0 ELSE 1 END
       FROM held_adjustment h JOIN product p ON p.id = h.product_id AND p.tenant_id = h.tenant_id
         JOIN batch b ON b.id = h.batch_id AND b.tenant_id = h.tenant_id AND b.branch_id = h.branch_id
       WHERE h.tenant_id = ${tenant}::uuid AND h.branch_id = ${branchId}::uuid AND h.status IN ('awaiting_approval','approved')`);
@@ -206,7 +214,13 @@ export class DailyWorkService {
         CASE WHEN t.status = 'requested' THEN 'Review transfer' WHEN t.status = 'approved' THEN 'Open dispatch' ELSE 'Open receiving' END,
         t.created_at, ${deadline(Prisma.sql`t.expected_on`)},
         CASE WHEN t.status = 'requested' THEN 'Branch approvers' WHEN t.status = 'approved' THEN 'Dispatch team' ELSE 'Receiving team' END,
-        false, (t.status = 'requested'), (t.status = 'requested' AND ${blocked(Prisma.sql`t.requested_by`)}), 2
+        false, (t.status = 'requested'), (t.status = 'requested' AND ${blocked(Prisma.sql`t.requested_by`)}),
+        CASE WHEN t.status = 'requested' AND ${outOfStockSellerSql(
+          tenant,
+          now,
+          Prisma.sql`(SELECT i.product_id FROM transfer_item i WHERE i.tenant_id = t.tenant_id AND i.transfer_id = t.id) li`,
+          Prisma.sql`t.to_branch_id`,
+        )} THEN 1 ELSE 2 END
       FROM transfer t JOIN branch f ON f.id = t.from_branch_id AND f.tenant_id = t.tenant_id
         JOIN branch b ON b.id = t.to_branch_id AND b.tenant_id = t.tenant_id
       WHERE t.tenant_id = ${tenant}::uuid AND (
@@ -497,6 +511,7 @@ export class DailyWorkService {
     const deadlineFilter = query.deadline === "due"
       ? Prisma.sql` AND (overdue OR (${dueToday}))`
       : Prisma.empty;
+    const rule = autoPrioritySql(now);
     // One statement: page, total and filter counts describe the same database snapshot.
     const [result] = await this.prisma.$queryRaw<
       Array<{
@@ -510,13 +525,19 @@ export class DailyWorkService {
     >(Prisma.sql`
       WITH work (id, kind, category, title, detail, reference, status, href, action, created_at, due_at, owner, source_mine, approval, blocked, priority_auto)
         AS (${Prisma.join(sources, " UNION ALL ")}),
+      rules AS (${priorityRulesSql(tenant)}),
       joined AS (
-        SELECT w.*,
+        SELECT w.id, w.kind, w.category, w.title, w.detail, w.reference, w.status, w.href, w.action, w.created_at,
+          -- Phase 2: a due time set with the assignment counts like the document's own; the earlier wins.
+          LEAST(w.due_at, s.due_at) AS due_at,
+          w.owner, w.source_mine, w.approval, w.blocked,
+          ${rule.priority} AS priority_auto, ${rule.reason} AS priority_auto_reason,
+          s.note AS assignment_note, s.due_at AS assignment_due_at,
           s.assignee_user_id, s.assigned_by_user_id, s.assigned_at,
           s.priority_override AS priority_override_level, s.priority_reason, s.priority_set_by AS priority_set_by_user_id,
           s.priority_set_at,
           COALESCE(s.version, 0) AS assignment_version,
-          COALESCE(s.priority_override, w.priority_auto) AS priority,
+          COALESCE(s.priority_override, ${rule.priority}) AS priority,
           -- Rows nobody has assigned have no state row, so s.* is NULL: COALESCE keeps mine/team
           -- two-valued (NOT NULL is NULL, which used to leave every unassigned row out of Team).
           COALESCE(s.assignee_user_id = ${uid}::uuid OR (s.assignee_user_id IS NULL AND w.source_mine), false) AS mine,
@@ -524,7 +545,7 @@ export class DailyWorkService {
             (s.assignee_user_id IS NULL AND w.owner = ANY(${teamOwnerLabels}::text[]))
             OR (s.assignee_user_id IS NOT NULL AND s.assignee_user_id <> ${uid}::uuid AND s.assigned_by_user_id = ${uid}::uuid)
           ), false) AS team
-        FROM work w
+        FROM work w CROSS JOIN rules r
         LEFT JOIN daily_work_item_state s
           ON s.tenant_id = ${tenant}::uuid AND s.branch_id = ${branchId}::uuid AND s.item_id = w.id
       ),
@@ -556,6 +577,9 @@ export class DailyWorkService {
         'prioritySetByUserId', priority_set_by_user_id,
         'prioritySetAt', CASE WHEN priority_set_at IS NULL THEN NULL ELSE to_char(priority_set_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END,
         'assignmentVersion', assignment_version,
+        'assignmentNote', assignment_note,
+        'assignmentDueAt', CASE WHEN assignment_due_at IS NULL THEN NULL ELSE to_char(assignment_due_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END,
+        'priorityAutoReason', priority_auto_reason,
         'snoozedUntil', CASE WHEN snoozed THEN to_char(snoozed_until, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE NULL END
       )) FROM page), '[]'::jsonb) AS items,
       (SELECT count(*)::int FROM filtered) AS total,

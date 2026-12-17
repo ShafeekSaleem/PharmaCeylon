@@ -4,7 +4,7 @@ import {
   type DailyWorkItem,
   type DailyWorkResponse,
 } from "@pharmaceylon/shared";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -19,7 +19,9 @@ import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
 import { type DecidedEntry, useDecidedRecently } from "../../src/approvals/decided";
 import { entityIdOf, isDecisionKind, KIND_WORDS } from "../../src/approvals/decisions";
 import {
+  assignWork,
   dailyWorkQuery,
+  isConflict,
   itemBranchId,
   LIVE_REFRESH_MS,
   type WorkSource,
@@ -49,8 +51,12 @@ import {
   type WorkChipFilter,
   workCounts,
   type WorkRowView,
+  undoAssignment,
 } from "../../src/work/presentation";
-import { WorkItemSheet } from "../../src/work/WorkItemSheet";
+import { type Assigned, WorkItemSheet } from "../../src/work/WorkItemSheet";
+
+/** How long "Assigned to Nimal · Undo" stays at the bottom of Work. */
+const UNDO_MS = 5_000;
 
 type Opened = { id: string; mode: "details" | "assign" };
 
@@ -76,6 +82,42 @@ export default function DailyWorkScreen() {
   const [showDone, setShowDone] = useState(false);
   const now = useNow();
   const decided = useDecidedRecently();
+  const queryClient = useQueryClient();
+  // Phase 2: after a pick the sheet closes and "Assigned to Nimal · Undo" shows for 5 seconds.
+  const [undo, setUndo] = useState<(Assigned & { branchId: string }) | null>(null);
+  const [undoNote, setUndoNote] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => setUndo(null), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [undo]);
+  useEffect(() => {
+    if (!undoNote) return;
+    const timer = setTimeout(() => setUndoNote(null), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [undoNote]);
+
+  async function runUndo() {
+    if (!undo || undoing) return;
+    const { before, after, branchId: at } = undo;
+    const back = undoAssignment(before, Date.now());
+    setUndoing(true);
+    try {
+      await assignWork(api, at, after, back.assigneeId, { note: back.note, dueAt: back.dueAt });
+      setUndoNote("Put back as it was");
+    } catch (failure) {
+      setUndoNote(
+        isConflict(failure)
+          ? "Someone changed this task just now, so it wasn't put back."
+          : "Couldn't undo. Try assigning again.",
+      );
+    } finally {
+      setUndo(null);
+      setUndoing(false);
+      void queryClient.invalidateQueries({ queryKey: ["daily-work"] });
+    }
+  }
 
   // A chip on Today ("2 tasks overdue" under a branch) opens this tab on that filter, and under
   // "All branches" on that branch only (Dec 17). The params are cleared once applied, so the same
@@ -294,9 +336,39 @@ export default function DailyWorkScreen() {
       <WorkItemSheet
         item={openedItem}
         branchId={openedItem ? itemBranchId(openedItem, source) : ""}
+        timeZone={data?.timezone}
         initialMode={opened?.mode}
         onClose={() => setOpened(null)}
+        onAssigned={(assigned) => {
+          const at = itemBranchId(assigned.before, source);
+          setOpened(null);
+          setUndoNote(null);
+          setUndo({ ...assigned, branchId: at });
+        }}
       />
+      {undo || undoNote ? (
+        <View style={styles.toast} accessibilityLiveRegion="polite">
+          <Text style={styles.toastText} numberOfLines={2}>
+            {undo ? undo.text : undoNote}
+          </Text>
+          {undo ? (
+            <PressableRow
+              feel="button"
+              accessibilityRole="button"
+              accessibilityLabel="Undo"
+              disabled={undoing}
+              onPress={() => void runUndo()}
+              style={styles.toastButton}
+            >
+              {undoing ? (
+                <ActivityIndicator color={colors.accent} />
+              ) : (
+                <Text style={styles.toastButtonText}>Undo</Text>
+              )}
+            </PressableRow>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -394,6 +466,11 @@ function WorkRow({
         <Text style={[styles.why, { color: whyColor }]} numberOfLines={1}>
           {why}
         </Text>
+        {view.note ? (
+          <Text style={styles.note} numberOfLines={1}>
+            “{view.note}”
+          </Text>
+        ) : null}
       </View>
       {button ? (
         <View style={styles.button}>
@@ -504,6 +581,24 @@ const useStyles = makeStyles(({ colors, palette }) => ({
   title: { fontSize: 15, fontWeight: "600", color: colors.text },
   detail: { fontSize: 13, color: colors.textMuted, lineHeight: 18 },
   why: { fontSize: 13, fontWeight: "600" },
+  note: { fontSize: 13, fontStyle: "italic", color: colors.textMuted },
+  toast: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    bottom: 16,
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingLeft: 16,
+    paddingRight: 8,
+    borderRadius: 14,
+    backgroundColor: colors.text,
+  },
+  toastText: { flex: 1, fontSize: 15, fontWeight: "600", color: colors.surface },
+  toastButton: { minHeight: 44, minWidth: 64, paddingHorizontal: 12, justifyContent: "center" },
+  toastButtonText: { fontSize: 15, fontWeight: "700", color: palette.accentSoft },
   button: {
     minHeight: 36,
     paddingHorizontal: 14,
