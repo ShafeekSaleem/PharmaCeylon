@@ -4949,6 +4949,7 @@ a.alertItem:hover {
 .healthFlatRow:hover,
 .pipelineList li:has(a):hover {
   background: var(--dash-row-hover);
+}
 
 /* Customise mode (Dec 2026 redesign): the bar above each card names it, says whether it is wide or
    narrow and offers Hide. Neutral colours only; red is for status, not for a Hide button. */
