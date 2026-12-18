@@ -60,6 +60,11 @@ export type FinancialSnapshot = {
   payablesOutstanding: number;
   payablesSupplierCount: number;
   payablesDue?: { overdue: number; nextSevenDays: number; later: number };
+  payablesInvoiceCount?: number;
+  /** Set when the snapshot is for one branch: invoices raised for the business as a whole. */
+  payablesBusinessWide?: { outstanding: number; supplierCount: number } | null;
+  /** "branch" when payables and receivables are one branch's own. */
+  scope?: "branch" | "tenant";
 };
 
 export type SalesPulse = {

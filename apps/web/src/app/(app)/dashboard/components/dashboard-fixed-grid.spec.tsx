@@ -112,4 +112,30 @@ describe("DashboardFixedGrid overview slot", () => {
     expect(screen.getByTestId("branches-overview")).toBeInTheDocument();
     expect(screen.queryByTestId("active-branch-queue")).not.toBeInTheDocument();
   });
+  it("says supplier payables belong to this branch when the snapshot is branch-scoped", () => {
+    render(
+      <DashboardFixedGrid
+        role="owner"
+        data={{
+          ...data,
+          canViewReports: true,
+          financial: {
+            receivablesOutstanding: 0,
+            receivablesCustomerCount: 0,
+            receivablesNote: "",
+            payablesOutstanding: 312840,
+            payablesSupplierCount: 4,
+            payablesBusinessWide: { outstanding: 41000, supplierCount: 1 },
+            scope: "branch",
+          },
+        } as unknown as DashboardData}
+        refreshKey={null}
+        counterLive={false}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: /owed to 4 suppliers by this branch/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/company-wide/)).not.toBeInTheDocument();
+  });
 });
