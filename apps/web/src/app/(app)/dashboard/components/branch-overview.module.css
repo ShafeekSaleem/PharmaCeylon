@@ -607,12 +607,51 @@ a.figure:hover {
 .comparison {display:grid;gap:.5rem;padding:.8rem 1rem;font-size:.8rem}
 .salesLine,.salesHeadline {display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
 .salesLine {justify-content:space-between}
-.salesLine span,.salesBar {color:var(--pc-muted-fg)}
+.salesLine span,.comparisonBar {color:var(--pc-muted-fg)}
 .salesHeadline strong {font-size:1.22rem}
-.salesBar {display:grid;grid-template-columns:5em minmax(1rem,1fr) 7em;align-items:center;gap:.6rem}
-.salesBar b {text-align:right;overflow-wrap:anywhere;color:var(--pc-foreground)}
-.salesBar span,.salesBar i {display:block;height:.75rem;border-radius:1rem;background:var(--pc-border)}
+.comparisonBar {display:grid;grid-template-columns:5em minmax(1rem,1fr) 7em;align-items:center;gap:.6rem}
+.comparisonBar b {text-align:right;overflow-wrap:anywhere;color:var(--pc-foreground)}
+.comparisonBar span,.comparisonBar i {display:block;height:.75rem;border-radius:1rem;background:var(--pc-border)}
 .salesNote {padding:.55rem .65rem;border-radius:.5rem;color:var(--pc-primary);background:color-mix(in srgb,var(--pc-primary) 8%,var(--pc-card-bg))}
 .profitPair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:.6rem}
 .profitPair .profitMetric:last-child {background:color-mix(in srgb,var(--pc-tone-indigo) 10%,var(--pc-card-bg))}
 .profitPair dd {font-size:1.05rem}
+.header h2 {
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--pc-muted-fg);
+}
+.header p {
+  color: var(--pc-muted-fg);
+  font-size: .72rem;
+  font-weight: 500;
+  line-height: 1.3;
+  margin-top: .15rem;
+}
+.header {padding: .85rem .95rem .65rem}
+.header > a, .priorityActions {line-height: 1.3; font-size: .75rem}
+.tasks li, .overviewPriorities li, .comparisonBar, .profitPair > div, .figure {
+  transition: background-color .15s, box-shadow .15s;
+}
+.tasks li:is(:hover,:focus-within), .overviewPriorities li:is(:hover,:focus-within),
+.comparisonBar:is(:hover,:focus-visible), .figure:hover {
+  background-color: color-mix(in srgb,var(--pc-primary) 6%,var(--pc-card-bg));
+  box-shadow: inset 3px 0 var(--pc-primary);
+}
+.comparisonBar {
+  padding: .3rem .35rem;
+  border-radius: .45rem;
+  grid-template-columns: 5em minmax(1.5rem,1fr) minmax(5rem,max-content);
+  font-variant-numeric: tabular-nums;
+}
+.comparisonBar span,.comparisonBar i {height:.85rem}
+.comparisonBar:is(:hover,:focus-visible) i {filter:brightness(1.12)}
+.profitPair > div:hover {box-shadow:inset 0 0 0 1px var(--pc-primary)}
+.spark {width:4.5rem; height:1.55rem; flex:none; color:var(--pc-primary); margin-left:auto}
+.operations {padding: .2rem 1rem .6rem; gap:.4rem}
+.operations a {text-decoration:none;font-size:.75rem}
+.operations a:hover {text-decoration:underline}

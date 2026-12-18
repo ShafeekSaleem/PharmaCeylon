@@ -11,9 +11,11 @@ type Performance = {
 
 export function PerformanceFigures({
   records,
+  trend,
   branches,
 }: {
   records: Performance[];
+  trend?: (number | undefined)[];
   branches?: number;
 }) {
   const sales = records.reduce((total, row) => total + row.sales, 0);
@@ -33,6 +35,7 @@ export function PerformanceFigures({
     <>
       <Figure
         title="Average sale"
+        trend={trend}
         icon={<IconBanknote size={16} />}
         value={count ? formatMoney(sales / count) : "—"}
         detail={

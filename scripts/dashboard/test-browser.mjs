@@ -560,10 +560,6 @@ try {
       await overview.getByText("vs yesterday", { exact: true }).nth(1).waitFor();
       await overview.getByText("Average sale", { exact: true }).waitFor();
       await overview.getByText("Daily target", { exact: true }).waitFor();
-      if (role === "owner") {
-        await overview.getByText(/30,000/).waitFor();
-        await overview.getByText(/owed to 1 supplier company-wide/).waitFor();
-      }
       const inventoryHeading = page.getByRole("heading", { name: "Inventory Health", exact: true });
       const inventoryWidget = page.locator("section").filter({ has: inventoryHeading }).last();
       await inventoryWidget.getByText("Out of stock", { exact: true }).waitFor();
@@ -573,6 +569,12 @@ try {
       const priorities = page.getByRole("region", {
         name: "Today’s priorities",
       });
+      if (role === "owner") {
+        const payments = priorities.getByRole("link", { name: /owed to 1 supplier company-wide/ });
+        await payments.waitFor();
+        assert.match(await payments.innerText(), /30,000/);
+        assert.equal(await payments.getAttribute("href"), "/dashboard?work=branch&filter=suppliers");
+      }
       const branchWork = await page.request.get(
         "http://localhost:3000/api/v1/dashboard/work?deadline=due&pageSize=4",
         {
@@ -625,6 +627,9 @@ try {
       const range = salesTrend.getByRole("combobox", {
         name: "Sales trend range",
       });
+      const firstDay = salesTrend.locator("li[aria-label]").first();
+      await firstDay.hover();
+      await firstDay.locator("[data-side]").waitFor({ state: "visible" });
       await range.selectOption("14");
       await salesTrend.locator("li[aria-label]").nth(13).waitFor();
       await salesTrend.getByText("Previous 14 days", { exact: true }).waitFor();
@@ -643,6 +648,11 @@ try {
         .getByText(/LKR/, { exact: false })
         .first()
         .waitFor();
+      const tracks = page.locator("[data-comparison-day] > span");
+      await tracks.nth(1).waitFor();
+      assert.ok(await tracks.evaluateAll((bars) =>
+        bars.length === 2 && bars.every((bar) => bar.getBoundingClientRect().height >= 10)
+      ));
       assert.equal(
         await page.getByText("How customers paid", { exact: true }).count(),
         0,
