@@ -570,7 +570,7 @@ try {
         name: "Today’s priorities",
       });
       if (role === "owner") {
-        const payments = priorities.getByRole("link", { name: /owed to 1 supplier company-wide/ });
+        const payments = priorities.getByRole("link", { name: /owed to 1 supplier by this branch/ });
         await payments.waitFor();
         assert.match(await payments.innerText(), /30,000/);
         assert.equal(await payments.getAttribute("href"), "/dashboard?work=branch&filter=suppliers");
