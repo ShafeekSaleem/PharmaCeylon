@@ -72,7 +72,7 @@ export function FinancialSnapshot({
                           ? "var(--pc-alert-error-text)"
                           : day === "Today"
                             ? "var(--pc-primary)"
-                            : "var(--pc-tone-indigo)",
+                            : "var(--ui-line-strong)",
                     }}
                   />
                 </span>
