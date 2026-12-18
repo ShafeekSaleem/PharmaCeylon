@@ -114,6 +114,26 @@ export function counterStatusRows(
     });
 }
 
+/** The Counters signal as the redesign mockups show it, e.g. "4 of 5 checked in · 1 delayed"
+ * (redesign, Dec 2026). A counter is checked in while the server hears from it; a quiet one is
+ * delayed, and a stopped sync or revoked key needs a look. */
+export function counterSignalFigures(rows: readonly CounterStatusRow[]): {
+  checkedIn: number;
+  detail: string;
+} {
+  const checkedIn = rows.filter(
+    (row) => row.health === "online" || row.health === "syncing",
+  ).length;
+  const delayed = rows.filter((row) => row.health === "quiet").length;
+  const broken = rows.filter(
+    (row) => row.health === "sync_stopped" || row.health === "key_revoked",
+  ).length;
+  const parts = [`of ${rows.length} checked in`];
+  if (delayed) parts.push(`${delayed} delayed`);
+  if (broken) parts.push(`${broken} need a look`);
+  return { checkedIn, detail: parts.join(" · ") };
+}
+
 /** Closed shifts whose count differed from expected, newest first, at most `limit`. */
 export function shiftVariances(rows: readonly ShiftCashRow[], limit = 5): ShiftCashRow[] {
   return rows

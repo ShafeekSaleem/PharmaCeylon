@@ -30,7 +30,7 @@ import { lastHeardText } from "../../settings/counters/counter-status";
 import { useDailyWork } from "../hooks/use-daily-work";
 import {
   COUNTER_HEALTH_LABEL,
-  COUNTER_HEALTH_WARN,
+  counterSignalFigures,
   counterStatusRows,
   unsyncedSalesTotal,
   type CounterStatusRow,
@@ -68,6 +68,7 @@ import {
   CustomiseBanner,
   EditableCard,
   FigureSlots,
+  LayoutNote,
   HiddenCards,
   SignalToggles,
 } from "./customise-controls";
@@ -457,10 +458,8 @@ export function AllBranchesOverview() {
   const maxSales = Math.max(1, ...ranked.map((row) => row.sales?.sales ?? 0));
   const counterRows = rows.flatMap((row) => row.counters ?? []);
   const delayed = counterRows.filter((row) => row.health === "quiet").length;
-  const needsLook = counterRows.filter((row) =>
-    COUNTER_HEALTH_WARN.has(row.health),
-  ).length;
   const unsynced = unsyncedSalesTotal(counterRows);
+  const counterFigures = counterSignalFigures(counterRows);
   const sales = rows.flatMap((row) => row.sales ?? []);
   const sum = (
     key: "sales" | "completed" | "previousSales" | "previousCompleted",
@@ -539,8 +538,8 @@ export function AllBranchesOverview() {
     {
       key: "counters",
       label: "Counters",
-      value: rows.some((row) => row.counters != null) ? needsLook : null,
-      detail: `Need a look · ${counterRows.length} in all`,
+      value: rows.some((row) => row.counters != null) ? counterFigures.checkedIn : null,
+      detail: counterFigures.detail,
       href: "#branches-counters",
       tone: "warn",
     },
@@ -1171,6 +1170,7 @@ export function AllBranchesOverview() {
         </div>
         <div className={layout.narrow}>{renderColumn("narrow")}</div>
       </div>
+      {editing ? <LayoutNote /> : null}
       {editing ? (
         <HiddenCards
           cards={hiddenCards}
