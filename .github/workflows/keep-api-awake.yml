@@ -7,11 +7,12 @@ name: Keep API awake
 # scripts/keep-awake/ping.mjs.
 #
 # Uses the repository variable MOBILE_API_BASE_URL (the one the Mobile build uses), or
-# KEEP_AWAKE_URL. Optional: KEEP_AWAKE_HOURS (like "6-23") and KEEP_AWAKE_TZ (default
-# Asia/Colombo) to check only during those hours.
+# KEEP_AWAKE_URL. It checks from 2 PM to 2 AM Sri Lanka time; KEEP_AWAKE_HOURS (like "6-23", or
+# "all") and KEEP_AWAKE_TZ (default Asia/Colombo) change that.
 #
-# Note: an awake API keeps checking the database every few seconds, so the database stays awake
-# too. On Neon's free plan that uses its monthly compute allowance much faster.
+# Why not all day: an awake API keeps checking the database every few seconds, so the database
+# stays awake too. All day would use about 186 of Neon's free 100 CU-hours a month; 12 hours a
+# day uses about 93.
 #
 # GitHub may start a scheduled run a few minutes late when it is busy. Scheduled runs only run
 # from the default branch (develop).

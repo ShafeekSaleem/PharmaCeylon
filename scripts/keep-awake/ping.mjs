@@ -7,13 +7,18 @@
 //
 // Settings, all optional, as repository variables:
 //   KEEP_AWAKE_URL    the address to read; otherwise MOBILE_API_BASE_URL + "/health"
-//   KEEP_AWAKE_HOURS  only check between these hours, like "6-23" (6 AM to 11 PM); blank or
-//                     "all" checks around the clock. Outside them the API may fall asleep.
+//   KEEP_AWAKE_HOURS  only check between these hours, like "6-23" (6 AM to 11 PM). Blank means
+//                     the default, 2 PM to 2 AM, which keeps Neon's free database within its
+//                     monthly compute hours; "all" checks around the clock. Outside the window
+//                     the API may fall asleep, and push alerts wait until someone opens the app.
 //   KEEP_AWAKE_TZ     the clock KEEP_AWAKE_HOURS is read in (default Asia/Colombo)
 
 import { pathToFileURL } from "node:url";
 
 export const DEFAULT_TIME_ZONE = "Asia/Colombo";
+
+/** 2 PM to 2 AM on Sri Lanka's clock: 12 hours a day stays inside Neon's free 100 CU-hours. */
+export const DEFAULT_HOURS = "14-2";
 
 /** The address to read: KEEP_AWAKE_URL as given, else the app's API root + "/health". */
 export function healthUrl({ keepAwakeUrl, apiBaseUrl } = {}) {
@@ -94,10 +99,11 @@ async function main() {
     return;
   }
   const timeZone = process.env.KEEP_AWAKE_TZ?.trim() || DEFAULT_TIME_ZONE;
-  const window = parseHours(process.env.KEEP_AWAKE_HOURS);
+  const hours = process.env.KEEP_AWAKE_HOURS?.trim() || DEFAULT_HOURS;
+  const window = parseHours(hours);
   const now = new Date();
   if (!inAwakeHours(window, now, timeZone)) {
-    console.log(`Outside KEEP_AWAKE_HOURS (${process.env.KEEP_AWAKE_HOURS}, ${timeZone}): not checking.`);
+    console.log(`Outside the awake hours (${hours}, ${timeZone}): not checking.`);
     return;
   }
   const started = Date.now();

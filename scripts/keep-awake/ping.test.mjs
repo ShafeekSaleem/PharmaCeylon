@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { healthUrl, hourIn, inAwakeHours, parseHours, ping } from "./ping.mjs";
+import { DEFAULT_HOURS, healthUrl, hourIn, inAwakeHours, parseHours, ping } from "./ping.mjs";
 
 test("reads KEEP_AWAKE_URL as given, else the API root's /health", () => {
   assert.equal(healthUrl({ keepAwakeUrl: " https://x.lk/ping ", apiBaseUrl: "https://a.lk/api/v1" }), "https://x.lk/ping");
@@ -37,6 +37,16 @@ test("checks inside the window, wrapping past midnight", () => {
   const night = { from: 22, to: 6 };
   assert.equal(inAwakeHours(night, at("2026-12-18T18:00:00Z")), true); // 11:30 PM
   assert.equal(inAwakeHours(night, at("2026-12-18T06:30:00Z")), false); // noon
+});
+
+test("by default checks from 2 PM to 2 AM on Sri Lanka's clock", () => {
+  const window = parseHours(DEFAULT_HOURS);
+  const at = (iso) => new Date(iso);
+  assert.equal(inAwakeHours(window, at("2026-12-18T08:29:00Z")), false); // 1:59 PM
+  assert.equal(inAwakeHours(window, at("2026-12-18T08:30:00Z")), true); // 2:00 PM
+  assert.equal(inAwakeHours(window, at("2026-12-18T20:29:00Z")), true); // 1:59 AM
+  assert.equal(inAwakeHours(window, at("2026-12-18T20:30:00Z")), false); // 2:00 AM
+  assert.equal(inAwakeHours(window, at("2026-12-18T03:30:00Z")), false); // 9:00 AM
 });
 
 test("tries again when the API is still waking up", async () => {
