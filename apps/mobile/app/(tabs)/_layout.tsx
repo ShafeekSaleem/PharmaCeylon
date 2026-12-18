@@ -78,11 +78,15 @@ function AppTabs() {
         sceneStyle: { backgroundColor: colors.canvas },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: "Today", tabBarIcon: tabIcon("grid") }} />
+      <Tabs.Screen
+        name="index"
+        options={{ title: "Today", tabBarIcon: tabIcon("grid"), tabBarButtonTestID: "tab-today" }}
+      />
       <Tabs.Screen
         name="daily-work"
         options={{
           title: "Work",
+          tabBarButtonTestID: "tab-work",
           tabBarIcon: tabIcon("check-square"),
           tabBarBadge: workBadge > 0 ? (workBadge > 99 ? "99+" : workBadge) : undefined,
           tabBarBadgeStyle: styles.badge,
@@ -92,6 +96,7 @@ function AppTabs() {
         name="stock"
         options={{
           title: "Stock",
+          tabBarButtonTestID: "tab-stock",
           tabBarIcon: tabIcon("package"),
           href: tabs.includes("stock") ? undefined : null,
         }}
@@ -100,6 +105,7 @@ function AppTabs() {
         name="alerts"
         options={{
           title: "Alerts",
+          tabBarButtonTestID: "tab-alerts",
           tabBarIcon: tabIcon("bell"),
           tabBarBadge: unread > 0 ? (unread > 99 ? "99+" : unread) : undefined,
           tabBarBadgeStyle: styles.badge,

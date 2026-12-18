@@ -39,6 +39,24 @@ describe("lock after time away (D2)", () => {
   });
 });
 
+describe("lock time choice (phone app review, Phase 1)", () => {
+  it("reads the chosen time when the app comes back, so a new choice holds at once", () => {
+    let time = 0;
+    let limit = 60_000;
+    const onLock = jest.fn();
+    const lock = createBackgroundLock({ onLock, now: () => time, lockAfterMs: () => limit });
+    lock.handleAppState("background");
+    time += 2 * 60_000;
+    limit = 5 * 60_000;
+    lock.handleAppState("active");
+    expect(onLock).not.toHaveBeenCalled();
+    lock.handleAppState("background");
+    time += 5 * 60_000;
+    lock.handleAppState("active");
+    expect(onLock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("locking keeps work in progress (phone app review, Phase 0)", () => {
   /** Walks the statuses the app goes through and returns what shows at each step. */
   function walk(statuses: AuthStatus[]) {

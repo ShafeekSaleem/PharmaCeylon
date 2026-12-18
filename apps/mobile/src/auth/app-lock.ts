@@ -2,14 +2,17 @@ import type { AppStateStatus } from "react-native";
 import type { AuthStatus } from "./auth-store";
 
 /**
- * How long the app may sit in the background before it asks for the phone's lock again (D2).
- * A quick switch to another app and back, such as reading a text, doesn't lock it.
+ * How long the app may sit in the background before it asks for the phone's lock again (D2), until
+ * the person picks another time on the profile page (Phase 1: 1, 5 or 15 minutes). A quick switch
+ * to another app and back, such as reading a text, doesn't lock it.
  */
 export const LOCK_AFTER_BACKGROUND_MS = 60_000;
 
 /**
  * Watches the app going to the background and coming back, and calls `onLock` when it was away
  * for `lockAfterMs` or more. Android reports `background` once the app is out of sight.
+ * `lockAfterMs` may be a function, read when the app comes back, so a new choice on the profile
+ * page holds at once.
  */
 export function createBackgroundLock({
   onLock,
@@ -18,7 +21,7 @@ export function createBackgroundLock({
 }: {
   onLock: () => void;
   now?: () => number;
-  lockAfterMs?: number;
+  lockAfterMs?: number | (() => number);
 }) {
   let backgroundedAt: number | null = null;
   return {
@@ -30,7 +33,8 @@ export function createBackgroundLock({
       if (next !== "active" || backgroundedAt === null) return;
       const away = now() - backgroundedAt;
       backgroundedAt = null;
-      if (away >= lockAfterMs) onLock();
+      const limit = typeof lockAfterMs === "function" ? lockAfterMs() : lockAfterMs;
+      if (away >= limit) onLock();
     },
   };
 }

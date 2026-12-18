@@ -582,6 +582,7 @@ model Tenant {
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
   pushDevices             PushDevice[]
+  pushTickets             PushTicket[]
   notificationRefreshes   NotificationRefresh[]
   notificationDigests     NotificationDigest[]
   emailOutbox             EmailOutbox[]
@@ -1854,6 +1855,13 @@ model NotificationPreference {
   /// M2 #398 Phase 3: alerts pushed to the person's phones (the PharmaCeylon app). The lock
   /// screen shows generic words only, never amounts or names (D5).
   pushEnabled          Boolean  @default(true) @map("push_enabled")
+  /// Phone app review Phase 1: no sound or buzz between these two times, pharmacy time
+  /// ("22:00" to "07:00"); the alerts still arrive, silently. Both null = no quiet hours.
+  pushQuietFrom        String?  @map("push_quiet_from") @db.VarChar(5)
+  pushQuietTo          String?  @map("push_quiet_to") @db.VarChar(5)
+  /// Phone app review Phase 1: the branches whose alerts are pushed, as a JSON array of branch
+  /// ids. Null = every branch. Alerts that belong to no branch are always pushed.
+  pushBranchIds        Json?    @map("push_branch_ids")
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
@@ -1882,6 +1890,22 @@ model PushDevice {
 
   @@index([tenantId, userId])
   @@map("push_device")
+}
+
+/// Phone app review Phase 1: a push Expo accepted, kept until its delivery receipt is read
+/// (receipts come about 15 minutes later and are kept by Expo for a day). A receipt that says
+/// the phone no longer takes pushes forgets that phone.
+model PushTicket {
+  /// Expo's ticket id.
+  id        String   @id @db.VarChar(64)
+  tenantId  String   @map("tenant_id") @db.Uuid
+  token     String   @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@map("push_ticket")
 }
 
 /// N1 #391 (D3): one row per person per pharmacy day whose daily summary was sent (or tried),
