@@ -1052,6 +1052,17 @@ try {
         .getByRole("region", { name: "Branches and counters" })
         .getByText("Check-in delayed", { exact: true })
         .waitFor();
+      // Owners get the business-wide Money card; managers get Expiring soon in its place.
+      await page
+        .getByRole("heading", {
+          name: role === "owner" ? "Money" : "Expiring soon",
+          exact: true,
+        })
+        .waitFor();
+      if (role === "owner") {
+        await page.getByText("Owed to suppliers", { exact: true }).waitFor();
+        await page.getByText("How customers paid", { exact: false }).first().waitFor();
+      }
       const mainPerformance = await page.request.get(
         "http://localhost:3000/api/v1/dashboard/performance-today",
         { headers: { "x-branch-id": fixture.main.id } },

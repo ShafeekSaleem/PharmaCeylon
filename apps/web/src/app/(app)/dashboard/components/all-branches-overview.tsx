@@ -13,7 +13,6 @@ import {
 import {
   apiJson,
   fetchTenantBranches,
-  fetchTenantDisplayName,
   type TenantBranch,
 } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
@@ -24,6 +23,7 @@ import { formatMoney } from "@/app/(app)/inventory/utils";
 import {
   IconBarChart,
   IconMapPin,
+  IconRefresh,
   IconUsers,
 } from "@/components/icons";
 import { lastHeardText } from "../../settings/counters/counter-status";
@@ -48,8 +48,15 @@ import {
   upcomingDeliveries,
   type DeliveryRow,
 } from "../widgets/deliveries-this-week";
-import { SupplierPaymentsDueWidget } from "../widgets/supplier-payments-due";
-import type { DashboardData, FinancialSnapshot } from "../hooks/use-dashboard-data";
+import {
+  BusinessMoneyCard,
+  type BusinessMargin,
+} from "../widgets/business-money";
+import type { FinancialSnapshot, SalesPulse } from "../hooks/use-dashboard-data";
+import {
+  dashboardDateTitle,
+  dashboardRefreshLabel,
+} from "./dashboard-header";
 import { DashboardPanel } from "./dashboard-panel";
 import { useDashboardLayout } from "../hooks/use-dashboard-layout";
 import {
@@ -322,10 +329,13 @@ export function AllBranchesOverview() {
   const router = useRouter();
   const [series, setSeries] = useState<import("./sales-trend-card").DailySales[]>([]);
   const [rows, setRows] = useState<BranchSnapshot[]>([]);
-  const [pharmacy, setPharmacy] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [payables, setPayables] = useState<FinancialSnapshot | null>(null);
   const [payablesFailed, setPayablesFailed] = useState(false);
+  const [margin, setMargin] = useState<BusinessMargin | null>(null);
+  const [pulse, setPulse] = useState<SalesPulse | null>(null);
+  const [moneyLoading, setMoneyLoading] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [requestedPage, setRequestedPage] = useState(0);
@@ -367,22 +377,39 @@ export function AllBranchesOverview() {
     setFailed(false);
     setPayables(null);
     setPayablesFailed(false);
+    setMargin(null);
+    setPulse(null);
     if (ownerReport) {
-      void apiJson<FinancialSnapshot>("/analytics/financial-snapshot", {
-        signal: abort.signal,
-      })
-        .then((data) => {
+      setMoneyLoading(true);
+      void Promise.allSettled([
+        apiJson<FinancialSnapshot>("/analytics/financial-snapshot", {
+          signal: abort.signal,
+        }).then((data) => {
           if (!abort.signal.aborted) setPayables(data);
-        })
-        .catch(() => {
+        }, () => {
           if (!abort.signal.aborted) setPayablesFailed(true);
-        });
+        }),
+        apiJson<Array<{ revenue: string; margin: string }>>(
+          "/reports/margin-by-product?days=30&scope=tenant",
+          { signal: abort.signal },
+        ).then((items) => {
+          if (abort.signal.aborted || !items.length) return;
+          const revenue = items.reduce((n, row) => n + Number(row.revenue), 0);
+          const grossProfit = items.reduce((n, row) => n + Number(row.margin), 0);
+          setMargin({
+            pct: revenue !== 0 ? (grossProfit / revenue) * 100 : null,
+            grossProfit,
+          });
+        }),
+        apiJson<SalesPulse>("/analytics/sales-pulse", {
+          signal: abort.signal,
+        }).then((data) => {
+          if (!abort.signal.aborted) setPulse(data);
+        }),
+      ]).finally(() => {
+        if (!abort.signal.aborted) setMoneyLoading(false);
+      });
     }
-    void fetchTenantDisplayName()
-      .then((name) => {
-        if (!abort.signal.aborted) setPharmacy(name);
-      })
-      .catch(() => {});
     void fetchTenantBranches()
       .then(async (branches) => {
         const visible = branches.filter(({ id }) => assigned.has(id));
@@ -408,7 +435,10 @@ export function AllBranchesOverview() {
         if (!abort.signal.aborted) setFailed(true);
       })
       .finally(() => {
-        if (!abort.signal.aborted) setLoading(false);
+        if (!abort.signal.aborted) {
+          setLoading(false);
+          setUpdatedAt(new Date().toISOString());
+        }
       });
     return () => abort.abort();
   }, [assigned, ownerReport, showDeliveries, refresh]);
@@ -471,6 +501,8 @@ export function AllBranchesOverview() {
     rows.length > 0 &&
     rows.every((row) => workByBranch.get(row.id)?.status === "ok");
   const title = ownerReport ? "All branches" : "My branches";
+  /** The pharmacy's day, taken from its branches; they share one timezone in practice. */
+  const headerZone = rows[0]?.timezone ?? undefined;
 
   const total = (values: number[]) =>
     values.length ? values.reduce((n, value) => n + value, 0) : null;
@@ -863,22 +895,23 @@ export function AllBranchesOverview() {
       ),
     },
     money: {
-      title: ownerReport ? "Supplier payments" : "Expiring soon",
+      title: ownerReport ? "Money" : "Expiring soon",
       width: "narrow",
       node: (
         ownerReport ? (
-            <SupplierPaymentsDueWidget
-              data={
-                {
-                  canViewReports: true,
-                  loading: !payables && !payablesFailed,
-                  branchName: "",
-                  failedSections: new Set(
-                    payablesFailed ? ["Financial Snapshot"] : [],
-                  ),
-                  financial: payables,
-                } as unknown as DashboardData
+            <BusinessMoneyCard
+              financial={payables}
+              financialFailed={payablesFailed}
+              margin={margin}
+              paymentMix={pulse?.paymentMix ?? []}
+              paymentPeriod={
+                pulse?.paymentMixScope === "this_week"
+                  ? "This week"
+                  : pulse?.paymentMixScope === "this_month"
+                    ? "This month"
+                    : "Today"
               }
+              loading={moneyLoading}
             />
           ) : (
             <ExpiringSoonCard rows={ranked} onOpen={switchTo} />
@@ -949,13 +982,23 @@ export function AllBranchesOverview() {
         <div>
           <h1>{title}</h1>
           <p className={css.detail}>
-            Today ·{" "}
-            {rows.length
-              ? `${rows.length} ${rows.length === 1 ? "branch" : "branches"}`
-              : ownerReport
-                ? "Every branch"
-                : "The branches you run"}
-            {pharmacy ? ` · ${pharmacy}` : ""}
+            {[
+              dashboardDateTitle(new Date(), headerZone),
+              rows.length
+                ? ownerReport
+                  ? `${rows.length} ${rows.length === 1 ? "branch" : "branches"}`
+                  : `${rows.length} ${rows.length === 1 ? "branch" : "branches"} you manage`
+                : ownerReport
+                  ? "Every branch"
+                  : "The branches you run",
+              loading
+                ? "Updating…"
+                : updatedAt
+                  ? dashboardRefreshLabel(updatedAt, headerZone)
+                  : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <div className={dash.customizeBar}>
@@ -989,10 +1032,11 @@ export function AllBranchesOverview() {
             <>
               <button
                 type="button"
-                className={css.action}
+                className={dash.headerQuietBtn}
                 onClick={() => setRefresh((value) => value + 1)}
                 disabled={loading}
               >
+                <IconRefresh size={14} strokeWidth={2} aria-hidden />
                 Refresh
               </button>
               <button
