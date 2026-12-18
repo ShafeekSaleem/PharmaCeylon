@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { IconPackage } from "@/components/icons";
 import { formatMoney } from "@/app/(app)/inventory/utils";
+import { usePermissions } from "@/lib/permissions";
 import { DashboardPanel } from "../components/dashboard-panel";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import list from "../components/widget-list.module.css";
@@ -23,10 +24,15 @@ export function InventoryHealthWidget({
   data: DashboardData;
   owner?: boolean;
 }) {
+  const { permissionKeys } = usePermissions();
+  // The same two grants the Purchasing page needs before it opens the reorder suggestions.
+  const canOrder =
+    permissionKeys.includes("purchasing.manage") && permissionKeys.includes("costs.view");
   const stockValue = owner ? data.ownerStockValue : data.inventory?.stockValue;
   const outOfStock = owner
     ? (data.opsSnapshot?.outOfStock ?? data.inventory?.outOfStock)
     : data.inventory?.outOfStock;
+  const lowStock = owner ? data.ownerLowStock : data.inventory?.lowStock;
   const rows: StockRow[] = [
     {
       label: "Out of stock",
@@ -36,7 +42,7 @@ export function InventoryHealthWidget({
     },
     {
       label: "Low stock",
-      value: owner ? data.ownerLowStock : data.inventory?.lowStock,
+      value: lowStock,
       href: "/inventory?view=low",
       tone: list.dotWarn,
     },
@@ -95,6 +101,11 @@ export function InventoryHealthWidget({
           );
         })}
       </ul>
+      {canOrder && typeof lowStock === "number" && lowStock > 0 ? (
+        <Link className={list.action} href="/purchasing?action=suggest">
+          Reorder low stock
+        </Link>
+      ) : null}
     </DashboardPanel>
   );
 }

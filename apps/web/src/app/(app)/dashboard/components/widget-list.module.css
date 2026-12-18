@@ -135,3 +135,22 @@ a.row:is(:hover, :focus-visible) {
   color: var(--ui-text);
   font-variant-numeric: tabular-nums;
 }
+/* The card's one next step, such as Reorder low stock: a quiet full-width button under the rows. */
+.action {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--dash-line, var(--pc-border));
+  border-radius: var(--dash-radius, 8px);
+  color: var(--ui-text);
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color var(--dash-ease, 120ms ease), background-color var(--dash-ease, 120ms ease);
+}
+.action:is(:hover, :focus-visible) {
+  border-color: var(--dash-line-hover, var(--pc-border));
+  background: var(--dash-control-hover, var(--pc-card-bg));
+}

@@ -133,6 +133,7 @@ function PurchasingContent() {
 
   useEffect(() => {
     if (action === "create-po" && canWrite) setCreateOpen(true);
+    if (action === "suggest" && canWrite) setSuggestOpen(true);
   }, [action, canWrite]);
 
   useEffect(() => {
