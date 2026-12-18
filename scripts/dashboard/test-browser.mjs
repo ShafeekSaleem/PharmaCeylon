@@ -1020,9 +1020,11 @@ try {
     }
     if (v6Queue) {
       const scope = page.getByRole("group", { name: "Dashboard branch scope" });
-      await scope.getByRole("link", { name: "All branches" }).click();
+      // Owners see the whole business; managers see only their own branches.
+      const branchesLabel = role === "owner" ? "All branches" : "My branches";
+      await scope.getByRole("link", { name: branchesLabel }).click();
       await page
-        .getByRole("heading", { name: "All branches overview" })
+        .getByRole("heading", { level: 1, name: branchesLabel })
         .waitFor();
       const comparison = page.getByRole("region", {
         name: "Branch performance",
@@ -1039,7 +1041,7 @@ try {
         0,
       );
       await page
-        .getByRole("region", { name: "Branches & counters" })
+        .getByRole("region", { name: "Branches and counters" })
         .getByText("Check-in delayed", { exact: true })
         .waitFor();
       const mainPerformance = await page.request.get(
@@ -1080,7 +1082,7 @@ try {
       );
       const first = priorities.getByRole("listitem").first();
       await first.waitFor();
-      if (due.total > 4) {
+      if (due.total > 5) {
         const secondPage = page.waitForResponse((response) => {
           const url = new URL(response.url());
           return (
@@ -1092,7 +1094,7 @@ try {
         });
         await priorities.getByRole("button", { name: "Next page" }).click();
         await secondPage;
-        await priorities.getByText(/5–\d+ of \d+ priorities/).waitFor();
+        await priorities.getByText(/6–\d+ of \d+ priorities/).waitFor();
       }
       assert.equal(
         await scope.getByRole("button", { name: /Switch branch/ }).count(),

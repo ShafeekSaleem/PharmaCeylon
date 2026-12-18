@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { apiJson, fetchTenantBranches } from "@/lib/auth-client";
 import { AllBranchesOverview } from "./all-branches-overview";
 
@@ -64,41 +64,69 @@ function renderRole(role: string) {
   render(<AllBranchesOverview />);
 }
 
-it("loads company-wide payables once for an owner and skips branch deliveries", async () => {
+it("titles an owner's view All branches and shows company-wide supplier payments", async () => {
   request.mockImplementation(async (path) => {
     if (path === payablesPath)
-      return { payablesOutstanding: 1200, payablesSupplierCount: 2 };
+      return {
+        payablesOutstanding: 1200,
+        payablesSupplierCount: 2,
+        payablesInvoiceCount: 3,
+        payablesDue: { overdue: 200, nextSevenDays: 400, later: 600 },
+        scope: "tenant",
+      };
     throw new Error("Unavailable");
   });
   renderRole("owner");
 
-  await screen.findByText("Outstanding payables · 2 suppliers company-wide");
-  await screen.findByText("2 accessible branches", { exact: false });
+  expect(screen.getByRole("heading", { level: 1, name: "All branches" })).toBeInTheDocument();
+  await screen.findByText("Owed to suppliers");
+  expect(screen.getByText("Company-wide")).toBeInTheDocument();
+  expect(screen.getByText("2 suppliers · 3 open invoices")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Expiring soon" })).toBeNull();
   expect(
     request.mock.calls.filter(([path]) => path === payablesPath),
   ).toHaveLength(1);
   expect(request.mock.calls.some(([path]) => path === ordersPath)).toBe(false);
 });
 
-it("counts due and overdue deliveries for a manager’s assigned branches at local midnight", async () => {
+it("titles a manager's view My branches and lists this week's deliveries across their branches", async () => {
   request.mockImplementation(async (path, options) => {
     if (path !== ordersPath) throw new Error("Unavailable");
     const branch = new Headers(options?.headers).get("x-branch-id");
+    const po = (id: string, status: string, expectedOn: string) => ({
+      id,
+      poNumber: `PO-${id}`,
+      supplier: { name: `Supplier ${id}` },
+      status,
+      expectedOn,
+    });
     return branch === "colombo"
       ? [
-          { status: "issued", expectedOn: "2026-12-12T00:00:00.000Z" },
-          { status: "issued", expectedOn: "2026-12-11" },
-          { status: "draft", expectedOn: "2026-12-12" },
+          po("c1", "issued", "2026-12-12T00:00:00.000Z"),
+          po("c2", "issued", "2026-12-11"),
+          po("c3", "draft", "2026-12-12"),
         ]
       : [
-          { status: "partially_received", expectedOn: "2026-12-12" },
-          { status: "issued", expectedOn: "2026-12-13" },
+          po("k1", "partially_received", "2026-12-12"),
+          po("k2", "issued", "2026-12-25"),
         ];
   });
   renderRole("manager");
 
-  await screen.findByText("2 due today");
-  expect(screen.getByText("1 overdue delivery")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "My branches" })).toBeInTheDocument();
+  const deliveries = await screen.findByRole("list", { name: "Deliveries this week" });
+  const rows = within(deliveries).getAllByRole("link");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "Supplier c2PO-c2 · colombo1 day late",
+    "Supplier c1PO-c1 · colomboToday",
+    "Supplier k1PO-k1 · kandyToday",
+  ]);
+  expect(rows[0]).toHaveAttribute("href", "/purchasing?po=c2");
+  const signals = screen.getByRole("list", { name: "My branches signals" });
+  expect(
+    within(signals).getByRole("link", { name: /Overdue deliveries\s*1/ }),
+  ).toHaveAttribute("href", "/dashboard?work=branches&filter=overdue");
+  expect(screen.getByRole("heading", { name: "Expiring soon" })).toBeInTheDocument();
   expect(
     request.mock.calls
       .filter(([path]) => path === ordersPath)

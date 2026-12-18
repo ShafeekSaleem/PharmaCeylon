@@ -6,7 +6,7 @@ import {
   resetBranchRolloutCache,
   type PosRollout,
 } from "@/lib/branch-rollout";
-import { AppShell, buildBreadcrumbs } from "./app-shell";
+import { AppShell, branchesScopeLabel, buildBreadcrumbs } from "./app-shell";
 
 const push = jest.fn();
 let mockPathname = "/dashboard";
@@ -520,5 +520,12 @@ describe("#205 web shell: one title, one scope control, quiet sidebar", () => {
       { label: "Sales", href: "/sales" },
       { label: "INV-1" },
     ]);
+  });
+});
+
+describe("branchesScopeLabel", () => {
+  it("calls the view My branches for someone who owns no branch", () => {
+    expect(branchesScopeLabel([{ role: "owner" }, { role: "manager" }])).toBe("All branches");
+    expect(branchesScopeLabel([{ role: "manager" }])).toBe("My branches");
   });
 });

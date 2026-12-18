@@ -368,7 +368,9 @@ export function DashboardFixedGrid(props: Props) {
             href={overview ? "/dashboard?scope=branches" : "/dashboard"}
             className={css.back}
           >
-            {overview ? "← All branches overview" : "← Branch overview"}
+            {overview
+              ? `← ${props.role === "owner" ? "All branches" : "My branches"}`
+              : "← Branch overview"}
           </Link>
         </div>
         {filter === "suppliers" && props.role === "owner" && props.data.canViewReports && (
