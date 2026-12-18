@@ -3,8 +3,15 @@
 # emulator.sh sets the PIN; the workflow passes OWNER_EMAIL, OWNER_PASSWORD and PHONE_PIN.
 appId: com.pharmaceylon.app
 ---
+# A slow emulator can show "isn't responding" for another app; keep waiting for it.
+- tapOn:
+    text: "Wait"
+    optional: true
 - launchApp:
     clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
 - extendedWaitUntil:
     visible: "Use the same email and password as the web back office."
     timeout: 90000

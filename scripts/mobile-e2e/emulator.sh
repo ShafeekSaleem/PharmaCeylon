@@ -34,7 +34,7 @@ echo "::endgroup::"
 echo "::group::Start the emulator"
 emulator -accel-check || true
 emulator -avd e2e -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
-  -camera-back none -camera-front none >"$OUT/emulator.log" 2>&1 &
+  -memory 4096 -cores 4 -camera-back none -camera-front none >"$OUT/emulator.log" 2>&1 &
 EMULATOR=$!
 booted=""
 for _ in $(seq 1 150); do
@@ -54,6 +54,12 @@ if [ -z "$booted" ]; then
   tail -60 "$OUT/emulator.log"
   exit 1
 fi
+# A just-started emulator is slow, and Android shows "isn't responding" boxes over everything
+# (Dec 18 run 4: the home screen's). Hide them and give it a moment to settle.
+adb shell settings put global hide_error_dialogs 1 || true
+adb shell settings put secure anr_show_background 0 || true
+sleep 45
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
