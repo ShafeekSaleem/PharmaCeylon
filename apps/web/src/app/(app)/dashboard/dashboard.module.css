@@ -4826,8 +4826,9 @@ a.alertItem:hover {
   --dash-radius: 12px;
   --dash-line: var(--ui-line);
   --dash-line-hover: var(--ui-line-strong);
-  --dash-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --dash-shadow-hover: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.07);
+  --dash-shadow: var(--pc-shadow-sm);
+  --dash-shadow-hover: var(--pc-shadow-sm),
+    0 4px 12px color-mix(in srgb, var(--ui-text) 8%, transparent);
   --dash-row-hover: var(--ui-surface-raised);
   --dash-control-hover: var(--ui-surface-sunken);
   --dash-ease: 120ms ease;
