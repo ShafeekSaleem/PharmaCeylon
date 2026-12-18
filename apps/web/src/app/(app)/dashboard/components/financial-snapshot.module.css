@@ -8,3 +8,51 @@
 .columns > * {
   min-width: 0;
 }
+
+/* Under the margin: a quiet line with the gross profit behind it. */
+dl dd.metricNote {
+  margin: 0.15rem 0 0;
+  color: var(--pc-muted-fg);
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-weight: 400;
+}
+/* How customers paid: one stacked bar and the share of each way to pay beneath it. */
+.payMix {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.15rem 0.1rem 0;
+}
+dl .payMix dd {
+  display: grid;
+  gap: 0.45rem;
+  font-weight: 400;
+}
+.payBar {
+  display: flex;
+  gap: 2px;
+  height: 0.6rem;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.payBar i {
+  flex-basis: 0;
+  min-width: 3px;
+}
+.payLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.85rem;
+  color: var(--pc-muted-fg);
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-variant-numeric: tabular-nums;
+}
+.payLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.payLegend i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+}

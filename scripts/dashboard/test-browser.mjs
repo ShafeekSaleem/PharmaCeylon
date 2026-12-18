@@ -655,13 +655,21 @@ try {
         .getByText(/LKR/, { exact: false })
         .first()
         .waitFor();
+      await page
+        .getByRole("region", { name: "Sales and money today" })
+        .getByText(/^How customers paid/)
+        .waitFor();
+      const reorder = page.getByRole("link", { name: "Reorder low stock", exact: true });
+      if (await reorder.count()) {
+        assert.equal(await reorder.getAttribute("href"), "/purchasing?action=suggest");
+      }
       const tracks = page.locator("[data-comparison-day] > span");
       await tracks.nth(1).waitFor();
       assert.ok(await tracks.evaluateAll((bars) =>
         bars.length === 2 && bars.every((bar) => bar.getBoundingClientRect().height >= 10)
       ));
       assert.equal(
-        await page.getByText("How customers paid", { exact: true }).count(),
+        await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).count(),
         0,
       );
       await page.screenshot({
@@ -687,7 +695,7 @@ try {
         await page
           .getByRole("button", { name: "Add Payment mix", exact: true })
           .click();
-        await page.getByText("How customers paid", { exact: true }).waitFor();
+        await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).waitFor();
         {
           const widget = "Cashier performance";
           await page
@@ -743,7 +751,7 @@ try {
           .waitFor();
         await page.reload();
         await disableGridTransitions();
-        await page.getByText("How customers paid", { exact: true }).waitFor();
+        await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).waitFor();
         await page.waitForFunction(
           (x) =>
             Math.abs(
@@ -806,7 +814,7 @@ try {
         await page.reload();
         await overview.waitFor();
         assert.equal(
-          await page.getByText("How customers paid", { exact: true }).count(),
+          await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).count(),
           0,
         );
       }

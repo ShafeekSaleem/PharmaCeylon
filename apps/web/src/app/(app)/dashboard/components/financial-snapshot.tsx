@@ -3,6 +3,7 @@ import { formatMoney } from "@/app/(app)/inventory/utils";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import { DayChange } from "./dashboard-figure";
 import { DashboardWidgetLink } from "./dashboard-panel";
+import { paymentMixShares } from "../widgets/owner-payment-mix";
 import css from "./branch-overview.module.css";
 import wide from "./financial-snapshot.module.css";
 
@@ -18,6 +19,13 @@ export function FinancialSnapshot({
   const metrics = data.netSalesToday;
   const profitReady = !marginFailed && data.hasMarginData;
   const change = metrics ? metrics.sales - metrics.previousSales : 0;
+  const payShares = data.paymentMixIsPlaceholder
+    ? []
+    : paymentMixShares(data.paymentMix ?? []);
+  const payPeriod = data.paymentMixLabel ?? "Today";
+  const payDescription = payShares
+    .map((p) => `${p.label} ${p.pct.toFixed(0)} percent`)
+    .join(", ");
   const scale = metrics
     ? Math.max(Math.abs(metrics.sales), Math.abs(metrics.previousSales), 1)
     : 1;
@@ -94,19 +102,45 @@ export function FinancialSnapshot({
         )}
       </div>
       <dl className={css.financeMetrics}>
-        <div className={css.profitPair}>
-          <div className={css.profitMetric}>
-            <dt>Gross profit · 30 days</dt>
-            <dd>{profitReady ? formatMoney(data.ownerGrossProfit30d) : "—"}</dd>
-          </div>
-          <div className={css.profitMetric}>
-            <dt>Gross margin · 30 days</dt>
+        <div className={css.profitMetric}>
+          <dt>Gross margin · 30 days</dt>
+          <dd>
+            {profitReady && data.marginPct != null
+              ? data.marginPct.toFixed(1) + "%"
+              : "—"}
+          </dd>
+          <dd className={wide.metricNote}>
+            {profitReady
+              ? `${formatMoney(data.ownerGrossProfit30d)} gross profit`
+              : "No margin figures yet"}
+          </dd>
+        </div>
+        <div className={wide.payMix}>
+          <dt>
+            How customers paid
+            <span>{payPeriod}</span>
+          </dt>
+          {payShares.length > 0 ? (
             <dd>
-              {profitReady && data.marginPct != null
-                ? data.marginPct.toFixed(1) + "%"
-                : "—"}
+              <span className={wide.payBar} role="img" aria-label={payDescription}>
+                {payShares.map((p) => (
+                  <i key={p.label} style={{ flexGrow: p.pct, background: p.color }} />
+                ))}
+              </span>
+              <span className={wide.payLegend}>
+                {payShares.map((p) => (
+                  <span key={p.label} title={`${p.label} · ${formatMoney(p.value)}`}>
+                    <i style={{ background: p.color }} aria-hidden />
+                    {p.label} {p.pct.toFixed(0)}%
+                  </span>
+                ))}
+              </span>
             </dd>
-          </div>
+          ) : (
+            <dd className={wide.metricNote}>
+              No payments recorded {payPeriod.toLowerCase()}.
+            </dd>
+          )}
         </div>
         <div className={css.financeMetric}>
           <dt>Outstanding customer credit</dt>
