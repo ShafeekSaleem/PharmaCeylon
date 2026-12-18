@@ -19,7 +19,7 @@
 
 .list dt {
   color: var(--pc-muted-fg);
-  font-size: 0.8rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
 }
 
 .list dd {
@@ -33,7 +33,7 @@
 .sub {
   display: block;
   font-weight: 400;
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   color: var(--pc-muted-fg);
 }
 
