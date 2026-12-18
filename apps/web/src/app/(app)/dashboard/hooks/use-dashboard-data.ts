@@ -272,6 +272,8 @@ export function useDashboardData({
     }>
   >([]);
   const [marginByProduct, setMarginByProduct] = useState<MarginRow[]>([]);
+  // Today's margin for the money card, null until it loads (redesign, Dec 2026).
+  const [marginToday, setMarginToday] = useState<MarginRow[] | null>(null);
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [lowStockRows, setLowStockRows] = useState<
     Array<{
@@ -532,9 +534,15 @@ export function useDashboardData({
               safe(setMarginByProduct)([]);
               fail("Product margins");
             }),
+          request<MarginRow[]>(
+            `/reports/margin-by-product?period=today${reportScopeQs}`,
+          )
+            .then(safe(setMarginToday))
+            .catch(() => safe(setMarginToday)(null)),
         );
       } else {
         safe(setMarginByProduct)([]);
+        safe(setMarginToday)(null);
       }
 
       if (canViewPurchasing) {
@@ -1000,6 +1008,26 @@ export function useDashboardData({
         ? (monthMargin / monthRevenue) * 100
         : null;
     const ownerGrossProfit30d = monthMargin;
+    const todayMarginRevenue = (marginToday ?? []).reduce(
+      (sum, r) => sum + Number(r.revenue),
+      0,
+    );
+    const todayGrossProfit = (marginToday ?? []).reduce(
+      (sum, r) => sum + Number(r.margin),
+      0,
+    );
+    /** Gross margin today, as both dashboard money cards show it: null until it loads. */
+    const marginTodaySummary =
+      marginToday == null
+        ? null
+        : {
+            pct:
+              todayMarginRevenue !== 0
+                ? (todayGrossProfit / todayMarginRevenue) * 100
+                : null,
+            grossProfit: todayGrossProfit,
+            revenue: todayMarginRevenue,
+          };
 
     // Prefer ops-snapshot for Owner/Manager analytics KPIs (scoped server-side).
 
@@ -1145,6 +1173,7 @@ export function useDashboardData({
       analyticsBranchId,
       hasMarginData,
       marginPct,
+      marginToday: marginTodaySummary,
       topProductsToday: salesMetrics?.products ?? [],
       // Tenant-wide fast-movers need a dedicated rollup; shell sales list is branch-only.
       fastMoversCount:
@@ -1219,6 +1248,7 @@ export function useDashboardData({
     isOwner,
     canViewAnalyticsWide,
     marginByProduct,
+    marginToday,
     movements,
     nearExpiryItems,
     opsSnapshot,

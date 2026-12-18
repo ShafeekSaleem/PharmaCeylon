@@ -967,12 +967,15 @@ export class ReportsService {
    * filter this is the long-standing rolling `days` window on `soldAt`, so those figures do not
    * move. With a filter (W10 #72) it is the sales reports' own selection: the business-day window,
    * offline sales on the day they happened, and returns that belong to the filtered sales.
+   * `businessDays` asks for that business-day window even with no filter, so "today" means the
+   * branch's calendar day, matching the dashboard's net sales today (redesign, Dec 2026).
    */
   private async profitSaleScope(
     tenantId: string,
     branchId: string | null,
     days: number,
     filters: SalesReportFilters,
+    businessDays = false,
   ): Promise<{
     /** One clause per query to run. The filtered path splits its sale ids into chunks so a long
      *  window at a busy branch stays under Postgres' bind-parameter limit. */
@@ -980,7 +983,7 @@ export class ReportsService {
     returnItems: Awaited<ReturnType<ReportsService["netCustomerReturnItems"]>>;
     saleInstant: (sale: { id: string; soldAt: Date }) => Date;
   }> {
-    if (!salesReportFiltersActive(filters)) {
+    if (!salesReportFiltersActive(filters) && !businessDays) {
       const since = new Date();
       since.setDate(since.getDate() - days);
       return {
@@ -1022,8 +1025,15 @@ export class ReportsService {
     branchId: string | null,
     days = 30,
     filters: SalesReportFilters = EMPTY_SALES_REPORT_QUERY.filters,
+    options: { businessDays?: boolean } = {},
   ) {
-    const scope = await this.profitSaleScope(tenantId, branchId, days, filters);
+    const scope = await this.profitSaleScope(
+      tenantId,
+      branchId,
+      days,
+      filters,
+      options.businessDays ?? false,
+    );
     const returnItems = scope.returnItems;
     const items = (
       await Promise.all(

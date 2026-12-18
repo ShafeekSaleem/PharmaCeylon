@@ -434,6 +434,24 @@ describe("ReportsService profitability reconciliation", () => {
     expect(marginTotal).toBeCloseTo(categoryTotal, 5);
   });
 
+  it("marginByProduct reads the branch's business day when asked for today", async () => {
+    const scope = mockSalesReportScope();
+    service = new ReportsService(
+      prisma as never,
+      taxonomy as unknown as CategoryTaxonomyService,
+      scope,
+    );
+    prisma.saleItem.findMany.mockResolvedValue([]);
+
+    await service.marginByProduct(tenantId, "branch-1", 1, undefined, { businessDays: true });
+    expect(scope.reportWindow).toHaveBeenCalledWith(tenantId, "branch-1", 1);
+    expect(scope.loadPostedSales).toHaveBeenCalled();
+
+    (scope.reportWindow as jest.Mock).mockClear();
+    await service.marginByProduct(tenantId, "branch-1", 30);
+    expect(scope.reportWindow).not.toHaveBeenCalled();
+  });
+
   it("still reconciles with a completed customer return present — both methods net it identically", async () => {
     const rows = [
       {

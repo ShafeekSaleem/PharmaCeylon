@@ -51,6 +51,7 @@ import {
 import {
   BusinessMoneyCard,
   type BusinessMargin,
+  marginTotals,
 } from "../widgets/business-money";
 import type { FinancialSnapshot, SalesPulse } from "../hooks/use-dashboard-data";
 import {
@@ -391,16 +392,11 @@ export function AllBranchesOverview() {
           if (!abort.signal.aborted) setPayablesFailed(true);
         }),
         apiJson<Array<{ revenue: string; margin: string }>>(
-          "/reports/margin-by-product?days=30&scope=tenant",
+          "/reports/margin-by-product?period=today&scope=tenant",
           { signal: abort.signal },
         ).then((items) => {
-          if (abort.signal.aborted || !items.length) return;
-          const revenue = items.reduce((n, row) => n + Number(row.revenue), 0);
-          const grossProfit = items.reduce((n, row) => n + Number(row.margin), 0);
-          setMargin({
-            pct: revenue !== 0 ? (grossProfit / revenue) * 100 : null,
-            grossProfit,
-          });
+          if (abort.signal.aborted) return;
+          setMargin(marginTotals(items));
         }),
         apiJson<SalesPulse>("/analytics/sales-pulse", {
           signal: abort.signal,

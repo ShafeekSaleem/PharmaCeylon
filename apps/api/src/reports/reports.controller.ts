@@ -89,11 +89,14 @@ export class ReportsController {
     @RequireBranchId() branchId: string,
     @Query() query: Record<string, string | undefined>,
   ) {
+    // `period=today` is the branch's calendar day so far, for the dashboard's "Gross margin today".
+    const today = query.period === "today";
     return this.reports.marginByProduct(
       user.tenantId,
       this.tenantScope(user, query.scope) ? null : branchId,
-      parseReportDays(query.days),
+      today ? 1 : parseReportDays(query.days),
       parseSalesReportQuery(query).filters,
+      { businessDays: today },
     );
   }
 
