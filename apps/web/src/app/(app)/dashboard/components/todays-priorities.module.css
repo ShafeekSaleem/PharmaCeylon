@@ -340,3 +340,47 @@
     background-position: -100% 0;
   }
 }
+
+/* ---- Dashboard UI standard (redesign, Dec 2026) ---- */
+.card {
+  border-radius: var(--dash-radius, 12px);
+  border-color: var(--dash-line, var(--pc-border));
+  box-shadow: var(--dash-shadow, none);
+}
+.header h2 {
+  font-size: var(--dash-title-size, 0.9375rem);
+  line-height: var(--dash-title-line, 1.375rem);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.header p {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+}
+.groupTitle {
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.tab:hover {
+  color: var(--ui-text);
+  background: var(--dash-control-hover, transparent);
+}
+.tab:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.chipCount {
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-weight: 500;
+}
+.action {
+  font-weight: 500;
+  border-radius: 8px;
+}
+.action:hover {
+  border-color: var(--dash-line-hover, var(--pc-primary));
+  background: var(--dash-control-hover, var(--pc-card-bg));
+}
