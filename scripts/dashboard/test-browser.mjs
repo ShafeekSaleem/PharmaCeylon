@@ -789,7 +789,7 @@ try {
           .getByRole("button", { name: "Customise", exact: true })
           .click();
         await page
-          .getByRole("button", { name: "Remove Sales trend widget" })
+          .getByRole("button", { name: "Remove Sales, last 7 days widget" })
           .waitFor();
         await page.screenshot({
           path: resolve(out, "owner-customised-edit.png"),
