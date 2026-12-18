@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { PerformanceFigures } from "./performance-figures";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -51,6 +51,20 @@ import {
 import { SupplierPaymentsDueWidget } from "../widgets/supplier-payments-due";
 import type { DashboardData, FinancialSnapshot } from "../hooks/use-dashboard-data";
 import { DashboardPanel } from "./dashboard-panel";
+import { useDashboardLayout } from "../hooks/use-dashboard-layout";
+import {
+  resolveFigures,
+  type CardOrder,
+} from "../lib/dashboard-preferences";
+import type { WidgetDef } from "../widgets/types";
+import {
+  CustomiseBanner,
+  EditableCard,
+  FigureSlots,
+  HiddenCards,
+  SignalToggles,
+} from "./customise-controls";
+import dash from "../dashboard.module.css";
 import css from "./branch-overview.module.css";
 import layout from "./all-branches.module.css";
 import list from "./widget-list.module.css";
@@ -61,6 +75,23 @@ const PAGE_SIZE = 4;
 const LIST_PAGE_SIZE = 5;
 /** Rows per page in the narrow cards. */
 const NARROW_PAGE_SIZE = 3;
+
+/** This view has no canvas, so its layout hook needs no widget catalog. */
+const NO_CANVAS: WidgetDef[] = [];
+
+/** Key figures until someone picks others in Customise. */
+export const DEFAULT_BRANCHES_FIGURES = [
+  "net-sales",
+  "visits",
+  "average-sale",
+  "branches-at-target",
+];
+
+/** Card order until someone changes it. Today's priorities is always first and is not listed. */
+export const DEFAULT_BRANCHES_CARDS: CardOrder = {
+  wide: ["performance", "counters"],
+  narrow: ["sales-trend", "money", "deliveries"],
+};
 
 type Sales = {
   sales: number;
@@ -322,6 +353,13 @@ export function AllBranchesOverview() {
     scope: "branches",
     deadline: "due",
   });
+  const custom = useDashboardLayout(
+    ownerReport ? "owner" : "manager",
+    NO_CANVAS,
+    "branches",
+  );
+  const editing = custom.isEditing;
+  const prefs = custom.preferences;
 
   useEffect(() => {
     const abort = new AbortController();
@@ -491,35 +529,11 @@ export function AllBranchesOverview() {
     )
     .sort((a, b) => a.timing.days - b.timing.days);
 
-  return (
-    <div className={layout.view}>
-      <header className={css.overviewHeader}>
-        <div>
-          <h1>{title}</h1>
-          <p className={css.detail}>
-            Today ·{" "}
-            {rows.length
-              ? `${rows.length} ${rows.length === 1 ? "branch" : "branches"}`
-              : ownerReport
-                ? "Every branch"
-                : "The branches you run"}
-            {pharmacy ? ` · ${pharmacy}` : ""}
-          </p>
-        </div>
-        <button
-          type="button"
-          className={css.action}
-          onClick={() => setRefresh((value) => value + 1)}
-          disabled={loading}
-        >
-          Refresh
-        </button>
-      </header>
-      {loading && !rows.length ? <p role="status">Loading branches…</p> : null}
-      {failed ? (
-        <p role="alert">Couldn’t load branch metrics. Refresh to try again.</p>
-      ) : null}
-      <section className={css.figures} aria-label={`${title} key figures`}>
+  const figureOptions: Array<{ id: string; label: string; render: () => ReactNode }> = [
+    {
+      id: "net-sales",
+      label: "Net sales today",
+      render: () => (
         <Figure
           title="Net sales today"
           trend={series.map((point) => point.value)}
@@ -543,6 +557,12 @@ export function AllBranchesOverview() {
             )
           }
         />
+      ),
+    },
+    {
+      id: "visits",
+      label: "Visits",
+      render: () => (
         <Figure
           title="Visits"
           trend={
@@ -578,99 +598,84 @@ export function AllBranchesOverview() {
             )
           }
         />
-        <PerformanceFigures
+      ),
+    },
+    { id: "average-sale", label: "Average sale", render: () => <PerformanceFigures
+          only="average"
           trend={series.map((point) =>
             point.completed ? point.value / point.completed : undefined,
           )}
           records={sales}
           branches={rows.length}
-        />
-      </section>
-      <SignalsStrip signals={signals} label={`${title} signals`} />
-      <div className={layout.columns}>
-        <div className={layout.wide}>
-          <section
-            className={css.overviewListPanel}
-            aria-labelledby="branches-priorities"
-          >
-            <header className={css.header}>
-              <div>
-                <h2 id="branches-priorities">Today’s priorities</h2>
-                <p>
-                  {counts
-                    ? `${counts.overdue} overdue · ${counts.approvals} waiting for your decision${covered ? "" : " · some branches missing"}`
-                    : rows.length
-                      ? branchesText(rows.length)
-                      : "Across your branches"}
-                </p>
-              </div>
-              <div className={css.priorityActions}>
-                <DashboardWidgetLink href="/dashboard?work=branches">
-                  Open Daily work
-                </DashboardWidgetLink>
-              </div>
-            </header>
-            {work.error ? (
-              <p className={css.message} role="alert">
-                Couldn’t load priorities.{" "}
-                <button onClick={work.reload}>Try again</button>
-              </p>
-            ) : priorities?.items.length ? (
-              <ul className={css.overviewPriorities}>
-                {priorities.items.map((item) => (
-                  <li key={`${item.branchId}:${item.id}`}>
-                    <div>
-                      <strong>{item.title}</strong>
-                      <div className={css.detail}>
-                        {[item.branchName, item.detail]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
-                    </div>
-                    <div className={css.priorityActions}>
-                      <span className={item.overdue ? css.late : css.soon}>
-                        {item.overdue ? "Overdue" : "Due today"}
-                      </span>
-                      {dashboardHref(item.href) ? (
-                        <Link
-                          className={css.textLink}
-                          href={dashboardHref(item.href)!}
-                          onClick={() => switchTo(item.branchId)}
-                        >
-                          {item.blocked ? "View request" : item.action} →
-                        </Link>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+        /> },
+    { id: "branches-at-target", label: "Branches at target", render: () => <PerformanceFigures
+          only="target"
+          trend={series.map((point) =>
+            point.completed ? point.value / point.completed : undefined,
+          )}
+          records={sales}
+          branches={rows.length}
+        /> },
+    {
+      id: "completed-sales",
+      label: "Completed sales",
+      render: () => (
+        <Figure
+          title="Completed sales"
+          icon={<IconBarChart size={16} />}
+          value={sales.length ? sum("completed").toLocaleString(DISPLAY_LOCALE) : "—"}
+          detail={
+            sales.length ? (
+              <DayChange
+                today={sum("completed")}
+                yesterday={sum("previousCompleted")}
+              />
             ) : (
-              <p className={css.message}>
-                {work.loading
-                  ? "Loading priorities…"
-                  : "No overdue work or deadlines today."}
-              </p>
-            )}
-            <div className={css.overviewPager}>
-              {priorities && !work.error ? (
-                <>
-                  {priorities.truncated ? (
-                    <p className={css.coverageNotice}>
-                      Some priorities are outside the current preview.
-                    </p>
-                  ) : null}
-                  <PaginationControls
-                    page={priorities.page - 1}
-                    pageCount={Math.ceil(priorities.total / priorities.pageSize)}
-                    onPrev={() => work.setPage(priorities.page - 1)}
-                    onNext={() => work.setPage(priorities.page + 1)}
-                    rangeLabel={`${(priorities.page - 1) * priorities.pageSize + 1}–${Math.min(priorities.page * priorities.pageSize, priorities.total)} of ${priorities.total} priorities`}
-                  />
-                </>
-              ) : null}
-            </div>
-          </section>
-          <section className={css.panel} aria-labelledby="branch-performance">
+              salesDetail
+            )
+          }
+        />
+      ),
+    },
+    {
+      id: "offline-sales",
+      label: "Offline sales waiting",
+      render: () => (
+        <Figure
+          title="Offline sales waiting"
+          icon={<IconMapPin size={16} />}
+          value={
+            rows.some((row) => row.counters != null)
+              ? (unsynced?.count ?? 0).toLocaleString(DISPLAY_LOCALE)
+              : "—"
+          }
+          detail={
+            unsynced
+              ? `${formatMoney(unsynced.totalMinor / 100)} not yet synced`
+              : "Every counter has synced"
+          }
+        />
+      ),
+    },
+  ];
+  const figureIds = resolveFigures(
+    prefs.figures,
+    DEFAULT_BRANCHES_FIGURES,
+    figureOptions.map(({ id }) => id),
+  );
+  const shownSignals = signals.filter(
+    (signal) => !prefs.hiddenSignals.includes(signal.key),
+  );
+
+  const cards: Record<
+    string,
+    { title: string; width: "wide" | "narrow"; node: ReactNode }
+  > = {
+    performance: {
+      title: "Branch performance",
+      width: "wide",
+      node: (
+        <section className={css.panel} aria-labelledby="branch-performance">
             <header className={css.header}>
               <div>
                 <h2 id="branch-performance">Branch performance</h2>
@@ -789,7 +794,13 @@ export function AllBranchesOverview() {
               />
             </div>
           </section>
-          <section
+      ),
+    },
+    counters: {
+      title: "Branches and counters",
+      width: "wide",
+      node: (
+        <section
             id="branches-counters"
             className={`${css.panel} ${css.branchCounterPanel}`}
             aria-labelledby="branches-counters-title"
@@ -833,9 +844,13 @@ export function AllBranchesOverview() {
               rangeLabel={`${counterStart + 1}–${Math.min(counterStart + PAGE_SIZE, rows.length)} of ${rows.length} branches`}
             />
           </section>
-        </div>
-        <div className={layout.narrow}>
-          {rows.length > 0 ? (
+      ),
+    },
+    "sales-trend": {
+      title: "Sales, last 7 days",
+      width: "narrow",
+      node: (
+        rows.length > 0 ? (
             <SalesTrendCard
               onOverviewSeries={setSeries}
               branchReport={ownerReport}
@@ -844,8 +859,14 @@ export function AllBranchesOverview() {
               fallback={[]}
               refresh={refresh}
             />
-          ) : null}
-          {ownerReport ? (
+          ) : null
+      ),
+    },
+    money: {
+      title: ownerReport ? "Supplier payments" : "Expiring soon",
+      width: "narrow",
+      node: (
+        ownerReport ? (
             <SupplierPaymentsDueWidget
               data={
                 {
@@ -861,17 +882,260 @@ export function AllBranchesOverview() {
             />
           ) : (
             <ExpiringSoonCard rows={ranked} onOpen={switchTo} />
-          )}
-          {showDeliveries ? (
+          )
+      ),
+    },
+    ...(showDeliveries
+      ? {
+          deliveries: {
+            title: "Deliveries this week",
+            width: "narrow" as const,
+            node: (
+        showDeliveries ? (
             <DeliveriesCard
               subtitle={`Purchase orders across ${title.toLowerCase()}`}
               loading={loading}
               unavailable={!loading && rows.length > 0 && rows.every((row) => row.orders === null)}
               rows={deliveryRows}
             />
-          ) : null}
+          ) : null
+      ),
+          },
+        }
+      : {}),
+  };
+  const order = prefs.cards ?? DEFAULT_BRANCHES_CARDS;
+  const column = (width: "wide" | "narrow") =>
+    order[width].filter((key) => cards[key]?.width === width);
+  const hiddenCards = Object.entries(cards)
+    .filter(([key]) => !order.wide.includes(key) && !order.narrow.includes(key))
+    .map(([key, card]) => ({ key, title: card.title, width: card.width }));
+  const setOrder = (next: CardOrder) =>
+    custom.updatePreferences({ ...prefs, cards: next });
+  const moveCard = (width: "wide" | "narrow", key: string, step: -1 | 1) => {
+    const list = column(width);
+    const index = list.indexOf(key);
+    const target = index + step;
+    if (index < 0 || target < 0 || target >= list.length) return;
+    const next = [...list];
+    [next[index], next[target]] = [next[target]!, next[index]!];
+    setOrder({ ...order, [width]: next });
+  };
+  const renderColumn = (width: "wide" | "narrow") =>
+    column(width).map((key, index, list) => {
+      const card = cards[key]!;
+      return editing ? (
+        <EditableCard
+          key={key}
+          title={card.title}
+          width={width}
+          first={index === 0}
+          last={index === list.length - 1}
+          onMove={(step) => moveCard(width, key, step)}
+          onHide={() =>
+            setOrder({ ...order, [width]: order[width].filter((k) => k !== key) })
+          }
+        >
+          {card.node}
+        </EditableCard>
+      ) : (
+        <Fragment key={key}>{card.node}</Fragment>
+      );
+    });
+
+  return (
+    <div className={layout.view}>
+      <header className={css.overviewHeader}>
+        <div>
+          <h1>{title}</h1>
+          <p className={css.detail}>
+            Today ·{" "}
+            {rows.length
+              ? `${rows.length} ${rows.length === 1 ? "branch" : "branches"}`
+              : ownerReport
+                ? "Every branch"
+                : "The branches you run"}
+            {pharmacy ? ` · ${pharmacy}` : ""}
+          </p>
         </div>
+        <div className={dash.customizeBar}>
+          {editing ? (
+            <>
+              <button
+                type="button"
+                className={dash.customizeBtn}
+                onClick={() => void custom.resetToDefault()}
+                disabled={custom.saving}
+              >
+                Reset to default
+              </button>
+              <button
+                type="button"
+                className={dash.customizeBtn}
+                onClick={custom.discard}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={`${dash.customizeBtn} ${dash.customizeBtnPrimary}`}
+                onClick={() => void custom.save()}
+                disabled={!custom.isDirty || custom.saving}
+              >
+                {custom.saving ? "Saving…" : "Save layout"}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={css.action}
+                onClick={() => setRefresh((value) => value + 1)}
+                disabled={loading}
+              >
+                Refresh
+              </button>
+              <button
+                type="button"
+                className={dash.customizeBtn}
+                onClick={() => custom.setIsEditing(true)}
+                disabled={custom.loading}
+              >
+                Customise
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+      {loading && !rows.length ? <p role="status">Loading branches…</p> : null}
+      {failed ? (
+        <p role="alert">Couldn’t load branch metrics. Refresh to try again.</p>
+      ) : null}
+      {editing ? (
+        <CustomiseBanner view={title} otherView="Current branch" />
+      ) : null}
+      {editing ? (
+        <FigureSlots
+          options={figureOptions}
+          value={figureIds}
+          onChange={(next) => custom.updatePreferences({ ...prefs, figures: next })}
+        />
+      ) : (
+        <section className={css.figures} aria-label={`${title} key figures`}>
+          {figureIds.map((id) => (
+            <Fragment key={id}>
+              {figureOptions.find((option) => option.id === id)!.render()}
+            </Fragment>
+          ))}
+        </section>
+      )}
+      {editing ? (
+        <SignalToggles
+          signals={signals}
+          hidden={prefs.hiddenSignals}
+          onChange={(next) =>
+            custom.updatePreferences({ ...prefs, hiddenSignals: next })
+          }
+        />
+      ) : (
+        <SignalsStrip signals={shownSignals} label={`${title} signals`} />
+      )}
+      <div className={layout.columns}>
+        <div className={layout.wide}>
+          <section
+            className={css.overviewListPanel}
+            aria-labelledby="branches-priorities"
+          >
+            <header className={css.header}>
+              <div>
+                <h2 id="branches-priorities">Today’s priorities</h2>
+                <p>
+                  {counts
+                    ? `${counts.overdue} overdue · ${counts.approvals} waiting for your decision${covered ? "" : " · some branches missing"}`
+                    : rows.length
+                      ? branchesText(rows.length)
+                      : "Across your branches"}
+                </p>
+              </div>
+              <div className={css.priorityActions}>
+                <DashboardWidgetLink href="/dashboard?work=branches">
+                  Open Daily work
+                </DashboardWidgetLink>
+              </div>
+            </header>
+            {work.error ? (
+              <p className={css.message} role="alert">
+                Couldn’t load priorities.{" "}
+                <button onClick={work.reload}>Try again</button>
+              </p>
+            ) : priorities?.items.length ? (
+              <ul className={css.overviewPriorities}>
+                {priorities.items.map((item) => (
+                  <li key={`${item.branchId}:${item.id}`}>
+                    <div>
+                      <strong>{item.title}</strong>
+                      <div className={css.detail}>
+                        {[item.branchName, item.detail]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </div>
+                    <div className={css.priorityActions}>
+                      <span className={item.overdue ? css.late : css.soon}>
+                        {item.overdue ? "Overdue" : "Due today"}
+                      </span>
+                      {dashboardHref(item.href) ? (
+                        <Link
+                          className={css.textLink}
+                          href={dashboardHref(item.href)!}
+                          onClick={() => switchTo(item.branchId)}
+                        >
+                          {item.blocked ? "View request" : item.action} →
+                        </Link>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={css.message}>
+                {work.loading
+                  ? "Loading priorities…"
+                  : "No overdue work or deadlines today."}
+              </p>
+            )}
+            <div className={css.overviewPager}>
+              {priorities && !work.error ? (
+                <>
+                  {priorities.truncated ? (
+                    <p className={css.coverageNotice}>
+                      Some priorities are outside the current preview.
+                    </p>
+                  ) : null}
+                  <PaginationControls
+                    page={priorities.page - 1}
+                    pageCount={Math.ceil(priorities.total / priorities.pageSize)}
+                    onPrev={() => work.setPage(priorities.page - 1)}
+                    onNext={() => work.setPage(priorities.page + 1)}
+                    rangeLabel={`${(priorities.page - 1) * priorities.pageSize + 1}–${Math.min(priorities.page * priorities.pageSize, priorities.total)} of ${priorities.total} priorities`}
+                  />
+                </>
+              ) : null}
+            </div>
+          </section>
+          {renderColumn("wide")}
+        </div>
+        <div className={layout.narrow}>{renderColumn("narrow")}</div>
       </div>
+      {editing ? (
+        <HiddenCards
+          cards={hiddenCards}
+          onShow={(key) => {
+            const width = cards[key]!.width;
+            setOrder({ ...order, [width]: [...order[width], key] });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

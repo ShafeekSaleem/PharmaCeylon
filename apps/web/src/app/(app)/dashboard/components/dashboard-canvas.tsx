@@ -245,6 +245,7 @@ export function DashboardCanvas({
               widgetKey={item.key}
               title={def.title}
               isEditing={isEditing && !isMobile}
+              width={def.width}
               onRemove={onRemoveWidget}
               onHeight={onHeight}
             >

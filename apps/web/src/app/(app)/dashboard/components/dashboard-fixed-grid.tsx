@@ -5,9 +5,13 @@ import { FinancialSnapshot } from "./financial-snapshot";
 import { SupplierPaymentsDueWidget } from "../widgets/supplier-payments-due";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import {
+  IconBanknote,
+  IconClock,
+  IconPackage,
   IconReceipt,
+  IconRotateCcw,
   IconUsers,
 } from "@/components/icons";
 import { usePermissions } from "@/lib/permissions";
@@ -34,6 +38,12 @@ import { DailyWorkQueue } from "./daily-work-queue";
 import { SalesTrendCard } from "./sales-trend-card";
 import { SignalsStrip, type Signal } from "./signals-strip";
 import { TodaysPriorities } from "./todays-priorities";
+import {
+  CustomiseBanner,
+  FigureSlots,
+  SignalToggles,
+} from "./customise-controls";
+import { resolveFigures } from "../lib/dashboard-preferences";
 import css from "./branch-overview.module.css";
 
 type Props = {
@@ -51,6 +61,14 @@ const TABS = [
   ["all", "All open"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+
+/** The Current branch view's key figures until someone picks others in Customise. */
+export const DEFAULT_BRANCH_FIGURES = [
+  "net-sales",
+  "visits",
+  "average-sale",
+  "daily-target",
+];
 
 /** Today's priorities shows five rows a page in its wide card (redesign, Dec 2026). */
 export const PRIORITIES_PAGE_SIZE = 5;
@@ -140,8 +158,8 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
     },
   ];
 
-  const figures = (
-    <section className={css.figures} aria-label="Branch key figures">
+  const figureOptions: Array<{ id: string; label: string; render: () => ReactNode }> = [
+    { id: "net-sales", label: "Net sales today", render: () => (
       <Figure
         title="Net sales today" trend={series.map(point => point.value)}
         value={salesReady ? formatMoney(data.netSalesToday?.sales ?? data.todaySalesTotal) : "—"}
@@ -162,6 +180,8 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
         icon={<IconReceipt size={16} />}
         href={salesReady && salesDay ? `/sales?date=${salesDay}` : undefined}
       />
+    ) },
+    { id: "visits", label: "Visits", render: () => (
       <Figure
         title="Visits" trend={customerMix ? series.map(point => point.visits) : undefined}
         value={customerMix?.total.toLocaleString(DISPLAY_LOCALE) ?? "—"}
@@ -186,10 +206,125 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
         }
         icon={<IconUsers size={16} />}
       />
-      <PerformanceFigures trend={series.map(point => point.completed ? point.value / point.completed : undefined)} records={data.netSalesToday ? [data.netSalesToday] : salesReady ? [{ sales: data.todaySalesTotal, completed: data.todaySalesCount }] : []} />
+    ) },
+    { id: "average-sale", label: "Average sale", render: () => <PerformanceFigures only="average" trend={series.map(point => point.completed ? point.value / point.completed : undefined)} records={data.netSalesToday ? [data.netSalesToday] : salesReady ? [{ sales: data.todaySalesTotal, completed: data.todaySalesCount }] : []} /> },
+    { id: "daily-target", label: "Daily target", render: () => <PerformanceFigures only="target" trend={series.map(point => point.completed ? point.value / point.completed : undefined)} records={data.netSalesToday ? [data.netSalesToday] : salesReady ? [{ sales: data.todaySalesTotal, completed: data.todaySalesCount }] : []} /> },
+    {
+      id: "stock-value",
+      label: "Stock value",
+      render: () => (
+        <Figure
+          title="Stock value"
+          icon={<IconPackage size={16} />}
+          value={data.inventory?.stockValue == null ? "—" : formatMoney(data.inventory.stockValue)}
+          detail="Stock on hand at this branch"
+          href="/inventory"
+        />
+      ),
+    },
+    {
+      id: "returns",
+      label: "Returns today",
+      render: () => (
+        <Figure
+          title="Returns today"
+          icon={<IconRotateCcw size={16} />}
+          value={salesReady ? formatMoney(data.returnsTodayTotal) : "—"}
+          detail={
+            salesReady
+              ? `${data.returnsTodayCount} ${data.returnsTodayCount === 1 ? "return" : "returns"}`
+              : "Sales figures unavailable"
+          }
+        />
+      ),
+    },
+    {
+      id: "held-sales",
+      label: "Held sales",
+      render: () => (
+        <Figure
+          title="Held sales"
+          icon={<IconClock size={16} />}
+          value={salesReady ? (data.holdCount ?? 0).toLocaleString(DISPLAY_LOCALE) : "—"}
+          detail={salesReady ? `${formatMoney(data.holdValue)} waiting at the counter` : "Sales figures unavailable"}
+        />
+      ),
+    },
+    ...(data.canViewReports
+      ? [
+          {
+            id: "owed-by-customers",
+            label: "Owed by customers",
+            render: () => (
+              <Figure
+                title="Owed by customers"
+                icon={<IconUsers size={16} />}
+                value={financial ? formatMoney(financial.receivablesOutstanding) : "—"}
+                detail={
+                  financial
+                    ? `${financial.receivablesCustomerCount} ${financial.receivablesCustomerCount === 1 ? "customer" : "customers"} on credit`
+                    : "Unavailable"
+                }
+              />
+            ),
+          },
+          {
+            id: "gross-margin",
+            label: "Gross margin",
+            render: () => (
+              <Figure
+                title="Gross margin"
+                icon={<IconBanknote size={16} />}
+                value={
+                  data.marginPct == null || missing(["Product margins"])
+                    ? "—"
+                    : `${data.marginPct.toLocaleString(DISPLAY_LOCALE, { maximumFractionDigits: 1 })}%`
+                }
+                detail="Last 30 days"
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
+  const figureIds = resolveFigures(
+    layout?.preferences?.figures ?? null,
+    DEFAULT_BRANCH_FIGURES,
+    figureOptions.map(({ id }) => id),
+  );
+  const editing = Boolean(layout?.isEditing && layout.preferences);
+  const figures = editing && layout ? (
+    <FigureSlots
+      options={figureOptions}
+      value={figureIds}
+      onChange={(next) =>
+        layout.updatePreferences({ ...layout.preferences, figures: next })
+      }
+    />
+  ) : (
+    <section className={css.figures} aria-label="Branch key figures">
+      {figureIds.map((id) => (
+        <Fragment key={id}>
+          {figureOptions.find((option) => option.id === id)!.render()}
+        </Fragment>
+      ))}
     </section>
   );
-  const strip = <SignalsStrip signals={signals} label="Branch signals" />;
+  const hiddenSignals = layout?.preferences?.hiddenSignals ?? [];
+  const strip = editing && layout ? (
+    <SignalToggles
+      signals={signals}
+      hidden={hiddenSignals}
+      onChange={(next) =>
+        layout.updatePreferences({ ...layout.preferences, hiddenSignals: next })
+      }
+    />
+  ) : (
+    <SignalsStrip
+      signals={signals.filter((signal) => !hiddenSignals.includes(signal.key))}
+      label="Branch signals"
+    />
+  );
   const priorities = (
     <section
       className={css.panel}
@@ -329,6 +464,9 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
   ]);
   return (
     <>
+      {editing ? (
+        <CustomiseBanner view="Current branch" otherView={role === "owner" ? "All branches" : "My branches"} />
+      ) : null}
       {figures}
       {strip}
       <DashboardCanvas

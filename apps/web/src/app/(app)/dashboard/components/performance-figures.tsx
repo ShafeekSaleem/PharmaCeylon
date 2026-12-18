@@ -13,10 +13,13 @@ export function PerformanceFigures({
   records,
   trend,
   branches,
+  only,
 }: {
   records: Performance[];
   trend?: (number | undefined)[];
   branches?: number;
+  /** Render just one of the two figures, when key figures are picked one by one. */
+  only?: "average" | "target";
 }) {
   const sales = records.reduce((total, row) => total + row.sales, 0);
   const count = records.reduce((total, row) => total + row.completed, 0);
@@ -33,7 +36,7 @@ export function PerformanceFigures({
       : null;
   return (
     <>
-      <Figure
+      {only !== "target" && <Figure
         title="Average sale"
         trend={trend}
         icon={<IconBanknote size={16} />}
@@ -43,8 +46,8 @@ export function PerformanceFigures({
             ? `Net sales across ${count} transactions${all && records.length < branches ? " · partial coverage" : ""}`
             : "Sales unavailable"
         }
-      />
-      <Figure
+      />}
+      {only !== "average" && <Figure
         title={all ? "Branches at target" : "Daily target"}
         icon={<IconTarget size={16} />}
         value={
@@ -75,7 +78,7 @@ export function PerformanceFigures({
             )}
           </>
         }
-      />
+      />}
     </>
   );
 }

@@ -33,6 +33,8 @@ type Props = {
   widgetKey: string;
   title: string;
   isEditing: boolean;
+  /** Shown in Customise so people know how much of the row the card takes. */
+  width?: "wide" | "narrow";
   onRemove: (key: string) => void;
   /** Called with the card's natural height in px whenever it changes, so the canvas can give it
    * exactly the rows it needs (UI1 #205). */
@@ -48,6 +50,7 @@ export function WidgetFrame({
   widgetKey,
   title,
   isEditing,
+  width,
   onRemove,
   onHeight,
   children,
@@ -74,15 +77,21 @@ export function WidgetFrame({
         <div className={css.widgetFrameBar}>
           <span className={`${css.widgetDragHandle} rgl-drag-handle`}>
             <IconGripVertical size={14} strokeWidth={1.75} aria-hidden />
-            {title}
+            <span className={css.widgetFrameTitle}>{title}</span>
+            {width ? (
+              <span className={css.widgetFrameWidth}>
+                {width === "wide" ? "Wide" : "Narrow"}
+              </span>
+            ) : null}
           </span>
           <button
             type="button"
             className={css.widgetRemoveBtn}
             onClick={() => onRemove(widgetKey)}
-            aria-label={`Remove ${title} widget`}
+            aria-label={`Hide ${title}`}
           >
-            <IconX size={13} strokeWidth={2} />
+            <IconX size={13} strokeWidth={2} aria-hidden />
+            Hide
           </button>
         </div>
       ) : null}

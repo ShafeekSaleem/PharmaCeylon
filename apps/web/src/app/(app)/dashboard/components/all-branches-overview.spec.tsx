@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { apiJson, fetchTenantBranches } from "@/lib/auth-client";
 import { AllBranchesOverview } from "./all-branches-overview";
 
@@ -135,4 +136,44 @@ it("titles a manager's view My branches and lists this week's deliveries across 
   expect(request.mock.calls.some(([path]) => path === payablesPath)).toBe(
     false,
   );
+});
+
+it("lets an owner pick key figures, hide a signal and a card, and saves them for All branches only", async () => {
+  const user = userEvent.setup();
+  const saved = [{ key: "branch.sales-trend", x: 8, y: 0 }];
+  request.mockImplementation(async (path, options) => {
+    if (path !== "/dashboard/layout") throw new Error("Unavailable");
+    if (options?.method === "PUT") return JSON.parse(String(options.body));
+    return { widgets: saved, updatedAt: "2026-12-18T00:00:00Z" };
+  });
+  renderRole("owner");
+
+  await user.click(await screen.findByRole("button", { name: "Customise" }));
+  expect(screen.getByText(/Customising the All branches view/)).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText("Key figure 4"), "completed-sales");
+  await user.click(screen.getByRole("button", { name: /^Counters/ }));
+  await user.click(screen.getByRole("button", { name: "Hide Branch performance" }));
+  expect(screen.getByRole("button", { name: "Show Branch performance" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save layout" }));
+
+  await waitFor(() =>
+    expect(request.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(true),
+  );
+  const put = request.mock.calls.find(([, options]) => options?.method === "PUT")!;
+  const keys = JSON.parse(String(put[1]!.body)).widgets.map(
+    (widget: { key: string }) => widget.key,
+  );
+  expect(keys).toEqual(
+    expect.arrayContaining([
+      "branch.sales-trend",
+      "view:branches",
+      "figure:branches:completed-sales",
+      "signal-off:branches:counters",
+      "card:branches:counters",
+      "card:branches:sales-trend",
+    ]),
+  );
+  expect(keys).not.toContain("card:branches:performance");
+  expect(screen.queryByRole("heading", { name: "Branch performance" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^Counters/ })).toBeNull();
 });
