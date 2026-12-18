@@ -317,7 +317,7 @@
   min-height: 0;
   flex: 1;
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--dash-micro-size, 0.6875rem);
   fill: var(--pc-muted-fg);
 }
 .board dialog {
@@ -342,7 +342,7 @@
 @media (max-height: 810px) {
   .board {
     --gap: 8px;
-    font-size: 12px;
+    font-size: var(--dash-meta-size, 0.75rem);
   }
   .board :is(section, article) {
     padding: 9px 12px;
@@ -362,7 +362,7 @@
     grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   }
   .board {
-    font-size: 12px;
+    font-size: var(--dash-meta-size, 0.75rem);
   }
   .board h2 {
     font-size: 1.15em;

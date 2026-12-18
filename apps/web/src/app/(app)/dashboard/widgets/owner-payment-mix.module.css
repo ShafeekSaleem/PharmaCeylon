@@ -1,5 +1,5 @@
 .period {
-  font-size: 0.8125rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   color: var(--pc-muted-fg);
 }
 
@@ -30,7 +30,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.85rem;
+  font-size: var(--dash-body-size, 0.875rem);
 }
 
 .swatch {

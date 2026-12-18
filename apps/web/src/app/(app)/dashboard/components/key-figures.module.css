@@ -14,14 +14,14 @@
 }
 
 .label {
-  font-size: 0.8125rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   font-weight: 500;
   color: var(--pc-muted-fg);
 }
 
 .value {
   margin-top: 0.35rem;
-  font-size: 1.6rem;
+  font-size: var(--dash-kpi-size, 1.75rem);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -36,7 +36,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.8125rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   color: var(--pc-muted-fg);
 }
 

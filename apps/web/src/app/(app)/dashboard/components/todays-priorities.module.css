@@ -19,7 +19,7 @@
 
 .header h2 {
   flex: 1 1 12rem;
-  font-size: 1rem;
+  font-size: var(--dash-title-size, 0.9375rem);
   font-weight: 650;
   margin: 0;
   letter-spacing: -0.01em;
@@ -27,7 +27,7 @@
 
 .header p {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   color: var(--pc-muted-fg);
   font-variant-numeric: tabular-nums;
 }
@@ -74,7 +74,7 @@
   margin-bottom: -1px;
   background: transparent;
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   font-weight: 500;
   color: var(--pc-muted-fg);
   white-space: nowrap;
@@ -97,7 +97,7 @@
 }
 
 .chipCount {
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   padding: 0.05rem 0.45rem;
@@ -124,7 +124,7 @@
 .groupTitle {
   margin: 0;
   padding: 0.8rem 1.25rem 0.3rem;
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   font-weight: 650;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -151,7 +151,7 @@
 }
 
 .title {
-  font-size: 0.875rem;
+  font-size: var(--dash-body-size, 0.875rem);
   font-weight: 600;
   color: var(--pc-foreground);
   overflow-wrap: anywhere;
@@ -160,14 +160,14 @@
 .reference {
   margin-left: 0.4rem;
   font-family: var(--pc-font-mono);
-  font-size: 0.8rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   font-weight: 500;
   color: var(--pc-muted-fg);
 }
 
 .detail {
   margin-top: 0.1rem;
-  font-size: 0.8125rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   color: var(--pc-muted-fg);
   overflow-wrap: anywhere;
 }
@@ -176,7 +176,7 @@
 .late,
 .soon {
   flex: none;
-  font-size: 0.78rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -213,7 +213,7 @@
   border-radius: 8px;
   border: 1px solid var(--pc-border);
   background: var(--pc-card-bg);
-  font-size: 0.8125rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   font-weight: 600;
   color: var(--pc-primary);
   text-decoration: none;
@@ -233,7 +233,7 @@
   padding: 0 1.25rem;
   margin-top: auto;
   border-top: 1px solid var(--pc-border);
-  font-size: 0.8125rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   color: var(--pc-muted-fg);
 }
 
@@ -251,7 +251,7 @@
   background: transparent;
   padding: 0.25rem 0.5rem;
   font: inherit;
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   font-weight: 650;
   color: var(--pc-muted-fg);
   border-radius: 6px;
@@ -278,7 +278,7 @@
 
 .empty b {
   color: var(--pc-foreground);
-  font-size: 1rem;
+  font-size: var(--dash-title-size, 0.9375rem);
   letter-spacing: -0.02em;
 }
 
@@ -296,7 +296,7 @@
 
 .error p {
   margin: 0;
-  font-size: 0.74rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   color: var(--pc-muted-fg);
 }
 

@@ -9,7 +9,7 @@
   padding: 0.75rem 0 1.35rem;
 }
 .eyebrow {
-  font-size: 0.67rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 700;
   letter-spacing: 0.09em;
   color: var(--pc-muted-fg);
@@ -27,7 +27,7 @@
 .intro p,
 .queueHeader p {
   color: var(--pc-muted-fg);
-  font-size: 0.8rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   margin: 0;
   line-height: 1.5;
 }
@@ -42,7 +42,7 @@
   color: var(--pc-btn-primary-text);
   border-radius: 0.65rem;
   text-decoration: none;
-  font-size: 0.8rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   font-weight: 650;
   box-shadow: 0 3px 10px color-mix(in srgb, var(--pc-primary) 15%, transparent);
 }
@@ -71,13 +71,13 @@
   gap: 0.8rem;
 }
 .queueHeader h2 {
-  font-size: 0.98rem;
+  font-size: var(--dash-title-size, 0.9375rem);
   font-weight: 650;
   margin: 0 0 0.25rem;
   letter-spacing: -0.015em;
 }
 .queueHeader p {
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
 }
 .refresh {
   display: grid;
@@ -110,7 +110,7 @@
   gap: 0.4rem;
   padding: 0.45rem 0.55rem;
   font: inherit;
-  font-size: 0.71rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 550;
   color: var(--pc-muted-fg);
   border: 1px solid transparent;
@@ -124,7 +124,7 @@
   border-color: color-mix(in srgb, var(--pc-primary) 16%, transparent);
 }
 .filters button span {
-  font-size: 0.65rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   padding: 0.05rem 0.3rem;
   border-radius: 0.3rem;
   background: color-mix(in srgb, var(--pc-muted-fg) 9%, transparent);
@@ -137,7 +137,7 @@
   width: 100%;
   padding: 0.4rem 0.3rem;
   font: inherit;
-  font-size: 0.71rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   color: var(--pc-muted-fg);
   background: var(--pc-card-bg);
   border: 1px solid var(--pc-border);
@@ -166,7 +166,7 @@
   width: 1.9rem;
   height: 1.9rem;
   flex-shrink: 0;
-  font-size: 1rem;
+  font-size: var(--dash-title-size, 0.9375rem);
   color: var(--pc-primary);
   background: color-mix(in srgb, var(--pc-primary) 8%, transparent);
   border-radius: 0.6rem;
@@ -187,18 +187,18 @@
 }
 .task h3 {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
   line-height: 1.5;
   font-weight: 650;
 }
 .reference {
   color: var(--pc-muted-fg);
-  font-size: 0.67rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   overflow-wrap: anywhere;
 }
 .task p {
   color: var(--pc-muted-fg);
-  font-size: 0.73rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   margin: 0.15rem 0 0.4rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -207,7 +207,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 0.7rem;
-  font-size: 0.65rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   color: var(--pc-muted-fg);
 }
 .meta span + span::before {
@@ -219,7 +219,7 @@
   color: var(--pc-destructive);
 }
 .task p.blocked {
-  font-size: 0.67rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   margin: 0.35rem 0 0;
 }
 .taskAction {
@@ -232,7 +232,7 @@
   padding: 0.45rem 0.55rem;
   color: var(--pc-primary);
   text-decoration: none;
-  font-size: 0.7rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -248,7 +248,7 @@
   gap: 0.5rem;
   border-top: 1px solid var(--pc-border);
   color: var(--pc-muted-fg);
-  font-size: 0.7rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
 }
 .footer div {
   display: flex;
@@ -283,14 +283,14 @@
   display: flex;
   align-items: center;
   gap: 0.8rem;
-  font-size: 2.3rem;
+  font-size: var(--dash-kpi-size, 1.75rem);
   font-weight: 650;
   letter-spacing: -0.04em;
   margin: 1rem 0;
   font-variant-numeric: tabular-nums;
 }
 .total span {
-  font-size: 0.74rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   line-height: 1.4;
   font-weight: 400;
   letter-spacing: 0;
@@ -316,7 +316,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   margin-bottom: 0.35rem;
 }
 .bars strong {
@@ -340,7 +340,7 @@
   background: color-mix(in srgb, var(--pc-primary) 4%, var(--pc-card-bg));
 }
 .next h3 {
-  font-size: 0.88rem;
+  font-size: var(--dash-body-size, 0.875rem);
   font-weight: 600;
   margin: 0.7rem 0 0.45rem;
   line-height: 1.4;
@@ -348,7 +348,7 @@
 .next p,
 .note {
   color: var(--pc-muted-fg);
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   line-height: 1.65;
   margin: 0;
   overflow-wrap: anywhere;
@@ -358,14 +358,14 @@
   align-items: center;
   gap: 0.5rem;
   color: var(--pc-primary);
-  font-size: 0.75rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   font-weight: 600;
   margin-top: 0.8rem;
   text-decoration: none;
 }
 .note {
   padding: 0 0.25rem;
-  font-size: 0.67rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
 }
 .empty,
 .error,
@@ -376,7 +376,7 @@
   align-items: center;
   text-align: center;
   gap: 0.6rem;
-  font-size: 0.8rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
 }
 .empty svg {
   color: var(--pc-primary);
@@ -385,7 +385,7 @@
 .error p {
   margin: 0;
   color: var(--pc-muted-fg);
-  font-size: 0.74rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   line-height: 1.6;
 }
 .error {
@@ -476,7 +476,7 @@
 }
 
 .status {
-  font-size: 0.62rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   line-height: 1.4;
   color: var(--pc-muted-fg);
   background: var(--pc-muted-bg);
@@ -498,7 +498,7 @@
 
 .task p.counterNote {
   color: var(--pc-primary);
-  font-size: 0.67rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   margin: 0.35rem 0 0;
 }
 
@@ -517,7 +517,7 @@
   border-radius: 999px;
   border: 1px solid var(--pc-border);
   background: var(--pc-muted-bg);
-  font-size: 0.68rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   color: var(--pc-foreground);
 }
 .filterPill button {
@@ -532,7 +532,7 @@
   border: 0;
   background: transparent;
   color: var(--pc-primary);
-  font-size: 0.68rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 600;
   cursor: pointer;
 }
@@ -546,7 +546,7 @@
   border-radius: 0.5rem;
   background: var(--pc-card-bg);
   font: inherit;
-  font-size: 0.71rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 600;
   cursor: pointer;
   color: var(--pc-foreground);
@@ -557,11 +557,11 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.73rem;
+  font-size: var(--dash-meta-size, 0.75rem);
 }
 .table th {
   text-align: left;
-  font-size: 0.62rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -580,12 +580,12 @@
 }
 .taskCellTitle {
   font-weight: 650;
-  font-size: 0.78rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   margin: 0 0 0.2rem;
 }
 .taskCellMeta {
   color: var(--pc-muted-fg);
-  font-size: 0.67rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   line-height: 1.45;
 }
 .deadlinePrimary {
@@ -597,7 +597,7 @@
 .deadlineSecondary {
   display: block;
   color: var(--pc-muted-fg);
-  font-size: 0.62rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   margin-top: 0.15rem;
 }
 .pill {
@@ -605,7 +605,7 @@
   align-items: center;
   padding: 0.15rem 0.45rem;
   border-radius: 999px;
-  font-size: 0.62rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 650;
   line-height: 1.35;
   white-space: nowrap;
@@ -656,12 +656,12 @@
 }
 .branchActive {
   color: var(--ui-ok-ink);
-  font-size: 0.62rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 650;
 }
 .branchViewOnly {
   color: var(--ui-info-ink);
-  font-size: 0.62rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 650;
 }
 .switchBtn {
@@ -673,7 +673,7 @@
   border-radius: 0.45rem;
   background: transparent;
   color: var(--pc-primary);
-  font-size: 0.68rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -682,7 +682,7 @@
   padding: 0.65rem 0.75rem;
   background: color-mix(in srgb, var(--ui-danger-soft) 55%, var(--pc-card-bg));
   border-bottom: 1px solid var(--pc-border);
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   font-weight: 600;
   color: var(--ui-danger-ink);
 }
@@ -701,7 +701,7 @@
   border-radius: 0.55rem;
   background: var(--ui-info-soft);
   color: var(--ui-info-ink);
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   line-height: 1.5;
 }
 .bannerWarn {
@@ -710,7 +710,7 @@
   border-radius: 0.55rem;
   background: var(--ui-warn-soft);
   color: var(--ui-warn-ink);
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   line-height: 1.5;
 }
 .branchSummaryWrap {
@@ -725,7 +725,7 @@
   gap: 0.35rem 0.75rem;
   align-items: center;
   padding: 0.55rem 0.75rem;
-  font-size: 0.7rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   background: var(--pc-muted-bg);
 }
 .branchSummaryBar button {
@@ -734,7 +734,7 @@
   background: transparent;
   color: var(--pc-primary);
   font-weight: 600;
-  font-size: 0.68rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   cursor: pointer;
 }
 .summaryDim {
@@ -759,7 +759,7 @@
   padding: 0;
 }
 .filtersPanel legend {
-  font-size: 0.65rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -768,7 +768,7 @@
 }
 .filtersPanel label {
   display: block;
-  font-size: 0.7rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   margin-bottom: 0.25rem;
 }
 .filtersPanel select {
@@ -779,7 +779,7 @@
   border-radius: 0.4rem;
   background: var(--pc-input-bg);
   font: inherit;
-  font-size: 0.71rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
 }
 .filtersPanelActions {
   display: flex;
@@ -790,7 +790,7 @@
   position: relative;
 }
 .filtersPanelFoot {
-  font-size: 0.62rem;
+  font-size: var(--dash-micro-size, 0.6875rem);
   color: var(--pc-muted-fg);
   margin: 0.5rem 0 0;
   line-height: 1.45;
@@ -824,7 +824,7 @@
   padding: 0.65rem 0.75rem;
   border-radius: 0.5rem;
   background: var(--pc-muted-bg);
-  font-size: 0.72rem;
+  font-size: var(--dash-meta-size, 0.75rem);
   line-height: 1.5;
   color: var(--pc-muted-fg);
 }
