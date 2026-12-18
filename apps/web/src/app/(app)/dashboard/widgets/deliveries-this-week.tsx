@@ -43,47 +43,79 @@ export function deliveryTiming(
   };
 }
 
-/** Purchase orders expected at this branch in the next seven days, and any that are late. */
-export function DeliveriesThisWeekWidget({ data }: { data: DashboardData }) {
-  const [page, setPage] = useState(0);
-  if (!data.canViewPurchasing) return null;
-  const today = branchDateKey(data.salesMetrics?.timezone);
-  const rows = data.openPoListFull
-    .filter((po) => po.expectedOn)
-    .map((po) => ({ po, timing: deliveryTiming(po.expectedOn!, today) }))
+export type DeliveryRow = {
+  id: string;
+  supplierName: string;
+  poNumber: string;
+  timing: ReturnType<typeof deliveryTiming>;
+  /** Shown after the order number when the card covers more than one branch. */
+  branchName?: string;
+  /** Runs before the link opens, for example to switch to the order's branch. */
+  onOpen?: () => void;
+};
+
+/** Open purchase orders with an expected date no more than seven days ahead, soonest first. */
+export function upcomingDeliveries<T extends { expectedOn?: string | null }>(
+  orders: T[],
+  today: string,
+): Array<{ order: T; timing: ReturnType<typeof deliveryTiming> }> {
+  return orders
+    .filter((order) => order.expectedOn)
+    .map((order) => ({ order, timing: deliveryTiming(order.expectedOn!, today) }))
     .filter(({ timing }) => timing.days <= 7)
     .sort((a, b) => a.timing.days - b.timing.days);
+}
+
+/** The Deliveries this week card: three rows a page, each opening its purchase order. */
+export function DeliveriesCard({
+  rows,
+  subtitle,
+  loading = false,
+  unavailable = false,
+}: {
+  rows: DeliveryRow[];
+  subtitle: string;
+  loading?: boolean;
+  unavailable?: boolean;
+}) {
+  const [page, setPage] = useState(0);
   const pageCount = Math.max(1, Math.ceil(rows.length / DELIVERIES_PAGE_SIZE));
   const current = Math.min(page, pageCount - 1);
   const start = current * DELIVERIES_PAGE_SIZE;
   return (
     <DashboardPanel
       title="Deliveries this week"
-      subtitle="Purchase orders expected here"
+      subtitle={subtitle}
       footerHref="/purchasing"
       footerLabel="Purchasing"
       compact
     >
-      {data.failedSections.has("Purchase orders") ? (
+      {unavailable ? (
         <p className={list.empty}>Purchase orders unavailable.</p>
       ) : rows.length === 0 ? (
         <p className={list.empty}>
-          {data.loading ? "Loading deliveries…" : "No deliveries expected this week."}
+          {loading ? "Loading deliveries…" : "No deliveries expected this week."}
         </p>
       ) : (
         <>
           <ul className={list.list} aria-label="Deliveries this week">
-            {paginate(rows, current, DELIVERIES_PAGE_SIZE).map(({ po, timing }) => (
-              <li key={po.id}>
-                <Link className={list.row} href={`/purchasing?po=${po.id}`}>
+            {paginate(rows, current, DELIVERIES_PAGE_SIZE).map((row) => (
+              <li key={row.id}>
+                <Link
+                  className={list.row}
+                  href={`/purchasing?po=${row.id}`}
+                  onClick={row.onOpen}
+                >
                   <span>
-                    <span className={list.rowTitle}>{po.supplier.name}</span>
-                    <span className={list.rowDetail}>{po.poNumber}</span>
+                    <span className={list.rowTitle}>{row.supplierName}</span>
+                    <span className={list.rowDetail}>
+                      {[row.poNumber, row.branchName].filter(Boolean).join(" · ")}
+                    </span>
                   </span>
                   <span
-                    className={`${list.badge}${timing.tone === "late" ? ` ${list.late}` : timing.tone === "soon" ? ` ${list.soon}` : ""}`}
+                    className={`${list.badge}${row.timing.tone === "late" ? ` ${list.late}` : row.timing.tone === "soon" ? ` ${list.soon}` : ""}`}
                   >
-                    {timing.text}
+                    {row.timing.text}
                   </span>
                 </Link>
               </li>
@@ -99,5 +131,24 @@ export function DeliveriesThisWeekWidget({ data }: { data: DashboardData }) {
         </>
       )}
     </DashboardPanel>
+  );
+}
+
+/** Purchase orders expected at this branch in the next seven days, and any that are late. */
+export function DeliveriesThisWeekWidget({ data }: { data: DashboardData }) {
+  if (!data.canViewPurchasing) return null;
+  const today = branchDateKey(data.salesMetrics?.timezone);
+  return (
+    <DeliveriesCard
+      subtitle="Purchase orders expected here"
+      loading={data.loading}
+      unavailable={data.failedSections.has("Purchase orders")}
+      rows={upcomingDeliveries(data.openPoListFull, today).map(({ order, timing }) => ({
+        id: order.id,
+        supplierName: order.supplier.name,
+        poNumber: order.poNumber,
+        timing,
+      }))}
+    />
   );
 }

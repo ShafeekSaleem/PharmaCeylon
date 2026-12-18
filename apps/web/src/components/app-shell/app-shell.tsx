@@ -383,13 +383,26 @@ export function buildBreadcrumbs(
   return crumbs;
 }
 
-function DashboardScopePicker({ children }: { children: React.ReactNode }) {
+/** "All branches" for an owner; "My branches" for a manager, who sees only the branches they run. */
+export function branchesScopeLabel(
+  branchRoles: ReadonlyArray<{ role: string }> | undefined,
+): string {
+  return branchRoles?.some(({ role }) => role === "owner") ? "All branches" : "My branches";
+}
+
+function DashboardScopePicker({
+  children,
+  allLabel,
+}: {
+  children: React.ReactNode;
+  allLabel: string;
+}) {
   const params = useSearchParams();
   const all = params.get("scope") === "branches" || params.get("work") === "branches";
   return (
     <div className={styles.dashboardScope} role="group" aria-label="Dashboard branch scope">
       <Link href="/dashboard" aria-current={all ? undefined : "page"}>Current branch</Link>
-      <Link href="/dashboard?scope=branches" aria-current={all ? "page" : undefined}>All branches</Link>
+      <Link href="/dashboard?scope=branches" aria-current={all ? "page" : undefined}>{allLabel}</Link>
       {!all && children}
     </div>
   );
@@ -813,7 +826,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {!isSettings && (
               pathname === "/dashboard" && branchesOverviewEligible ? (
                 <Suspense fallback={branchPicker}>
-                  <DashboardScopePicker>{branchPicker}</DashboardScopePicker>
+                  <DashboardScopePicker allLabel={branchesScopeLabel(user?.branchRoles)}>
+                    {branchPicker}
+                  </DashboardScopePicker>
                 </Suspense>
               ) : branchPicker
             )}
