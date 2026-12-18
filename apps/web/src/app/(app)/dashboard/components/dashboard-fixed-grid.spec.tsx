@@ -23,11 +23,24 @@ jest.mock("./todays-priorities", () => ({
 jest.mock("./sales-trend-card", () => ({
   SalesTrendCard: () => null,
 }));
+let mockPermissionKeys = ["analytics.view_footfall"];
 jest.mock("@/lib/permissions", () => ({
   usePermissions: () => ({
-    permissionKeys: ["analytics.view_footfall"],
+    permissionKeys: mockPermissionKeys,
     accessResolved: true,
   }),
+}));
+const mockCounterStatus = jest.fn();
+jest.mock("../hooks/use-counter-status", () => ({
+  useCounterStatus: (...args: unknown[]) => mockCounterStatus(...args),
+}));
+jest.mock("../lib/counter-status", () => ({
+  ...jest.requireActual("../lib/counter-status"),
+  counterStatusRows: () => [
+    { registerId: "r1", label: "Counter 1", health: "online" },
+    { registerId: "r2", label: "Counter 2", health: "quiet" },
+    { registerId: "r3", label: "Counter 3", health: "sync_stopped" },
+  ],
 }));
 jest.mock("../hooks/use-customer-breakdown", () => ({
   useCustomerBreakdown: () => ({
@@ -68,6 +81,10 @@ const data = {
 
 describe("DashboardFixedGrid overview slot", () => {
   beforeEach(() => {
+    mockPermissionKeys = ["analytics.view_footfall"];
+    mockCounterStatus.mockImplementation((_data: unknown, enabled: boolean) =>
+      enabled ? { counters: [], journals: null, failed: false } : null,
+    );
     mockSearch = "";
   });
 
@@ -138,5 +155,38 @@ describe("DashboardFixedGrid overview slot", () => {
       "/dashboard?work=branch&filter=overdue_deliveries",
     );
     expect(screen.getByText("2 overdue · 3 waiting for your decision")).toBeInTheDocument();
+  });
+  it("keeps the Counters signal off until it is turned on in Customise", () => {
+    mockPermissionKeys = ["analytics.view_footfall", "tenant.management"];
+    const { rerender } = render(
+      <DashboardFixedGrid role="owner" data={data} refreshKey={null} counterLive={false} />,
+    );
+    expect(screen.queryByRole("link", { name: /Counters/ })).not.toBeInTheDocument();
+    expect(mockCounterStatus).toHaveBeenLastCalledWith(data, false);
+
+    const layout = {
+      isEditing: false,
+      preferences: { saved: true, figures: null, hiddenSignals: [], cards: null },
+      updatePreferences: jest.fn(),
+    } as unknown as Parameters<typeof DashboardFixedGrid>[0]["layout"];
+    rerender(
+      <DashboardFixedGrid role="owner" data={data} refreshKey={null} counterLive={false} layout={layout} />,
+    );
+    expect(mockCounterStatus).toHaveBeenLastCalledWith(data, true);
+    expect(
+      screen.getByRole("link", { name: /Counters\s*2\s*Need a look · 3 in all/ }),
+    ).toHaveAttribute("href", "/settings/counters");
+  });
+
+  it("leaves the Counters signal out for staff who can't manage counters", () => {
+    const layout = {
+      isEditing: false,
+      preferences: { saved: true, figures: null, hiddenSignals: [], cards: null },
+      updatePreferences: jest.fn(),
+    } as unknown as Parameters<typeof DashboardFixedGrid>[0]["layout"];
+    render(
+      <DashboardFixedGrid role="manager" data={data} refreshKey={null} counterLive={false} layout={layout} />,
+    );
+    expect(screen.queryByRole("link", { name: /Counters/ })).not.toBeInTheDocument();
   });
 });

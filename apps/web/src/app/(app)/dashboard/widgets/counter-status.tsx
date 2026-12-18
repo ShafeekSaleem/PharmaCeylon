@@ -1,21 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import type {
-  CounterJournalSyncStatus,
-  TerminalCounterView,
-} from "@pharmaceylon/shared";
+import { useState } from "react";
 import { IconMonitor } from "@/components/icons";
 import { branchTime } from "@/lib/branch-time";
 import { formatMoney } from "@/lib/money";
 import { currentRollout, useBranchRollout } from "@/lib/branch-rollout";
 import { usePermissions } from "@/lib/permissions";
-import { countersApi } from "../../settings/counters/counters-api";
 import { lastHeardText } from "../../settings/counters/counter-status";
 import { PaginationControls } from "../components/pagination-controls";
 import { DashboardPanel } from "../components/dashboard-panel";
 import type { DashboardData } from "../hooks/use-dashboard-data";
+import { useCounterStatus } from "../hooks/use-counter-status";
 import {
   COUNTER_HEALTH_LABEL,
   counterStatusRows,
@@ -23,41 +19,6 @@ import {
 } from "../lib/counter-status";
 import css from "../dashboard.module.css";
 import overview from "../components/branch-overview.module.css";
-
-type Loaded = {
-  counters: TerminalCounterView[] | null;
-  journals: CounterJournalSyncStatus | null;
-  failed: boolean;
-};
-
-/** Reads the selected branch’s counter and sync status. */
-function useCounterStatus(data: DashboardData) {
-  const { permissionKeys, accessResolved } = usePermissions();
-  const canManage = permissionKeys.includes("tenant.management");
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-
-  useEffect(() => {
-    if (!accessResolved || !canManage) return;
-    let cancelled = false;
-    const quiet = <T,>(request: Promise<T>) => request.catch(() => null);
-    void Promise.all([
-      quiet(countersApi.counters()),
-      quiet(countersApi.journalStatus()),
-    ]).then(([counters, journals]) => {
-      if (!cancelled)
-        setLoaded({
-          counters: counters?.filter(({ isActive }) => isActive) ?? null,
-          journals,
-          failed: counters === null,
-        });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [accessResolved, canManage, data.branchId, data.lastUpdatedAt]);
-
-  return loaded;
-}
 
 export function CounterStatusWidget({ data }: { data: DashboardData }) {
   const { permissionKeys, accessResolved } = usePermissions();

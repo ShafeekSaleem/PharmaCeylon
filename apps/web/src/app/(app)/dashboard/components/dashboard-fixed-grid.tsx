@@ -44,6 +44,8 @@ import {
   SignalToggles,
 } from "./customise-controls";
 import { resolveFigures } from "../lib/dashboard-preferences";
+import { useCounterStatus } from "../hooks/use-counter-status";
+import { COUNTER_HEALTH_WARN, counterStatusRows } from "../lib/counter-status";
 import css from "./branch-overview.module.css";
 
 type Props = {
@@ -69,6 +71,10 @@ export const DEFAULT_BRANCH_FIGURES = [
   "average-sale",
   "daily-target",
 ];
+
+/** Signals the Current branch view hides until someone turns them on in Customise. Counter status
+ * already has its own card here, so the Counters signal starts off (redesign, Dec 2026). */
+export const DEFAULT_BRANCH_HIDDEN_SIGNALS = ["counters"];
 
 /** Today's priorities shows five rows a page in its wide card (redesign, Dec 2026). */
 export const PRIORITIES_PAGE_SIZE = 5;
@@ -121,6 +127,32 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       ? null
       : data.overduePos;
   const inventory = data.inventory;
+  const hiddenSignals = layout?.preferences?.saved
+    ? layout.preferences.hiddenSignals
+    : DEFAULT_BRANCH_HIDDEN_SIGNALS;
+  const counterLoad = useCounterStatus(
+    data,
+    Boolean(layout?.isEditing) || !hiddenSignals.includes("counters"),
+  );
+  const counterRows =
+    counterLoad?.counters && !failed
+      ? counterStatusRows(counterLoad.counters, counterLoad.journals)
+      : null;
+  const counterSignals: Signal[] = canManage
+    ? [
+        {
+          key: "counters",
+          label: "Counters",
+          value: counterRows
+            ? counterRows.filter((row) => COUNTER_HEALTH_WARN.has(row.health))
+                .length
+            : null,
+          detail: `Need a look · ${counterRows?.length ?? 0} in all`,
+          href: "/settings/counters",
+          tone: "warn",
+        },
+      ]
+    : [];
   const signals: Signal[] = [
     {
       key: "out",
@@ -156,6 +188,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       href: "/dashboard?work=branch&filter=overdue_deliveries",
       tone: "danger",
     },
+    ...counterSignals,
   ];
 
   const figureOptions: Array<{ id: string; label: string; render: () => ReactNode }> = [
@@ -310,7 +343,6 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       ))}
     </section>
   );
-  const hiddenSignals = layout?.preferences?.hiddenSignals ?? [];
   const strip = editing && layout ? (
     <SignalToggles
       signals={signals}
