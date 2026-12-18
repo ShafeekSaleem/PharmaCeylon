@@ -522,26 +522,33 @@ export class CatalogTaskService {
     for (const task of pending) {
       const prior = existingByKey.get(`${task.productId}:${task.type}`);
       if (!prior) {
-        await this.prisma.catalogTask.create({
-          data: {
-            tenantId,
-            productId: task.productId,
-            type: task.type,
-            status: task.status,
-            suggestion: task.suggestion ?? Prisma.DbNull,
-            evidence: task.evidence,
-            confidence: task.confidence,
-            complianceImpact: task.complianceImpact,
-            safeToApply: task.safeToApply,
-            candidates: task.candidates ?? Prisma.DbNull,
-            importId: task.importId,
-            resolutionNote: task.resolutionNote,
-            ...(task.status === "NOT_APPLICABLE"
-              ? { resolvedAt: new Date() }
-              : {}),
-          },
-        });
-        created += 1;
+        try {
+          await this.prisma.catalogTask.create({
+            data: {
+              tenantId,
+              productId: task.productId,
+              type: task.type,
+              status: task.status,
+              suggestion: task.suggestion ?? Prisma.DbNull,
+              evidence: task.evidence,
+              confidence: task.confidence,
+              complianceImpact: task.complianceImpact,
+              safeToApply: task.safeToApply,
+              candidates: task.candidates ?? Prisma.DbNull,
+              importId: task.importId,
+              resolutionNote: task.resolutionNote,
+              ...(task.status === "NOT_APPLICABLE"
+                ? { resolvedAt: new Date() }
+                : {}),
+            },
+          });
+          created += 1;
+        } catch (error) {
+          // Two refreshes for the same tenant can overlap (a page load and an import, or two
+          // tabs). Whichever inserts first wins, and that row is the same task, so the second
+          // pass leaves it to the next refresh rather than failing the whole request.
+          if (!isUniqueViolation(error)) throw error;
+        }
         continue;
       }
 
@@ -1203,4 +1210,13 @@ export function confidenceForEvidence(evidence: string | null): number | null {
     default:
       return null;
   }
+}
+
+/** Postgres refused an insert because the same unique key was written first. */
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "P2002"
+  );
 }
