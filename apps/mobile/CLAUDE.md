@@ -118,8 +118,11 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
 - Refresh through `authStore.refreshAccessToken()` only. It runs one refresh at a time and saves
   the rotated token before anything else: the API treats a refresh token used twice as stolen and
   signs the whole family out.
-- The app opens on the unlock screen whenever a sign-in is kept, and locks again after a minute
-  in the background (`LOCK_AFTER_BACKGROUND_MS`). Approve asks the phone again first (D2).
+- The app opens on the unlock screen whenever a sign-in is kept, and locks again after time in
+  the background: a minute (`LOCK_AFTER_BACKGROUND_MS`) until the person picks 1, 5 or 15 on the
+  profile page (`src/auth/security-settings.ts`, Phase 1). Approve asks the phone again first
+  (D2). "Hide in recent apps" (same file, off by default) blocks the app switcher preview and
+  screenshots across the whole app while it is on.
   Once the tabs have been open, that lock is a full-screen Modal over them (`lockView` in
   `src/auth/app-lock.ts`, phone app review Phase 0), so a half-written order, to-do or reject
   reason is still there after unlock. Don't go back to swapping the tabs out on lock.
@@ -141,14 +144,19 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   `TERMINAL_REQUIRED`; `jwt-auth.guard.spec.ts` lists every marked route.
 - Tabs follow `/tenant/my-permissions` for the picked scope; the API still checks every call.
   Set `EXPO_PUBLIC_WEB_URL` to show "Forgot password?" (it opens the web's reset page).
-- Today follows the web: one branch reads `sales-metrics`; "All branches" reads each owner or
-  manager branch's `performance-today`, `/terminals/counters` and `stock-metrics`, and the
-  Daily work overview (`scope=branches`, sent through one of those branches). A part someone
-  can't see (403) is left out; no connection fails the read so the kept copy stays on screen.
+- Today follows the web: one branch reads `sales-metrics`; "All branches" is one read, `GET
+  /dashboard/today/branches?branchIds=` (Phase 1, `TodayBranchesService` on the API), sent
+  through one of those branches, giving each branch's sales today, counters, stock and done
+  count. A part someone can't see comes back `null` and is left out; a part that failed is named
+  in `failed`. An older API without the route (404) falls back to the per-branch reads. Marking a
+  row done on Work doesn't touch that read, so Today reads it again when it comes back on screen
+  if it is over 15 s old. No connection fails the read so the kept copy stays on screen.
 - Writes on a Daily work row go to the row's own branch (`itemBranchId`), with the
   `assignmentVersion` the phone saw; a 409 means someone changed it first, so refresh.
 - The offline copy keeps `me`, `branches`, `my-permissions`, `today`, `sales-trend` (Today's
-  chart, so it opens in place), `daily-work` and `notifications` in the app's document folder. It is read back only when a kept sign-in opens on
+  chart, so it opens in place), `daily-work` and `notifications` in the app's document folder,
+  encrypted with AES-GCM under a key kept in the phone's secure store (`src/offline/encryption.ts`,
+  Phase 1). A copy that can't be read (no key, or changed) is dropped. It is read back only when a kept sign-in opens on
   the unlock screen, dropped after 7 days or a `CACHE_VERSION` change, and deleted on sign-out.
   Nothing can be changed from it.
 - Web links only open paths on `EXPO_PUBLIC_WEB_URL` (`webUrl`); without it they are hidden.
@@ -200,6 +208,18 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   with a phone session still signed in, push on (`pushEnabled`) and the category on. The push
   carries only the notification's id; a tap waits for unlock, reads `GET /notifications/:id`,
   and opens the decision screen for a decision or the Alerts tab on that alert (`?open=`).
+- Push channels (Phase 1): decisions go to `alerts` (the old channel, so installed phones keep
+  their settings), stock and expiry to `stock`, the rest to `general`, and anything in the
+  person's quiet hours to `quiet` (no sound or buzz). The rules are in the API's
+  `notification-push-rules.ts`; the phone makes the same four in `src/push/device.ts`. Quiet
+  hours run on the pharmacy's time zone; `pushBranchIds` limits pushes to some branches, and an
+  alert for the whole pharmacy (no branch) always comes. The API keeps each push's ticket and
+  reads Expo's receipts every 15 min, dropping devices Expo says are gone; tickets go after a
+  day.
+- The phone emulator test (`.github/workflows/mobile-e2e.yml`, `scripts/mobile-e2e/`) builds
+  the app, signs in as the seeded owner, turns on the lock with the emulator's PIN, opens each
+  tab and unlocks again. It finds things by `testID` (`sign-in-submit`, `tab-today`, `tab-work`,
+  `tab-stock`, `tab-alerts`) and on-screen words, so keep those ids when changing the screens.
 - Screenshots (Phase 4): Work and the decision screen call `useBlockScreenshots(key)` from
   `src/privacy/screen-capture.ts`, which blocks screenshots, screen recording and the app
   switcher preview only while that screen is focused (tab screens stay mounted). Give each

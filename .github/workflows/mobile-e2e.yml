@@ -1,0 +1,125 @@
+name: Phone emulator test
+
+# Phone app review, Phase 1: build the Android app, start an Android emulator on the CI machine and
+# run scripts/mobile-e2e/phone-smoke.yaml against a real API and database seeded with the demo
+# data: sign in, turn on the app lock with the phone's PIN, open each tab, close, reopen and
+# unlock. It runs on GitHub's machines only (nothing is installed on a phone), needs no secrets,
+# and costs nothing on a public repository. Screenshots and logs are kept with each run.
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "apps/mobile/**"
+      - "apps/api/**"
+      - "packages/shared/**"
+      - "scripts/mobile-e2e/**"
+      - ".github/workflows/mobile-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pharmaceylon_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pharmaceylon_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pharmaceylon_e2e
+      OUT: test-results/mobile-e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Let the emulator use the machine's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared package
+        run: npm run prepare
+
+      - name: Test build script
+        run: node --test scripts/mobile-e2e/allow-local-http.test.mjs
+
+      - name: Database with the demo data
+        run: |
+          npm run prisma:generate -w api
+          npm run prisma:deploy -w api
+          npm run prisma:seed -w api
+
+      - name: Start the API
+        run: |
+          mkdir -p "$OUT"
+          npm run build -w api
+          cd apps/api
+          PORT=3001 \
+          WEB_ORIGINS=http://localhost:3000 \
+          JWT_ACCESS_SECRET="e2e-$(openssl rand -hex 16)" \
+          JWT_REFRESH_SECRET="e2e-$(openssl rand -hex 16)" \
+          JWT_ONBOARDING_SECRET="e2e-$(openssl rand -hex 16)" \
+          EMAIL_DELIVERY_MODE=console \
+          COOKIE_SECURE=false \
+          nohup node dist/src/main.js >"$GITHUB_WORKSPACE/$OUT/api.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:3001/api/v1/health >/dev/null && exit 0
+            sleep 2
+          done
+          echo "::error::The API didn't start"
+          tail -50 "$GITHUB_WORKSPACE/$OUT/api.log"
+          exit 1
+
+      - name: Build the test app
+        working-directory: apps/mobile
+        env:
+          # 10.0.2.2 is the CI machine as the emulator sees it.
+          EXPO_PUBLIC_API_BASE_URL: http://10.0.2.2:3001/api/v1
+          EXPO_PUBLIC_APP_ENV: e2e
+          SENTRY_DISABLE_AUTO_UPLOAD: "true"
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          npx expo prebuild --platform android --no-install --clean
+          node ../../scripts/mobile-e2e/allow-local-http.mjs android/app/src/main/AndroidManifest.xml
+          cd android
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
+
+      - name: Run the phone test on an emulator
+        timeout-minutes: 25
+        run: |
+          APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk \
+            bash scripts/mobile-e2e/emulator.sh
+
+      - name: Keep screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: phone-emulator-test-${{ github.sha }}
+          path: test-results/mobile-e2e
+          if-no-files-found: ignore
+          retention-days: 14

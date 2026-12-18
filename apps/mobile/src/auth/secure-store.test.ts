@@ -3,10 +3,16 @@ import {
   deleteRefreshToken,
   readBranchScope,
   readFirstName,
+  readHideInRecents,
+  readLockAfterMinutes,
+  readOfflineKey,
   readPhoneLockOn,
   readRefreshToken,
   saveBranchScope,
   saveFirstName,
+  saveHideInRecents,
+  saveLockAfterMinutes,
+  saveOfflineKey,
   savePhoneLockOn,
   saveRefreshToken,
   wipeStoredSession,
@@ -45,14 +51,30 @@ describe("sign-out wipe", () => {
     await savePhoneLockOn(true);
     await saveFirstName("Nimal");
     await saveBranchScope("branch-1");
+    await saveOfflineKey("ab".repeat(32));
     await expect(readPhoneLockOn()).resolves.toBe(true);
 
     await wipeStoredSession();
 
+    await expect(readOfflineKey()).resolves.toBeNull();
     await expect(readRefreshToken()).resolves.toBeNull();
     await expect(readPhoneLockOn()).resolves.toBe(false);
     await expect(readFirstName()).resolves.toBeNull();
     await expect(readBranchScope()).resolves.toBeNull();
+  });
+});
+
+describe("the phone's own settings (Phase 1)", () => {
+  it("reads nothing until chosen, then keeps the choice through sign-out", async () => {
+    await expect(readLockAfterMinutes()).resolves.toBeNull();
+    await expect(readHideInRecents()).resolves.toBeNull();
+    await saveLockAfterMinutes(5);
+    await saveHideInRecents(false);
+    await wipeStoredSession();
+    await expect(readLockAfterMinutes()).resolves.toBe(5);
+    await expect(readHideInRecents()).resolves.toBe(false);
+    await saveHideInRecents(true);
+    await expect(readHideInRecents()).resolves.toBe(true);
   });
 });
 

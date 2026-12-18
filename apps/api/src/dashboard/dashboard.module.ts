@@ -23,6 +23,6 @@ import { WorkTodoService } from "./work-todo.service";
     DashboardMetricsService,
     WorkTodoService,
   ],
-  exports: [DailyWorkService, DailyWorkAssignmentService, WorkTodoService],
+  exports: [DailyWorkService, DailyWorkAssignmentService, WorkTodoService, DashboardMetricsService],
 })
 export class DashboardModule {}
