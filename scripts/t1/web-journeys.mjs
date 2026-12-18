@@ -150,6 +150,24 @@ async function open(page, path) {
   await page.goto(WEB + path, { waitUntil: "networkidle" }).catch(() => {});
   await page.waitForTimeout(300);
 }
+/**
+ * The page's width against the window's. A page that redirects or refreshes its route after
+ * the network goes quiet replaces its document mid-read, so wait for the new one and read again.
+ */
+async function measureWidth(page) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await page.evaluate(() => ({
+        sw: document.documentElement.scrollWidth,
+        cw: document.documentElement.clientWidth,
+      }));
+    } catch (error) {
+      if (attempt >= 3 || !/Execution context was destroyed/.test(String(error)))
+        throw error;
+      await page.waitForLoadState("networkidle").catch(() => {});
+    }
+  }
+}
 const shot = (page, name) =>
   page.screenshot({ path: resolve(out, name + ".png") });
 
@@ -296,10 +314,7 @@ try {
         const { page, context } = await signedIn(OWNER, MAIN, viewport);
         for (const path of PAGES) {
           await open(page, path);
-          const m = await page.evaluate(() => ({
-            sw: document.documentElement.scrollWidth,
-            cw: document.documentElement.clientWidth,
-          }));
+          const m = await measureWidth(page);
           if (m.sw > m.cw + 1) {
             wide.push(`${path} at ${viewport.width}px: ${m.sw} > ${m.cw}`);
             await shot(
@@ -321,10 +336,7 @@ try {
               await page.getByRole("tab").nth(index - 1).click().catch(() => {});
               await page.waitForTimeout(300);
             }
-            const m = await page.evaluate(() => ({
-              sw: document.documentElement.scrollWidth,
-              cw: document.documentElement.clientWidth,
-            }));
+            const m = await measureWidth(page);
             if (m.sw > m.cw + 1) {
               const where = `customer page${label ? ` (${label.trim()})` : ""}`;
               wide.push(`${where} at ${viewport.width}px: ${m.sw} > ${m.cw}`);
