@@ -68,8 +68,9 @@ appId: com.pharmaceylon.app
 # Close and reopen: the app opens locked and asks for the PIN by itself.
 - stopApp
 - launchApp
+# The unlock screen asks at once, so Android's PIN prompt is what shows.
 - extendedWaitUntil:
-    visible: "PharmaCeylon is locked"
+    visible: "Unlock PharmaCeylon"
     timeout: 60000
 - takeScreenshot: 06-locked
 - waitForAnimationToEnd
