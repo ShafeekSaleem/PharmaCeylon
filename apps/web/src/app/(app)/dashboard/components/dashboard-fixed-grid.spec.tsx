@@ -177,7 +177,7 @@ describe("DashboardFixedGrid overview slot", () => {
     );
     expect(mockCounterStatus).toHaveBeenLastCalledWith(data, true);
     expect(
-      screen.getByRole("link", { name: /Counters\s*2\s*Need a look · 3 in all/ }),
+      screen.getByRole("link", { name: /Counters\s*1\s*of 3 checked in · 1 delayed · 1 need a look/ }),
     ).toHaveAttribute("href", "/settings/counters");
   });
 

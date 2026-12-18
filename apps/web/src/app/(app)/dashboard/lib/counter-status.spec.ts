@@ -1,6 +1,13 @@
 import type { CounterJournalSyncView, TerminalCounterView } from "@pharmaceylon/shared";
 import type { ShiftCashRow } from "../../reports/lib/types";
-import { counterHealth, counterStatusRows, shiftVariances, unsyncedSalesTotal } from "./counter-status";
+import {
+  counterHealth,
+  counterSignalFigures,
+  counterStatusRows,
+  shiftVariances,
+  unsyncedSalesTotal,
+  type CounterStatusRow,
+} from "./counter-status";
 
 const NOW = Date.parse("2026-12-07T06:00:00Z");
 const MIN = 60_000;
@@ -125,5 +132,33 @@ describe("shiftVariances", () => {
       shift("d", null, null, "open"),
     ];
     expect(shiftVariances(rows).map((r) => r.shiftId)).toEqual(["c", "a"]);
+  });
+});
+
+describe("counterSignalFigures", () => {
+  const row = (health: CounterStatusRow["health"]): CounterStatusRow => ({
+    registerId: health,
+    label: health,
+    health,
+    lastSyncAt: null,
+    openStockCases: 0,
+    detail: null,
+    unsyncedSales: null,
+  });
+
+  it("reads like the mockup: how many are checked in, then how many are delayed", () => {
+    expect(
+      counterSignalFigures(
+        (["online", "online", "syncing", "online", "quiet"] as const).map(row),
+      ),
+    ).toEqual({ checkedIn: 4, detail: "of 5 checked in · 1 delayed" });
+  });
+
+  it("names counters that need a look and leaves out nothing to report", () => {
+    expect(counterSignalFigures([row("online"), row("key_revoked"), row("idle")])).toEqual({
+      checkedIn: 1,
+      detail: "of 3 checked in · 1 need a look",
+    });
+    expect(counterSignalFigures([])).toEqual({ checkedIn: 0, detail: "of 0 checked in" });
   });
 });

@@ -46,7 +46,7 @@ import {
 } from "./customise-controls";
 import { resolveFigures } from "../lib/dashboard-preferences";
 import { useCounterStatus } from "../hooks/use-counter-status";
-import { COUNTER_HEALTH_WARN, counterStatusRows } from "../lib/counter-status";
+import { counterSignalFigures, counterStatusRows } from "../lib/counter-status";
 import css from "./branch-overview.module.css";
 
 type Props = {
@@ -139,16 +139,14 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
     counterLoad?.counters && !failed
       ? counterStatusRows(counterLoad.counters, counterLoad.journals)
       : null;
+  const counterFigures = counterRows ? counterSignalFigures(counterRows) : null;
   const counterSignals: Signal[] = canManage
     ? [
         {
           key: "counters",
           label: "Counters",
-          value: counterRows
-            ? counterRows.filter((row) => COUNTER_HEALTH_WARN.has(row.health))
-                .length
-            : null,
-          detail: `Need a look · ${counterRows?.length ?? 0} in all`,
+          value: counterFigures ? counterFigures.checkedIn : null,
+          detail: counterFigures?.detail ?? "of 0 checked in",
           href: "/settings/counters",
           tone: "warn",
         },
