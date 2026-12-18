@@ -604,7 +604,7 @@ a.figure:hover {
   color:var(--pc-alert-error-text);
   background:color-mix(in srgb,var(--pc-alert-error-text) 8%,var(--pc-card-bg));
 }
-.comparison {display:grid;gap:.5rem;padding:.8rem 1rem;font-size:.8rem}
+.comparison {display:grid;gap:.5rem;padding:.8rem 1rem;font-size:var(--dash-sub-size, 0.8125rem);line-height:var(--dash-sub-line, 1.125rem)}
 .salesLine,.salesHeadline {display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
 .salesLine {justify-content:space-between}
 .salesLine span,.comparisonBar {color:var(--pc-muted-fg)}
