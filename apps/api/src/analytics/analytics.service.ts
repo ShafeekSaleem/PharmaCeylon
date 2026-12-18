@@ -710,11 +710,15 @@ export class AnalyticsService {
     return row;
   }
 
-  /** What customers owe on credit, less their payments, and supplier AP, for the cash panel. */
+  /**
+   * What customers owe on credit, less their payments, and supplier AP, for the cash panel.
+   * With a branch, both sides are that branch's own; invoices with no branch are returned
+   * separately as `payablesBusinessWide`.
+   */
   async financialSnapshot(tenantId: string, branchId?: string | null) {
     const scopedBranchId = await this.resolveOptionalBranch(tenantId, branchId);
 
-    const [credit, openInvoices] = await Promise.all([
+    const [credit, scopedInvoices] = await Promise.all([
       // The same rule as the customer list and profile (receivables.ts). Scoped to the branch
       // that made the sale, wherever the customer later paid.
       creditSaleBalances(this.prisma, tenantId, {
@@ -724,12 +728,16 @@ export class AnalyticsService {
       this.prisma.supplierInvoice.findMany({
         where: {
           tenantId,
-          // Supplier invoices are tenant-level today; when branch-scoped, still return
-          // tenant AP (no reliable branch FK on invoices). Branch filter affects AR only.
+          // For one branch, that branch's invoices plus those raised for the business as a
+          // whole (no branch), which are reported apart below rather than added to the branch.
+          ...(scopedBranchId
+            ? { OR: [{ branchId: scopedBranchId }, { branchId: null }] }
+            : {}),
           status: { in: [SupplierInvoiceStatus.open, SupplierInvoiceStatus.partial] },
         },
         select: {
           id: true,
+          branchId: true,
           totalAmount: true,
           paidAmount: true,
           supplierId: true,
@@ -740,10 +748,16 @@ export class AnalyticsService {
 
     const receivables = Number(sumUnpaid(credit));
     const creditCustomers = [...new Set(credit.map((sale) => sale.customerId))];
-    const payables = openInvoices.reduce(
-      (s, inv) => s + Math.max(0, Number(inv.totalAmount) - Number(inv.paidAmount)),
-      0,
-    );
+    const balance = (invoice: { totalAmount: unknown; paidAmount: unknown }) =>
+      Math.max(0, Number(invoice.totalAmount) - Number(invoice.paidAmount));
+    // Branch scope: only the branch's own invoices count as its payables.
+    const openInvoices = scopedBranchId
+      ? scopedInvoices.filter((invoice) => invoice.branchId === scopedBranchId)
+      : scopedInvoices;
+    const businessWideInvoices = scopedBranchId
+      ? scopedInvoices.filter((invoice) => invoice.branchId === null)
+      : [];
+    const payables = openInvoices.reduce((s, inv) => s + balance(inv), 0);
     const supplierIds = new Set(openInvoices.map((i) => i.supplierId));
 
     const today = businessToday(safeTimeZone((await this.prisma.tenant.findUnique({
@@ -752,11 +766,11 @@ export class AnalyticsService {
     const end = addDays(today, 7);
     const payablesDue = { overdue: 0, nextSevenDays: 0, later: 0 };
     for (const invoice of openInvoices) {
-      const balance = Math.max(0, Number(invoice.totalAmount) - Number(invoice.paidAmount));
+      const owed = balance(invoice);
       const bucket = invoice.dueDate < today
         ? "overdue"
         : invoice.dueDate < end ? "nextSevenDays" : "later";
-      payablesDue[bucket] += balance;
+      payablesDue[bucket] += owed;
     }
 
     return {
@@ -767,6 +781,14 @@ export class AnalyticsService {
         "Credit sales on account, less customer payments.",
       payablesOutstanding: payables,
       payablesSupplierCount: supplierIds.size,
+      payablesInvoiceCount: openInvoices.length,
+      /** Branch scope only: open invoices raised for the business as a whole, not in the totals above. */
+      payablesBusinessWide: scopedBranchId
+        ? {
+            outstanding: businessWideInvoices.reduce((s, inv) => s + balance(inv), 0),
+            supplierCount: new Set(businessWideInvoices.map((i) => i.supplierId)).size,
+          }
+        : null,
       scope: scopedBranchId ? "branch" : "tenant",
       branchId: scopedBranchId ?? null,
       generatedAt: new Date().toISOString(),

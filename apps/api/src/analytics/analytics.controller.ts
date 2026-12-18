@@ -34,7 +34,8 @@ export class AnalyticsController {
 
   /**
    * Credit receivables + open supplier payables.
-   * Omit branchId → tenant-wide (Owner). Pass branchId for branch AR scope.
+   * Omit branchId → tenant-wide (Owner). Pass branchId for that branch's own receivables and
+   * supplier invoices; invoices with no branch come back apart as `payablesBusinessWide`.
    */
   @RequirePermission("analytics.view")
   @Get("financial-snapshot")

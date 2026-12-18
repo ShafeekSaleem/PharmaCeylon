@@ -172,7 +172,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
             </Link>
           )}
           {payables && payables.payablesOutstanding > 0 && (
-            <Link href="/dashboard?work=branch&filter=suppliers">{formatMoney(payables.payablesOutstanding)} owed to {payables.payablesSupplierCount} {payables.payablesSupplierCount === 1 ? "supplier" : "suppliers"} company-wide →</Link>
+            <Link href="/dashboard?work=branch&filter=suppliers">{formatMoney(payables.payablesOutstanding)} owed to {payables.payablesSupplierCount} {payables.payablesSupplierCount === 1 ? "supplier" : "suppliers"} {payables.scope === "branch" ? "by this branch" : "company-wide"} →</Link>
           )}
         </div>
       )}
