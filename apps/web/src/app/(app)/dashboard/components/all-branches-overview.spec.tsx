@@ -38,7 +38,7 @@ jest.mock("./sales-trend-card", () => ({ SalesTrendCard: () => null }));
 const request = jest.mocked(apiJson);
 const ordersPath = "/purchasing/purchase-orders";
 const payablesPath = "/analytics/financial-snapshot";
-const marginPath = "/reports/margin-by-product?days=30&scope=tenant";
+const marginPath = "/reports/margin-by-product?period=today&scope=tenant";
 const pulsePath = "/analytics/sales-pulse";
 
 beforeEach(() => {
@@ -99,7 +99,7 @@ it("titles an owner's view All branches and shows the business-wide Money card",
   ).toBeInTheDocument();
   expect(await screen.findByText("25.0%")).toBeInTheDocument();
   expect(
-    screen.getByText(/^LKR 250(\.00)? gross profit across every branch$/),
+    screen.getByText(/^LKR 250(\.00)? on LKR 1,000(\.00)? sales$/),
   ).toBeInTheDocument();
   expect(
     await screen.findByRole("img", { name: "Cash 60 percent, Card 40 percent" }),

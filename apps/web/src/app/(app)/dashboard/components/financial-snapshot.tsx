@@ -17,7 +17,8 @@ export function FinancialSnapshot({
   marginFailed: boolean;
 }) {
   const metrics = data.netSalesToday;
-  const profitReady = !marginFailed && data.hasMarginData;
+  // Gross margin today, on the margin report's own sales (redesign, Dec 2026).
+  const today = data.marginToday;
   const change = metrics ? metrics.sales - metrics.previousSales : 0;
   const payShares = data.paymentMixIsPlaceholder
     ? []
@@ -103,16 +104,16 @@ export function FinancialSnapshot({
       </div>
       <dl className={css.financeMetrics}>
         <div className={css.profitMetric}>
-          <dt>Gross margin · 30 days</dt>
+          <dt>Gross margin today</dt>
           <dd>
-            {profitReady && data.marginPct != null
-              ? data.marginPct.toFixed(1) + "%"
-              : "—"}
+            {!marginFailed && today?.pct != null ? today.pct.toFixed(1) + "%" : "—"}
           </dd>
           <dd className={wide.metricNote}>
-            {profitReady
-              ? `${formatMoney(data.ownerGrossProfit30d)} gross profit`
-              : "No margin figures yet"}
+            {marginFailed || !today
+              ? "No margin figures yet"
+              : today.pct != null
+                ? `${formatMoney(today.grossProfit)} on ${formatMoney(today.revenue)} sales`
+                : "No sales yet today"}
           </dd>
         </div>
         <div className={wide.payMix}>
