@@ -210,6 +210,7 @@ export function AllBranchesOverview() {
   const { branchId, user, setBranchId } = useAuth();
   const { permissionKeys } = usePermissions();
   const router = useRouter();
+  const [series, setSeries] = useState<import("./sales-trend-card").DailySales[]>([]);
   const [rows, setRows] = useState<BranchSnapshot[]>([]);
   const [pharmacy, setPharmacy] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -379,7 +380,7 @@ export function AllBranchesOverview() {
       ) : null}
       <section className={css.figures} aria-label="All branches key figures">
         <Figure
-          title="Net sales today"
+          title="Net sales today" trend={series.map(point => point.value)}
           icon={<IconBarChart size={16} />}
           value={sales.length ? formatMoney(sum("sales")) : "—"}
           detail={
@@ -401,7 +402,7 @@ export function AllBranchesOverview() {
           }
         />
         <Figure
-          title="Visits"
+          title="Visits" trend={customers.length === rows.length ? series.map(point => point.visits) : undefined}
           icon={<IconUsers size={16} />}
           value={
             customers.length
@@ -432,14 +433,10 @@ export function AllBranchesOverview() {
             )
           }
         />
-        <PerformanceFigures records={sales} branches={rows.length} />
+        <PerformanceFigures trend={series.map(point => point.completed ? point.value / point.completed : undefined)} records={sales} branches={rows.length} />
         <div className={css.operations}>
           {stock.some(item => item.low > 0) && <span>{stock.reduce((n, item) => n + item.low, 0)} low stock{coverage(stock.length)}</span>}
           {expiry.some(count => count > 0) && <span>{expiry.reduce((n, count) => n + count, 0)} near expiry (30 days){coverage(expiry.length)}</span>}
-          {ownerReport && payables && payables.payablesOutstanding > 0 && <Link href="/suppliers">{formatMoney(payables.payablesOutstanding)} ·
-            <span>Outstanding payables · {payables.payablesSupplierCount} suppliers company-wide</span></Link>}
-          {dueOrders > 0 && <span>{dueOrders} due today</span>}
-          {lateOrders > 0 && <span className={css.lateOrder}>{lateOrders} overdue {lateOrders === 1 ? "delivery" : "deliveries"}{coverage(deliveries.length)}</span>}
         </div>
       </section>
       <div className={css.allOverviewGrid}>
@@ -467,6 +464,12 @@ export function AllBranchesOverview() {
               ) : null}
             </div>
           </header>
+          <div className={css.operations}>
+            {ownerReport && payables && payables.payablesOutstanding > 0 && <Link href="/dashboard?work=branches&filter=suppliers">{formatMoney(payables.payablesOutstanding)} ·
+              <span>Outstanding payables · {payables.payablesSupplierCount} suppliers company-wide</span></Link>}
+            {dueOrders > 0 && <Link href="/dashboard?work=branches">{dueOrders} due today</Link>}
+            {lateOrders > 0 && <Link href="/dashboard?work=branches&filter=overdue" className={css.lateOrder}>{lateOrders} overdue {lateOrders === 1 ? "delivery" : "deliveries"}{coverage(deliveries.length)}</Link>}
+          </div>
           {work.error ? (
             <p className={css.message} role="alert">
               Couldn’t load priorities.{" "}
@@ -533,6 +536,8 @@ export function AllBranchesOverview() {
         </section>
         {rows.length > 0 ? (
           <SalesTrendCard
+            onOverviewSeries={setSeries}
+            branchReport={ownerReport}
             analyticsBranchId={null}
             branches={rows}
             fallback={[]}
@@ -548,7 +553,7 @@ export function AllBranchesOverview() {
           </div>
           {ownerReport ? (
             <DashboardWidgetLink href="/reports?category=sales&report=branch-sales">
-              Sales report
+              Compare branches
             </DashboardWidgetLink>
           ) : null}
         </header>

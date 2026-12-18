@@ -2,6 +2,7 @@
 
 import { PerformanceFigures } from "./performance-figures";
 import { FinancialSnapshot } from "./financial-snapshot";
+import { SupplierPaymentsDueWidget } from "../widgets/supplier-payments-due";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -57,6 +58,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
   const customer = useCustomerBreakdown(
     canViewCustomers ? data.branchId : null,
   );
+  const [series, setSeries] = useState<import("./sales-trend-card").DailySales[]>([]);
   const [tab, setTab] = useState<Tab>("due");
   const work = useDailyWork(data.branchId, refreshKey, "all", 4, {
     deadline: tab === "due" ? "due" : undefined,
@@ -101,7 +103,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
   const figures = (
     <section className={css.figures} aria-label="Branch key figures">
       <Figure
-        title="Net sales today"
+        title="Net sales today" trend={series.map(point => point.value)}
         value={salesReady ? formatMoney(data.netSalesToday?.sales ?? data.todaySalesTotal) : "—"}
         detail={
           salesReady ? (
@@ -121,7 +123,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
         href={salesReady && salesDay ? `/sales?date=${salesDay}` : undefined}
       />
       <Figure
-        title="Visits"
+        title="Visits" trend={customerMix ? series.map(point => point.visits) : undefined}
         value={customerMix?.total.toLocaleString(DISPLAY_LOCALE) ?? "—"}
         detail={
           customerMix ? (
@@ -144,19 +146,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
         }
         icon={<IconUsers size={16} />}
       />
-      <PerformanceFigures records={data.netSalesToday ? [data.netSalesToday] : salesReady ? [{ sales: data.todaySalesTotal, completed: data.todaySalesCount }] : []} />
-      {((overdueOrders ?? 0) > 0 || (payables?.payablesOutstanding ?? 0) > 0) && (
-        <div className={css.operations}>
-          {overdueOrders != null && overdueOrders > 0 && (
-            <Link className={css.lateOrder} href="/purchasing?status=overdue">
-              {overdueOrders} overdue purchase {overdueOrders === 1 ? "order" : "orders"} →
-            </Link>
-          )}
-          {payables && payables.payablesOutstanding > 0 && (
-            <Link href="/suppliers">{formatMoney(payables.payablesOutstanding)} owed to {payables.payablesSupplierCount} {payables.payablesSupplierCount === 1 ? "supplier" : "suppliers"} company-wide →</Link>
-          )}
-        </div>
-      )}
+      <PerformanceFigures trend={series.map(point => point.completed ? point.value / point.completed : undefined)} records={data.netSalesToday ? [data.netSalesToday] : salesReady ? [{ sales: data.todaySalesTotal, completed: data.todaySalesCount }] : []} />
     </section>
   );
   const priorities = (
@@ -174,6 +164,18 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
           Open Daily work
         </DashboardWidgetLink>
       </header>
+      {((overdueOrders ?? 0) > 0 || (payables?.payablesOutstanding ?? 0) > 0) && (
+        <div className={css.operations}>
+          {overdueOrders != null && overdueOrders > 0 && (
+            <Link className={css.lateOrder} href="/dashboard?work=branch&filter=overdue_deliveries">
+              {overdueOrders} overdue purchase {overdueOrders === 1 ? "order" : "orders"} →
+            </Link>
+          )}
+          {payables && payables.payablesOutstanding > 0 && (
+            <Link href="/dashboard?work=branch&filter=suppliers">{formatMoney(payables.payablesOutstanding)} owed to {payables.payablesSupplierCount} {payables.payablesSupplierCount === 1 ? "supplier" : "suppliers"} company-wide →</Link>
+          )}
+        </div>
+      )}
       <div role="group" aria-label="Filter priorities" className={css.tabs}>
         {TABS.map(([key, label]) => (
           <button
@@ -266,6 +268,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
   );
   const salesTrend = (
     <SalesTrendCard
+      onOverviewSeries={setSeries}
       analyticsBranchId={data.analyticsBranchId}
       fallback={data.salesTrend7d}
       compact
@@ -332,6 +335,9 @@ export function DashboardFixedGrid(props: Props) {
             {overview ? "← All branches overview" : "← Branch overview"}
           </Link>
         </div>
+        {filter === "suppliers" && props.role === "owner" && props.data.canViewReports && (
+          <SupplierPaymentsDueWidget data={props.data} />
+        )}
         {overview ? (
           <DailyWorkQueue
             key={initialFilter ?? "standard"}
@@ -345,6 +351,8 @@ export function DashboardFixedGrid(props: Props) {
           />
         ) : (
           <TodaysPriorities
+            key={filter ?? "all"}
+            overdueDeliveries={filter === "overdue_deliveries"}
             data={props.data}
             refreshKey={props.refreshKey}
             counterLive={props.counterLive}

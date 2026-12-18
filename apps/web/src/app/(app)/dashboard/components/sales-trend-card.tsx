@@ -79,9 +79,11 @@ export function SalesTrendCard({
   onOverviewSeries,
   compact = false,
   branches,
+  branchReport,
   refresh = 0,
 }: {
   analyticsBranchId: string | null;
+  branchReport?: boolean;
   overview?: boolean;
   onOverviewSeries?: (points: DailySales[]) => void;
   compact?: boolean;
@@ -237,7 +239,7 @@ export function SalesTrendCard({
       .slice(0, key === "previousValue" ? -1 : undefined)
       .join(" ");
   const reportHref = branches
-    ? null
+    ? branchReport && !selection ? `/reports?category=sales&report=branch-sales&days=${days}` : null
     : dashboardHref(
         `/reports?category=sales&report=sales-summary&scope=branch&days=${days}`,
       );
@@ -523,9 +525,17 @@ export function SalesTrendCard({
                   <li
                     key={p.date ?? `${p.label}-${i}`}
                     className={css.day}
+                    tabIndex={0}
                     aria-label={`${label}: ${formatMoney(p.value)}${hasComparison && !last ? `, previous period: ${formatMoney(p.previousValue!)}` : ""}`}
                   >
+                    <span className={css.tooltip} aria-hidden
+                      data-side={i < shown.length / 3 ? "start" : i >= shown.length * 2 / 3 ? "end" : "middle"}>
+                      <b>{label} · {formatMoney(p.value)}</b>
+                      {hasComparison && !last && <span>Previous · {formatMoney(p.previousValue!)}</span>}
+                      {last && <span>Sales so far</span>}
+                    </span>
                     <span className={css.plot}>
+                      <span aria-hidden className={css.point} style={{bottom: pct + "%"}} />
                       {showValues ? (
                         <span
                           className={css.value}

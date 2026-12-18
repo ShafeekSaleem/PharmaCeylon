@@ -53,6 +53,7 @@ type Props = {
   showManagerStockChips?: boolean;
   /** When the dashboard cannot reach the server, hide stale queue rows. */
   forceUnavailable?: boolean;
+  overdueDeliveries?: boolean;
 };
 
 export function TodaysPriorities({
@@ -61,9 +62,10 @@ export function TodaysPriorities({
   counterLive = false,
   showManagerStockChips = false,
   forceUnavailable = false,
+  overdueDeliveries = false,
 }: Props) {
   const branchId = data.branchId;
-  const [filter, setFilter] = useState<PriorityFilterKey>("all");
+  const [filter, setFilter] = useState<PriorityFilterKey>(overdueDeliveries ? "overdue_deliveries" : "all");
   const [clientPage, setClientPage] = useState(1);
   const chipsRef = useRef<HTMLDivElement>(null);
   const [chipsOverflow, setChipsOverflow] = useState(false);
@@ -174,14 +176,14 @@ export function TodaysPriorities({
   useEffect(() => {
     if (filter === "all") return;
     if (isStockFilter(filter) && stockLists.error) return;
-    if (filter === "overdue_deliveries" && purchaseOrdersFailed) return;
+    if (filter === "overdue_deliveries" && (data.loading || purchaseOrdersFailed)) return;
     const n = counts[filter];
     if (n === undefined) return;
     if (n === 0) {
       setFilter("all");
       work.selectFilter("all");
     }
-  }, [counts, filter, purchaseOrdersFailed, stockLists.error, work]);
+  }, [counts, data.loading, filter, purchaseOrdersFailed, stockLists.error, work]);
 
   const selectFilter = useCallback(
     (key: PriorityFilterKey) => {

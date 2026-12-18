@@ -56,7 +56,7 @@ export function FinancialSnapshot({
                 ["Yesterday", metrics.previousSales],
               ] as const
             ).map(([day, value]) => (
-              <div key={day} className={css.salesBar}>
+              <div key={day} data-comparison-day={day} className={css.comparisonBar} tabIndex={0} title={day + " · " + formatMoney(value)}>
                 {day}
                 <span aria-hidden>
                   <i
