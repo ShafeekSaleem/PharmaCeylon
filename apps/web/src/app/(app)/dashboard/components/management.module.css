@@ -307,7 +307,7 @@
   background: color-mix(in srgb, var(--pc-border) 72%, var(--surface));
 }
 .bar[data-period="yesterday"] .track i {
-  background: color-mix(in srgb, var(--pc-tone-indigo) 68%, var(--surface));
+  background: var(--ui-line-strong);
 }
 .bar:last-of-type {
   margin-bottom: 0.65em;
