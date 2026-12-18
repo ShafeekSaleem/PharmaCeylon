@@ -219,6 +219,15 @@ export function dailyWorkQuery(client: ApiClient, source: WorkSource, filter: Wo
   });
 }
 
+/**
+ * The branch the "All branches" Today read is sent through (`x-branch-id`), or `null` when Today
+ * shows one branch. "All branches" has no picked branch, so it goes through the overview's own
+ * branch, as Daily work does.
+ */
+export function overviewVia(source: WorkSource | null): string | null {
+  return source?.kind === "overview" ? source.via : null;
+}
+
 /** The branch a task belongs to: overview rows carry their own, a branch list uses its own. */
 export function itemBranchId(item: DailyWorkItem, source: WorkSource): string {
   if (item.branchId) return item.branchId;

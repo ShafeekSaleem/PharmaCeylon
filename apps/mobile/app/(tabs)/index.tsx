@@ -20,6 +20,7 @@ import {
   LIVE_REFRESH_MS,
   type TodayBranchSnapshot,
   todayBranchQuery,
+  overviewVia,
   todayOverviewQuery,
   workDoneQuery,
 } from "../../src/api/dashboard";
@@ -98,10 +99,13 @@ export default function TodayScreen() {
   useLightStatusBar();
 
   // Phase 1: "All branches" is one read for every branch; a picked branch keeps its own reads.
+  // "All branches" has no picked branch (`branchId` is null), so the read goes through the
+  // overview's own branch. The phone emulator test caught it waiting on `branchId` forever.
   const shownIds = shownBranches.map((branch) => branch.id);
+  const via = overviewVia(workSource);
   const overviewRead = useQuery({
-    ...todayOverviewQuery(api, shownIds, branchId ?? ""),
-    enabled: ready && overview && branchId !== null && shownIds.length > 0,
+    ...todayOverviewQuery(api, shownIds, via ?? ""),
+    enabled: ready && overview && via !== null && shownIds.length > 0,
     refetchInterval,
   });
   // A task finished on Daily work refreshes the per-branch counts there at once; the one read

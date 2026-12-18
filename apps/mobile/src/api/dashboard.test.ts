@@ -9,6 +9,7 @@ import {
   fetchTodayOverview,
   isConflict,
   itemBranchId,
+  overviewVia,
   workSourceKey,
 } from "./dashboard";
 
@@ -153,6 +154,15 @@ describe("Daily work reads and writes", () => {
   it("knows a change someone else made first", () => {
     expect(isConflict(new ApiError("Changed", 409, overviewFixture.escalateConflict))).toBe(true);
     expect(isConflict(new ApiError("No", 403, null))).toBe(false);
+  });
+});
+
+describe("overviewVia (phone app review, Phase 1)", () => {
+  it("sends All branches through the overview's own branch, and nothing for one branch", () => {
+    // "All branches" has no picked branch, so the read can't wait for one (emulator test, Dec 18).
+    expect(overviewVia({ kind: "overview", via: "b1" })).toBe("b1");
+    expect(overviewVia({ kind: "branch", branchId: "b2" })).toBeNull();
+    expect(overviewVia(null)).toBeNull();
   });
 });
 
