@@ -16,6 +16,7 @@ import { CustomersModule } from "./customers/customers.module";
 import { LoyaltyModule } from "./loyalty/loyalty.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { DailyWorkEscalationModule } from "./dashboard/daily-work-escalation.module";
+import { TodayBranchesModule } from "./dashboard/today-branches.module";
 import { HealthController } from "./health/health.controller";
 import { InventoryModule } from "./inventory/inventory.module";
 import { NotificationsModule } from "./notifications/notifications.module";
@@ -78,6 +79,7 @@ import { MobileModule } from "./mobile/mobile.module";
     LoyaltyModule,
     DashboardModule,
     DailyWorkEscalationModule,
+    TodayBranchesModule,
     SalesModule,
     SearchModule,
     TransfersModule,

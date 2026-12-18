@@ -8,10 +8,12 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { connectAppFocus, connection, createQueryClient } from "../src/api";
 import { authStore, useAuth } from "../src/auth";
 import { createBackgroundLock, lockView, nextOpened } from "../src/auth/app-lock";
+import { securitySettings, useSecuritySettings } from "../src/auth/security-settings";
 import { UnlockView } from "../src/auth/UnlockView";
 import { startCrashReporting, withCrashReporting } from "../src/crash";
 import { restoreCache, startPersisting } from "../src/offline/cache";
-import { fileCacheStorage } from "../src/offline/file-storage";
+import { forgetOfflineKey, offlineCopyStorage } from "../src/offline/offline-cipher";
+import { blockScreenshots } from "../src/privacy/screen-capture";
 import { pendingOpen, startPushListeners } from "../src/push";
 import { makeStyles, resolveTheme, ThemeContext, useTheme } from "../src/theme";
 import { themeChoice, useThemeChoice } from "../src/theme-choice";
@@ -54,12 +56,22 @@ function AppRoot() {
   // The minute refreshes pause in the background, and coming back reads again what is stale.
   useEffect(() => connectAppFocus(AppState), []);
 
+  // Phase 1: "Hide in recent apps" covers the whole app, not only Work and decisions. The
+  // per-screen blocks keep their own keys, so turning this off never lifts theirs.
+  const { hideInRecents } = useSecuritySettings();
+  useEffect(() => (hideInRecents ? blockScreenshots("whole-app") : undefined), [hideInRecents]);
+
   // Phase 0: know about a lost connection before a tap, not after a call fails.
   useEffect(() => connection.start(AppState), []);
 
   useEffect(() => {
     void authStore.start();
-    const lock = createBackgroundLock({ onLock: () => authStore.lock() });
+    void securitySettings.load();
+    // The lock time is the one picked on the profile page (Phase 1), read each time.
+    const lock = createBackgroundLock({
+      onLock: () => authStore.lock(),
+      lockAfterMs: securitySettings.lockAfterMs,
+    });
     const subscription = AppState.addEventListener("change", lock.handleAppState);
     return () => subscription.remove();
   }, []);
@@ -84,17 +96,19 @@ function AppRoot() {
       restored.current = false;
       pendingOpen.clear();
       queryClient.clear();
-      void fileCacheStorage.remove().catch(() => {});
+      void offlineCopyStorage.remove().catch(() => {});
+      // Sign-out deleted the stored key; the next person's copy gets a new one (Phase 1).
+      forgetOfflineKey();
       return;
     }
     if (status === "loading" || persisting.current) return;
     const start = () => {
       if (authStore.getState().status === "signedOut") return;
-      persisting.current ??= startPersisting(queryClient, fileCacheStorage);
+      persisting.current ??= startPersisting(queryClient, offlineCopyStorage);
     };
     if (status === "locked" && !restored.current) {
       restored.current = true;
-      void restoreCache(queryClient, fileCacheStorage).finally(start);
+      void restoreCache(queryClient, offlineCopyStorage).finally(start);
     } else {
       start();
     }

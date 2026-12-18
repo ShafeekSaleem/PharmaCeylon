@@ -1,0 +1,84 @@
+# Phone emulator test (Phase 1). Signs in as the demo owner from the seed, turns on the app lock
+# with the emulator's PIN, opens each tab, then closes the app, opens it again and unlocks it.
+# emulator.sh sets the PIN; the workflow passes OWNER_EMAIL, OWNER_PASSWORD and PHONE_PIN.
+appId: com.pharmaceylon.app
+---
+# A slow emulator can show "isn't responding" for another app; keep waiting for it.
+- tapOn:
+    text: "Wait"
+    optional: true
+- launchApp:
+    clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- extendedWaitUntil:
+    visible: "Use the same email and password as the web back office."
+    timeout: 90000
+- takeScreenshot: 01-sign-in
+- tapOn: "Email"
+- inputText: ${OWNER_EMAIL}
+- tapOn: "Password"
+- inputText: ${OWNER_PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "sign-in-submit"
+
+# Sign-in ends with the lock setup sheet; Android then asks for the phone's PIN.
+- extendedWaitUntil:
+    visible: "Turn on and continue"
+    timeout: 60000
+- tapOn: "Turn on and continue"
+- waitForAnimationToEnd
+- inputText: ${PHONE_PIN}
+- pressKey: Enter
+
+# Today, read for all branches at once.
+- extendedWaitUntil:
+    visible: "Good (morning|afternoon|evening).*"
+    timeout: 90000
+# The one All branches read answered: the sales card counts the branches it heard from.
+- extendedWaitUntil:
+    visible: ".* sales · .* branches reporting"
+    timeout: 60000
+- assertNotVisible: "Can't reach PharmaCeylon.*"
+- takeScreenshot: 02-today
+
+- tapOn:
+    id: "tab-work"
+- extendedWaitUntil:
+    visible: "Work"
+    timeout: 30000
+- takeScreenshot: 03-work
+
+- tapOn:
+    id: "tab-stock"
+- extendedWaitUntil:
+    visible: "Stock"
+    timeout: 30000
+- takeScreenshot: 04-stock
+
+- tapOn:
+    id: "tab-alerts"
+- extendedWaitUntil:
+    visible: "Alerts"
+    timeout: 30000
+- takeScreenshot: 05-alerts
+
+# Close and reopen: the app opens locked and asks for the PIN by itself.
+- stopApp
+- launchApp
+# The unlock screen asks at once, so Android's PIN prompt is what shows.
+- extendedWaitUntil:
+    visible: "Unlock PharmaCeylon"
+    timeout: 60000
+- takeScreenshot: 06-locked
+- waitForAnimationToEnd
+- inputText: ${PHONE_PIN}
+- pressKey: Enter
+- tapOn:
+    id: "tab-today"
+- extendedWaitUntil:
+    visible: "Good (morning|afternoon|evening).*"
+    timeout: 60000
+- takeScreenshot: 07-unlocked

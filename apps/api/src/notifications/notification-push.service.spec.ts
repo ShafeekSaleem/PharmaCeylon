@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { NotificationCategory } from "@prisma/client";
 import {
   EXPO_PUSH_URL,
+  EXPO_RECEIPTS_URL,
   NotificationPushService,
   PUSH_CHANNEL_ID,
   PUSH_WINDOW_MS,
@@ -43,6 +44,7 @@ type Row = {
   id: string;
   tenantId: string;
   recipientUserId: string;
+  branchId: string | null;
   category: NotificationCategory;
   requiresAction: boolean;
   readAt: Date | null;
@@ -58,6 +60,7 @@ describe("NotificationPushService", () => {
     id: "n1",
     tenantId: "t1",
     recipientUserId: "u1",
+    branchId: "b1",
     category: NotificationCategory.transfers,
     requiresAction: true,
     readAt: null,
@@ -75,7 +78,7 @@ describe("NotificationPushService", () => {
       devices?: string[];
       phoneSessions?: number;
       member?: boolean;
-      tickets?: { status: "ok" | "error"; details?: { error?: string } }[];
+      tickets?: { status: "ok" | "error"; id?: string; details?: { error?: string } }[];
       env?: Record<string, string>;
     } = {},
   ) {
@@ -93,6 +96,12 @@ describe("NotificationPushService", () => {
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       session: { count: jest.fn().mockResolvedValue(opts.phoneSessions ?? 1) },
+      tenant: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo" }) },
+      pushTicket: {
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+        findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
       tenantMembership: {
         findMany: jest.fn().mockResolvedValue(opts.member === false ? [] : [{ userId: "u1" }]),
       },
@@ -272,6 +281,155 @@ describe("NotificationPushService", () => {
         5000,
       );
       expect(setup({ env: { NOTIFICATION_PUSH_INTERVAL_MS: "0" } }).service.intervalMs()).toBe(0);
+    });
+  });
+
+  describe("channels, quiet hours and branches (phone app review, Phase 1)", () => {
+    // `now` is 09:30 in Colombo.
+    const sent = (fetchImpl: jest.Mock) => JSON.parse(fetchImpl.mock.calls[0][1].body)[0];
+
+    it("sends decisions, stock and other alerts to their own channels", async () => {
+      const decision = setup({ rows: [row()] });
+      await decision.service.sendNew({ now });
+      expect(sent(decision.fetchImpl).channelId).toBe("alerts");
+
+      const stock = setup({
+        rows: [
+          row({ id: "a", requiresAction: false, category: NotificationCategory.inventory }),
+          row({ id: "b", requiresAction: false, category: NotificationCategory.expiry }),
+        ],
+      });
+      await stock.service.sendNew({ now });
+      expect(sent(stock.fetchImpl).channelId).toBe("stock");
+
+      const general = setup({ rows: [row({ requiresAction: false })] });
+      await general.service.sendNew({ now });
+      expect(sent(general.fetchImpl)).toMatchObject({
+        channelId: "general",
+        sound: "default",
+        priority: "high",
+      });
+    });
+
+    it("sends quietly during quiet hours, in pharmacy time, and loudly outside them", async () => {
+      const quiet = setup({
+        rows: [row()],
+        prefs: { pushQuietFrom: "09:00", pushQuietTo: "10:00" },
+      });
+      await expect(quiet.service.sendNew({ now })).resolves.toEqual({
+        sent: 1,
+        skipped: 0,
+        failed: 0,
+      });
+      const message = sent(quiet.fetchImpl);
+      expect(message.channelId).toBe("quiet");
+      expect(message.priority).toBe("normal");
+      expect(message).not.toHaveProperty("sound");
+
+      const overnight = setup({
+        rows: [row()],
+        prefs: { pushQuietFrom: "22:00", pushQuietTo: "07:00" },
+      });
+      await overnight.service.sendNew({ now });
+      expect(sent(overnight.fetchImpl).channelId).toBe("alerts");
+    });
+
+    it("pushes only the chosen branches' alerts, and always the ones with no branch", async () => {
+      const { prisma, service } = setup({
+        rows: [
+          row({ id: "b1" }),
+          row({ id: "b2", branchId: "b2" }),
+          row({ id: "all", branchId: null }),
+        ],
+        prefs: { pushBranchIds: ["b1"] },
+      });
+      await expect(service.sendNew({ now })).resolves.toEqual({ sent: 2, skipped: 1, failed: 0 });
+      expect(statusCalls(prisma)).toEqual([
+        { ids: ["b2"], status: "skipped" },
+        { ids: ["b1", "all"], status: "sent" },
+      ]);
+    });
+
+    it("keeps Expo's tickets so the delivery receipts can be read later", async () => {
+      const { prisma, service } = setup({
+        rows: [row()],
+        devices: [TOKEN, OTHER],
+        tickets: [
+          { status: "ok", id: "ticket-1" },
+          { status: "ok", id: "ticket-2" },
+        ],
+      });
+      await service.sendNew({ now });
+      expect(prisma.pushTicket.createMany).toHaveBeenCalledWith({
+        data: [
+          { id: "ticket-1", tenantId: "t1", token: TOKEN },
+          { id: "ticket-2", tenantId: "t1", token: OTHER },
+        ],
+        skipDuplicates: true,
+      });
+    });
+  });
+
+  describe("delivery receipts (phone app review, Phase 1)", () => {
+    const ticket = (id: string, minutesAgo: number, token = TOKEN) => ({
+      id,
+      tenantId: "t1",
+      token,
+      createdAt: new Date(now.getTime() - minutesAgo * 60_000),
+    });
+
+    it("forgets phones Google no longer reaches, and drops the tickets it read", async () => {
+      const { prisma, service, fetchImpl } = setup();
+      prisma.pushTicket.findMany.mockResolvedValue([
+        ticket("ok-1", 20),
+        ticket("gone-1", 20, OTHER),
+        ticket("other-error", 20),
+        ticket("not-yet", 20),
+        ticket("too-old", 25 * 60),
+      ]);
+      fetchImpl.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            "ok-1": { status: "ok" },
+            "gone-1": { status: "error", details: { error: "DeviceNotRegistered" } },
+            "other-error": { status: "error", details: { error: "MessageRateExceeded" } },
+          },
+        }),
+      });
+      await expect(service.readReceipts(now)).resolves.toEqual({ read: 3, gone: 1, failed: 1 });
+      expect(fetchImpl.mock.calls[0][0]).toBe(EXPO_RECEIPTS_URL);
+      expect(JSON.parse(fetchImpl.mock.calls[0][1].body).ids).toHaveLength(5);
+      const where = prisma.pushTicket.findMany.mock.calls[0][0].where;
+      expect(where.createdAt.lte).toEqual(new Date(now.getTime() - 15 * 60_000));
+      expect(prisma.pushDevice.deleteMany).toHaveBeenCalledWith({
+        where: { tenantId: "t1", token: { in: [OTHER] } },
+      });
+      // A receipt Expo hasn't made yet is asked for again next time, unless it is a day old.
+      expect(prisma.pushTicket.deleteMany).toHaveBeenCalledWith({
+        where: { tenantId: "t1", id: { in: ["ok-1", "gone-1", "other-error", "too-old"] } },
+      });
+    });
+
+    it("keeps the tickets when Expo can't be reached, and reads nothing when there are none", async () => {
+      const { prisma, service, fetchImpl } = setup();
+      await expect(service.readReceipts(now)).resolves.toEqual({ read: 0, gone: 0, failed: 0 });
+      expect(fetchImpl).not.toHaveBeenCalled();
+
+      prisma.pushTicket.findMany.mockResolvedValue([ticket("ok-1", 20)]);
+      fetchImpl.mockRejectedValue(new Error("offline"));
+      await expect(service.readReceipts(now)).resolves.toEqual({ read: 0, gone: 0, failed: 0 });
+      expect(prisma.pushTicket.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it("reads receipts at most every 15 minutes from the regular run", async () => {
+      const { prisma, service } = setup();
+      await service.run({ now });
+      await service.run({ now: new Date(now.getTime() + 60_000) });
+      expect(prisma.pushTicket.findMany).toHaveBeenCalledTimes(1);
+      await service.run({ now: new Date(now.getTime() + 16 * 60_000) });
+      expect(prisma.pushTicket.findMany).toHaveBeenCalledTimes(2);
     });
   });
 });

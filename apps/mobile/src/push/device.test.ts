@@ -1,5 +1,11 @@
 import type { ApiClient } from "../api/client";
-import { createPushDevice, pushNotificationId, type PushNative } from "./device";
+import {
+  createPushDevice,
+  PUSH_CHANNEL_ID,
+  PUSH_CHANNELS,
+  pushNotificationId,
+  type PushNative,
+} from "./device";
 
 const TOKEN = "ExponentPushToken[abcdefgh12345678]";
 
@@ -98,5 +104,18 @@ describe("pushNotificationId", () => {
     expect(pushNotificationId({ notificationId: "../x" })).toBeNull();
     expect(pushNotificationId(null)).toBeNull();
     expect(pushNotificationId("x")).toBeNull();
+  });
+});
+
+describe("push channels (phone app review, Phase 1)", () => {
+  it("keeps the first channel's id and makes one channel for each kind the API sends", () => {
+    expect(PUSH_CHANNELS.map((channel) => channel.id)).toEqual([
+      "alerts",
+      "stock",
+      "general",
+      "quiet",
+    ]);
+    expect(PUSH_CHANNELS[0]!.id).toBe(PUSH_CHANNEL_ID);
+    expect(PUSH_CHANNELS.find((channel) => channel.id === "quiet")!.importance).toBe("LOW");
   });
 });

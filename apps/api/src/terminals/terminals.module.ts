@@ -81,6 +81,7 @@ import { LoyaltyModule } from "../loyalty/loyalty.module";
   ],
   exports: [
     TerminalTrustService,
+    TerminalEnrollmentService,
     LocalAttendanceVerifier,
     OperatingHoursEvidence,
     BusinessHoursAcknowledgements,

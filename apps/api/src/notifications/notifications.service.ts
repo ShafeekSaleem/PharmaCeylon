@@ -457,12 +457,18 @@ export class NotificationsService {
     dto: UpdateNotificationPreferencesDto,
   ) {
     // Null on a JSON column has to be spelt DbNull; it puts the role default back.
-    const { emailCategories, ...rest } = dto;
+    const { emailCategories, pushBranchIds, ...rest } = dto;
     const data = {
       ...rest,
       ...(emailCategories === undefined
         ? {}
         : { emailCategories: emailCategories === null ? Prisma.DbNull : emailCategories }),
+      ...(pushBranchIds === undefined
+        ? {}
+        : {
+            pushBranchIds:
+              pushBranchIds === null ? Prisma.DbNull : [...new Set(pushBranchIds)],
+          }),
     };
     const preferences = await this.prisma.notificationPreference.upsert({
       where: { tenantId_userId: { tenantId, userId } },
