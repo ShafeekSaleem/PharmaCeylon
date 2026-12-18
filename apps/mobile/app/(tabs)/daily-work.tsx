@@ -15,7 +15,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
+import { api, connection, isNetworkError, myPermissionsQuery, useConnection } from "../../src/api";
 import { type DecidedEntry, useDecidedRecently } from "../../src/approvals/decided";
 import { entityIdOf, isDecisionKind, KIND_WORDS } from "../../src/approvals/decisions";
 import {
@@ -196,7 +196,8 @@ export default function DailyWorkScreen() {
   });
 
   const data = work.data;
-  const offline = isNetworkError(work.error) && data !== undefined;
+  const unreachable = useConnection(connection) === "offline";
+  const offline = (unreachable || isNetworkError(work.error)) && data !== undefined;
   const viewerId = me?.id ?? null;
   // A decision made on this phone leaves the list at once, before the next read confirms it.
   const decidedIds = new Set(decided.map((entry) => entry.entityId));

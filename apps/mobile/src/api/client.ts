@@ -24,6 +24,8 @@ export type RequestOptions = {
   idempotencyKey?: string;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /** Overrides the client's `timeoutMs` for this call. */
+  timeoutMs?: number;
 };
 
 export type ApiClientOptions = {
@@ -40,6 +42,17 @@ export type ApiClientOptions = {
   refreshAccessToken?: () => Promise<boolean>;
   /** Called on a 401 that refreshing didn't fix, before it is thrown. */
   onUnauthorized?: (error: ApiError) => void;
+  /**
+   * How long a call may take, answer included, before it gives up (phone app review, Phase 0).
+   * Without one, a call on weak signal or to a waking server spun for ever. Default
+   * `DEFAULT_TIMEOUT_MS`.
+   */
+  timeoutMs?: number;
+  /**
+   * Told after each call whether the API could be reached: `true` for any answer below 500,
+   * `false` when the call never got one (no connection or timed out). Server errors say nothing.
+   */
+  onReachability?: (reachable: boolean) => void;
   fetch?: typeof fetch;
 };
 
@@ -74,6 +87,23 @@ export function isNetworkError(error: unknown): boolean {
   return error instanceof ApiError && error.status === NETWORK_ERROR_STATUS;
 }
 
+/** How long a call may take before it gives up. A sleeping free server takes longer to wake. */
+export const DEFAULT_TIMEOUT_MS = 20_000;
+
+/** `code` on the `ApiError` of a call that ran out of time (its status is still 0). */
+export const TIMEOUT_CODE = "REQUEST_TIMEOUT";
+
+export const TIMEOUT_MESSAGE =
+  "PharmaCeylon is taking too long to answer. Check your connection and try again.";
+
+/**
+ * True when the call gave up waiting. Unlike no connection, the server may have received it, so
+ * a decision that timed out has to be read again before it is tried again.
+ */
+export function isTimeoutError(error: unknown): boolean {
+  return isNetworkError(error) && (error as ApiError).code === TIMEOUT_CODE;
+}
+
 function fallbackMessage(status: number): string {
   if (status === 401) return "Your session has ended. Sign in again.";
   if (status === 403) return "You don't have access to this.";
@@ -106,6 +136,13 @@ async function readBody(response: Response): Promise<unknown> {
 
 export function createApiClient(options: ApiClientOptions): ApiClient {
   const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
+  const report = (reachable: boolean) => {
+    try {
+      options.onReachability?.(reachable);
+    } catch {
+      // A listener's failure never changes the call's outcome.
+    }
+  };
 
   async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
     try {
@@ -148,30 +185,65 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       body = JSON.stringify(init.body);
     }
 
-    let response: Response;
+    // One controller per call: the caller's signal (a screen closing) and the time limit both
+    // stop it. The limit covers reading the answer too, which can stall on weak signal.
+    const controller = new AbortController();
+    const timeoutMs = init.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    let timedOut = false;
+    const timer =
+      timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, timeoutMs)
+        : null;
+    const stopWithCaller = () => controller.abort();
+    if (init.signal?.aborted) controller.abort();
+    else init.signal?.addEventListener("abort", stopWithCaller);
+
+    const unreachable = () => {
+      report(false);
+      return timedOut
+        ? new ApiError(TIMEOUT_MESSAGE, NETWORK_ERROR_STATUS, { code: TIMEOUT_CODE })
+        : new ApiError(NETWORK_ERROR_MESSAGE, NETWORK_ERROR_STATUS, null);
+    };
+
     try {
-      response = await doFetch(buildUrl(options.baseUrl, path, init.query), {
-        method,
-        headers,
-        body,
-        signal: init.signal,
-      });
-    } catch (cause) {
-      if (init.signal?.aborted) throw cause;
-      throw new ApiError(NETWORK_ERROR_MESSAGE, NETWORK_ERROR_STATUS, null);
-    }
+      let response: Response;
+      try {
+        response = await doFetch(buildUrl(options.baseUrl, path, init.query), {
+          method,
+          headers,
+          body,
+          signal: controller.signal,
+        });
+      } catch (cause) {
+        if (init.signal?.aborted && !timedOut) throw cause;
+        throw unreachable();
+      }
 
-    if (!response.ok) {
-      const text = await response.text().catch(() => "");
-      const error = new ApiError(
-        parseApiError(text, fallbackMessage(response.status)),
-        response.status,
-        parseApiErrorBody(text),
-      );
-      throw error;
-    }
+      if (response.status < 500) report(true);
 
-    return (await readBody(response)) as T;
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        if (timedOut) throw unreachable();
+        throw new ApiError(
+          parseApiError(text, fallbackMessage(response.status)),
+          response.status,
+          parseApiErrorBody(text),
+        );
+      }
+
+      try {
+        return (await readBody(response)) as T;
+      } catch (cause) {
+        if (timedOut) throw unreachable();
+        throw cause;
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+      init.signal?.removeEventListener("abort", stopWithCaller);
+    }
   }
 
   return {

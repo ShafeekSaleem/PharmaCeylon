@@ -1,4 +1,5 @@
 import { ApiError, type DailyWorkItem } from "@pharmaceylon/shared";
+import { TIMEOUT_CODE } from "../api/client";
 import { NoLongerWaitingError } from "./decisions";
 import {
   CHANGED_MESSAGE,
@@ -9,6 +10,7 @@ import {
   rejectReasonText,
   shouldReload,
   splitApprovals,
+  TIMED_OUT_MESSAGE,
   waitingSummary,
   waitingText,
   webOnlyText,
@@ -93,5 +95,12 @@ describe("Approvals presentation (M2 #398 Phase 3)", () => {
     expect(decisionErrorMessage(new ApiError("Can't reach the server.", 0, null))).toMatch(
       /^No connection/,
     );
+  });
+
+  it("reads a decision again when the call ran out of time, since it may have gone through", () => {
+    const timedOut = new ApiError("slow", 0, { code: TIMEOUT_CODE });
+    expect(decisionErrorMessage(timedOut)).toBe(TIMED_OUT_MESSAGE);
+    expect(shouldReload(timedOut)).toBe(true);
+    expect(shouldReload(new ApiError("Can't reach the server.", 0, null))).toBe(false);
   });
 });

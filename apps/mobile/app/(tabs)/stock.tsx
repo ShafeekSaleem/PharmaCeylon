@@ -12,7 +12,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { api, isNetworkError } from "../../src/api";
+import { api, connection, isNetworkError, useConnection } from "../../src/api";
 import {
   productStockQuery,
   STOCK_CHIPS,
@@ -120,7 +120,8 @@ export default function StockScreen() {
   const rows = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
   const pageCount = stockPageCount(total);
-  const offline = isNetworkError(list.error) && list.data !== undefined;
+  const unreachable = useConnection(connection) === "offline";
+  const offline = (unreachable || isNetworkError(list.error)) && list.data !== undefined;
   // The page on screen stays while the one asked for loads.
   const turning = list.isPlaceholderData;
 

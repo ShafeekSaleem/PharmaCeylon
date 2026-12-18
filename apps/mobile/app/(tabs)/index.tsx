@@ -13,7 +13,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
+import { api, connection, isNetworkError, myPermissionsQuery, useConnection } from "../../src/api";
 import {
   dailyWorkQuery,
   itemBranchId,
@@ -139,7 +139,9 @@ export default function TodayScreen() {
 
   const queries = [...branchQueries, work];
   const loaded = queries.filter((query) => query.data !== undefined);
-  const offline = queries.some((query) => isNetworkError(query.error));
+  // Phase 0: the banner shows as soon as the phone knows it can't reach the server.
+  const unreachable = useConnection(connection) === "offline";
+  const offline = unreachable || queries.some((query) => isNetworkError(query.error));
   const oldest = loaded.length ? Math.min(...loaded.map((query) => query.dataUpdatedAt)) : 0;
   const firstError = branchQueries.find((query) => query.error)?.error;
   const nothingYet = branchQueries.every((query) => query.data === undefined);

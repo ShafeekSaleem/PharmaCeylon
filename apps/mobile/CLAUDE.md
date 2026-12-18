@@ -18,12 +18,13 @@ receiving or stock moves): revised D10 in `docs/POS_V1_CONTRACT.md` stays as it 
 ```
 app/_layout.tsx    providers, launch, lock after time away, and which screens exist (Stack.Protected)
 app/sign-in.tsx    sign in, then the "Lock the app with your phone" sheet
-app/unlock.tsx     "PharmaCeylon is locked"
+app/unlock.tsx     "PharmaCeylon is locked" at launch (the view is src/auth/UnlockView.tsx)
 app/(tabs)/        Today, Work (daily-work.tsx), Stock, Alerts; _layout.tsx holds ScopeProvider;
                    decide.tsx is the hidden decision screen (from Work, Today and Alerts);
                    new-work.tsx is the hidden "+ New" form screen (kind and branch params);
                    expiry-plan.tsx is the hidden expiry plan (branch param)
-src/api/           client.ts (bearer fetch client, one refresh then retry on 401), query-client.ts,
+src/api/           client.ts (bearer fetch client, one refresh then retry on 401, a time limit on
+                   every call), query-client.ts, connection.ts (can the phone reach the API now),
                    permissions.ts (me, branches, my-permissions queries), idempotency.ts
 src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
                    + branch, memory only), secure-store.ts, phone-lock.ts, app-lock.ts
@@ -119,6 +120,18 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   signs the whole family out.
 - The app opens on the unlock screen whenever a sign-in is kept, and locks again after a minute
   in the background (`LOCK_AFTER_BACKGROUND_MS`). Approve asks the phone again first (D2).
+  Once the tabs have been open, that lock is a full-screen Modal over them (`lockView` in
+  `src/auth/app-lock.ts`, phone app review Phase 0), so a half-written order, to-do or reject
+  reason is still there after unlock. Don't go back to swapping the tabs out on lock.
+- Every call has a time limit (`DEFAULT_TIMEOUT_MS`, 20 s; `timeoutMs` per call). A timeout is
+  an `ApiError` with status 0 and `code` `REQUEST_TIMEOUT` (`isTimeoutError`): it counts as no
+  connection for banners and read retries, but a decision that timed out may have reached the
+  server, so the decision screen reads it again before anything is tried again.
+- `connection` (`src/api/connection.ts`) knows whether the API can be reached: every call reports
+  to it, and it reads the public `/health` (no database) when the app comes back on screen,
+  every 30 s while open and every 10 s while unreachable, never in the background. Tabs show the
+  offline banner from it, and Approve and Reject turn off from it and look once more just before
+  sending. It needs no native module.
 - A decision is read fresh from its module when the screen opens and never from the offline
   copy. Approve and Reject are off with no connection, and the server checks permission,
   self-approval and staleness again (refund, transfer and write-off reviews; a purchase order's

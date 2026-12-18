@@ -1,0 +1,46 @@
+name: Keep API awake
+
+# Phone app review, Phase 0: the free Render API stops after about 15 minutes with no visitors,
+# and its alert scan and push sender stop with it, so a refund raised late at night sent no push.
+# This reads the API's public /health every 10 minutes so it never sits idle that long. It is
+# free on a public repository and needs no new account. Details and settings are in
+# scripts/keep-awake/ping.mjs.
+#
+# Uses the repository variable MOBILE_API_BASE_URL (the one the Mobile build uses), or
+# KEEP_AWAKE_URL. It checks from 2 PM to 2 AM Sri Lanka time; KEEP_AWAKE_HOURS (like "6-23", or
+# "all") and KEEP_AWAKE_TZ (default Asia/Colombo) change that.
+#
+# Why not all day: an awake API keeps checking the database every few seconds, so the database
+# stays awake too. All day would use about 186 of Neon's free 100 CU-hours a month; 12 hours a
+# day uses about 93.
+#
+# GitHub may start a scheduled run a few minutes late when it is busy. Scheduled runs only run
+# from the default branch (develop).
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-api-awake
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/keep-awake
+
+      - name: Read the API's health
+        run: node scripts/keep-awake/ping.mjs
+        env:
+          KEEP_AWAKE_URL: ${{ vars.KEEP_AWAKE_URL }}
+          MOBILE_API_BASE_URL: ${{ vars.MOBILE_API_BASE_URL }}
+          KEEP_AWAKE_HOURS: ${{ vars.KEEP_AWAKE_HOURS }}
+          KEEP_AWAKE_TZ: ${{ vars.KEEP_AWAKE_TZ }}

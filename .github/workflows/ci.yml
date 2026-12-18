@@ -47,6 +47,9 @@ jobs:
       - name: Build shared package
         run: npm run prepare
 
+      - name: Keep-awake check script
+        run: node --test scripts/keep-awake/ping.test.mjs
+
       - name: P0 terminal contract fixtures and mutation inventory
         run: |
           npm test -w @pharmaceylon/shared

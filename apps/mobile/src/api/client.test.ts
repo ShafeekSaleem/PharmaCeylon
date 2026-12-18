@@ -2,8 +2,11 @@ import { ApiError, COUNTER_BOUNDARY_MESSAGES } from "@pharmaceylon/shared";
 import {
   buildUrl,
   createApiClient,
+  DEFAULT_TIMEOUT_MS,
   isNetworkError,
+  isTimeoutError,
   NETWORK_ERROR_MESSAGE,
+  TIMEOUT_MESSAGE,
   type ApiClientOptions,
 } from "./client";
 import { DEV_API_BASE_URL, resolveApiBaseUrl } from "./config";
@@ -187,5 +190,92 @@ describe("createApiClient", () => {
     const error = await client.get("/dashboard/sales-metrics").catch((e: unknown) => e);
     expect(isNetworkError(error)).toBe(true);
     expect((error as ApiError).message).toBe(NETWORK_ERROR_MESSAGE);
+  });
+});
+
+/** A fetch that never answers on its own: it only ends when its signal aborts. */
+function hangingFetch() {
+  const signals: AbortSignal[] = [];
+  const fetchMock = jest.fn(
+    (_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init.signal as AbortSignal;
+        signals.push(signal);
+        signal.addEventListener("abort", () => reject(new Error("Aborted")));
+      }),
+  );
+  return { fetchMock: fetchMock as unknown as typeof fetch, signals };
+}
+
+describe("time limits (phone app review, Phase 0)", () => {
+  it("gives up after the time limit with its own words, still counted as no connection", async () => {
+    const { fetchMock } = hangingFetch();
+    const onReachability = jest.fn();
+    const client = createApiClient({
+      baseUrl: "https://api.example.lk/api/v1",
+      fetch: fetchMock,
+      timeoutMs: 20,
+      onReachability,
+    });
+    const error = await client.get("/dashboard/today").catch((e: unknown) => e);
+    expect(isNetworkError(error)).toBe(true);
+    expect(isTimeoutError(error)).toBe(true);
+    expect((error as ApiError).message).toBe(TIMEOUT_MESSAGE);
+    expect(onReachability).toHaveBeenCalledWith(false);
+  });
+
+  it("lets one call wait longer than the client's limit", async () => {
+    let answer: (response: Response) => void = () => {};
+    const fetchMock = jest.fn(
+      () => new Promise<Response>((resolve) => (answer = resolve)),
+    ) as unknown as typeof fetch;
+    const client = createApiClient({ baseUrl: "https://a.lk/api/v1", fetch: fetchMock, timeoutMs: 10 });
+    const pending = client.get("/slow", { timeoutMs: 1_000 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    answer(jsonResponse(200, { ok: true }));
+    await expect(pending).resolves.toEqual({ ok: true });
+  });
+
+  it("has a default limit, so nothing spins for ever", () => {
+    expect(DEFAULT_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(DEFAULT_TIMEOUT_MS).toBeLessThanOrEqual(30_000);
+  });
+
+  it("passes a caller's own stop through as it is, not as no connection", async () => {
+    const { fetchMock, signals } = hangingFetch();
+    const onReachability = jest.fn();
+    const client = createApiClient({
+      baseUrl: "https://a.lk/api/v1",
+      fetch: fetchMock,
+      timeoutMs: 1_000,
+      onReachability,
+    });
+    const caller = new AbortController();
+    const pending = client.get("/dashboard/today", { signal: caller.signal }).catch((e: unknown) => e);
+    caller.abort();
+    const error = await pending;
+    expect(isNetworkError(error)).toBe(false);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(onReachability).not.toHaveBeenCalled();
+  });
+
+  it("says no connection, not a timeout, when the call fails at once", async () => {
+    const { client } = setup([new TypeError("Network request failed")]);
+    const error = await client.get("/dashboard/today").catch((e: unknown) => e);
+    expect(isNetworkError(error)).toBe(true);
+    expect(isTimeoutError(error)).toBe(false);
+  });
+
+  it("tells the connection watcher about each answer, and not about server errors", async () => {
+    const onReachability = jest.fn();
+    const { client } = setup(
+      [jsonResponse(200, {}), jsonResponse(404, {}), jsonResponse(503, {}), new TypeError("x")],
+      { onReachability },
+    );
+    await client.get("/a");
+    await client.get("/b").catch(() => {});
+    await client.get("/c").catch(() => {});
+    await client.get("/d").catch(() => {});
+    expect(onReachability.mock.calls).toEqual([[true], [true], [false]]);
   });
 });
