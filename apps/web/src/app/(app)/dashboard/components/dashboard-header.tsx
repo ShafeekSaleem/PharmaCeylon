@@ -121,8 +121,11 @@ export function DashboardHeader({
     rollout && rollout.state !== "not_live"
       ? "Counter sales as of last sync"
       : null;
+  // Owners and managers see the branch as the page title, as on All branches and My branches,
+  // so the line under it only needs the date, the view and how fresh the figures are.
+  const branchTitled = (role === "owner" || role === "manager") && Boolean(branchLabel);
   const description = [
-    branchLabel,
+    branchTitled ? null : branchLabel,
     `${formatRoleLabel(role)} view`,
     updated,
     counterFreshness,
@@ -134,7 +137,7 @@ export function DashboardHeader({
     <PageHeader
       title={
         role === "owner" || role === "manager"
-          ? "Branch overview"
+          ? branchLabel || "Branch overview"
           : dashboardDateTitle(new Date(), timeZone)
       }
       description={

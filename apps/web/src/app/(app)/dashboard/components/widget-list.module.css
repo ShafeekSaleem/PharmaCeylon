@@ -154,3 +154,27 @@ a.row:is(:hover, :focus-visible) {
   border-color: var(--dash-line-hover, var(--pc-border));
   background: var(--dash-control-hover, var(--pc-card-bg));
 }
+/* How customers paid, inside a narrow card: a label with its period, one stacked bar, a legend. */
+.payMix {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.75rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--dash-line, var(--pc-border));
+}
+.payMixTitle {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  color: var(--ui-text-2);
+}
+.payMixTitle span {
+  color: var(--ui-text-muted);
+}
+.payMix dd {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+}

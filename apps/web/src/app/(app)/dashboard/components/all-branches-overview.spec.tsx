@@ -38,6 +38,8 @@ jest.mock("./sales-trend-card", () => ({ SalesTrendCard: () => null }));
 const request = jest.mocked(apiJson);
 const ordersPath = "/purchasing/purchase-orders";
 const payablesPath = "/analytics/financial-snapshot";
+const marginPath = "/reports/margin-by-product?days=30&scope=tenant";
+const pulsePath = "/analytics/sales-pulse";
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -65,7 +67,7 @@ function renderRole(role: string) {
   render(<AllBranchesOverview />);
 }
 
-it("titles an owner's view All branches and shows company-wide supplier payments", async () => {
+it("titles an owner's view All branches and shows the business-wide Money card", async () => {
   request.mockImplementation(async (path) => {
     if (path === payablesPath)
       return {
@@ -75,14 +77,35 @@ it("titles an owner's view All branches and shows company-wide supplier payments
         payablesDue: { overdue: 200, nextSevenDays: 400, later: 600 },
         scope: "tenant",
       };
+    if (path === marginPath) return [{ revenue: "1000", margin: "250" }];
+    if (path === pulsePath)
+      return {
+        paymentMix: [
+          { method: "cash", value: 600 },
+          { method: "card", value: 400 },
+        ],
+        paymentMixScope: "today",
+      };
     throw new Error("Unavailable");
   });
   renderRole("owner");
 
   expect(screen.getByRole("heading", { level: 1, name: "All branches" })).toBeInTheDocument();
   await screen.findByText("Owed to suppliers");
-  expect(screen.getByText("Company-wide")).toBeInTheDocument();
-  expect(screen.getByText("2 suppliers · 3 open invoices")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Money" })).toBeInTheDocument();
+  expect(screen.getByText("Business-wide · owners only")).toBeInTheDocument();
+  expect(
+    screen.getByText(/^2 suppliers · LKR 200(\.00)? overdue · LKR 400(\.00)? due in 7 days$/),
+  ).toBeInTheDocument();
+  expect(await screen.findByText("25.0%")).toBeInTheDocument();
+  expect(
+    screen.getByText(/^LKR 250(\.00)? gross profit across every branch$/),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByRole("img", { name: "Cash 60 percent, Card 40 percent" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Card 40%")).toBeInTheDocument();
+  expect(screen.getByText(/ · 2 branches · Updated just now$/)).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Expiring soon" })).toBeNull();
   expect(
     request.mock.calls.filter(([path]) => path === payablesPath),
@@ -133,9 +156,11 @@ it("titles a manager's view My branches and lists this week's deliveries across 
       .filter(([path]) => path === ordersPath)
       .map(([, options]) => new Headers(options?.headers).get("x-branch-id")),
   ).toEqual(["colombo", "kandy"]);
-  expect(request.mock.calls.some(([path]) => path === payablesPath)).toBe(
-    false,
-  );
+  expect(
+    request.mock.calls.some(([path]) =>
+      [payablesPath, marginPath, pulsePath].includes(String(path)),
+    ),
+  ).toBe(false);
 });
 
 it("lets an owner pick key figures, hide a signal and a card, and saves them for All branches only", async () => {
