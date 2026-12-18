@@ -23,22 +23,33 @@ export PATH="$SDK/platform-tools:$SDK/emulator:$PATH"
 
 echo "::group::Emulator image"
 yes | "$SDKMANAGER" --licenses >/dev/null || true
-"$SDKMANAGER" --install "platform-tools" "emulator" "$IMAGE" >/dev/null
+"$SDKMANAGER" --install "platform-tools" "emulator" "$IMAGE" | grep -v "^\[" || true
 echo no | "$AVDMANAGER" create avd --force -n e2e -k "$IMAGE" -d pixel_6
 echo "::endgroup::"
 
 echo "::group::Start the emulator"
-emulator -avd e2e -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+emulator -accel-check || true
+emulator -avd e2e -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
   -camera-back none -camera-front none >"$OUT/emulator.log" 2>&1 &
-adb wait-for-device
-for _ in $(seq 1 180); do
-  [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
-  sleep 2
+EMULATOR=$!
+booted=""
+for _ in $(seq 1 150); do
+  if ! kill -0 "$EMULATOR" 2>/dev/null; then
+    echo "::error::The emulator stopped while starting"
+    tail -60 "$OUT/emulator.log"
+    exit 1
+  fi
+  if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+    booted=1
+    break
+  fi
+  sleep 4
 done
-[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] || {
-  echo "::error::The emulator didn't finish starting"
+if [ -z "$booted" ]; then
+  echo "::error::The emulator didn't finish starting in 10 minutes"
+  tail -60 "$OUT/emulator.log"
   exit 1
-}
+fi
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0

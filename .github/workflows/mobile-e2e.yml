@@ -110,6 +110,7 @@ jobs:
           ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
 
       - name: Run the phone test on an emulator
+        timeout-minutes: 25
         run: |
           APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk \
             bash scripts/mobile-e2e/emulator.sh
