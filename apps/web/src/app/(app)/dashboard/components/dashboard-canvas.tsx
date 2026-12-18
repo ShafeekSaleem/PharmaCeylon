@@ -21,6 +21,14 @@ import css from "../dashboard.module.css";
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
+/** The widget area is three equal tracks of four columns (redesign, Dec 2026): a narrow card
+ * takes one track and a wide card two, so a card dropped part-way across a track lands on the
+ * nearest track edge that still fits it. */
+export function snapToTrack(x: number, w: number, cols = 12, track = 4): number {
+  const snapped = Math.round(x / track) * track;
+  return Math.max(0, Math.min(snapped, cols - w));
+}
+
 const BREAKPOINTS = { lg: 1200, md: 768, sm: 0 };
 const COLS = { lg: 12, md: 8, sm: 1 };
 const OVERVIEW_BREAKPOINTS = { ...BREAKPOINTS, lg: 1000 };
@@ -152,7 +160,7 @@ export function DashboardCanvas({
     onLayoutChange(
       next
         .filter(({ i }) => i !== PRIORITIES_KEY)
-        .map((item) => ({ key: item.i, x: item.x, y: item.y })),
+        .map((item) => ({ key: item.i, x: snapToTrack(item.x, item.w), y: item.y })),
     );
   }
 

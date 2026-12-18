@@ -112,30 +112,31 @@ describe("DashboardFixedGrid overview slot", () => {
     expect(screen.getByTestId("branches-overview")).toBeInTheDocument();
     expect(screen.queryByTestId("active-branch-queue")).not.toBeInTheDocument();
   });
-  it("says supplier payables belong to this branch when the snapshot is branch-scoped", () => {
+  it("puts the branch signals under the key figures, each a link to its list", () => {
     render(
       <DashboardFixedGrid
         role="owner"
         data={{
           ...data,
-          canViewReports: true,
-          financial: {
-            receivablesOutstanding: 0,
-            receivablesCustomerCount: 0,
-            receivablesNote: "",
-            payablesOutstanding: 312840,
-            payablesSupplierCount: 4,
-            payablesBusinessWide: { outstanding: 41000, supplierCount: 1 },
-            scope: "branch",
-          },
+          canViewPurchasing: true,
+          overduePos: 1,
+          inventory: { outOfStock: 15, lowStock: 26 },
+          nearExpiryReviewCount: 16,
         } as unknown as DashboardData}
         refreshKey={null}
         counterLive={false}
       />,
     );
-    expect(
-      screen.getByRole("link", { name: /owed to 4 suppliers by this branch/ }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/company-wide/)).not.toBeInTheDocument();
+    const strip = screen.getByRole("list", { name: "Branch signals" });
+    expect(strip).toHaveTextContent("Out of stock15products");
+    expect(screen.getByRole("link", { name: /Low stock\s*26/ })).toHaveAttribute(
+      "href",
+      "/inventory?view=low",
+    );
+    expect(screen.getByRole("link", { name: /Overdue deliveries\s*1\s*purchase order/ })).toHaveAttribute(
+      "href",
+      "/dashboard?work=branch&filter=overdue_deliveries",
+    );
+    expect(screen.getByText("2 overdue · 3 waiting for your decision")).toBeInTheDocument();
   });
 });

@@ -32,6 +32,7 @@ import type { WidgetDef } from "../widgets/types";
 import type { UseDashboardLayoutResult } from "../hooks/use-dashboard-layout";
 import { DailyWorkQueue } from "./daily-work-queue";
 import { SalesTrendCard } from "./sales-trend-card";
+import { SignalsStrip, type Signal } from "./signals-strip";
 import { TodaysPriorities } from "./todays-priorities";
 import css from "./branch-overview.module.css";
 
@@ -51,6 +52,9 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
+/** Today's priorities shows five rows a page in its wide card (redesign, Dec 2026). */
+export const PRIORITIES_PAGE_SIZE = 5;
+
 function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
   const { permissionKeys } = usePermissions();
   const canManage = permissionKeys.includes("tenant.management");
@@ -60,7 +64,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
   );
   const [series, setSeries] = useState<import("./sales-trend-card").DailySales[]>([]);
   const [tab, setTab] = useState<Tab>("due");
-  const work = useDailyWork(data.branchId, refreshKey, "all", 4, {
+  const work = useDailyWork(data.branchId, refreshKey, "all", PRIORITIES_PAGE_SIZE, {
     deadline: tab === "due" ? "due" : undefined,
   });
   const selectTab = (key: Tab) => {
@@ -98,7 +102,43 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
     !data.canViewPurchasing || missing(["Purchase orders"])
       ? null
       : data.overduePos;
-  const payables = role === "owner" && data.canViewReports ? financial : null;
+  const inventory = data.inventory;
+  const signals: Signal[] = [
+    {
+      key: "out",
+      label: "Out of stock",
+      value: inventory?.outOfStock ?? null,
+      detail: inventory?.outOfStock === 1 ? "product" : "products",
+      href: "/inventory?view=out",
+      tone: "danger",
+    },
+    {
+      key: "low",
+      label: "Low stock",
+      value: inventory?.lowStock ?? null,
+      detail: "below reorder level",
+      href: "/inventory?view=low",
+      tone: "warn",
+    },
+    {
+      key: "expiring",
+      label: "Expiring in 30 days",
+      value: data.failedSections.has("Expiry batches")
+        ? null
+        : (data.nearExpiryReviewCount ?? data.nearExpiryCount ?? null),
+      detail: "batches with stock",
+      href: "/inventory/batches?nearExpiryDays=30",
+      tone: "warn",
+    },
+    {
+      key: "overdue",
+      label: "Overdue deliveries",
+      value: overdueOrders,
+      detail: overdueOrders === 1 ? "purchase order" : "purchase orders",
+      href: "/dashboard?work=branch&filter=overdue_deliveries",
+      tone: "danger",
+    },
+  ];
 
   const figures = (
     <section className={css.figures} aria-label="Branch key figures">
@@ -149,6 +189,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       <PerformanceFigures trend={series.map(point => point.completed ? point.value / point.completed : undefined)} records={data.netSalesToday ? [data.netSalesToday] : salesReady ? [{ sales: data.todaySalesTotal, completed: data.todaySalesCount }] : []} />
     </section>
   );
+  const strip = <SignalsStrip signals={signals} label="Branch signals" />;
   const priorities = (
     <section
       className={css.panel}
@@ -158,24 +199,16 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       <header className={css.header}>
         <div>
           <h2 id="branch-priorities-title">Today’s priorities</h2>
-          <p>Work that needs attention at {data.branchName ?? "this branch"}</p>
+          <p>
+            {workReady
+              ? `${overdue} overdue · ${response.counts.approvals ?? 0} waiting for your decision`
+              : `Work that needs attention at ${data.branchName ?? "this branch"}`}
+          </p>
         </div>
         <DashboardWidgetLink href="/dashboard?work=branch">
           Open Daily work
         </DashboardWidgetLink>
       </header>
-      {((overdueOrders ?? 0) > 0 || (payables?.payablesOutstanding ?? 0) > 0) && (
-        <div className={css.operations}>
-          {overdueOrders != null && overdueOrders > 0 && (
-            <Link className={css.lateOrder} href="/dashboard?work=branch&filter=overdue_deliveries">
-              {overdueOrders} overdue purchase {overdueOrders === 1 ? "order" : "orders"} →
-            </Link>
-          )}
-          {payables && payables.payablesOutstanding > 0 && (
-            <Link href="/dashboard?work=branch&filter=suppliers">{formatMoney(payables.payablesOutstanding)} owed to {payables.payablesSupplierCount} {payables.payablesSupplierCount === 1 ? "supplier" : "suppliers"} {payables.scope === "branch" ? "by this branch" : "company-wide"} →</Link>
-          )}
-        </div>
-      )}
       <div role="group" aria-label="Filter priorities" className={css.tabs}>
         {TABS.map(([key, label]) => (
           <button
@@ -282,6 +315,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
     return (
       <>
         {figures}
+        {strip}
         {priorities}
         {salesTrend}
         {financialSnapshot}
@@ -290,11 +324,13 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
 
   const hidden = new Set([
     ...(!canManage ? ["counter.status"] : []),
-    ...(!data.canViewReports ? ["branch.financial"] : []),
+    ...(!data.canViewReports ? ["branch.financial", "owner.supplier-payments-due"] : []),
+    ...(!data.canViewPurchasing ? ["branch.deliveries"] : []),
   ]);
   return (
     <>
       {figures}
+      {strip}
       <DashboardCanvas
         catalog={catalog.filter((widget) => !hidden.has(widget.key))}
         layout={layout.layout}

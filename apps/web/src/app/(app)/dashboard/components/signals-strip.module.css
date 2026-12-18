@@ -1,0 +1,71 @@
+.strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.signal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label value"
+    "detail detail";
+  align-items: baseline;
+  gap: 0.125rem 0.5rem;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--dash-line, var(--pc-border));
+  border-radius: var(--dash-radius, 12px);
+  background: var(--pc-card-bg);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color var(--dash-ease, 120ms ease), box-shadow var(--dash-ease, 120ms ease);
+}
+a.signal:is(:hover, :focus-visible) {
+  border-color: var(--dash-line-hover, var(--pc-primary));
+  box-shadow: var(--dash-shadow-hover, none);
+}
+.label {
+  grid-area: label;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  font-weight: 500;
+  color: var(--ui-text-2);
+}
+.value {
+  grid-area: value;
+  font-size: var(--dash-signal-size, 1.25rem);
+  line-height: var(--dash-signal-line, 1.75rem);
+  font-weight: 600;
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+.detail {
+  grid-area: detail;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  color: var(--ui-text-muted);
+}
+.dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ui-line-strong);
+}
+.danger {
+  background: var(--ui-danger);
+}
+.warn {
+  background: var(--ui-warn);
+}

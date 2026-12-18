@@ -560,20 +560,27 @@ try {
       await overview.getByText("vs yesterday", { exact: true }).nth(1).waitFor();
       await overview.getByText("Average sale", { exact: true }).waitFor();
       await overview.getByText("Daily target", { exact: true }).waitFor();
-      const inventoryHeading = page.getByRole("heading", { name: "Inventory Health", exact: true });
-      const inventoryWidget = page.locator("section").filter({ has: inventoryHeading }).last();
-      await inventoryWidget.getByText("Out of stock", { exact: true }).waitFor();
-      const stockAction = await inventoryWidget.getByRole("link", { name: "Review low stock" }).boundingBox();
-      const expiryAction = await inventoryWidget.getByRole("link", { name: "View expiring batches" }).boundingBox();
-      assert.ok(stockAction && expiryAction && expiryAction.x > stockAction.x);
+      const stockProblems = page.getByRole("list", { name: "Stock problems" });
+      await stockProblems.getByText("Out of stock", { exact: true }).waitFor();
+      assert.equal(
+        await stockProblems.getByRole("link", { name: /^Low stock/ }).getAttribute("href"),
+        "/inventory?view=low",
+      );
+      assert.equal(
+        await stockProblems.getByRole("link", { name: /^Expiring in 30 days/ }).getAttribute("href"),
+        "/inventory/batches?nearExpiryDays=30",
+      );
       const priorities = page.getByRole("region", {
         name: "Today’s priorities",
       });
       if (role === "owner") {
-        const payments = priorities.getByRole("link", { name: /owed to 1 supplier by this branch/ });
-        await payments.waitFor();
+        const payments = page
+          .locator("section")
+          .filter({ has: page.getByRole("heading", { name: "Supplier payments", exact: true }) })
+          .last();
+        await payments.getByText("Invoices for this branch only", { exact: true }).waitFor();
         assert.match(await payments.innerText(), /30,000/);
-        assert.equal(await payments.getAttribute("href"), "/dashboard?work=branch&filter=suppliers");
+        await payments.getByText("1 supplier · 1 open invoice", { exact: true }).waitFor();
       }
       const branchWork = await page.request.get(
         "http://localhost:3000/api/v1/dashboard/work?deadline=due&pageSize=4",
@@ -644,7 +651,7 @@ try {
         1,
       );
       await page
-        .getByRole("region", { name: "Sales & financial snapshot" })
+        .getByRole("region", { name: "Sales and money today" })
         .getByText(/LKR/, { exact: false })
         .first()
         .waitFor();
@@ -782,7 +789,7 @@ try {
           .getByRole("button", { name: "Customise", exact: true })
           .click();
         await page
-          .getByRole("button", { name: "Remove Sales trend widget" })
+          .getByRole("button", { name: "Remove Sales, last 7 days widget" })
           .waitFor();
         await page.screenshot({
           path: resolve(out, "owner-customised-edit.png"),

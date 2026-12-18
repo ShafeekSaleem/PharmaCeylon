@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import type { WidgetDef } from "../widgets/types";
-import { DashboardCanvas } from "./dashboard-canvas";
+import { DashboardCanvas, snapToTrack } from "./dashboard-canvas";
 
 /**
  * UI1 #205: canvas cards are as tall as their content. Each card's frame reports its height and
@@ -105,4 +105,12 @@ it("follows a card whose content grows after the first paint", () => {
   act(() => observed.forEach((o) => o.fire()));
   // 300px → 12 rows → 12 × 12 + 11 × 14 = 298px is too short, so 13 rows: 324px.
   expect(cellHeight(container, "owner.short")).toBe("324px");
+});
+
+it("drops a dragged card on the nearest of the three tracks that still fits it", () => {
+  expect(snapToTrack(1, 4)).toBe(0);
+  expect(snapToTrack(3, 4)).toBe(4);
+  expect(snapToTrack(10, 4)).toBe(8);
+  expect(snapToTrack(6, 8)).toBe(4);
+  expect(snapToTrack(9, 8)).toBe(4);
 });

@@ -1,0 +1,10 @@
+/* "Sales and money today" is a wide card (redesign, Dec 2026): the sales comparison on the left
+   and the money figures on the right, stacked when the card is narrow. */
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  align-items: start;
+}
+.columns > * {
+  min-width: 0;
+}

@@ -1,0 +1,137 @@
+/* List rows, badges and money rows shared by the redesigned dashboard cards (Dec 2026). They read
+   the type scale and hover variables set on the dashboard page (dashboard.module.css). */
+.list {
+  list-style: none;
+  margin: 0 -1rem;
+  padding: 0;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 1rem;
+  border-top: 1px solid var(--dash-line, var(--pc-border));
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--dash-ease, 120ms ease);
+}
+a.row:is(:hover, :focus-visible) {
+  background: var(--dash-row-hover, var(--pc-card-bg));
+}
+.rowTitle {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dash-body-size, 0.875rem);
+  line-height: var(--dash-body-line, 1.25rem);
+  font-weight: 500;
+  color: var(--ui-text);
+}
+.rowDetail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  color: var(--ui-text-muted);
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem;
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  font-weight: 500;
+  color: var(--ui-text-2);
+  background: var(--ui-surface-sunken);
+}
+.late {
+  color: var(--ui-danger-ink);
+  background: var(--ui-danger-soft);
+}
+.soon {
+  color: var(--ui-warn-ink);
+  background: var(--ui-warn-soft);
+}
+.empty {
+  margin: 0;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  color: var(--ui-text-muted);
+}
+.headline {
+  margin: 0 0 0.75rem;
+}
+.headline dt {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  color: var(--ui-text-muted);
+}
+.headline dd {
+  margin: 0.25rem 0 0;
+}
+.headlineValue {
+  display: block;
+  font-size: var(--dash-signal-size, 1.25rem);
+  line-height: var(--dash-signal-line, 1.75rem);
+  font-weight: 600;
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+.money {
+  margin: 0 -1rem;
+}
+.moneyRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--dash-line, var(--pc-border));
+  font-size: var(--dash-body-size, 0.875rem);
+  line-height: var(--dash-body-line, 1.25rem);
+}
+.moneyRow dt {
+  color: var(--ui-text-2);
+}
+.moneyRow dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text);
+}
+.dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ui-line-strong);
+}
+.dotDanger {
+  background: var(--ui-danger);
+}
+.dotWarn {
+  background: var(--ui-warn);
+}
+.note {
+  margin: 0.75rem 0 0;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  color: var(--ui-text-muted);
+}
+/* A row that starts with a status dot, such as the Stock health rows. */
+.dotRow {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.rowValue {
+  font-size: var(--dash-body-size, 0.875rem);
+  line-height: var(--dash-body-line, 1.25rem);
+  font-weight: 600;
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
