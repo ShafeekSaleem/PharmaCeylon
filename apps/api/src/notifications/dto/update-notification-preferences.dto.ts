@@ -1,5 +1,17 @@
 import { NotificationCategory } from "@prisma/client";
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, ValidateIf } from "class-validator";
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsOptional,
+  IsUUID,
+  Matches,
+  ValidateIf,
+} from "class-validator";
+
+/** "HH:MM", 24-hour, as quiet hours are stored. */
+export const QUIET_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** When the daily summary goes out, pharmacy time: that evening, or the next morning. */
 export const DIGEST_TIMES = ["20:00", "07:00"] as const;
@@ -48,6 +60,25 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsBoolean()
   pushEnabled?: boolean;
+
+  /** Phone app review Phase 1: quiet hours, pharmacy time. Null on both turns them off. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @Matches(QUIET_TIME, { message: "Quiet hours are times like 22:00" })
+  pushQuietFrom?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @Matches(QUIET_TIME, { message: "Quiet hours are times like 07:00" })
+  pushQuietTo?: string | null;
+
+  /** Phone app review Phase 1: the branches whose alerts are pushed. Null = every branch. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsUUID("all", { each: true })
+  pushBranchIds?: string[] | null;
 
   /** The categories whose critical notifications are emailed. Null puts it back to the
    *  default for the person's role. */

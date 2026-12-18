@@ -8,6 +8,7 @@ import {
   type DailyWorkResponse,
   type DashboardSalesMetrics,
   type DashboardStockMetrics,
+  type DashboardTodayBranches,
   type TerminalCounterView,
   type WorkFilter,
 } from "@pharmaceylon/shared";
@@ -26,6 +27,8 @@ export const DAILY_WORK_PAGE_SIZE = 100;
 
 export const dashboardKeys = {
   today: (mode: TodayMode, branchId: string) => ["today", mode, branchId] as const,
+  /** All branches in one read (Phase 1): kept under "today" so the offline copy keeps it too. */
+  todayAll: (branchIds: readonly string[]) => ["today", "all", branchIds.join(",")] as const,
   dailyWork: (scopeKey: string, filter: WorkFilter) => ["daily-work", scopeKey, filter] as const,
   /** Kept under the "daily-work" root so the offline copy keeps it with the list. */
   workDone: (branchId: string) => ["daily-work", "done", branchId] as const,
@@ -117,6 +120,78 @@ export function todayBranchQuery(client: ApiClient, branchId: string, mode: Toda
   });
 }
 
+/** Every overview branch's Today, plus how many tasks each finished today. */
+export type TodayOverview = {
+  snapshots: TodayBranchSnapshot[];
+  /** Tasks finished today per branch; a branch is missing when that count couldn't be read. */
+  done: Record<string, number>;
+};
+
+/**
+ * Phone app review, Phase 1 item 1: "All branches" in one read (`GET /dashboard/today/branches`)
+ * instead of four reads per branch every minute. An API from before Phase 1 answers 404, so the
+ * phone falls back to the old reads, one branch at a time, and nothing breaks while the two are
+ * deployed at different times.
+ */
+export async function fetchTodayOverview(
+  client: ApiClient,
+  branchIds: readonly string[],
+  via: string,
+  signal?: AbortSignal,
+): Promise<TodayOverview> {
+  try {
+    const result = await client.get<DashboardTodayBranches>("/dashboard/today/branches", {
+      branchId: via,
+      query: { branchIds: branchIds.join(",") },
+      signal,
+    });
+    const byId = new Map(result.branches.map((row) => [row.branchId, row]));
+    const snapshots: TodayBranchSnapshot[] = [];
+    const done: Record<string, number> = {};
+    for (const branchId of branchIds) {
+      const row = byId.get(branchId);
+      // A branch the server left out is one this person no longer sees in the overview.
+      if (!row) continue;
+      snapshots.push({
+        branchId,
+        sales: row.sales,
+        counters: row.counters,
+        stock: row.stock,
+        failed: row.failed.filter(
+          (part): part is TodayBranchSnapshot["failed"][number] => part !== "done",
+        ),
+        asOf: result.asOf,
+      });
+      if (row.doneCount !== null) done[branchId] = row.doneCount;
+    }
+    return { snapshots, done };
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 404)) throw error;
+  }
+  const [snapshots, doneRows] = await Promise.all([
+    Promise.all(
+      branchIds.map((branchId) => fetchBranchToday(client, branchId, "overview", signal)),
+    ),
+    Promise.allSettled(
+      branchIds.map((branchId) =>
+        client.get<DailyWorkDoneResponse>("/dashboard/work/done", { branchId, signal }),
+      ),
+    ),
+  ]);
+  const done: Record<string, number> = {};
+  doneRows.forEach((row, index) => {
+    if (row.status === "fulfilled") done[branchIds[index]!] = row.value.count;
+  });
+  return { snapshots, done };
+}
+
+export function todayOverviewQuery(client: ApiClient, branchIds: readonly string[], via: string) {
+  return queryOptions<TodayOverview>({
+    queryKey: dashboardKeys.todayAll(branchIds),
+    queryFn: ({ signal }) => fetchTodayOverview(client, branchIds, via, signal),
+  });
+}
+
 /**
  * Where a Daily work list comes from: one branch, or every branch in the overview
  * (`scope=branches`, which still needs one of the person's branches in `x-branch-id`).
@@ -142,6 +217,15 @@ export function dailyWorkQuery(client: ApiClient, source: WorkSource, filter: Wo
         signal,
       }),
   });
+}
+
+/**
+ * The branch the "All branches" Today read is sent through (`x-branch-id`), or `null` when Today
+ * shows one branch. "All branches" has no picked branch, so it goes through the overview's own
+ * branch, as Daily work does.
+ */
+export function overviewVia(source: WorkSource | null): string | null {
+  return source?.kind === "overview" ? source.via : null;
 }
 
 /** The branch a task belongs to: overview rows carry their own, a branch list uses its own. */

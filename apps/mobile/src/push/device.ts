@@ -15,8 +15,45 @@ import type { ApiClient } from "../api/client";
  * The native calls are passed in so this can be tested without a phone.
  */
 
-/** The Android channel the API sends to (`PUSH_CHANNEL_ID` on the API). */
+/** The Android channel the API sends decisions to (`PUSH_CHANNEL_ID` on the API). */
 export const PUSH_CHANNEL_ID = "alerts";
+
+/**
+ * Phase 1: the channels the API sends to (`PUSH_CHANNELS` in notification-push-rules.ts on the
+ * API). `alerts` keeps its id, so a phone that had it keeps getting decisions at high importance;
+ * Android keeps the importance a person set on a channel, so only the name changes for them.
+ */
+export const PUSH_CHANNELS: readonly {
+  id: string;
+  name: string;
+  description: string;
+  importance: "HIGH" | "DEFAULT" | "LOW";
+}[] = [
+  {
+    id: PUSH_CHANNEL_ID,
+    name: "Decisions",
+    description: "Approvals and other things waiting for your decision.",
+    importance: "HIGH",
+  },
+  {
+    id: "stock",
+    name: "Stock and expiry",
+    description: "Low stock, stock-outs and short-dated batches.",
+    importance: "DEFAULT",
+  },
+  {
+    id: "general",
+    name: "Other alerts",
+    description: "Transfers, purchasing, stocktakes, counters and other alerts.",
+    importance: "DEFAULT",
+  },
+  {
+    id: "quiet",
+    name: "Quiet hours",
+    description: "Alerts that arrive during your quiet hours, with no sound or buzz.",
+    importance: "LOW",
+  },
+];
 
 export type PermissionAnswer = "granted" | "denied" | "undetermined";
 

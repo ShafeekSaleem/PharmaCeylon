@@ -8,13 +8,15 @@ type Props = {
   variant?: "primary" | "outline" | "text";
   busy?: boolean;
   disabled?: boolean;
+  /** For the phone emulator test (`e2e/`), where two things on screen share the label. */
+  testID?: string;
 };
 
 /**
  * The pill buttons from the mockups: filled teal, outlined, or a plain text link. A press shrinks
  * the button a little (Dec 15 "Touch and motion").
  */
-export function Button({ label, onPress, variant = "primary", busy, disabled }: Props) {
+export function Button({ label, onPress, variant = "primary", busy, disabled, testID }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const off = disabled || busy;
@@ -26,6 +28,7 @@ export function Button({ label, onPress, variant = "primary", busy, disabled }: 
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
       onPress={onPress}
+      testID={testID}
       style={[
         styles.base,
         variant === "primary" && styles.primary,
