@@ -2,12 +2,13 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, useColorScheme, View } from "react-native";
+import { ActivityIndicator, AppState, Modal, useColorScheme, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { connectAppFocus, createQueryClient } from "../src/api";
+import { connectAppFocus, connection, createQueryClient } from "../src/api";
 import { authStore, useAuth } from "../src/auth";
-import { createBackgroundLock } from "../src/auth/app-lock";
+import { createBackgroundLock, lockView, nextOpened } from "../src/auth/app-lock";
+import { UnlockView } from "../src/auth/UnlockView";
 import { startCrashReporting, withCrashReporting } from "../src/crash";
 import { restoreCache, startPersisting } from "../src/offline/cache";
 import { fileCacheStorage } from "../src/offline/file-storage";
@@ -22,7 +23,8 @@ startCrashReporting();
 /**
  * The app's front door (M2 #398 Phase 1). Which screens exist depends on where the person stands:
  * signed out (or still turning the phone lock on) sees sign-in, a returning person sees the
- * unlock screen, and only an unlocked person reaches the tabs.
+ * unlock screen, and only an unlocked person reaches the tabs. A lock after time away covers the
+ * open tabs rather than closing them, so work in progress is kept (Phase 0, `lockView`).
  */
 function RootLayout() {
   // Light or dark (Dec 14): the choice on the profile page, or the phone's own setting.
@@ -43,9 +45,17 @@ function AppRoot() {
   const { colors, scheme } = useTheme();
   const [queryClient] = useState(createQueryClient);
   const { status } = useAuth();
+  // Whether the tabs have been open since sign-in; a lock then covers them (Phase 0).
+  const [opened, setOpened] = useState(false);
+  const openedNow = nextOpened(status, opened);
+  if (openedNow !== opened) setOpened(openedNow);
+  const view = lockView(status, openedNow);
 
   // The minute refreshes pause in the background, and coming back reads again what is stale.
   useEffect(() => connectAppFocus(AppState), []);
+
+  // Phase 0: know about a lost connection before a tap, not after a call fails.
+  useEffect(() => connection.start(AppState), []);
 
   useEffect(() => {
     void authStore.start();
@@ -118,17 +128,31 @@ function AppRoot() {
                   contentStyle: { backgroundColor: colors.canvas },
                 }}
               >
-                <Stack.Protected guard={status === "signedOut" || status === "needsLockSetup"}>
+                <Stack.Protected guard={view.signIn}>
                   <Stack.Screen name="sign-in" />
                 </Stack.Protected>
-                <Stack.Protected guard={status === "locked"}>
+                <Stack.Protected guard={view.unlockRoute}>
                   <Stack.Screen name="unlock" />
                 </Stack.Protected>
-                <Stack.Protected guard={status === "unlocked"}>
+                <Stack.Protected guard={view.tabs}>
                   <Stack.Screen name="(tabs)" />
                 </Stack.Protected>
               </Stack>
             )}
+            {/* After time away the lock covers the open tabs (Phase 0). A Modal, so it also sits
+                over an open sheet such as Reject, whose typed reason stays underneath. */}
+            <Modal
+              visible={view.overlay}
+              animationType="none"
+              statusBarTranslucent
+              navigationBarTranslucent
+              // Back doesn't uncover the app; only the phone's check does.
+              onRequestClose={() => {}}
+            >
+              <View style={styles.lock}>
+                <UnlockView />
+              </View>
+            </Modal>
           </UpdateGate>
           <StatusBar style={scheme === "dark" ? "light" : "dark"} />
         </QueryClientProvider>
@@ -141,6 +165,7 @@ export default withCrashReporting(RootLayout);
 
 const useStyles = makeStyles(({ colors }) => ({
   root: { flex: 1 },
+  lock: { flex: 1, backgroundColor: colors.surface },
   splash: {
     flex: 1,
     alignItems: "center",

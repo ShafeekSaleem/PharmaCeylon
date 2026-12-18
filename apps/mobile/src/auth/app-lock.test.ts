@@ -1,4 +1,5 @@
-import { createBackgroundLock, LOCK_AFTER_BACKGROUND_MS } from "./app-lock";
+import type { AuthStatus } from "./auth-store";
+import { createBackgroundLock, LOCK_AFTER_BACKGROUND_MS, lockView, nextOpened } from "./app-lock";
 
 describe("lock after time away (D2)", () => {
   function setup() {
@@ -35,5 +36,41 @@ describe("lock after time away (D2)", () => {
     expect(onLock).toHaveBeenCalledTimes(1);
     lock.handleAppState("active");
     expect(onLock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("locking keeps work in progress (phone app review, Phase 0)", () => {
+  /** Walks the statuses the app goes through and returns what shows at each step. */
+  function walk(statuses: AuthStatus[]) {
+    let opened = false;
+    return statuses.map((status) => {
+      opened = nextOpened(status, opened);
+      return lockView(status, opened);
+    });
+  }
+
+  it("covers the open tabs with the lock instead of closing them", () => {
+    const [launch, open, relocked, reopened] = walk(["locked", "unlocked", "locked", "unlocked"]);
+    expect(launch).toEqual({ signIn: false, unlockRoute: true, tabs: false, overlay: false });
+    expect(open).toEqual({ signIn: false, unlockRoute: false, tabs: true, overlay: false });
+    // The tabs stay mounted under the lock, so a half-written order or reason is still there.
+    expect(relocked).toEqual({ signIn: false, unlockRoute: false, tabs: true, overlay: true });
+    expect(reopened).toEqual(open);
+  });
+
+  it("forgets the open tabs at sign-out, so the next person starts on the unlock screen", () => {
+    const steps = walk(["unlocked", "locked", "signedOut", "needsLockSetup", "locked"]);
+    expect(steps[2]).toEqual({ signIn: true, unlockRoute: false, tabs: false, overlay: false });
+    expect(steps[3]?.signIn).toBe(true);
+    expect(steps[4]).toEqual({ signIn: false, unlockRoute: true, tabs: false, overlay: false });
+  });
+
+  it("shows nothing but the splash while loading", () => {
+    expect(lockView("loading", false)).toEqual({
+      signIn: false,
+      unlockRoute: false,
+      tabs: false,
+      overlay: false,
+    });
   });
 });

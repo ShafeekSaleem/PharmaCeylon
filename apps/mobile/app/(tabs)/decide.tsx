@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, isNetworkError, myPermissionsQuery } from "../../src/api";
+import { api, connection, isNetworkError, myPermissionsQuery, useConnection } from "../../src/api";
 import { decidedStore } from "../../src/approvals/decided";
 import {
   createApprovalIds,
@@ -134,7 +134,10 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
   const permissions = useQuery(myPermissionsQuery(api, target.branchId));
 
   const data = decision.data;
-  const offline = isNetworkError(decision.error);
+  // Phase 0: Approve and Reject turn off as soon as the phone knows it can't reach the server,
+  // not only after a read fails.
+  const unreachable = useConnection(connection) === "offline";
+  const offline = unreachable || isNetworkError(decision.error);
   const ownBlocked =
     data !== undefined &&
     (data.selfBlocked === true ||
@@ -182,6 +185,11 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
   async function onApprove(loaded: LoadedDecision) {
     setProblem(null);
     setChecking(true);
+    // One quick look first, so a lost connection shows before the fingerprint, not after it.
+    if (!(await connection.check())) {
+      setChecking(false);
+      return;
+    }
     const check = await checkWithPhone(`Approve ${loaded.subject}`);
     setChecking(false);
     if (!check.ok) {
@@ -260,9 +268,14 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
         data={data ?? null}
         who={data?.raisedBy.name ?? who}
         busy={reject.isPending}
+        offline={offline}
         onClose={() => setRejecting(false)}
         onReject={(reason) => {
-          if (data) reject.mutate({ loaded: data, reason });
+          if (!data) return;
+          // The sheet stays open with the reason in it if the connection is gone.
+          void connection.check().then((reachable) => {
+            if (reachable) reject.mutate({ loaded: data, reason });
+          });
         }}
       />
     </Frame>
@@ -511,6 +524,7 @@ function RejectSheet({
   data,
   who,
   busy,
+  offline,
   onClose,
   onReject,
 }: {
@@ -518,13 +532,21 @@ function RejectSheet({
   data: LoadedDecision | null;
   who: string | null;
   busy: boolean;
+  offline: boolean;
   onClose: () => void;
   onReject: (reason: string | null) => void;
 }) {
   return (
     <BottomSheet visible={visible && data !== null} onClose={onClose}>
       {data && visible ? (
-        <RejectForm data={data} who={who} busy={busy} onReject={onReject} onClose={onClose} />
+        <RejectForm
+          data={data}
+          who={who}
+          busy={busy}
+          offline={offline}
+          onReject={onReject}
+          onClose={onClose}
+        />
       ) : null}
     </BottomSheet>
   );
@@ -534,12 +556,14 @@ function RejectForm({
   data,
   who,
   busy,
+  offline,
   onReject,
   onClose,
 }: {
   data: LoadedDecision;
   who: string | null;
   busy: boolean;
+  offline: boolean;
   onReject: (reason: string | null) => void;
   onClose: () => void;
 }) {
@@ -550,19 +574,25 @@ function RejectForm({
   const reason = rejectReasonText(choice, note);
   const noun = KIND_WORDS[data.kind].noun;
   const confirm = data.rejectConfirm;
+  // Phase 0: with no connection the sheet stays open and keeps the reason, but can't send.
+  const blocked = busy || offline;
+  const offlineLine = offline ? (
+    <Text style={styles.sheetOffline}>No connection. Reject once you&apos;re back online.</Text>
+  ) : null;
 
   if (confirm) {
     return (
       <View style={styles.sheet}>
         <Text style={styles.sheetTitle}>{confirm.title}</Text>
         <Text style={styles.muted}>{confirm.body}</Text>
+        {offlineLine}
         <View style={styles.sheetActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
+            accessibilityState={{ disabled: blocked }}
+            disabled={blocked}
             onPress={() => onReject(null)}
-            style={[styles.rejectFilled, busy && styles.dim]}
+            style={[styles.rejectFilled, blocked && styles.dim]}
           >
             {busy ? (
               <ActivityIndicator color={colors.accentInk} />
@@ -610,13 +640,14 @@ function RejectForm({
         style={styles.input}
         accessibilityLabel="Note"
       />
+      {offlineLine}
       <View style={styles.sheetActions}>
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ disabled: !reason || busy }}
-          disabled={!reason || busy}
+          accessibilityState={{ disabled: !reason || blocked }}
+          disabled={!reason || blocked}
           onPress={() => onReject(reason)}
-          style={[styles.rejectFilled, (!reason || busy) && styles.dim]}
+          style={[styles.rejectFilled, (!reason || blocked) && styles.dim]}
         >
           {busy ? (
             <ActivityIndicator color={colors.accentInk} />
@@ -740,6 +771,7 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
   dim: { opacity: 0.5 },
   sheet: { gap: 12 },
   sheetTitle: { fontSize: 20, fontWeight: "700", color: colors.text },
+  sheetOffline: { fontSize: 14, color: tones.warnInk, lineHeight: 20 },
   reasons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   reason: {
     minHeight: 40,

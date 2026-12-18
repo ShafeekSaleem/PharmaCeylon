@@ -29,7 +29,7 @@ import {
   pushNote,
   withOpened,
 } from "../../src/alerts/presentation";
-import { api, isNetworkError } from "../../src/api";
+import { api, connection, isNetworkError, useConnection } from "../../src/api";
 import { LIVE_REFRESH_MS } from "../../src/api/dashboard";
 import {
   type AlertAction,
@@ -110,7 +110,8 @@ export default function AlertsScreen() {
   const items = list.data?.pages.flatMap((page) => page.items);
   const counts = useQuery({ ...notificationsQuery(api, scopeKey, "all"), enabled: ready });
   const summary = firstPage ?? counts.data;
-  const offline = isNetworkError(list.error) && list.data !== undefined;
+  const unreachable = useConnection(connection) === "offline";
+  const offline = (unreachable || isNetworkError(list.error)) && list.data !== undefined;
 
   const changed = () => void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
   const failed = (error: unknown) =>

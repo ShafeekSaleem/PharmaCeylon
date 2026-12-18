@@ -1,4 +1,5 @@
 import type { AppStateStatus } from "react-native";
+import type { AuthStatus } from "./auth-store";
 
 /**
  * How long the app may sit in the background before it asks for the phone's lock again (D2).
@@ -32,4 +33,36 @@ export function createBackgroundLock({
       if (away >= lockAfterMs) onLock();
     },
   };
+}
+
+/**
+ * What the root layout shows for where the person stands (phone app review, Phase 0).
+ *
+ * Locking after time away used to swap the tabs out for the unlock screen, which threw away
+ * anything half done: a purchase order being built, a to-do, a reject reason. Now, once the tabs
+ * have been open, a lock covers them instead (`overlay`), so the work is still there after the
+ * fingerprint. At launch, or after sign-out, nothing is open yet and the unlock screen stands
+ * alone (`unlockRoute`).
+ */
+export type LockView = {
+  signIn: boolean;
+  unlockRoute: boolean;
+  tabs: boolean;
+  overlay: boolean;
+};
+
+export function lockView(status: AuthStatus, opened: boolean): LockView {
+  return {
+    signIn: status === "signedOut" || status === "needsLockSetup",
+    unlockRoute: status === "locked" && !opened,
+    tabs: status === "unlocked" || (status === "locked" && opened),
+    overlay: status === "locked" && opened,
+  };
+}
+
+/** Whether the tabs have been open since sign-in: kept through a lock, dropped otherwise. */
+export function nextOpened(status: AuthStatus, opened: boolean): boolean {
+  if (status === "unlocked") return true;
+  if (status === "locked") return opened;
+  return false;
 }

@@ -1,5 +1,5 @@
 import { ApiError, type DailyWorkItem } from "@pharmaceylon/shared";
-import { isNetworkError } from "../api/client";
+import { isNetworkError, isTimeoutError } from "../api/client";
 import { itemBranchId, type WorkSource } from "../api/dashboard";
 import { durationText, formatMoney, plural } from "../ui/format";
 import {
@@ -168,9 +168,14 @@ export function mayApproveOwn(
 export const CHANGED_MESSAGE =
   "This changed since you opened it. It has been read again: look it over before you decide.";
 
+export const TIMED_OUT_MESSAGE =
+  "PharmaCeylon didn't answer in time, so this may not have gone through. It has been read again: check it before you try again.";
+
 /** What to say when a decision is refused or can't be sent. */
 export function decisionErrorMessage(error: unknown): string {
   if (error instanceof NoLongerWaitingError) return error.message;
+  // The server may have taken a decision that timed out (Phase 0), so it is read again first.
+  if (isTimeoutError(error)) return TIMED_OUT_MESSAGE;
   if (isNetworkError(error))
     return "No connection, so nothing was decided. Try again when you're back online.";
   if (error instanceof ApiError) {
@@ -183,5 +188,8 @@ export function decisionErrorMessage(error: unknown): string {
 
 /** A refusal that means the document moved on, so the screen should read it again. */
 export function shouldReload(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 409 || error.status === 400);
+  return (
+    (error instanceof ApiError && (error.status === 409 || error.status === 400)) ||
+    isTimeoutError(error)
+  );
 }

@@ -4,6 +4,7 @@ import { router, Tabs } from "expo-router";
 import { useEffect, useSyncExternalStore } from "react";
 import { type ColorValue, Text, View } from "react-native";
 import { api, myPermissionsQuery } from "../../src/api";
+import { useAuth } from "../../src/auth";
 import { dailyWorkQuery } from "../../src/api/dashboard";
 import { notificationQuery, unreadCountQuery } from "../../src/api/notifications";
 import { pendingOpen, pushDevice, routeForAlert } from "../../src/push";
@@ -50,7 +51,9 @@ function AppTabs() {
   });
   const workBadge = work.data ? workBadgeCount(work.data.items) : 0;
   const tabs = visibleTabs(permissions.data?.keys ?? []);
-  usePushAlerts(ready);
+  // The tabs stay open under the lock after time away (Phase 0); a tapped push waits for unlock.
+  const unlocked = useAuth().status === "unlocked";
+  usePushAlerts(ready, unlocked);
 
   if (error && !ready) {
     return (
@@ -116,7 +119,7 @@ function AppTabs() {
  * was tapped is opened here: a decision opens the decision screen, anything else opens the Alerts
  * tab on that alert. If the alert can't be read, the Alerts tab opens.
  */
-function usePushAlerts(ready: boolean) {
+function usePushAlerts(ready: boolean, unlocked: boolean) {
   const queryClient = useQueryClient();
   const tapped = useSyncExternalStore(pendingOpen.subscribe, pendingOpen.peek, pendingOpen.peek);
 
@@ -125,14 +128,14 @@ function usePushAlerts(ready: boolean) {
   }, [ready]);
 
   useEffect(() => {
-    if (!ready || !tapped) return;
+    if (!ready || !unlocked || !tapped) return;
     const id = pendingOpen.take();
     if (!id) return;
     queryClient
       .fetchQuery(notificationQuery(api, id))
       .then((item) => router.navigate(routeForAlert(item)))
       .catch(() => router.navigate("/alerts"));
-  }, [ready, tapped, queryClient]);
+  }, [ready, unlocked, tapped, queryClient]);
 }
 
 const useStyles = makeStyles(({ colors, palette }) => ({
