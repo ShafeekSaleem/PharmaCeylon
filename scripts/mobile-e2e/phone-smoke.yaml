@@ -37,8 +37,9 @@ appId: com.pharmaceylon.app
 - extendedWaitUntil:
     visible: "Good (morning|afternoon|evening).*"
     timeout: 90000
+# The one All branches read answered: the sales card counts the branches it heard from.
 - extendedWaitUntil:
-    visible: "Colombo.*"
+    visible: ".* sales · .* branches reporting"
     timeout: 60000
 - assertNotVisible: "Can't reach PharmaCeylon.*"
 - takeScreenshot: 02-today
