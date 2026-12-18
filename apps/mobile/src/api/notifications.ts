@@ -177,9 +177,20 @@ export type PushPreference = {
   transfersEnabled?: boolean;
   stocktakesEnabled?: boolean;
   salesEnabled?: boolean;
+  /** Phase 1: no sound or buzz between these times, pharmacy time ("22:00"). Null = none. */
+  pushQuietFrom?: string | null;
+  pushQuietTo?: string | null;
+  /** Phase 1: the branches whose alerts are pushed. Null = every branch. */
+  pushBranchIds?: string[] | null;
 };
 
-export type PreferenceSwitch = Exclude<keyof PushPreference, "pushEnabled">;
+export type PreferenceSwitch =
+  | "inventoryEnabled"
+  | "expiryEnabled"
+  | "purchasingEnabled"
+  | "transfersEnabled"
+  | "stocktakesEnabled"
+  | "salesEnabled";
 
 export function pushPreferenceQuery(client: ApiClient) {
   return queryOptions<PushPreference>({

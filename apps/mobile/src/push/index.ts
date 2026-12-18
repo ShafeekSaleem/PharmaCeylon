@@ -2,7 +2,7 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { Platform } from "react-native";
-import { createPushDevice, PUSH_CHANNEL_ID, type PushNative } from "./device";
+import { createPushDevice, PUSH_CHANNELS, type PushNative } from "./device";
 import { createPendingOpen } from "./opening";
 
 /**
@@ -19,12 +19,17 @@ function easProjectId(): string | null {
 const native: PushNative = {
   platform: Platform.OS,
   projectId: easProjectId(),
+  // Phase 1: one Android channel per kind of alert, so each can sound different (or be turned
+  // off) in the phone's own notification settings. The API picks the channel for each push.
   async createChannel() {
-    await Notifications.setNotificationChannelAsync(PUSH_CHANNEL_ID, {
-      name: "Alerts",
-      description: "Approvals waiting for you and alerts from your pharmacy.",
-      importance: AndroidImportance.HIGH,
-    });
+    for (const channel of PUSH_CHANNELS) {
+      await Notifications.setNotificationChannelAsync(channel.id, {
+        name: channel.name,
+        description: channel.description,
+        importance: AndroidImportance[channel.importance],
+        ...(channel.importance === "LOW" ? { sound: null, enableVibrate: false } : {}),
+      });
+    }
   },
   async permission() {
     const { status, canAskAgain } = await Notifications.getPermissionsAsync();

@@ -139,6 +139,7 @@ export default function SignInScreen() {
           <View style={styles.submit}>
             <Button
               label="Sign in"
+              testID="sign-in-submit"
               onPress={() => void submit()}
               busy={busy}
               disabled={!canSubmit}
