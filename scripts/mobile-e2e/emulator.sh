@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Phone emulator test (Phase 1): starts an Android emulator on the CI machine, gives it a PIN so
+# the app lock has something to ask for, installs the test build and runs phone-smoke.yaml with
+# Maestro. Screenshots, the Maestro report and the phone's log go to $OUT.
+#
+#   APK=path/to/app-release.apk OUT=test-results/mobile-e2e bash scripts/mobile-e2e/emulator.sh
+set -euo pipefail
+
+: "${APK:?Set APK to the test build}"
+OUT="${OUT:-test-results/mobile-e2e}"
+API_LEVEL="${API_LEVEL:-34}"
+IMAGE="system-images;android-${API_LEVEL};google_apis;x86_64"
+PHONE_PIN="${PHONE_PIN:-1111}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+APK="$(cd "$(dirname "$APK")" && pwd)/$(basename "$APK")"
+
+SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?No Android SDK on this machine}}"
+SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+AVDMANAGER="$SDK/cmdline-tools/latest/bin/avdmanager"
+export PATH="$SDK/platform-tools:$SDK/emulator:$PATH"
+
+echo "::group::Emulator image"
+yes | "$SDKMANAGER" --licenses >/dev/null || true
+"$SDKMANAGER" --install "platform-tools" "emulator" "$IMAGE" >/dev/null
+echo no | "$AVDMANAGER" create avd --force -n e2e -k "$IMAGE" -d pixel_6
+echo "::endgroup::"
+
+echo "::group::Start the emulator"
+emulator -avd e2e -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+  -camera-back none -camera-front none >"$OUT/emulator.log" 2>&1 &
+adb wait-for-device
+for _ in $(seq 1 180); do
+  [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+  sleep 2
+done
+[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] || {
+  echo "::error::The emulator didn't finish starting"
+  exit 1
+}
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+adb shell input keyevent 82
+# A screen lock, so the app's lock can ask for something. A PIN, not a fingerprint: the
+# emulator can only touch a fingerprint someone enrolled through the Settings screens.
+adb shell locksettings set-pin "$PHONE_PIN"
+echo "::endgroup::"
+
+echo "::group::Install the test build"
+adb install -r "$APK"
+adb shell pm grant com.pharmaceylon.app android.permission.POST_NOTIFICATIONS || true
+echo "::endgroup::"
+
+echo "::group::Maestro"
+if ! command -v maestro >/dev/null; then
+  curl -fsSL -o /tmp/maestro.zip \
+    https://github.com/mobile-dev-inc/maestro/releases/latest/download/maestro.zip
+  unzip -q -o /tmp/maestro.zip -d "$HOME"
+  export PATH="$HOME/maestro/bin:$PATH"
+fi
+maestro --version
+echo "::endgroup::"
+
+adb logcat -c
+adb logcat >"$OUT/logcat.txt" 2>&1 &
+LOGCAT=$!
+
+status=0
+(
+  cd "$OUT"
+  maestro test "$HERE/phone-smoke.yaml" \
+    -e OWNER_EMAIL="${OWNER_EMAIL:-owner@pharmaceylon.demo}" \
+    -e OWNER_PASSWORD="${OWNER_PASSWORD:-Owner123!}" \
+    -e PHONE_PIN="$PHONE_PIN" \
+    --format junit --output "$OUT/report.xml" \
+    --debug-output "$OUT/maestro"
+) || status=$?
+
+kill "$LOGCAT" 2>/dev/null || true
+adb emu kill >/dev/null 2>&1 || true
+exit "$status"
