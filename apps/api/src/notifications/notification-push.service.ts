@@ -12,8 +12,17 @@ import { NotificationCategory } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { TenantTransactionContext } from "../prisma/tenant-transaction-context.service";
 import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
+import { safeTimeZone } from "../common/business-date.util";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { activeMemberIds } from "./notification-members";
+import {
+  branchChosen,
+  chosenBranchIds,
+  inQuietHours,
+  minutesInZone,
+  PUSH_CHANNELS,
+  pushChannelFor,
+} from "./notification-push-rules";
 
 /** Expo's push service: it hands each message to Firebase for Android phones. */
 export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
@@ -27,8 +36,18 @@ export const PUSH_BATCH = 300;
 export const EXPO_CHUNK = 100;
 /** A send still marked "sending" after this long was interrupted and is tried again. */
 export const PUSH_STUCK_MS = 5 * 60_000;
-/** The Android channel the phone app creates for alerts. */
-export const PUSH_CHANNEL_ID = "alerts";
+/** The Android channel every phone has had since pushes started; decisions go to it. */
+export const PUSH_CHANNEL_ID = PUSH_CHANNELS.decisions;
+/** Expo's delivery receipts for pushes it accepted. */
+export const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
+/** How often delivery receipts are read: rarely, so the database isn't woken for them often. */
+export const RECEIPT_CHECK_MS = 15 * 60_000;
+/** A ticket is read once Expo has had this long to hand the push to Google. */
+export const RECEIPT_DELAY_MS = 15 * 60_000;
+/** Expo keeps receipts for a day; a ticket older than this is dropped unread. */
+export const RECEIPT_KEEP_MS = 24 * 60 * 60_000;
+/** Expo reads at most 1,000 receipts per request. */
+export const RECEIPT_BATCH = 1000;
 
 /** The in-app switch for each category: nothing is pushed for a category turned off. */
 const IN_APP_SWITCH: Record<NotificationCategory, string> = {
@@ -53,6 +72,7 @@ type PushRow = {
   id: string;
   tenantId: string;
   recipientUserId: string;
+  branchId: string | null;
   category: NotificationCategory;
   requiresAction: boolean;
   readAt: Date | null;
@@ -66,13 +86,15 @@ export type PushMessage = {
   to: string;
   title: string;
   body: string;
-  sound: "default";
-  priority: "high";
+  /** Left out during quiet hours, so the alert arrives with no sound. */
+  sound?: "default";
+  priority: "high" | "normal";
   channelId: string;
   data: { notificationId: string };
 };
 
-type ExpoTicket = { status: "ok" | "error"; details?: { error?: string } };
+type ExpoTicket = { status: "ok" | "error"; id?: string; details?: { error?: string } };
+type ExpoReceipt = { status: "ok" | "error"; message?: string; details?: { error?: string } };
 
 /**
  * The lock-screen words for a person's new notifications (owner decision D5): generic, so no
@@ -108,7 +130,13 @@ export function pushText(items: readonly Pick<PushRow, "requiresAction">[]): {
  *   newest notification's id. A notification is a row per person and dedupe key, so an alert the
  *   scan keeps refreshing is pushed once, as the inbox shows it once.
  * - **Skipped** when the person turned push or that category off, already read, archived,
- *   snoozed or saw it resolved, is no longer an active member, or has no phone still signed in.
+ *   snoozed or saw it resolved, is no longer an active member, has no phone still signed in, or
+ *   chose not to get pushes from that alert's branch.
+ * - **Channels and quiet hours** (Phase 1): decisions, stock and other alerts go to their own
+ *   Android channels, so each can sound different on the phone. During the person's quiet hours
+ *   a push goes to a silent channel instead: it still arrives, with no sound or buzz.
+ * - **Delivery receipts** (Phase 1): every 15 minutes Expo's receipts for pushes sent at least 15
+ *   minutes before are read, and a phone Google says no longer takes pushes is forgotten.
  *
  * `NOTIFICATION_PUSH_INTERVAL_MS` sets the interval; 0 turns it off. Off under Jest.
  * `EXPO_ACCESS_TOKEN` is sent when set (Expo's "enhanced security for push").
@@ -118,6 +146,7 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationPushService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
+  private receiptsReadAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -183,12 +212,23 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
     if (this.running) return null;
     this.running = true;
     try {
-      return await tenantTransactionStorage.exit(() =>
+      const result = await tenantTransactionStorage.exit(() =>
         this.sendNew(opts).catch((error) => {
           this.logger.error(`Push alerts failed: ${message(error)}`);
           return null;
         }),
       );
+      const now = opts.now ?? new Date();
+      if (now.getTime() - this.receiptsReadAt >= RECEIPT_CHECK_MS) {
+        this.receiptsReadAt = now.getTime();
+        await tenantTransactionStorage.exit(() =>
+          this.readReceipts(now).catch((error) => {
+            this.logger.warn(`Push receipts failed: ${message(error)}`);
+            return null;
+          }),
+        );
+      }
+      return result;
     } finally {
       this.running = false;
     }
@@ -215,6 +255,7 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
         id: true,
         tenantId: true,
         recipientUserId: true,
+        branchId: true,
         category: true,
         requiresAction: true,
         readAt: true,
@@ -261,7 +302,7 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
     result: { sent: number; skipped: number; failed: number },
   ) {
     const { tenantId, recipientUserId } = items[0];
-    const [members, preferences, devices, phoneSessions] = await Promise.all([
+    const [members, preferences, devices, phoneSessions, tenant] = await Promise.all([
       activeMemberIds(this.prisma, tenantId, [recipientUserId]),
       this.prisma.notificationPreference.findUnique({
         where: { tenantId_userId: { tenantId, userId: recipientUserId } },
@@ -280,11 +321,14 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
           expiresAt: { gt: now },
         },
       }),
+      // Quiet hours are in pharmacy time.
+      this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { timezone: true } }),
     ]);
     const prefs = preferences as Record<string, unknown> | null;
     const pushOn = prefs?.pushEnabled !== false;
     const reachable =
       members.has(recipientUserId) && pushOn && devices.length > 0 && phoneSessions > 0;
+    const branches = chosenBranchIds(prefs?.pushBranchIds);
 
     const send: PushRow[] = [];
     const skip: string[] = [];
@@ -295,7 +339,8 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
         !item.resolvedAt &&
         !(item.snoozedUntil && item.snoozedUntil > now);
       const inAppOn = prefs?.[IN_APP_SWITCH[item.category]] !== false;
-      if (reachable && stillOpen && inAppOn) send.push(item);
+      const fromChosenBranch = branchChosen(branches, item.branchId);
+      if (reachable && stillOpen && inAppOn && fromChosenBranch) send.push(item);
       else skip.push(item.id);
     }
     if (skip.length) {
@@ -306,13 +351,18 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
 
     const { title, body } = pushText(send);
     const newest = send[send.length - 1];
+    const quiet = inQuietHours(
+      prefs?.pushQuietFrom,
+      prefs?.pushQuietTo,
+      minutesInZone(safeTimeZone(tenant?.timezone), now),
+    );
     const messages: PushMessage[] = devices.map(({ token }) => ({
       to: token,
       title,
       body,
-      sound: "default",
-      priority: "high",
-      channelId: PUSH_CHANNEL_ID,
+      ...(quiet ? {} : { sound: "default" as const }),
+      priority: quiet ? "normal" : "high",
+      channelId: quiet ? PUSH_CHANNELS.quiet : pushChannelFor(send),
       data: { notificationId: newest.id },
     }));
     const delivered = await this.deliver(tenantId, messages);
@@ -334,6 +384,7 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
     const accessToken = this.config?.get<string>("EXPO_ACCESS_TOKEN");
     let anyOk = false;
     const gone: string[] = [];
+    const tickets: { id: string; tenantId: string; token: string }[] = [];
     for (let i = 0; i < messages.length; i += EXPO_CHUNK) {
       const chunk = messages.slice(i, i + EXPO_CHUNK);
       try {
@@ -352,8 +403,12 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
         }
         const json = (await response.json()) as { data?: ExpoTicket[] };
         (json.data ?? []).forEach((ticket, index) => {
-          if (ticket.status === "ok") anyOk = true;
-          else if (ticket.details?.error === "DeviceNotRegistered") gone.push(chunk[index].to);
+          if (ticket.status === "ok") {
+            anyOk = true;
+            if (typeof ticket.id === "string" && ticket.id.length <= 64) {
+              tickets.push({ id: ticket.id, tenantId, token: chunk[index].to });
+            }
+          } else if (ticket.details?.error === "DeviceNotRegistered") gone.push(chunk[index].to);
         });
       } catch (error) {
         this.logger.warn(`Expo push could not be reached: ${message(error)}`);
@@ -362,7 +417,87 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
     if (gone.length) {
       await this.prisma.pushDevice.deleteMany({ where: { tenantId, token: { in: gone } } });
     }
+    if (tickets.length) {
+      // Only for the receipt read later; a failure here never undoes the send.
+      await this.prisma.pushTicket
+        .createMany({ data: tickets, skipDuplicates: true })
+        .catch((error) => this.logger.warn(`Push tickets not kept: ${message(error)}`));
+    }
     return anyOk;
+  }
+
+  /**
+   * Phase 1: reads Expo's delivery receipts for pushes sent at least 15 minutes ago. A phone Google
+   * says no longer takes pushes (the app was removed, or its token changed) is forgotten, and
+   * other failures are logged. Read tickets are dropped; tickets Expo has no receipt for yet stay
+   * until they are a day old. Never throws.
+   */
+  async readReceipts(now: Date = new Date()) {
+    /*
+     * tenant-scope: system-auth — interval reader across every tenant, not a request path. Each
+     * ticket carries its tenant, and every later write is bound to that tenant.
+     */
+    const tickets = await this.prisma.pushTicket.findMany({
+      where: { createdAt: { lte: new Date(now.getTime() - RECEIPT_DELAY_MS) } },
+      orderBy: { createdAt: "asc" },
+      take: RECEIPT_BATCH,
+      select: { id: true, tenantId: true, token: true, createdAt: true },
+    });
+    const result = { read: 0, gone: 0, failed: 0 };
+    if (!tickets.length) return result;
+
+    const accessToken = this.config?.get<string>("EXPO_ACCESS_TOKEN");
+    let receipts: Record<string, ExpoReceipt> = {};
+    try {
+      const response = await this.fetchImpl(EXPO_RECEIPTS_URL, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify({ ids: tickets.map((ticket) => ticket.id) }),
+      });
+      if (response.ok) {
+        const json = (await response.json()) as { data?: Record<string, ExpoReceipt> };
+        receipts = json.data ?? {};
+      } else {
+        this.logger.warn(`Expo refused the receipts request (HTTP ${response.status}).`);
+      }
+    } catch (error) {
+      this.logger.warn(`Expo receipts could not be reached: ${message(error)}`);
+    }
+
+    // Per tenant: tickets done with, and phones to forget.
+    const done = new Map<string, string[]>();
+    const gone = new Map<string, Set<string>>();
+    const oldest = now.getTime() - RECEIPT_KEEP_MS;
+    for (const ticket of tickets) {
+      const receipt = receipts[ticket.id];
+      if (!receipt && ticket.createdAt.getTime() > oldest) continue;
+      done.set(ticket.tenantId, [...(done.get(ticket.tenantId) ?? []), ticket.id]);
+      if (!receipt) continue;
+      result.read += 1;
+      if (receipt.status === "ok") continue;
+      if (receipt.details?.error === "DeviceNotRegistered") {
+        const tokens = gone.get(ticket.tenantId) ?? new Set<string>();
+        tokens.add(ticket.token);
+        gone.set(ticket.tenantId, tokens);
+        result.gone += 1;
+      } else {
+        result.failed += 1;
+        this.logger.warn(
+          `A push was not delivered: ${receipt.details?.error ?? receipt.message ?? "unknown"}`,
+        );
+      }
+    }
+    for (const [tenantId, tokens] of gone) {
+      await this.prisma.pushDevice.deleteMany({ where: { tenantId, token: { in: [...tokens] } } });
+    }
+    for (const [tenantId, ids] of done) {
+      await this.prisma.pushTicket.deleteMany({ where: { tenantId, id: { in: ids } } });
+    }
+    return result;
   }
 
   private async mark(tenantId: string, ids: string[], status: string, pushedAt?: Date) {

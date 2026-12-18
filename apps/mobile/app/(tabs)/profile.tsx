@@ -21,10 +21,15 @@ import {
 } from "../../src/auth/security-settings";
 import {
   ALERT_KINDS,
+  branchPushChange,
+  branchPushOn,
+  clockLabel,
   kindChange,
   kindOn,
   lockAfterText,
   lockChoiceLabel,
+  QUIET_HOURS,
+  quietHoursChoice,
   THEME_OPTIONS,
 } from "../../src/profile/settings";
 import { pushDevice } from "../../src/push";
@@ -50,7 +55,7 @@ export default function ProfileScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const { me, label, options, scope, setScope, ready } = useScope();
+  const { me, branches, label, options, scope, setScope, ready } = useScope();
   const choice = useThemeChoice();
   const security = useSecuritySettings();
   const [showScope, setShowScope] = useState(false);
@@ -176,6 +181,69 @@ export default function ProfileScreen() {
                   onChange={(on) => change.mutate(kindChange(kind.switches, on))}
                 />
               ))}
+              {/* Phase 1: quiet hours. Alerts still arrive, with no sound or buzz. */}
+              <Text style={styles.subTitle}>Quiet hours</Text>
+              <View style={[styles.segments, styles.segmentsWrap]} accessibilityRole="radiogroup">
+                {QUIET_HOURS.map((option) => {
+                  const on = quietHoursChoice(shown) === option.id;
+                  return (
+                    <Pressable
+                      key={option.id}
+                      style={[styles.segment, styles.segmentHalf, on && styles.segmentOn]}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`Quiet hours ${option.label}`}
+                      accessibilityState={{ selected: on, disabled: change.isPending }}
+                      disabled={change.isPending}
+                      onPress={() =>
+                        change.mutate({ pushQuietFrom: option.from, pushQuietTo: option.to })
+                      }
+                    >
+                      <Text style={[styles.segmentText, on && styles.segmentTextOn]}>
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.note}>
+                {quietHoursChoice(shown) === "custom" && shown.pushQuietFrom && shown.pushQuietTo
+                  ? `Quiet from ${clockLabel(shown.pushQuietFrom)} to ${clockLabel(shown.pushQuietTo)}, set on the web. `
+                  : ""}
+                Alerts still arrive in quiet hours, with no sound or buzz.
+              </Text>
+              {/* Phase 1: which branches' alerts reach this phone. */}
+              {branches.length > 1 ? (
+                <>
+                  <Text style={styles.subTitle}>Branches</Text>
+                  {branches.map((branch) => {
+                    const on = branchPushOn(shown, branch.id);
+                    const onlyOne =
+                      on && branches.filter((other) => branchPushOn(shown, other.id)).length === 1;
+                    return (
+                      <SwitchRow
+                        key={branch.id}
+                        label={branch.name}
+                        hint={onlyOne ? "Keep at least one branch on" : undefined}
+                        value={on}
+                        disabled={change.isPending || onlyOne}
+                        onChange={(next) =>
+                          change.mutate(
+                            branchPushChange(
+                              shown,
+                              branches.map((item) => item.id),
+                              branch.id,
+                              next,
+                            ),
+                          )
+                        }
+                      />
+                    );
+                  })}
+                  <Text style={styles.note}>
+                    Alerts for the whole pharmacy, not one branch, always come through.
+                  </Text>
+                </>
+              ) : null}
               <Text style={styles.note}>
                 These are the same switches as Settings › Notifications on the web, so they change
                 your alerts there too.
@@ -455,6 +523,9 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
     justifyContent: "center",
     gap: 6,
   },
+  segmentsWrap: { flexWrap: "wrap" },
+  segmentHalf: { flexBasis: "45%" },
+  subTitle: { fontSize: 15, fontWeight: "600", color: colors.text, marginTop: 12 },
   segmentOn: { backgroundColor: colors.accent },
   segmentText: { fontSize: 15, fontWeight: "600", color: colors.textMuted },
   segmentTextOn: { color: colors.accentInk },

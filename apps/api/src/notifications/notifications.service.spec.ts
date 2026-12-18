@@ -1,5 +1,5 @@
 import { NotFoundException } from "@nestjs/common";
-import { DesktopPosRollout, NotificationCategory, RoleName } from "@prisma/client";
+import { DesktopPosRollout, NotificationCategory, Prisma, RoleName } from "@prisma/client";
 import { SALES_RECOVERY_DAILY_WORK_KINDS, type DailyWorkItem } from "@pharmaceylon/shared";
 import { stubDailyWorkItem } from "../dashboard/daily-work-test-item";
 import {
@@ -393,6 +393,26 @@ describe("NotificationsService", () => {
 
       expect(prisma.notificationRefresh.deleteMany).toHaveBeenCalledWith({
         where: { tenantId: "tenant-1", userId: "user-1" },
+      });
+    });
+
+    it("saves the phone's quiet hours and branch choice, and null puts every branch back", async () => {
+      const { prisma, service } = setup();
+
+      await service.updatePreferences("tenant-1", "user-1", {
+        pushQuietFrom: "22:00",
+        pushQuietTo: "07:00",
+        pushBranchIds: ["b-1", "b-1", "b-2"],
+      });
+      expect(prisma.notificationPreference.upsert.mock.calls[0][0].update).toEqual({
+        pushQuietFrom: "22:00",
+        pushQuietTo: "07:00",
+        pushBranchIds: ["b-1", "b-2"],
+      });
+
+      await service.updatePreferences("tenant-1", "user-1", { pushBranchIds: null });
+      expect(prisma.notificationPreference.upsert.mock.calls[1][0].update).toEqual({
+        pushBranchIds: Prisma.DbNull,
       });
     });
 
