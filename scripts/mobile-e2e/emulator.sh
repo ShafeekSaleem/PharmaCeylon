@@ -93,6 +93,18 @@ status=0
     --debug-output "$OUT/maestro"
 ) || status=$?
 
+if [ "$status" -ne 0 ]; then
+  # Artifacts can be hard to open, so put what the phone showed in the job's own output.
+  echo "::group::What the phone showed when the test stopped"
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 &&
+    adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"\|content-desc="[^"]*"\|resource-id="[^"]*"' |
+    grep -v '=""' | head -80 || true
+  echo "::endgroup::"
+  echo "::group::App errors from the phone's log"
+  grep -E "AndroidRuntime|ReactNativeJS|FATAL|E/unknown:React" "$OUT/logcat.txt" | tail -80 || true
+  echo "::endgroup::"
+fi
+
 kill "$LOGCAT" 2>/dev/null || true
 adb emu kill >/dev/null 2>&1 || true
 exit "$status"

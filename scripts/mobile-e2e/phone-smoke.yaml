@@ -6,8 +6,7 @@ appId: com.pharmaceylon.app
 - launchApp:
     clearState: true
 - extendedWaitUntil:
-    visible:
-      id: "sign-in-submit"
+    visible: "Use the same email and password as the web back office."
     timeout: 90000
 - takeScreenshot: 01-sign-in
 - tapOn: "Email"
