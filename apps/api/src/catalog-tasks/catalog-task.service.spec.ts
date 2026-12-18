@@ -140,6 +140,52 @@ describe("CatalogTaskService — lifecycle", () => {
    * those recomputed their list on every load, so "this umbrella is not a medicine" survived
    * exactly until the next page load and the same question came back forever.
    */
+  it("an overlapping refresh that inserted the same task first does not fail this one", async () => {
+    const store = makeTaskStore();
+    const { service } = makeService(store);
+    const insert = store.model.create.getMockImplementation()!;
+    store.model.create.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+    });
+    const pending = ["p1", "p2"].map((productId) => ({
+      productId,
+      type: "MISSING_CATEGORY",
+      status: "OPEN",
+      evidence: null,
+      confidence: null,
+      complianceImpact: false,
+      safeToApply: false,
+    }));
+
+    const result = await (
+      service as unknown as {
+        writeTasks: (t: string, p: unknown[]) => Promise<{ created: number }>;
+      }
+    ).writeTasks(tenantId, pending);
+
+    expect(result.created).toBe(1);
+    expect(store.rows.map((r) => r.productId)).toEqual(["p2"]);
+    store.model.create.mockImplementation(insert);
+  });
+
+  it("still fails on any other write error", async () => {
+    const store = makeTaskStore();
+    const { service } = makeService(store);
+    store.model.create.mockImplementationOnce(async () => {
+      throw new Error("connection lost");
+    });
+
+    await expect(
+      (
+        service as unknown as {
+          writeTasks: (t: string, p: unknown[]) => Promise<unknown>;
+        }
+      ).writeTasks(tenantId, [
+        { productId: "p1", type: "MISSING_CATEGORY", status: "OPEN" },
+      ]),
+    ).rejects.toThrow("connection lost");
+  });
+
   it("a dismissal sticks — the task leaves the open queue and records who closed it", async () => {
     const store = makeTaskStore([task()]);
     const { service, audit } = makeService(store);
