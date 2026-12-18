@@ -1,5 +1,12 @@
 import { resolveTheme, darkTheme, lightTheme } from "../theme";
-import { ALERT_KINDS, kindChange, kindOn, lockAfterText, THEME_OPTIONS } from "./settings";
+import {
+  ALERT_KINDS,
+  kindChange,
+  kindOn,
+  lockAfterText,
+  lockChoiceLabel,
+  THEME_OPTIONS,
+} from "./settings";
 
 describe("profile page (Dec 14)", () => {
   it("follows the phone until a theme is picked", () => {
@@ -43,5 +50,6 @@ describe("profile page (Dec 14)", () => {
   it("says how long the app waits before it locks", () => {
     expect(lockAfterText(60_000)).toBe("1 minute");
     expect(lockAfterText(300_000)).toBe("5 minutes");
+    expect(lockChoiceLabel(15)).toBe("15 min");
   });
 });

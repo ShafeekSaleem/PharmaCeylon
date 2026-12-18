@@ -14,12 +14,17 @@ import {
   setPreferences,
 } from "../../src/api/notifications";
 import { authStore } from "../../src/auth";
-import { LOCK_AFTER_BACKGROUND_MS } from "../../src/auth/app-lock";
+import {
+  LOCK_AFTER_CHOICES,
+  securitySettings,
+  useSecuritySettings,
+} from "../../src/auth/security-settings";
 import {
   ALERT_KINDS,
   kindChange,
   kindOn,
   lockAfterText,
+  lockChoiceLabel,
   THEME_OPTIONS,
 } from "../../src/profile/settings";
 import { pushDevice } from "../../src/push";
@@ -47,6 +52,7 @@ export default function ProfileScreen() {
   const queryClient = useQueryClient();
   const { me, label, options, scope, setScope, ready } = useScope();
   const choice = useThemeChoice();
+  const security = useSecuritySettings();
   const [showScope, setShowScope] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -186,8 +192,36 @@ export default function ProfileScreen() {
         <Section title="Security">
           <Row
             icon="lock"
-            label={`Locks after ${lockAfterText(LOCK_AFTER_BACKGROUND_MS)} in the background`}
+            label={`Locks after ${lockAfterText(security.lockAfterMinutes * 60_000)} in the background`}
             hint="Unlock with your fingerprint, face or PIN"
+          />
+          {/* Phase 1: a longer lock for someone who switches apps a lot during the day. */}
+          <View style={styles.segments} accessibilityRole="radiogroup">
+            {LOCK_AFTER_CHOICES.map((minutes) => {
+              const on = minutes === security.lockAfterMinutes;
+              return (
+                <Pressable
+                  key={minutes}
+                  style={[styles.segment, on && styles.segmentOn]}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`Lock after ${lockAfterText(minutes * 60_000)}`}
+                  accessibilityState={{ selected: on }}
+                  onPress={() => void securitySettings.pickLockAfter(minutes)}
+                >
+                  <Text style={[styles.segmentText, on && styles.segmentTextOn]}>
+                    {lockChoiceLabel(minutes)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <SwitchRow
+            icon="eye-off"
+            label="Hide in recent apps"
+            hint="Every screen shows blank in the app switcher, and screenshots are blocked. Work and decisions are always hidden."
+            value={security.hideInRecents}
+            disabled={false}
+            onChange={(on) => void securitySettings.setHideInRecents(on)}
           />
         </Section>
 

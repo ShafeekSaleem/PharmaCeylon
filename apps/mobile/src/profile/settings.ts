@@ -72,3 +72,8 @@ export function lockAfterText(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
+
+/** The lock time choices as the profile page shows them: "1 min", "5 min", "15 min". */
+export function lockChoiceLabel(minutes: number): string {
+  return `${minutes} min`;
+}
