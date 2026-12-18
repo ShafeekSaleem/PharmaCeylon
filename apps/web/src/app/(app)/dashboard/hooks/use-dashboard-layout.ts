@@ -8,6 +8,16 @@ import type { DashboardRole } from "../lib/dashboard-role";
 import { isFixedWidget } from "../lib/fixed-layout";
 import { DEFAULT_LAYOUTS } from "../widgets/default-layouts";
 import type { WidgetDef, WidgetInstance } from "../widgets/types";
+import {
+  EMPTY_PREFERENCES,
+  isPreferenceEntry,
+  otherViewEntries,
+  readPreferences,
+  samePreferences,
+  writePreferences,
+  type DashboardView,
+  type ViewPreferences,
+} from "../lib/dashboard-preferences";
 
 type SavedLayoutResponse = {
   widgets: WidgetInstance[];
@@ -28,8 +38,16 @@ function sameLayout(a: WidgetInstance[], b: WidgetInstance[]): boolean {
 /** Loads/persists this user's canvas layout for `role`, falling back to the
  * role's default arrangement when nothing is saved yet. `catalog` is that
  * role's full widget registry slice — needed to size a widget when it's
- * added and to drop instances whose widget no longer exists. */
-export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
+ * added and to drop instances whose widget no longer exists.
+ *
+ * `view` says which dashboard view is being customised. Each view keeps its own key figures,
+ * hidden signals and card order (see dashboard-preferences.ts); saving one view keeps the other
+ * view's settings as they are. The canvas belongs to the Current branch view. */
+export function useDashboardLayout(
+  role: DashboardRole,
+  catalog: WidgetDef[],
+  view: DashboardView = "branch",
+) {
   const defaultLayout = useMemo(() => DEFAULT_LAYOUTS[role] ?? [], [role]);
   const catalogKeys = useMemo(
     () => new Set(catalog.map((w) => w.key)),
@@ -40,6 +58,10 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
     useState<WidgetInstance[]>(defaultLayout);
   const [draftLayout, setDraftLayout] =
     useState<WidgetInstance[]>(defaultLayout);
+  /** Everything saved for this user, so a save from one view keeps the rest. */
+  const [savedEntries, setSavedEntries] = useState<WidgetInstance[]>([]);
+  const [savedPrefs, setSavedPrefs] = useState<ViewPreferences>(EMPTY_PREFERENCES);
+  const [draftPrefs, setDraftPrefs] = useState<ViewPreferences>(EMPTY_PREFERENCES);
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -50,8 +72,16 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
     void apiJson<SavedLayoutResponse>("/dashboard/layout")
       .then((res) => {
         if (cancelled) return;
+        const entries = res?.widgets ?? [];
+        const prefs = readPreferences(entries, view);
+        setSavedEntries(entries);
+        setSavedPrefs(prefs);
+        setDraftPrefs(prefs);
+        const canvas = entries.filter((entry) => !isPreferenceEntry(entry.key));
         const seen = new Set<string>();
-        const widgets = res?.widgets
+        const widgets = (canvas.length || readPreferences(entries, "branch").saved
+          ? canvas
+          : null)
           ?.map((widget) =>
             widget.key === "branch.counter-status"
               ? { ...widget, key: "counter.status" }
@@ -75,6 +105,9 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
         if (cancelled) return;
         setSavedLayout(defaultLayout);
         setDraftLayout(defaultLayout);
+        setSavedEntries([]);
+        setSavedPrefs(EMPTY_PREFERENCES);
+        setDraftPrefs(EMPTY_PREFERENCES);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -84,11 +117,37 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
     };
     // Re-run only when the role (and therefore its default/catalog) changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [role]);
+  }, [role, view]);
 
   const isDirty = useMemo(
-    () => !sameLayout(draftLayout, savedLayout),
-    [draftLayout, savedLayout],
+    () =>
+      (view === "branch" && !sameLayout(draftLayout, savedLayout)) ||
+      !samePreferences(draftPrefs, savedPrefs),
+    [draftLayout, savedLayout, draftPrefs, savedPrefs, view],
+  );
+
+  /** What a save sends: this view's canvas and settings, and everything else as it was. */
+  const entriesFor = useCallback(
+    (canvas: WidgetInstance[] | null, prefs: ViewPreferences | null) => [
+      ...(view === "branch"
+        ? (canvas ?? [])
+        : savedEntries.filter((entry) => !isPreferenceEntry(entry.key))),
+      ...(prefs ? writePreferences(prefs, view) : []),
+      ...otherViewEntries(savedEntries, view),
+    ],
+    [savedEntries, view],
+  );
+
+  const applySaved = useCallback(
+    (entries: WidgetInstance[], canvas: WidgetInstance[]) => {
+      const prefs = readPreferences(entries, view);
+      setSavedEntries(entries);
+      setSavedPrefs(prefs);
+      setDraftPrefs(prefs);
+      setSavedLayout(canvas);
+      setDraftLayout(canvas);
+    },
+    [view],
   );
 
   const addWidget = useCallback(
@@ -149,35 +208,56 @@ export function useDashboardLayout(role: DashboardRole, catalog: WidgetDef[]) {
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ widgets: draftLayout }),
+          body: JSON.stringify({
+            widgets: entriesFor(draftLayout, { ...draftPrefs, saved: true }),
+          }),
         },
       );
-      setSavedLayout(res.widgets);
-      setDraftLayout(res.widgets);
+      applySaved(
+        res.widgets,
+        view === "branch" ? draftLayout : savedLayout,
+      );
       setIsEditing(false);
     } finally {
       setSaving(false);
     }
-  }, [draftLayout]);
+  }, [applySaved, draftLayout, draftPrefs, entriesFor, savedLayout, view]);
 
   const discard = useCallback(() => {
     setDraftLayout(savedLayout);
+    setDraftPrefs(savedPrefs);
     setIsEditing(false);
-  }, [savedLayout]);
+  }, [savedLayout, savedPrefs]);
 
+  /** Puts this view back to its defaults and saves that at once; the other view keeps its own. */
   const resetToDefault = useCallback(async () => {
     setSaving(true);
     try {
-      await apiJson("/dashboard/layout", { method: "DELETE" });
-      setSavedLayout(defaultLayout);
-      setDraftLayout(defaultLayout);
+      const rest = entriesFor(null, null);
+      if (rest.length) {
+        const res = await apiJson<{ widgets: WidgetInstance[] }>(
+          "/dashboard/layout",
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ widgets: rest }),
+          },
+        );
+        applySaved(res.widgets, view === "branch" ? defaultLayout : savedLayout);
+      } else {
+        await apiJson("/dashboard/layout", { method: "DELETE" });
+        applySaved([], view === "branch" ? defaultLayout : savedLayout);
+      }
     } finally {
       setSaving(false);
     }
-  }, [defaultLayout]);
+  }, [applySaved, defaultLayout, entriesFor, savedLayout, view]);
 
   return {
     layout: draftLayout,
+    /** This view's key figures, hidden signals and card order, as being edited. */
+    preferences: draftPrefs,
+    updatePreferences: setDraftPrefs,
     isEditing,
     setIsEditing,
     loading,

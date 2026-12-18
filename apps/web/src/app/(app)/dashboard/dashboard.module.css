@@ -4950,3 +4950,70 @@ a.alertItem:hover {
 .pipelineList li:has(a):hover {
   background: var(--dash-row-hover);
 }
+
+/* Customise mode (Dec 2026 redesign): the bar above each card names it, says whether it is wide or
+   narrow and offers Hide. Neutral colours only; red is for status, not for a Hide button. */
+.widgetFrameBar {
+  background: var(--ui-surface-raised);
+  border: 1px dashed var(--dash-line-hover, var(--ui-line-strong));
+  border-radius: 8px;
+}
+.widgetDragHandle {
+  gap: 0.5rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  font-weight: 500;
+  color: var(--ui-text);
+}
+.widgetFrameTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.widgetFrameWidth {
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 0 0.5rem;
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  color: var(--ui-text-muted);
+  background: var(--ui-surface-sunken);
+}
+.widgetRemoveBtn {
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  font: inherit;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  font-weight: 500;
+  color: var(--ui-text-2);
+  transition: background-color var(--dash-ease, 120ms ease);
+}
+.widgetRemoveBtn:hover {
+  color: var(--ui-text);
+  background: var(--dash-control-hover, var(--ui-surface-sunken));
+}
+.widgetRemoveBtn:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.addWidgetMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  color: var(--ui-text-muted);
+}
+.addWidgetOnPage {
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem;
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-2);
+  font-weight: 500;
+}
+.addWidgetItem:disabled {
+  cursor: default;
+}
+.addWidgetItem:disabled:hover {
+  background: transparent;
+  border-color: var(--dash-line, var(--ui-line));
+}

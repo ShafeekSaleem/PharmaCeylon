@@ -682,18 +682,18 @@ try {
           .getByRole("button", { name: "Customise", exact: true })
           .click();
         await page
-          .getByRole("button", { name: "Add widget", exact: true })
+          .getByRole("button", { name: "Add a widget", exact: true })
           .click();
         await page
-          .getByRole("button", { name: "Payment mix", exact: true })
+          .getByRole("button", { name: "Add Payment mix", exact: true })
           .click();
         await page.getByText("How customers paid", { exact: true }).waitFor();
         {
           const widget = "Cashier performance";
           await page
-            .getByRole("button", { name: "Add widget", exact: true })
+            .getByRole("button", { name: "Add a widget", exact: true })
             .click();
-          await page.getByRole("button", { name: widget, exact: true }).click();
+          await page.getByRole("button", { name: `Add ${widget}`, exact: true }).click();
         }
         const disableGridTransitions = () =>
           page.addStyleTag({
@@ -737,7 +737,7 @@ try {
           1,
         );
 
-        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await page.getByRole("button", { name: "Save layout", exact: true }).click();
         await page
           .getByRole("button", { name: "Customise", exact: true })
           .waitFor();
@@ -789,7 +789,7 @@ try {
           .getByRole("button", { name: "Customise", exact: true })
           .click();
         await page
-          .getByRole("button", { name: "Remove Sales, last 7 days widget" })
+          .getByRole("button", { name: "Hide Sales, last 7 days" })
           .waitFor();
         await page.screenshot({
           path: resolve(out, "owner-customised-edit.png"),
@@ -797,9 +797,9 @@ try {
           animations: "disabled",
         });
         await page
-          .getByRole("button", { name: "Remove Payment mix widget" })
+          .getByRole("button", { name: "Hide Payment mix" })
           .click();
-        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await page.getByRole("button", { name: "Save layout", exact: true }).click();
         await page
           .getByRole("button", { name: "Customise", exact: true })
           .waitFor();

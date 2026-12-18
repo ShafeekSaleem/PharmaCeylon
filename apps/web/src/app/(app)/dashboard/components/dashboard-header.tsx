@@ -168,7 +168,7 @@ export function DashboardHeader({
                   onClick={customize.onOpenAddWidget}
                 >
                   <IconPlus size={13} strokeWidth={1.75} aria-hidden />
-                  Add widget
+                  Add a widget
                 </button>
                 <button
                   type="button"
@@ -176,7 +176,7 @@ export function DashboardHeader({
                   onClick={customize.onResetToDefault}
                 >
                   <IconRotateCcw size={13} strokeWidth={1.75} aria-hidden />
-                  Reset
+                  Reset to default
                 </button>
                 <button
                   type="button"
@@ -193,7 +193,7 @@ export function DashboardHeader({
                   disabled={!customize.isDirty || customize.saving}
                 >
                   <IconCheck size={13} strokeWidth={2} aria-hidden />
-                  {customize.saving ? "Saving…" : "Save"}
+                  {customize.saving ? "Saving…" : "Save layout"}
                 </button>
               </div>
             ) : (
