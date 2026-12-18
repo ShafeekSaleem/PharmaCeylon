@@ -20,11 +20,15 @@ SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?No Android SDK on this machine}}"
 SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
 AVDMANAGER="$SDK/cmdline-tools/latest/bin/avdmanager"
 export PATH="$SDK/platform-tools:$SDK/emulator:$PATH"
+# Say where the emulator profile lives, so the tool that makes it and the emulator agree.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 
 echo "::group::Emulator image"
 yes | "$SDKMANAGER" --licenses >/dev/null || true
 "$SDKMANAGER" --install "platform-tools" "emulator" "$IMAGE" | grep -v "^\[" || true
-echo no | "$AVDMANAGER" create avd --force -n e2e -k "$IMAGE" -d pixel_6
+echo no | "$AVDMANAGER" create avd --force -n e2e -k "$IMAGE" -d pixel_6 -p "$ANDROID_AVD_HOME/e2e.avd"
+emulator -list-avds
 echo "::endgroup::"
 
 echo "::group::Start the emulator"
