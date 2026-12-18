@@ -262,14 +262,6 @@
   border-top: 2px dotted currentColor;
 }
 .card {padding:.85rem .95rem}
-.titleBlock h2 {
-  font-size:.78rem;
-  font-weight:700;
-  letter-spacing:.04em;
-  text-transform:uppercase;
-  color:var(--pc-muted-fg);
-  line-height:1.3;
-}
 .titleBlock p,.partial,.comparisonLegend {
   font-size:.72rem;
   font-weight:500;
@@ -315,3 +307,55 @@
 .day:is(:hover,:focus-visible) .tooltip {display:grid;gap:.18rem}
 .point {position:absolute;width:.5rem;height:.5rem;border-radius:50%;background:var(--pc-primary);transform:translateY(50%);opacity:0}
 .day:is(:hover,:focus-visible) .point {opacity:1}
+
+/* ---- Dashboard UI standard (redesign, Dec 2026) ---- */
+.card {
+  border-radius: var(--dash-radius, 12px);
+  border-color: var(--dash-line, var(--pc-border));
+  box-shadow: var(--dash-shadow, none);
+  padding: 1rem 1.25rem;
+}
+.titleBlock h2 {
+  font-size: var(--dash-title-size, 0.9375rem);
+  line-height: var(--dash-title-line, 1.375rem);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ui-text);
+}
+.titleBlock p,
+.partial,
+.comparisonLegend,
+.report {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  font-weight: 400;
+}
+.report {
+  font-weight: 500;
+}
+.rangeSelect {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  font-weight: 500;
+  border-radius: 8px;
+  border-color: var(--dash-line-hover, var(--pc-border));
+  background: var(--pc-card-bg);
+  color: var(--ui-text);
+  transition: background-color var(--dash-ease, 120ms ease), border-color var(--dash-ease, 120ms ease);
+}
+.rangeSelect:is(:hover, :focus-visible) {
+  background: var(--dash-control-hover, var(--pc-card-bg));
+  border-color: var(--dash-line-hover, var(--pc-primary));
+}
+.dayLabel,
+.value {
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+}
+.day:is(:hover, :focus-visible) .plot {
+  background: var(--dash-row-hover, transparent);
+}
+.tooltip {
+  font-size: var(--dash-meta-size, 0.75rem);
+  border-radius: 8px;
+}

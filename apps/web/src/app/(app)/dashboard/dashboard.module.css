@@ -4811,3 +4811,142 @@ a.alertItem:hover {
   margin-top: 0.25rem;
 }
 
+
+/* ---- Dashboard UI standard (redesign, Dec 2026) ----------------------------------------
+   One type scale, one card and one hover rule for every dashboard card, read by the
+   component modules through these variables:
+   - Type: page title 24/32, key figure 28/34, signal 20/28, card title 15/22 (sentence case),
+     body and rows 14/20, subtitles and labels 13/18, meta and table headers 12/16.
+   - Hover only where a click does something: a clickable card darkens its border and lifts a
+     little, a row takes the raised surface, a button the sunken one, a link underlines.
+     A card that is only read never moves.
+   - Focus: a 2px accent ring, 2px out, on everything you can tab to.
+   - Status colours are for status only; comparison series are grey. */
+.page {
+  --dash-radius: 12px;
+  --dash-line: var(--ui-line);
+  --dash-line-hover: var(--ui-line-strong);
+  --dash-shadow: var(--pc-shadow-sm);
+  --dash-shadow-hover: var(--pc-shadow-sm),
+    0 4px 12px color-mix(in srgb, var(--ui-text) 8%, transparent);
+  --dash-row-hover: var(--ui-surface-raised);
+  --dash-control-hover: var(--ui-surface-sunken);
+  --dash-ease: 120ms ease;
+  --dash-page-size: 1.5rem;
+  --dash-page-line: 2rem;
+  --dash-kpi-size: 1.75rem;
+  --dash-kpi-line: 2.125rem;
+  --dash-signal-size: 1.25rem;
+  --dash-signal-line: 1.75rem;
+  --dash-title-size: 0.9375rem;
+  --dash-title-line: 1.375rem;
+  --dash-body-size: 0.875rem;
+  --dash-body-line: 1.25rem;
+  --dash-sub-size: 0.8125rem;
+  --dash-sub-line: 1.125rem;
+  --dash-meta-size: 0.75rem;
+  --dash-meta-line: 1rem;
+}
+
+.page :is(a, button, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+.panel {
+  border-radius: var(--dash-radius);
+  border: 1px solid var(--dash-line);
+  box-shadow: var(--dash-shadow);
+  padding: 1rem 1.25rem;
+  transition: border-color var(--dash-ease), box-shadow var(--dash-ease);
+}
+.panel:hover {
+  border-color: var(--dash-line);
+  box-shadow: var(--dash-shadow);
+  transform: none;
+}
+.panelCompact {
+  padding: 1rem;
+}
+.panelHeader {
+  margin-bottom: 0.75rem;
+}
+.panelTitle {
+  font-size: var(--dash-title-size);
+  line-height: var(--dash-title-line);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ui-text);
+}
+.panelSubtitle {
+  font-size: var(--dash-sub-size);
+  line-height: var(--dash-sub-line);
+  font-weight: 400;
+  color: var(--ui-text-muted);
+}
+.panelFooterLink,
+.panelFooterMeta {
+  font-size: var(--dash-sub-size);
+  line-height: var(--dash-sub-line);
+  font-weight: 500;
+}
+.panelFooterLink {
+  color: var(--ui-accent);
+  transition: color var(--dash-ease);
+}
+.panelFooterLink:hover {
+  color: var(--ui-accent-hover);
+  text-decoration: underline;
+}
+.panelFooter {
+  border-top-color: var(--dash-line);
+}
+.widgetSkeleton,
+.canvas :global(.react-grid-placeholder) {
+  border-radius: var(--dash-radius);
+}
+.widgetFrameBar {
+  border-radius: 8px;
+}
+.widgetDragHandle {
+  font-size: var(--dash-sub-size);
+  font-weight: 500;
+}
+.overviewMetricLabel,
+.salesTable th,
+.addWidgetGroupTitle {
+  font-size: var(--dash-meta-size);
+  line-height: var(--dash-meta-line);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.salesTable th {
+  background: var(--ui-surface-raised);
+  color: var(--ui-text-muted);
+}
+.priorityPill,
+.approvalKindPill,
+.placeholderBadge,
+.quickBarSoon {
+  font-size: var(--dash-meta-size);
+  line-height: var(--dash-meta-line);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: 999px;
+}
+.quickBarItem:hover,
+.pharmStatCell:hover,
+.productChip:hover,
+.tickerChip:hover {
+  transform: none;
+}
+.rowLink:hover,
+.branchLeaderRow:hover,
+.topProductRow:hover,
+.healthFlatRow:hover,
+.pipelineList li:has(a):hover {
+  background: var(--dash-row-hover);
+}

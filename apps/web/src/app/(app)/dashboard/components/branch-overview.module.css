@@ -614,33 +614,12 @@ a.figure:hover {
 .comparisonBar span,.comparisonBar i {display:block;height:.75rem;border-radius:1rem;background:var(--pc-border)}
 .salesNote {padding:.55rem .65rem;border-radius:.5rem;color:var(--pc-primary);background:color-mix(in srgb,var(--pc-primary) 8%,var(--pc-card-bg))}
 .profitPair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:.6rem}
-.profitPair .profitMetric:last-child {background:color-mix(in srgb,var(--pc-tone-indigo) 10%,var(--pc-card-bg))}
+.profitPair .profitMetric:last-child {background:var(--ui-surface-raised)}
 .profitPair dd {font-size:1.05rem}
-.header h2 {
-  font: inherit;
-  font-size: .78rem;
-  font-weight: 700;
-  letter-spacing: .04em;
-  line-height: 1.3;
-  text-transform: uppercase;
-  color: var(--pc-muted-fg);
-}
-.header p {
-  color: var(--pc-muted-fg);
-  font-size: .72rem;
-  font-weight: 500;
-  line-height: 1.3;
-  margin-top: .15rem;
-}
 .header {padding: .85rem .95rem .65rem}
 .header > a, .priorityActions {line-height: 1.3; font-size: .75rem}
 .tasks li, .overviewPriorities li, .comparisonBar, .profitPair > div, .figure {
   transition: background-color .15s, box-shadow .15s;
-}
-.tasks li:is(:hover,:focus-within), .overviewPriorities li:is(:hover,:focus-within),
-.comparisonBar:is(:hover,:focus-visible), .figure:hover {
-  background-color: color-mix(in srgb,var(--pc-primary) 6%,var(--pc-card-bg));
-  box-shadow: inset 3px 0 var(--pc-primary);
 }
 .comparisonBar {
   padding: .3rem .35rem;
@@ -649,9 +628,187 @@ a.figure:hover {
   font-variant-numeric: tabular-nums;
 }
 .comparisonBar span,.comparisonBar i {height:.85rem}
-.comparisonBar:is(:hover,:focus-visible) i {filter:brightness(1.12)}
-.profitPair > div:hover {box-shadow:inset 0 0 0 1px var(--pc-primary)}
 .spark {width:4.5rem; height:1.55rem; flex:none; color:var(--pc-primary); margin-left:auto}
 .operations {padding: .2rem 1rem .6rem; gap:.4rem}
 .operations a {text-decoration:none;font-size:.75rem}
 .operations a:hover {text-decoration:underline}
+
+/* ---- Dashboard UI standard (redesign, Dec 2026); variables set on the page in
+   dashboard.module.css. Hover only where a click does something. ---- */
+.figure,
+.panel {
+  border-radius: var(--dash-radius, 12px);
+  border-color: var(--dash-line, var(--pc-border));
+  box-shadow: var(--dash-shadow, none);
+  transition: border-color var(--dash-ease, 120ms ease), box-shadow var(--dash-ease, 120ms ease),
+    background-color var(--dash-ease, 120ms ease);
+}
+.figure {
+  padding: 1rem;
+}
+.figure:hover {
+  background-color: var(--pc-card-bg);
+}
+a.figure:is(:hover, :focus-visible) {
+  border-color: var(--dash-line-hover, var(--pc-primary));
+  box-shadow: var(--dash-shadow-hover, none);
+}
+.figureHeader {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  font-weight: 500;
+  color: var(--ui-text-muted);
+}
+.figureValue {
+  margin: 0.5rem 0 0.25rem;
+  font-size: var(--dash-kpi-size, 1.75rem);
+  line-height: var(--dash-kpi-line, 2.125rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.figure .detail {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+}
+.header {
+  padding: 1rem 1.25rem 0.75rem;
+}
+.header h2 {
+  font-size: var(--dash-title-size, 0.9375rem);
+  line-height: var(--dash-title-line, 1.375rem);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ui-text);
+}
+.header p {
+  margin-top: 0.125rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  font-weight: 400;
+  color: var(--ui-text-muted);
+}
+.detail,
+.footer,
+.message {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+}
+.header > a,
+.priorityActions,
+.footer a,
+.counterRows a,
+.back,
+.textLink,
+.operations a {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  font-weight: 500;
+}
+.footer a:hover,
+.counterRows a:hover,
+.back:hover,
+.textLink:hover,
+.operations a:hover {
+  color: var(--ui-accent-hover);
+  text-decoration: underline;
+}
+.tabs button,
+.action {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  font-weight: 500;
+  border-radius: 8px;
+  padding: 0.3125rem 0.625rem;
+  transition: background-color var(--dash-ease, 120ms ease), border-color var(--dash-ease, 120ms ease);
+}
+.tabs button:hover,
+.action:hover {
+  background: var(--dash-control-hover, var(--pc-card-bg));
+  border-color: var(--dash-line-hover, var(--pc-primary));
+}
+.tabs button[aria-pressed="true"],
+.tabs button[aria-pressed="true"]:hover {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  border-color: transparent;
+}
+.tasks li {
+  font-size: var(--dash-body-size, 0.875rem);
+  line-height: var(--dash-body-line, 1.25rem);
+  padding: 0.75rem 1.25rem;
+  min-height: 3.5rem;
+  border-top-color: var(--dash-line, var(--pc-border));
+}
+.tasks li strong {
+  font-weight: 500;
+}
+.tasks li,
+.overviewPriorities li,
+.comparisonBar {
+  transition: background-color var(--dash-ease, 120ms ease);
+}
+.tasks li:has(a):is(:hover, :focus-within),
+.overviewPriorities li:has(a):is(:hover, :focus-within),
+.comparisonBar:is(:hover, :focus-visible) {
+  background-color: var(--dash-row-hover, var(--pc-card-bg));
+}
+.late,
+.soon,
+.counterPill,
+.dayChange {
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  font-weight: 500;
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem;
+}
+.taskIcon,
+.icon {
+  border-radius: 8px;
+}
+.overviewHeader h1 {
+  font-size: var(--dash-page-size, 1.5rem);
+  line-height: var(--dash-page-line, 2rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.performanceTable th {
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ui-text-muted);
+  background: var(--ui-surface-raised);
+}
+.performanceTable td {
+  font-size: var(--dash-body-size, 0.875rem);
+  line-height: var(--dash-body-line, 1.25rem);
+}
+.performanceTable tbody tr {
+  transition: background-color var(--dash-ease, 120ms ease);
+}
+.performanceTable tbody tr:hover td {
+  background: var(--dash-row-hover, var(--pc-card-bg));
+}
+.profitMetric dd,
+.salesHeadline strong {
+  font-size: var(--dash-signal-size, 1.25rem);
+  line-height: var(--dash-signal-line, 1.75rem);
+  font-weight: 600;
+}
+.profitPair dd {
+  font-size: var(--dash-signal-size, 1.25rem);
+}
+.inventoryMetrics > div,
+.profitMetric {
+  border-radius: 8px;
+}
+.operations > :is(a, span) {
+  border-radius: 8px;
+  font-size: var(--dash-sub-size, 0.8125rem);
+}
+.operations a:hover {
+  background: color-mix(in srgb, var(--pc-primary) 12%, var(--pc-card-bg));
+}
