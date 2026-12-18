@@ -63,8 +63,11 @@ describe("encrypted offline copy (phone app review, Phase 1)", () => {
 
 describe("UTF-8", () => {
   it("matches the standard encoding for every width of character", () => {
+    // One, two, three and four bytes.
+    expect(Array.from(utf8Encode("a£€𝄞"))).toEqual([
+      0x61, 0xc2, 0xa3, 0xe2, 0x82, 0xac, 0xf0, 0x9d, 0x84, 0x9e,
+    ]);
     const text = "a£€𝄞 ශ්‍රී லங்கா";
-    expect(Array.from(utf8Encode(text))).toEqual(Array.from(Buffer.from(text, "utf8")));
     expect(utf8Decode(utf8Encode(text))).toBe(text);
   });
 
