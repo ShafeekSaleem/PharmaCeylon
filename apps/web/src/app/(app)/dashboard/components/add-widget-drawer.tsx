@@ -119,6 +119,10 @@ export function AddWidgetDrawer({
           ))}
         </div>
       )}
+      <p className={css.addWidgetNote}>
+        Each widget shows whether it is wide or narrow. Lists show 3 to 5 rows a page with next
+        and previous buttons.
+      </p>
     </Modal>
   );
 }

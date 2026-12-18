@@ -21,6 +21,17 @@ export function CustomiseBanner({
   );
 }
 
+/** How the widget area lays itself out, shown under the widgets while a view is customised. */
+export function LayoutNote() {
+  return (
+    <p className={css.layoutNote}>
+      Wide widgets take 2 of the 3 parts, narrow ones take 1. Each keeps the height its
+      content needs. When you move or hide one, the widgets below move up to fill the space,
+      so the page never has gaps.
+    </p>
+  );
+}
+
 /** Four key figure slots; each picks any figure the other slots don't already show. */
 export function FigureSlots({
   options,

@@ -15,6 +15,9 @@ jest.mock("./daily-work-queue", () => ({
     <div data-testid="branches-overview">overview queue</div>
   ),
 }));
+jest.mock("./dashboard-canvas", () => ({
+  DashboardCanvas: () => <div data-testid="canvas" />,
+}));
 jest.mock("./todays-priorities", () => ({
   TodaysPriorities: () => (
     <div data-testid="active-branch-queue">active queue</div>
@@ -176,6 +179,28 @@ describe("DashboardFixedGrid overview slot", () => {
     expect(
       screen.getByRole("link", { name: /Counters\s*2\s*Need a look · 3 in all/ }),
     ).toHaveAttribute("href", "/settings/counters");
+  });
+
+  it("explains how the widgets lay themselves out while the view is customised", () => {
+    mockPermissionKeys = ["analytics.view_footfall", "tenant.management"];
+    const layout = {
+      isEditing: true,
+      layout: [],
+      preferences: { saved: true, figures: null, hiddenSignals: [], cards: null },
+      updatePreferences: jest.fn(),
+    } as unknown as Parameters<typeof DashboardFixedGrid>[0]["layout"];
+    render(
+      <DashboardFixedGrid
+        role="owner"
+        data={data}
+        refreshKey={null}
+        counterLive={false}
+        catalog={[]}
+        layout={layout}
+      />,
+    );
+    expect(screen.getByText(/Customising the Current branch view/)).toBeInTheDocument();
+    expect(screen.getByText(/Wide widgets take 2 of the 3 parts/)).toBeInTheDocument();
   });
 
   it("leaves the Counters signal out for staff who can't manage counters", () => {

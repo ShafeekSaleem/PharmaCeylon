@@ -68,6 +68,7 @@ import {
   CustomiseBanner,
   EditableCard,
   FigureSlots,
+  LayoutNote,
   HiddenCards,
   SignalToggles,
 } from "./customise-controls";
@@ -1171,6 +1172,7 @@ export function AllBranchesOverview() {
         </div>
         <div className={layout.narrow}>{renderColumn("narrow")}</div>
       </div>
+      {editing ? <LayoutNote /> : null}
       {editing ? (
         <HiddenCards
           cards={hiddenCards}

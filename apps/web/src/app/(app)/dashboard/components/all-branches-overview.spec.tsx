@@ -175,6 +175,7 @@ it("lets an owner pick key figures, hide a signal and a card, and saves them for
 
   await user.click(await screen.findByRole("button", { name: "Customise" }));
   expect(screen.getByText(/Customising the All branches view/)).toBeInTheDocument();
+  expect(screen.getByText(/the page never has gaps/)).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Key figure 4"), "completed-sales");
   await user.click(screen.getByRole("button", { name: /^Counters/ }));
   await user.click(screen.getByRole("button", { name: "Hide Branch performance" }));

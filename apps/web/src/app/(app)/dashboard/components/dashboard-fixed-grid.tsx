@@ -41,6 +41,7 @@ import { TodaysPriorities } from "./todays-priorities";
 import {
   CustomiseBanner,
   FigureSlots,
+  LayoutNote,
   SignalToggles,
 } from "./customise-controls";
 import { resolveFigures } from "../lib/dashboard-preferences";
@@ -520,6 +521,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
           "branch.financial": financialSnapshot,
         }}
       />
+      {editing ? <LayoutNote /> : null}
     </>
   );
 }
