@@ -4,6 +4,7 @@ import type { DashboardData } from "../hooks/use-dashboard-data";
 import { DayChange } from "./dashboard-figure";
 import { DashboardWidgetLink } from "./dashboard-panel";
 import css from "./branch-overview.module.css";
+import wide from "./financial-snapshot.module.css";
 
 export function FinancialSnapshot({
   data,
@@ -23,11 +24,15 @@ export function FinancialSnapshot({
   return (
     <section className={css.panel} aria-labelledby="branch-financial-title">
       <header className={css.header}>
-        <h2 id="branch-financial-title">Sales &amp; financial snapshot</h2>
+        <div>
+          <h2 id="branch-financial-title">Sales and money today</h2>
+          <p>{data.branchName || "This branch"} · today and yesterday at the same time</p>
+        </div>
         <DashboardWidgetLink href="/reports?category=profitability&report=gross-profit&scope=branch">
           Financial reports
         </DashboardWidgetLink>
       </header>
+      <div className={wide.columns}>
       <div className={css.comparison}>
         {metrics ? (
           <>
@@ -112,6 +117,7 @@ export function FinancialSnapshot({
           </dd>
         </div>
       </dl>
+      </div>
     </section>
   );
 }

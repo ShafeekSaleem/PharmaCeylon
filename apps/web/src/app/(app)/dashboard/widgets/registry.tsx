@@ -40,6 +40,7 @@ import { InventoryClerkStocktakesWidget } from "./inventory-clerk-stocktakes";
 import { InventoryClerkAiInsightsWidget } from "./inventory-clerk-ai-insights";
 import { CounterWaitingWidget } from "./counter-waiting";
 import { CounterStatusWidget } from "./counter-status";
+import { DeliveriesThisWeekWidget } from "./deliveries-this-week";
 import type { WidgetDef } from "./types";
 import { isFixedWidget } from "../lib/fixed-layout";
 import type { DashboardRole } from "../lib/dashboard-role";
@@ -54,7 +55,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   // These cards use the current branch overview's shared work and counter state.
   {
     key: "branch.sales-trend",
-    title: "Sales trend",
+    title: "Sales, last 7 days",
     roles: ["owner", "manager"],
     category: "Overview",
     width: "narrow",
@@ -62,10 +63,10 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "branch.financial",
-    title: "Sales & financial snapshot",
+    title: "Sales and money today",
     roles: ["owner", "manager"],
     category: "Overview",
-    width: "narrow",
+    width: "wide",
     rows: 17,
   },
   // ── Shared ──
@@ -82,13 +83,22 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
 
   {
     key: "counter.status",
-    title: "Counter status",
+    title: "Counters",
     // W9 #71: counter health, last sync, fallback, stock cases and cash variance by shift.
     roles: ["owner", "manager"],
     category: "Operations",
-    width: "narrow",
+    width: "wide",
     rows: 16,
     component: CounterStatusWidget,
+  },
+  {
+    key: "branch.deliveries",
+    title: "Deliveries this week",
+    roles: ["owner", "manager"],
+    category: "Purchasing",
+    width: "narrow",
+    rows: 12,
+    component: DeliveriesThisWeekWidget,
   },
 
   // ── Owner ──
@@ -151,7 +161,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "owner.supplier-payments-due",
-    title: "Supplier payments due",
+    title: "Supplier payments",
     roles: ["owner"],
     category: "Purchasing",
     width: "narrow",
@@ -178,7 +188,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "owner.inventory-health",
-    title: "Inventory Health",
+    title: "Stock health",
     roles: ["owner"],
     category: "Inventory",
     width: "narrow",
@@ -231,7 +241,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "manager.inventory-health",
-    title: "Inventory Health",
+    title: "Stock health",
     roles: ["manager"],
     category: "Inventory",
     width: "narrow",
