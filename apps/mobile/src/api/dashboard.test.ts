@@ -6,6 +6,7 @@ import {
   dailyWorkQuery,
   escalateWork,
   fetchBranchToday,
+  fetchTodayOverview,
   isConflict,
   itemBranchId,
   workSourceKey,
@@ -152,5 +153,84 @@ describe("Daily work reads and writes", () => {
   it("knows a change someone else made first", () => {
     expect(isConflict(new ApiError("Changed", 409, overviewFixture.escalateConflict))).toBe(true);
     expect(isConflict(new ApiError("No", 403, null))).toBe(false);
+  });
+});
+
+describe("fetchTodayOverview (phone app review, Phase 1)", () => {
+  const counters: unknown[] = [];
+  const row = (branchId: string, extra: Record<string, unknown> = {}) => ({
+    branchId,
+    sales: { total: 100, count: 1 },
+    counters,
+    stock,
+    doneCount: 2,
+    failed: [],
+    ...extra,
+  });
+
+  it("reads every branch in one call, in the order the phone shows them", async () => {
+    const { api, calls } = client((url) => {
+      if (url.pathname.endsWith("/dashboard/today/branches")) {
+        return json(200, {
+          asOf: "2026-12-18T09:00:00.000Z",
+          branches: [row("b2", { doneCount: null, failed: ["done"] }), row("b1")],
+        });
+      }
+      return json(500, { message: "Should not be read" });
+    });
+    const overview = await fetchTodayOverview(api, ["b1", "b2"], "b1");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url.searchParams.get("branchIds")).toBe("b1,b2");
+    expect((calls[0]!.init.headers as Record<string, string>)["x-branch-id"]).toBe("b1");
+    expect(overview.snapshots.map((snapshot) => snapshot.branchId)).toEqual(["b1", "b2"]);
+    expect(overview.snapshots[0]).toEqual({
+      branchId: "b1",
+      sales: { total: 100, count: 1 },
+      counters,
+      stock,
+      failed: [],
+      asOf: "2026-12-18T09:00:00.000Z",
+    });
+    // The finished count isn't one of the snapshot's parts, so it never shows as a failed figure.
+    expect(overview.snapshots[1]!.failed).toEqual([]);
+    expect(overview.done).toEqual({ b1: 2 });
+  });
+
+  it("leaves out a branch the server no longer shows in the overview", async () => {
+    const { api } = client(() => json(200, { asOf: "x", branches: [row("b1")] }));
+    const overview = await fetchTodayOverview(api, ["b1", "b2"], "b1");
+    expect(overview.snapshots.map((snapshot) => snapshot.branchId)).toEqual(["b1"]);
+  });
+
+  it("falls back to the old reads, branch by branch, on an API from before Phase 1", async () => {
+    const { api, calls } = client((url) => {
+      if (url.pathname.endsWith("/today/branches")) return json(404, { message: "Not Found" });
+      if (url.pathname.endsWith("/performance-today")) return json(200, performance);
+      if (url.pathname.endsWith("/counters")) return json(200, []);
+      if (url.pathname.endsWith("/work/done")) return json(200, { items: [], count: 4 });
+      return json(200, stock);
+    });
+    const overview = await fetchTodayOverview(api, ["b1", "b2"], "b1");
+    expect(overview.snapshots.map((snapshot) => snapshot.sales)).toEqual([
+      { total: 2400, count: 5 },
+      { total: 2400, count: 5 },
+    ]);
+    expect(overview.done).toEqual({ b1: 4, b2: 4 });
+    expect(calls.filter((call) => call.url.pathname.endsWith("/work/done"))).toHaveLength(2);
+  });
+
+  it("fails as a whole with no connection, so the kept copy stays on screen", async () => {
+    const { api } = client(() => new TypeError("Network request failed"));
+    await expect(fetchTodayOverview(api, ["b1", "b2"], "b1")).rejects.toMatchObject({
+      status: NETWORK_ERROR_STATUS,
+    });
+  });
+
+  it("does not fall back when the server refuses for another reason", async () => {
+    const { api, calls } = client(() => json(403, { message: "Not available for your role" }));
+    await expect(fetchTodayOverview(api, ["b1", "b2"], "b1")).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(calls).toHaveLength(1);
   });
 });

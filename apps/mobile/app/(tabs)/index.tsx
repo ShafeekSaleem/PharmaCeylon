@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { topWorkItems } from "@pharmaceylon/shared";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { setStatusBarStyle } from "expo-status-bar";
 import { useCallback, useState } from "react";
@@ -20,6 +20,7 @@ import {
   LIVE_REFRESH_MS,
   type TodayBranchSnapshot,
   todayBranchQuery,
+  todayOverviewQuery,
   workDoneQuery,
 } from "../../src/api/dashboard";
 import type { TenantBranch } from "../../src/api/permissions";
@@ -77,6 +78,12 @@ import { HERO_OVERLAP, ScreenHeader } from "../../src/ui/ScreenHeader";
  * approvals card is replaced by "Top 3 for you": the three things on the Work list that matter
  * most to this person right now.
  */
+/** How old the All branches read may be when Today comes back on screen before it reads again. */
+const OVERVIEW_FRESH_MS = 15_000;
+
+/** What the Today tab needs from each read to show when it was read and to read again. */
+type LiveRead = Pick<UseQueryResult<unknown>, "data" | "error" | "dataUpdatedAt" | "refetch">;
+
 export default function TodayScreen() {
   const cardStyle = useCardStyle();
   const styles = useStyles();
@@ -90,8 +97,25 @@ export default function TodayScreen() {
   const refetchInterval = focused ? LIVE_REFRESH_MS : false;
   useLightStatusBar();
 
+  // Phase 1: "All branches" is one read for every branch; a picked branch keeps its own reads.
+  const shownIds = shownBranches.map((branch) => branch.id);
+  const overviewRead = useQuery({
+    ...todayOverviewQuery(api, shownIds, branchId ?? ""),
+    enabled: ready && overview && branchId !== null && shownIds.length > 0,
+    refetchInterval,
+  });
+  // A task finished on Daily work refreshes the per-branch counts there at once; the one read
+  // behind "All branches" catches up when Today comes back on screen.
+  const { refetch: refetchOverview, dataUpdatedAt: overviewAt } = overviewRead;
+  useFocusEffect(
+    useCallback(() => {
+      if (overview && overviewAt > 0 && Date.now() - overviewAt > OVERVIEW_FRESH_MS) {
+        void refetchOverview();
+      }
+    }, [overview, overviewAt, refetchOverview]),
+  );
   const branchQueries = useQueries({
-    queries: shownBranches.map((branch) => ({
+    queries: (overview ? [] : shownBranches).map((branch) => ({
       ...todayBranchQuery(api, branch.id, mode),
       enabled: ready,
       refetchInterval,
@@ -118,13 +142,15 @@ export default function TodayScreen() {
   const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
   const tabs = visibleTabs(permissions.data?.keys ?? []);
   const doneQueries = useQueries({
-    queries: shownBranches.map((branch) => ({
+    queries: (overview ? [] : shownBranches).map((branch) => ({
       ...workDoneQuery(api, branch.id),
       enabled: ready,
       refetchInterval,
     })),
   });
-  const doneToday = doneQueries.reduce((sum, query) => sum + (query.data?.count ?? 0), 0);
+  const doneToday = overview
+    ? Object.values(overviewRead.data?.done ?? {}).reduce((sum, count) => sum + count, 0)
+    : doneQueries.reduce((sum, query) => sum + (query.data?.count ?? 0), 0);
   // A decision made on this phone leaves the Top 3 at once, before the next read confirms it.
   const decided = useDecidedRecently();
   const decidedIds = new Set(decided.map((entry) => entry.entityId));
@@ -137,16 +163,21 @@ export default function TodayScreen() {
     viewerId: me?.id ?? null,
   });
 
-  const queries = [...branchQueries, work];
+  const figureQueries: LiveRead[] = overview ? [overviewRead] : branchQueries;
+  const queries: LiveRead[] = [...figureQueries, work];
   const loaded = queries.filter((query) => query.data !== undefined);
   // Phase 0: the banner shows as soon as the phone knows it can't reach the server.
   const unreachable = useConnection(connection) === "offline";
   const offline = unreachable || queries.some((query) => isNetworkError(query.error));
   const oldest = loaded.length ? Math.min(...loaded.map((query) => query.dataUpdatedAt)) : 0;
-  const firstError = branchQueries.find((query) => query.error)?.error;
-  const nothingYet = branchQueries.every((query) => query.data === undefined);
+  const firstError = figureQueries.find((query) => query.error)?.error;
+  const nothingYet = figureQueries.every((query) => query.data === undefined);
 
-  const snapshots = branchQueries.map((query) => query.data);
+  const snapshots: (TodayBranchSnapshot | undefined)[] = overview
+    ? shownBranches.map((branch) =>
+        overviewRead.data?.snapshots.find((snapshot) => snapshot.branchId === branch.id),
+      )
+    : branchQueries.map((query) => query.data);
   const totals = todayTotals(snapshots, shownBranches.length, now);
   const tasks = taskCountsByBranch(work.data, branchId);
 
