@@ -1,0 +1,275 @@
+/* Branch performance (Dec 19): Team & Branch Snapshot's look with Branch performance's figures. */
+.card {
+  display: flex;
+  flex-direction: column;
+}
+.headerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.targetsButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--dash-line, var(--pc-border));
+  border-radius: 999px;
+  color: var(--ui-text, var(--pc-foreground));
+  background: var(--pc-card-bg);
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color var(--dash-ease, 120ms ease), color var(--dash-ease, 120ms ease),
+    background-color var(--dash-ease, 120ms ease);
+}
+.targetsButton:is(:hover, :focus-visible) {
+  border-color: var(--pc-primary);
+  color: var(--pc-primary);
+  background: var(--pc-primary-soft);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 1.25rem 0.75rem;
+  border: 1px solid var(--dash-line, var(--pc-border));
+  border-radius: 10px;
+  background: var(--ui-surface-raised, var(--pc-muted-bg));
+  overflow: hidden;
+}
+.stats > div {
+  min-width: 0;
+  padding: 0.55rem 0.8rem;
+}
+.stats > div + div {
+  border-left: 1px solid var(--dash-line, var(--pc-border));
+}
+.stats dt {
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  color: var(--ui-text-muted, var(--pc-muted-fg));
+}
+.stats dd {
+  margin: 0.15rem 0 0;
+  font-size: var(--dash-signal-size, 1.25rem);
+  line-height: 1.25;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text, var(--pc-foreground));
+  overflow-wrap: anywhere;
+}
+.stats dd.good {
+  color: var(--pc-alert-success-text);
+}
+.stats dd.bad {
+  color: var(--pc-alert-error-text);
+}
+
+.scroll {
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: left;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+}
+.table th {
+  padding: 0.4rem 0.5rem;
+  border-top: 1px solid var(--dash-line, var(--pc-border));
+  border-bottom: 1px solid var(--dash-line, var(--pc-border));
+  background: var(--ui-surface-raised, var(--pc-muted-bg));
+  color: var(--ui-text-muted, var(--pc-muted-fg));
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.table td {
+  padding: 0.5rem;
+  border-top: 1px solid var(--dash-line, var(--pc-border));
+  vertical-align: middle;
+  overflow: hidden;
+}
+.table tbody tr:first-child td {
+  border-top: 0;
+}
+.table th:first-child,
+.table td:first-child {
+  padding-inline-start: 1.25rem;
+  width: 30%;
+}
+.table th:nth-child(2) {
+  width: 20%;
+}
+.table th:nth-child(3) {
+  width: 22%;
+}
+.table th:nth-child(4),
+.table th:nth-child(5) {
+  width: 9%;
+}
+.table th:last-child,
+.table td:last-child {
+  padding-inline-end: 1.25rem;
+  width: 15%;
+}
+.table tbody tr {
+  transition: background-color var(--dash-ease, 120ms ease);
+}
+.table tbody tr:hover td {
+  background: var(--dash-row-hover, var(--pc-card-bg));
+}
+.table tr.best td {
+  background: color-mix(in srgb, var(--pc-primary) 5%, var(--pc-card-bg));
+}
+
+.branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--ui-text, var(--pc-foreground));
+  cursor: pointer;
+  text-align: start;
+}
+.branch:is(:hover, :focus-visible) .branchName {
+  color: var(--pc-primary);
+  text-decoration: underline;
+}
+.branchName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dot {
+  --dot: var(--pc-muted-fg);
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 18%, transparent);
+}
+.dot_on_track {
+  --dot: var(--pc-alert-success-icon);
+}
+.dot_at_risk {
+  --dot: var(--pc-alert-warning-icon);
+}
+.dot_below {
+  --dot: var(--pc-alert-error-icon);
+}
+.bestBadge {
+  flex: none;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--pc-primary-soft);
+  color: var(--pc-primary);
+  font-size: var(--dash-micro-size, 0.6875rem);
+  font-weight: 600;
+}
+.sub {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--ui-text-muted, var(--pc-muted-fg));
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.change {
+  font-weight: 600;
+}
+.up {
+  color: var(--pc-alert-success-text);
+}
+.down {
+  color: var(--pc-alert-error-text);
+}
+.count {
+  color: var(--pc-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.count:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.status {
+  --state: var(--pc-muted-fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  color: var(--state);
+  background: color-mix(in srgb, var(--state) 11%, var(--pc-card-bg));
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.status_on_track {
+  --state: var(--pc-alert-success-text);
+}
+.status_at_risk {
+  --state: var(--pc-alert-warning-text);
+}
+.status_below {
+  --state: var(--pc-alert-error-text);
+}
+
+@media (max-width: 700px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats > div:nth-child(3) {
+    border-left: 0;
+  }
+  .stats > div:nth-child(n + 3) {
+    border-top: 1px solid var(--dash-line, var(--pc-border));
+  }
+}
+
+/* One-screen default (Dec 19): one line per branch and a one-line strip of counts. */
+.stats > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+}
+.stats dd {
+  margin: 0;
+  font-size: var(--dash-title-size, 0.9375rem);
+}
+.table td {
+  padding-block: 0.45rem;
+}
+.inline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.change {
+  font-size: var(--dash-meta-size, 0.75rem);
+}
+.month {
+  display: block;
+  max-width: 11rem;
+}

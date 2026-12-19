@@ -19,7 +19,6 @@ export function FinancialSnapshot({
   const metrics = data.netSalesToday;
   // Gross margin today, on the margin report's own sales (redesign, Dec 2026).
   const today = data.marginToday;
-  const change = metrics ? metrics.sales - metrics.previousSales : 0;
   const payShares = data.paymentMixIsPlaceholder
     ? []
     : paymentMixShares(data.paymentMix ?? []);
@@ -92,11 +91,6 @@ export function FinancialSnapshot({
                 </b>
               </div>
             ))}
-            <div className={css.salesNote} data-down={change < 0}>
-              {change === 0
-                ? "Sales match yesterday at this time."
-                : `Sales are ${change > 0 ? "up" : "down"} ${formatMoney(Math.abs(change))} vs yesterday at the same time.`}
-            </div>
           </>
         ) : (
           <span>Sales comparison unavailable</span>

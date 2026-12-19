@@ -58,6 +58,26 @@
     box-shadow 0.15s;
 }
 
+/* Card toolbars (dashboard chart controls): the same control, shorter and tighter. */
+.control.controlCompact {
+  min-height: 2rem;
+  padding: 0.3rem 0.55rem 0.3rem 0.7rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  border-radius: 8px;
+  background: var(--pc-card-bg);
+}
+
+.menuCompact {
+  min-width: 10rem;
+}
+
+.menuCompact .option {
+  min-height: 32px;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.8125rem;
+}
+
 /* Settings → Preferences → Appearance's density preference — mirrors form-field.module.css. */
 :global(html[data-density="compact"]) .control {
   padding: 0.4rem 0.6rem;

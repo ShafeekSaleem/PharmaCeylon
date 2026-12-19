@@ -65,15 +65,22 @@ export function InventoryHealthWidget({
       footerHref="/reports?category=inventory&report=stock-health&scope=branch"
       footerLabel="Inventory report"
     >
-      <dl className={list.headline}>
-        <dt>Stock value</dt>
-        <dd>
-          <span className={list.headlineValue}>
-            {data.loading ? "…" : stockValue == null ? "—" : formatMoney(stockValue)}
-          </span>
-        </dd>
-      </dl>
-      <ul className={list.list} aria-label="Stock problems">
+      <div className={list.headlineRow}>
+        <dl className={list.headline}>
+          <dt>Stock value</dt>
+          <dd>
+            <span className={list.headlineValue}>
+              {data.loading ? "…" : stockValue == null ? "—" : formatMoney(stockValue)}
+            </span>
+          </dd>
+        </dl>
+        {canOrder && typeof lowStock === "number" && lowStock > 0 ? (
+          <Link className={list.inlineAction} href="/purchasing?action=suggest">
+            Reorder low stock
+          </Link>
+        ) : null}
+      </div>
+      <ul className={`${list.list} ${list.tiles}`} aria-label="Stock problems">
         {rows.map(({ label, value, href, tone }) => {
           const active = typeof value === "number" && value > 0;
           const content = (
@@ -101,11 +108,6 @@ export function InventoryHealthWidget({
           );
         })}
       </ul>
-      {canOrder && typeof lowStock === "number" && lowStock > 0 ? (
-        <Link className={list.action} href="/purchasing?action=suggest">
-          Reorder low stock
-        </Link>
-      ) : null}
     </DashboardPanel>
   );
 }

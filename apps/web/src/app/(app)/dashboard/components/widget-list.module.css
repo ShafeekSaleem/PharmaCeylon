@@ -178,3 +178,73 @@ a.row:is(:hover, :focus-visible) {
   gap: 0.45rem;
   margin: 0;
 }
+
+/* Stock health's four problems as a 2 × 2 grid of small tiles (Dec 19), so the card fits beside
+   Today's priorities on one screen. Each tile still opens its inventory list. */
+.list.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+.tiles .row {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 0.45rem;
+  row-gap: 0.1rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--dash-line, var(--pc-border));
+  border-radius: 8px;
+}
+.tiles .dot {
+  grid-row: 1;
+}
+.tiles .rowTitle {
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  font-weight: 400;
+  color: var(--ui-text-muted);
+}
+.tiles .rowValue {
+  grid-column: 1 / -1;
+  font-size: var(--dash-title-size, 0.9375rem);
+}
+a.headlineLink {
+  text-decoration: none;
+  border-radius: 4px;
+}
+a.headlineLink:is(:hover, :focus-visible) {
+  color: var(--pc-primary);
+  text-decoration: underline;
+}
+/* Stock health: the reorder step sits beside the stock value instead of under the tiles. */
+.headlineRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.headlineRow .headline {
+  margin: 0;
+}
+.inlineAction {
+  flex: none;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--dash-line, var(--pc-border));
+  border-radius: 8px;
+  color: var(--pc-primary);
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color var(--dash-ease, 120ms ease), background-color var(--dash-ease, 120ms ease);
+}
+.inlineAction:is(:hover, :focus-visible) {
+  border-color: var(--pc-primary);
+  background: var(--pc-primary-soft);
+}
+.payMix.payMixTight {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+}

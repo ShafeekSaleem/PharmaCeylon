@@ -812,3 +812,92 @@ a.figure:is(:hover, :focus-visible) {
 .operations a:hover {
   background: color-mix(in srgb, var(--pc-primary) 12%, var(--pc-card-bg));
 }
+
+/* ---- One-screen default (Dec 19): the key figures, Today's priorities and the cards beside it
+   are a little tighter so the four default cards fit a laptop screen without scrolling. ---- */
+.figures {
+  gap: 0.875rem;
+}
+.figure {
+  padding: 0.8rem 1rem;
+}
+.figureValue {
+  margin: 0.3rem 0 0.15rem;
+}
+.prioritiesPanel .header {
+  padding-bottom: 0.6rem;
+}
+.prioritiesPanel .tabs {
+  padding: 0 1.25rem 0.6rem;
+}
+.prioritiesPanel .tasks li {
+  min-height: 3rem;
+  padding: 0.5rem 1.25rem;
+}
+.prioritiesPanel .inlinePager,
+.prioritiesPanel .footer {
+  padding: 0.45rem 1.25rem;
+}
+.prioritiesPanel .footer {
+  border-top: 1px solid var(--dash-line, var(--pc-border));
+}
+
+/* Today's priorities header (Dec 19): title and link on the first line, counts and tabs on the
+   second, so the tabs don't take a row of their own. */
+.prioritiesHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 1rem;
+  row-gap: 0.35rem;
+}
+.prioritiesHeader > p {
+  margin: 0;
+}
+.prioritiesPanel .prioritiesHeader .tabs {
+  justify-content: flex-end;
+  padding: 0;
+}
+@media (max-width: 1280px) {
+  .prioritiesHeader > p,
+  .prioritiesPanel .prioritiesHeader .tabs {
+    grid-column: 1 / -1;
+  }
+  .prioritiesPanel .prioritiesHeader .tabs {
+    justify-content: flex-start;
+  }
+}
+.prioritiesPanel .tasks li {
+  min-height: 2.75rem;
+  padding: 0.4rem 1.25rem;
+}
+
+/* Key figures: the day-on-day change sits on the same line as its detail. */
+.figure {
+  padding: 0.75rem 1rem;
+}
+.figure > .detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.6rem;
+  row-gap: 0.2rem;
+}
+.figure > .detail > .dayChangeRow {
+  margin-top: 0;
+}
+.prioritiesPanel .tasks li {
+  padding-block: 0.35rem;
+}
+.prioritiesPanel .tasks .detail {
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+}
+.figure .icon {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.figure .figureValue {
+  margin: 0.2rem 0 0.1rem;
+  line-height: 2rem;
+}

@@ -10,6 +10,7 @@ import { useDashboardRefresh } from "../hooks/use-dashboard-refresh";
 import { dashboardHref } from "../lib/pos-links";
 import { formatCompactAxis } from "./simple-charts";
 import { DashboardWidgetLink } from "./dashboard-panel";
+import { SelectField } from "@/components/ui/select-field";
 import board from "./management.module.css";
 import css from "./sales-trend-card.module.css";
 
@@ -380,11 +381,7 @@ export function SalesTrendCard({
     >
       <div className={css.head}>
         <div className={css.titleBlock}>
-          <h2 id={titleId}>
-            {branches ? "Sales trend" : `Sales, last ${days} days`}
-          </h2>
-          {branches ? <p>Net sales · today’s total is partial</p> : null}
-          {quiet ? <p>{quiet}</p> : null}
+          <h2 id={titleId}>Sales, last {days} days</h2>
         </div>
         <div className={css.trendControls}>
           <div
@@ -425,45 +422,43 @@ export function SalesTrendCard({
               </svg>
             </button>
           </div>
-          <select
+          <SelectField
+            compact
+            hideLabel
+            fullWidth={false}
             className={css.rangeSelect}
-            aria-label="Sales trend range"
-            value={days}
-            onChange={(event) => {
-              const next = Number(event.target.value) as TrendDays;
-              if (next === days) return;
-              setDays(next);
+            label="Sales trend range"
+            value={String(days)}
+            onChange={(value) => {
+              const next = Number(value) as TrendDays;
+              if (next !== days) setDays(next);
             }}
-          >
-            {RANGES.map((n) => (
-              <option key={n} value={n}>
-                Last {n} days
-              </option>
-            ))}
-          </select>
-          {branches && branches.length > 1 ? (
-            <select
-              className={css.rangeSelect}
-              aria-label="Sales trend branch"
-              value={selection}
-              onChange={(event) => setSelectedBranch(event.target.value)}
-            >
-              <option value="">All branches</option>
-              {branches.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          ) : null}
+            options={RANGES.map((n) => ({
+              value: String(n),
+              label: `Last ${n} days`,
+              shortLabel: `${n} days`,
+            }))}
+          />
         </div>
-        {reportHref ? (
-          <div className={css.report}>
-            <DashboardWidgetLink href={reportHref}>
-              Sales report
-            </DashboardWidgetLink>
+        {branches && branches.length > 1 ? (
+          <div className={css.headRow2}>
+            <SelectField
+              compact
+              hideLabel
+              fullWidth={false}
+              className={css.branchSelect}
+              label="Sales trend branch"
+              value={selection}
+              onChange={setSelectedBranch}
+              options={[
+                { value: "", label: "All branches" },
+                ...branches.map(({ id, name }) => ({ value: id, label: name })),
+              ]}
+            />
           </div>
-        ) : null}
+        ) : (
+          <p className={css.subtitle}>{quiet ?? "Net sales · today’s total is partial"}</p>
+        )}
       </div>
       {branches?.length === 0 ? (
         <p className={css.empty}>No branches to show.</p>
@@ -528,13 +523,17 @@ export function SalesTrendCard({
                     tabIndex={0}
                     aria-label={`${label}: ${formatMoney(p.value)}${hasComparison && !last ? `, previous period: ${formatMoney(p.previousValue!)}` : ""}`}
                   >
-                    <span className={css.tooltip} aria-hidden
-                      data-side={i < shown.length / 3 ? "start" : i >= shown.length * 2 / 3 ? "end" : "middle"}>
-                      <b>{label} · {formatMoney(p.value)}</b>
-                      {hasComparison && !last && <span>Previous · {formatMoney(p.previousValue!)}</span>}
-                      {last && <span>Sales so far</span>}
-                    </span>
                     <span className={css.plot}>
+                      <span
+                        className={css.tooltip}
+                        aria-hidden
+                        data-side={i < shown.length / 3 ? "start" : i >= (shown.length * 2) / 3 ? "end" : "middle"}
+                        style={{ bottom: `calc(${Math.max(pct, zero)}% + ${showValues ? "1.45rem" : "0.6rem"})` }}
+                      >
+                        <b>{label} · {formatMoney(p.value)}</b>
+                        {hasComparison && !last && <span>Previous · {formatMoney(p.previousValue!)}</span>}
+                        {last && <span>Sales so far</span>}
+                      </span>
                       <span aria-hidden className={css.point} style={{bottom: pct + "%"}} />
                       {showValues ? (
                         <span
@@ -568,22 +567,24 @@ export function SalesTrendCard({
               })}
             </ol>
           </div>
-          {hasComparison ? (
-            <p
-              className={css.comparisonLegend}
-              title="The dotted line stops before today because today’s sales are partial"
-            >
-              <span aria-hidden="true" />
-              Previous {days} days
-            </p>
-          ) : null}
+          <div className={css.footRow}>
+            {hasComparison ? (
+              <p
+                className={css.comparisonLegend}
+                title="The dotted line stops before today because today’s sales are partial"
+              >
+                <span aria-hidden="true" />
+                Previous {days} days
+              </p>
+            ) : (
+              <span />
+            )}
+            {reportHref ? (
+              <DashboardWidgetLink href={reportHref}>Sales report</DashboardWidgetLink>
+            ) : null}
+          </div>
         </>
       )}
-      {compact ? (
-        <p className={css.partial}>
-          Today’s total includes recorded sales so far.
-        </p>
-      ) : null}
     </section>
   );
 }

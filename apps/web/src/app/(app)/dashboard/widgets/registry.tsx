@@ -12,7 +12,6 @@ import { OwnerBranchRevenueContributionWidget } from "./owner-branch-revenue-con
 import { OwnerPaymentMixWidget } from "./owner-payment-mix";
 import { InventoryHealthWidget } from "./inventory-health";
 import { OwnerAiInsightsWidget } from "./owner-ai-insights";
-import { OwnerTeamBranchSnapshotWidget } from "./owner-team-branch-snapshot";
 import { ManagerBranchSalesVsTargetWidget } from "./manager-branch-sales-vs-target";
 import { ManagerStaffProductivityWidget } from "./manager-staff-productivity";
 import { ManagerTransferPoPipelineWidget } from "./manager-transfer-po-pipeline";
@@ -213,16 +212,6 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     rows: 18,
     component: OwnerAiInsightsWidget,
   },
-  {
-    key: "owner.team-branch-snapshot",
-    title: "Team & Branch Snapshot",
-    roles: ["owner"],
-    category: "Overview",
-    width: "narrow",
-    rows: 18,
-    component: OwnerTeamBranchSnapshotWidget,
-  },
-
   // ── Manager ──
   {
     key: "manager.business-overview",

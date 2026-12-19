@@ -79,7 +79,6 @@ export function BusinessMoneyCard({
   return (
     <DashboardPanel
       title="Money"
-      subtitle="Business-wide · owners only"
       footerHref="/reports?category=profitability&report=gross-profit"
       footerLabel="Financial reports"
       compact
@@ -89,9 +88,19 @@ export function BusinessMoneyCard({
         <dd>
           {financial && !financialFailed ? (
             <>
-              <span className={list.headlineValue}>
-                {formatMoney(financial.payablesOutstanding)}
-              </span>
+              {canViewInvoices ? (
+                <Link
+                  className={`${list.headlineValue} ${list.headlineLink}`}
+                  href="/purchasing/invoices"
+                  aria-label={`Review supplier payments, ${formatMoney(financial.payablesOutstanding)} owed`}
+                >
+                  {formatMoney(financial.payablesOutstanding)}
+                </Link>
+              ) : (
+                <span className={list.headlineValue}>
+                  {formatMoney(financial.payablesOutstanding)}
+                </span>
+              )}
               <span className={list.rowDetail}>{owedDetail}</span>
             </>
           ) : (
@@ -119,7 +128,7 @@ export function BusinessMoneyCard({
               ? "No sales yet today"
               : "No margin figures yet"}
       </p>
-      <dl className={list.payMix}>
+      <dl className={`${list.payMix} ${list.payMixTight}`}>
         <dt className={list.payMixTitle}>
           How customers paid
           <span>{paymentPeriod}</span>
@@ -148,11 +157,6 @@ export function BusinessMoneyCard({
           </dd>
         )}
       </dl>
-      {canViewInvoices ? (
-        <Link className={list.action} href="/purchasing/invoices">
-          Review supplier payments
-        </Link>
-      ) : null}
     </DashboardPanel>
   );
 }
