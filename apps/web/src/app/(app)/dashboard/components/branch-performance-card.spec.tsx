@@ -51,9 +51,9 @@ it("shows today's sales, this month against target and a status for each branch"
   expect(within(stats).getByText("Behind target").nextSibling).toHaveTextContent("1");
   const rows = screen.getAllByRole("row").slice(1);
   expect(rows[0]).toHaveTextContent(/colombo.*Best/);
-  expect(rows[0]).toHaveTextContent("+25% vs yesterday");
+  expect(rows[0]).toHaveTextContent("+25%");
   expect(rows[0]).toHaveTextContent("On track");
-  expect(rows[1]).toHaveTextContent("-20% vs yesterday");
+  expect(rows[1]).toHaveTextContent("-20%");
   expect(rows[1]).toHaveTextContent("Below target");
   expect(screen.getByRole("link", { name: "View 3 stockouts at kandy" })).toHaveAttribute(
     "href",

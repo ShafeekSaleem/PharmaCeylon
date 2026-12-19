@@ -10,7 +10,6 @@ import {
   IconEdit,
 } from "@/components/icons";
 import { formatMoney } from "@/app/(app)/inventory/utils";
-import { lastHeardText } from "../../settings/counters/counter-status";
 import { branchTrackStatus, monthPaceExpectedPct } from "../lib/branch-status";
 import type { BranchPerformanceRow } from "../hooks/use-dashboard-data";
 import { DashboardWidgetLink } from "./dashboard-panel";
@@ -108,7 +107,7 @@ export function BranchPerformanceCard({
       <header className={panel.header}>
         <div>
           <h2 id="branch-performance">Branch performance</h2>
-          <p>Today against yesterday at the same time · this month against target</p>
+          <p>Net sales today against yesterday · this month against target</p>
         </div>
         <div className={css.headerActions}>
           {canSetTargets ? (
@@ -147,8 +146,8 @@ export function BranchPerformanceCard({
           <thead>
             <tr>
               <th>Branch</th>
-              <th>Net sales today</th>
-              <th>This month</th>
+              <th>Today</th>
+              <th>Month to target</th>
               <th>Stockouts</th>
               <th>Overdue</th>
               <th>Status</th>
@@ -180,47 +179,38 @@ export function BranchPerformanceCard({
                       <span className={css.branchName}>{row.name}</span>
                       {row.id === best ? <span className={css.bestBadge}>Best</span> : null}
                     </button>
-                    <span className={css.sub}>
-                      {row.lastCheckIn
-                        ? `Last check-in ${lastHeardText(row.lastCheckIn, row.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone).toLowerCase()}`
-                        : "No counter check-in yet"}
-                    </span>
                   </td>
                   <td>
                     {row.sales ? (
-                      <>
+                      <span
+                        className={css.inline}
+                        title={change ? `${change.text} vs yesterday at the same time` : "No sales yesterday at this time"}
+                      >
                         <strong className={css.num}>{formatMoney(row.sales.sales)}</strong>
-                        <span className={css.sub}>
-                          {change ? (
-                            <span className={`${css.change} ${change.tone}`}>{change.text}</span>
-                          ) : null}
-                          {change ? " vs yesterday" : "No sales yesterday"}
-                        </span>
-                      </>
+                        {change ? (
+                          <span className={`${css.change} ${change.tone}`}>{change.text}</span>
+                        ) : null}
+                      </span>
                     ) : (
                       <span className={css.sub}>Unavailable</span>
                     )}
                   </td>
                   <td>
                     {pct != null ? (
-                      <>
+                      <span
+                        className={css.month}
+                        title={`${formatMoney(monthRow!.monthSales)}${monthRow!.targetAmount != null ? ` of ${formatMoney(monthRow!.targetAmount)}` : ""} this month`}
+                      >
                         <ProgressBar
                           value={Math.min(100, Math.max(0, pct))}
                           label={`${pct.toFixed(0)}%`}
                           tone={tone}
                         />
-                        <span className={css.sub}>
-                          {formatMoney(monthRow!.monthSales)}
-                          {monthRow!.targetAmount != null
-                            ? ` of ${formatMoney(monthRow!.targetAmount)}`
-                            : ""}
-                        </span>
-                      </>
+                      </span>
                     ) : monthRow ? (
-                      <>
-                        <strong className={css.num}>{formatMoney(monthRow.monthSales)}</strong>
-                        <span className={css.sub}>No target set</span>
-                      </>
+                      <span className={css.sub} title="No target set for this month">
+                        {formatMoney(monthRow.monthSales)} · no target
+                      </span>
                     ) : (
                       <span className={css.sub}>—</span>
                     )}

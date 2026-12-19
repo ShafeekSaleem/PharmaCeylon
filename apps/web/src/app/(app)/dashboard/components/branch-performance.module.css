@@ -244,3 +244,32 @@
     border-top: 1px solid var(--dash-line, var(--pc-border));
   }
 }
+
+/* One-screen default (Dec 19): one line per branch and a one-line strip of counts. */
+.stats > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+}
+.stats dd {
+  margin: 0;
+  font-size: var(--dash-title-size, 0.9375rem);
+}
+.table td {
+  padding-block: 0.45rem;
+}
+.inline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.change {
+  font-size: var(--dash-meta-size, 0.75rem);
+}
+.month {
+  display: block;
+  max-width: 11rem;
+}

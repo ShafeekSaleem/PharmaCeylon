@@ -5051,3 +5051,8 @@ a.alertItem:hover {
   background: transparent;
   border-color: var(--dash-line, var(--ui-line));
 }
+
+/* One-screen default (Dec 19): no extra space under the card area. */
+.canvas {
+  margin-bottom: 0;
+}
