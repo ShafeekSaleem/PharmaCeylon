@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { NotificationCategory } from "@prisma/client";
+import { PUSH_SNOOZE_CATEGORY_ID } from "@pharmaceylon/shared";
 import {
   EXPO_PUSH_URL,
   EXPO_RECEIPTS_URL,
@@ -47,6 +48,7 @@ type Row = {
   branchId: string | null;
   category: NotificationCategory;
   requiresAction: boolean;
+  dedupeKey: string;
   readAt: Date | null;
   archivedAt: Date | null;
   resolvedAt: Date | null;
@@ -63,6 +65,7 @@ describe("NotificationPushService", () => {
     branchId: "b1",
     category: NotificationCategory.transfers,
     requiresAction: true,
+    dedupeKey: "event:transfer:x",
     readAt: null,
     archivedAt: null,
     resolvedAt: null,
@@ -281,6 +284,34 @@ describe("NotificationPushService", () => {
         5000,
       );
       expect(setup({ env: { NOTIFICATION_PUSH_INTERVAL_MS: "0" } }).service.intervalMs()).toBe(0);
+    });
+  });
+
+  describe("Snooze 1 h on the push (phone phase 2)", () => {
+    const sent = (fetchImpl: jest.Mock) => JSON.parse(fetchImpl.mock.calls[0][1].body)[0];
+
+    it("names the snooze buttons on a push for one alert the Alerts tab could snooze", async () => {
+      const { service, fetchImpl, prisma } = setup({ rows: [row({ requiresAction: false })] });
+      await service.sendNew({ now });
+      const message = sent(fetchImpl);
+      expect(message.categoryId).toBe(PUSH_SNOOZE_CATEGORY_ID);
+      // Still only the id and generic words (D5).
+      expect(message.data).toEqual({ notificationId: "n1" });
+      expect(message.body).toBe("You have a new alert.");
+      expect(prisma.notification.findMany.mock.calls[0][0].select.dedupeKey).toBe(true);
+    });
+
+    it("gives no buttons to a decision, a task notice or a push for several alerts", async () => {
+      for (const rows of [
+        [row()],
+        [row({ requiresAction: false, dedupeKey: "operational:b1:work:po:1:purchase_order.receive" })],
+        [row({ requiresAction: false, dedupeKey: "event:work-assigned:todo:1:2026" })],
+        [row({ id: "a", requiresAction: false }), row({ id: "b", requiresAction: false })],
+      ]) {
+        const { service, fetchImpl } = setup({ rows });
+        await service.sendNew({ now });
+        expect(sent(fetchImpl)).not.toHaveProperty("categoryId");
+      }
     });
   });
 

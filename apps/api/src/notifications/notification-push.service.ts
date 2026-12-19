@@ -21,6 +21,7 @@ import {
   inQuietHours,
   minutesInZone,
   PUSH_CHANNELS,
+  pushCategoryFor,
   pushChannelFor,
 } from "./notification-push-rules";
 
@@ -75,6 +76,7 @@ type PushRow = {
   branchId: string | null;
   category: NotificationCategory;
   requiresAction: boolean;
+  dedupeKey: string;
   readAt: Date | null;
   archivedAt: Date | null;
   resolvedAt: Date | null;
@@ -90,6 +92,8 @@ export type PushMessage = {
   sound?: "default";
   priority: "high" | "normal";
   channelId: string;
+  /** Phone phase 2: the push's buttons ("Snooze 1 h"); left out when it has none. */
+  categoryId?: string;
   data: { notificationId: string };
 };
 
@@ -135,6 +139,9 @@ export function pushText(items: readonly Pick<PushRow, "requiresAction">[]): {
  * - **Channels and quiet hours** (Phase 1): decisions, stock and other alerts go to their own
  *   Android channels, so each can sound different on the phone. During the person's quiet hours
  *   a push goes to a silent channel instead: it still arrives, with no sound or buzz.
+ * - **Buttons** (phone phase 2): a push for one alert the Alerts tab could snooze (not a decision
+ *   or a task notice) carries `categoryId` for "Snooze 1 h". The phone snoozes it only after the
+ *   app is unlocked and signed in.
  * - **Delivery receipts** (Phase 1): every 15 minutes Expo's receipts for pushes sent at least 15
  *   minutes before are read, and a phone Google says no longer takes pushes is forgotten.
  *
@@ -258,6 +265,7 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
         branchId: true,
         category: true,
         requiresAction: true,
+        dedupeKey: true,
         readAt: true,
         archivedAt: true,
         resolvedAt: true,
@@ -356,6 +364,7 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
       prefs?.pushQuietTo,
       minutesInZone(safeTimeZone(tenant?.timezone), now),
     );
+    const categoryId = pushCategoryFor(send);
     const messages: PushMessage[] = devices.map(({ token }) => ({
       to: token,
       title,
@@ -363,6 +372,7 @@ export class NotificationPushService implements OnModuleInit, OnModuleDestroy {
       ...(quiet ? {} : { sound: "default" as const }),
       priority: quiet ? "normal" : "high",
       channelId: quiet ? PUSH_CHANNELS.quiet : pushChannelFor(send),
+      ...(categoryId ? { categoryId } : {}),
       data: { notificationId: newest.id },
     }));
     const delivered = await this.deliver(tenantId, messages);

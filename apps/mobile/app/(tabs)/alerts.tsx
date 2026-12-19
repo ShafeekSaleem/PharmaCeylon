@@ -45,6 +45,7 @@ import {
   setPushEnabled,
 } from "../../src/api/notifications";
 import { pushDevice } from "../../src/push";
+import { pushNoticeText } from "../../src/push/opening";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 import {
@@ -80,7 +81,23 @@ export default function AlertsScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   // A tapped push opens its alert here. It shows first even when the picked branch hides it.
-  const { open } = useLocalSearchParams<{ open?: string }>();
+  const { open, notice: noticeParam } = useLocalSearchParams<{ open?: string; notice?: string }>();
+  // Phone phase 2: the line after "Snooze 1 h" on a push, shown for a few seconds.
+  const [notice, setNotice] = useState<string | null>(null);
+  const [seenNotice, setSeenNotice] = useState<string | undefined>(undefined);
+  if (noticeParam !== seenNotice) {
+    setSeenNotice(noticeParam);
+    if (noticeParam) setNotice(pushNoticeText(noticeParam));
+  }
+  useEffect(() => {
+    if (!noticeParam) return;
+    router.setParams({ notice: undefined });
+  }, [noticeParam]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_SHOW_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [seenOpen, setSeenOpen] = useState<string | undefined>(undefined);
   if (open !== seenOpen) {
@@ -209,6 +226,11 @@ export default function AlertsScreen() {
       ) : null}
       {offline ? <OfflineBanner at={list.dataUpdatedAt} /> : null}
       {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+      {notice ? (
+        <Text style={styles.notice} accessibilityLiveRegion="polite">
+          {notice}
+        </Text>
+      ) : null}
     </View>
   );
 
@@ -468,6 +490,9 @@ function AlertRow({
   );
 }
 
+/** How long the line after a snooze from a push stays (phone phase 2). */
+const NOTICE_SHOW_MS = 6_000;
+
 // Swipe right to snooze, left to archive (Dec 15 mockups, option 3).
 const SNOOZE_SWIPE = { label: "Snooze 1 h", icon: "clock", tone: "warn" } as const;
 const ARCHIVE_SWIPE = { label: "Archive", icon: "archive", tone: "plain" } as const;
@@ -533,6 +558,7 @@ const useStyles = makeStyles(({ colors, palette }) => ({
   link: { fontSize: 14, fontWeight: "600", color: colors.accent },
   older: { minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: 8 },
   problem: { fontSize: 14, color: palette.danger, lineHeight: 20 },
+  notice: { fontSize: 14, fontWeight: "600", color: colors.accent, lineHeight: 20 },
   dayTitle: { paddingTop: 4, paddingBottom: 8 },
   row: {
     backgroundColor: colors.surface,

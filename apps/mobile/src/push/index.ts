@@ -1,3 +1,8 @@
+import {
+  PUSH_SNOOZE_ACTION_ID,
+  PUSH_SNOOZE_ACTION_TITLE,
+  PUSH_SNOOZE_CATEGORY_ID,
+} from "@pharmaceylon/shared";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
@@ -50,11 +55,30 @@ export const pushDevice = createPushDevice(native);
 export const pendingOpen = createPendingOpen();
 
 function onTap(response: Notifications.NotificationResponse) {
+  const key = response.notification.request.identifier;
+  const isDefaultAction = response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER;
   pendingOpen.tapped({
-    key: response.notification.request.identifier,
-    isDefaultAction: response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER,
+    key,
+    isDefaultAction,
+    actionId: response.actionIdentifier,
     data: response.notification.request.content.data,
   });
+  // A button press leaves the push in the shade on Android; it has been handled, so take it away.
+  if (!isDefaultAction) void Notifications.dismissNotificationAsync(key).catch(() => {});
+}
+
+/**
+ * Phone phase 2: the "Snooze 1 h" button the API names on a push for one alert that can be
+ * snoozed (`categoryId`). It opens the app, which snoozes only after unlock (`opening.ts`).
+ */
+async function setPushButtons() {
+  await Notifications.setNotificationCategoryAsync(PUSH_SNOOZE_CATEGORY_ID, [
+    {
+      identifier: PUSH_SNOOZE_ACTION_ID,
+      buttonTitle: PUSH_SNOOZE_ACTION_TITLE,
+      options: { opensAppToForeground: true },
+    },
+  ]);
 }
 
 /**
@@ -71,6 +95,7 @@ export function startPushListeners(onArrived: () => void): () => void {
       shouldSetBadge: false,
     }),
   });
+  void setPushButtons().catch(() => {});
   const launched = Notifications.getLastNotificationResponse();
   if (launched) onTap(launched);
   const tapped = Notifications.addNotificationResponseReceivedListener(onTap);
@@ -82,4 +107,4 @@ export function startPushListeners(onArrived: () => void): () => void {
 }
 
 export { pushNotificationId, type PushSetup } from "./device";
-export { routeForAlert } from "./opening";
+export { pushSnoozePlan, routeAfterSnooze, routeForAlert } from "./opening";

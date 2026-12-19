@@ -43,8 +43,8 @@ src/approvals/     decisions.ts (each kind's read, approve and reject, ported fr
                    decided.ts ("Decided just now", memory only)
 src/offline/       the read-only copy kept on the phone (cache.ts) and its file (file-storage.ts)
 src/push/          push alerts: device.ts (permission, Expo token, register and take back),
-                   opening.ts (a tapped push waits for unlock, then opens), index.ts (the
-                   expo-notifications wiring)
+                   opening.ts (a tapped push, or its "Snooze 1 h", waits for unlock, then
+                   opens or snoozes), index.ts (the expo-notifications wiring and buttons)
 src/navigation/    which tabs show, from /tenant/my-permissions
 src/ui/            Button, BottomSheet, Logo, ScreenHeader, bits.tsx (chips, pills, offline banner,
                    "Updated" line, web links), format.ts, motion.tsx (PressableRow, EnterRow,
@@ -216,6 +216,14 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   with a phone session still signed in, push on (`pushEnabled`) and the category on. The push
   carries only the notification's id; a tap waits for unlock, reads `GET /notifications/:id`,
   and opens the decision screen for a decision or the Alerts tab on that alert (`?open=`).
+- "Snooze 1 h" on a push (phone phase 2): the API sets Expo's `categoryId` (`alert-snooze`,
+  `push-actions.ts` in `@pharmaceylon/shared`) only on a push for one alert the Alerts tab could
+  snooze: not a decision, not a task notice (`isTaskNoticeKey`), not a push for several alerts
+  (`pushCategoryFor` in `notification-push-rules.ts`). The phone makes the button set at start
+  (`setNotificationCategoryAsync` in `src/push/index.ts`). The button opens the app; the press
+  waits in `pendingOpen` like a tap, and only after unlock is the alert read fresh and snoozed
+  (`pushSnoozePlan`: decisions, task notices and archived alerts open instead), then Alerts shows
+  a short line (`?notice=`). Nothing is sent from the lock screen; the push text stays generic.
 - Push channels (Phase 1): decisions go to `alerts` (the old channel, so installed phones keep
   their settings), stock and expiry to `stock`, the rest to `general`, and anything in the
   person's quiet hours to `quiet` (no sound or buzz). The rules are in the API's

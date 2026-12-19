@@ -1,4 +1,10 @@
-import { createPendingOpen, routeForAlert } from "./opening";
+import {
+  createPendingOpen,
+  pushNoticeText,
+  pushSnoozePlan,
+  routeAfterSnooze,
+  routeForAlert,
+} from "./opening";
 
 const ID = "0b9f3c1e-2a4d-4c5e-9f00-123456789abc";
 
@@ -8,9 +14,9 @@ describe("opening a push (M2 #398 Phase 3 part 2)", () => {
     const listener = jest.fn();
     pending.subscribe(listener);
     pending.tapped({ key: "push-1", isDefaultAction: true, data: { notificationId: ID } });
-    expect(pending.peek()).toBe(ID);
+    expect(pending.peek()).toEqual({ id: ID, snooze: false });
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(pending.take()).toBe(ID);
+    expect(pending.take()).toEqual({ id: ID, snooze: false });
     expect(pending.take()).toBeNull();
     // The launching push is reported again by the listener: it isn't opened twice.
     pending.tapped({ key: "push-1", isDefaultAction: true, data: { notificationId: ID } });
@@ -20,6 +26,12 @@ describe("opening a push (M2 #398 Phase 3 part 2)", () => {
   it("ignores other buttons and pushes that aren't about an alert", () => {
     const pending = createPendingOpen();
     pending.tapped({ key: "a", isDefaultAction: false, data: { notificationId: ID } });
+    pending.tapped({
+      key: "c",
+      isDefaultAction: false,
+      actionId: "something-else",
+      data: { notificationId: ID },
+    });
     pending.tapped({ key: "b", isDefaultAction: true, data: { url: "https://x.test" } });
     expect(pending.peek()).toBeNull();
   });
@@ -62,5 +74,73 @@ describe("opening a push (M2 #398 Phase 3 part 2)", () => {
     expect(
       routeForAlert({ id: ID, archivedAt: null, actions: [], metadata: { ratio: 2 } }),
     ).toEqual({ pathname: "/alerts", params: { open: ID } });
+  });
+
+  it("keeps a press of Snooze 1 h until unlock, like a tap (phone phase 2)", () => {
+    const pending = createPendingOpen();
+    pending.tapped({
+      key: "push-2",
+      isDefaultAction: false,
+      actionId: "snooze-1h",
+      data: { notificationId: ID },
+    });
+    expect(pending.take()).toEqual({ id: ID, snooze: true });
+    pending.tapped({
+      key: "push-2",
+      isDefaultAction: false,
+      actionId: "snooze-1h",
+      data: { notificationId: ID },
+    });
+    expect(pending.peek()).toBeNull();
+  });
+});
+
+describe("Snooze 1 h from a push (phone phase 2)", () => {
+  const NOW = Date.parse("2026-12-19T09:00:00Z");
+  const alert = {
+    requiresAction: false,
+    actions: [],
+    archivedAt: null,
+    snoozedUntil: null,
+    metadata: null,
+  };
+
+  it("snoozes an alert the Alerts tab could snooze", () => {
+    expect(pushSnoozePlan(alert, NOW)).toBe("snooze");
+    // A snooze that has run out can be snoozed again.
+    expect(pushSnoozePlan({ ...alert, snoozedUntil: "2026-12-19T08:00:00Z" }, NOW)).toBe("snooze");
+  });
+
+  it("only says so when it is already snoozed", () => {
+    expect(pushSnoozePlan({ ...alert, snoozedUntil: "2026-12-19T10:00:00Z" }, NOW)).toBe("already");
+  });
+
+  it("opens decisions, task notices and archived alerts instead of snoozing them", () => {
+    expect(pushSnoozePlan({ ...alert, requiresAction: true }, NOW)).toBe("open");
+    expect(
+      pushSnoozePlan(
+        {
+          ...alert,
+          actions: [{ type: "approve", kind: "transfer.approve", entityId: "t", branchId: "b" }],
+        },
+        NOW,
+      ),
+    ).toBe("open");
+    expect(pushSnoozePlan({ ...alert, metadata: { itemId: "transfer:t" } }, NOW)).toBe("open");
+    expect(pushSnoozePlan({ ...alert, archivedAt: "2026-12-19T08:00:00Z" }, NOW)).toBe("open");
+  });
+
+  it("goes to Alerts with a short line, on the alert when the snooze failed", () => {
+    expect(routeAfterSnooze(ID, true)).toEqual({
+      pathname: "/alerts",
+      params: { notice: "snoozed" },
+    });
+    expect(routeAfterSnooze(ID, false)).toEqual({
+      pathname: "/alerts",
+      params: { open: ID, notice: "snooze-failed" },
+    });
+    expect(pushNoticeText("snoozed")).toBe("Snoozed for 1 hour. It comes back unread.");
+    expect(pushNoticeText("anything")).toBeNull();
+    expect(pushNoticeText(undefined)).toBeNull();
   });
 });
