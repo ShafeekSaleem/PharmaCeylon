@@ -37,7 +37,9 @@ src/today/         summary.ts: Today's totals, counters and branch chips, by the
 src/work/          Daily work labels and grouping, and the task sheet (history, assign, escalate)
 src/alerts/        Alerts chips, empty messages and which buttons an alert offers
 src/stock/         the Stock tab's labels: units, status tags, "Also at", the sheet's note and
-                   batch rows (reads in src/api/stock.ts; not kept for offline), and
+                   batch rows (reads in src/api/stock.ts; the browsing pages and counts are kept
+                   for offline, see kept.ts), scan.ts + BarcodeScanner.tsx (camera barcode scan,
+                   phone plan Phase 3 item 7), and
                    AskBranch.tsx + ask.ts: "Ask <branch> to send" (src/api/stock-requests.ts)
 src/profile/       settings.ts (the profile page's switches), sessions.ts (where you are signed in)
 src/approvals/     decisions.ts (each kind's read, approve and reject, ported from the web's
@@ -201,6 +203,14 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   `assignmentVersion` the phone saw; a 409 means someone changed it first, so refresh.
 - The offline copy keeps `me`, `branches`, `my-permissions`, `today`, `sales-trend` (Today's
   chart, so it opens in place), `daily-work` and `notifications` in the app's document folder,
+  plus the Stock list's first 5 pages of each chip with no search and its chip counts
+  (`isKeptStockKey`, phone plan Phase 3). With no signal a Stock search the phone hasn't run looks
+  through those kept rows on the phone (`keptMatches`, name, generic, brand, strength, SKU or
+  barcode); a product's batches are not kept, so its sheet needs a connection.
+- The barcode scan (`expo-camera`) reads EAN/UPC, Code 128/39, QR and GS1 DataMatrix (GTIN from
+  AI 01, leading 0 dropped to the printed EAN-13), searches Stock with it and opens the product
+  when exactly one matches. Only `CAMERA` is asked for; `RECORD_AUDIO` is blocked in app.json and
+  the plugin's microphone is off. No picture is taken or kept. The scan changes no stock (D6).
   encrypted with AES-GCM under a key kept in the phone's secure store (`src/offline/encryption.ts`,
   Phase 1). A copy that can't be read (no key, or changed) is dropped. It is read back only when a kept sign-in opens on
   the unlock screen, dropped after 7 days or a `CACHE_VERSION` change, and deleted on sign-out.
@@ -319,9 +329,18 @@ them sells, dispenses, receives or moves stock (D6), and no push names an amount
   Alerts row open the summary on that day. The switches and close time are on the profile page
   (`phoneMorningSummary`, `phoneCloseSummary`, `phoneCloseSummaryTime`). Not kept for offline.
 
-<!-- payments -->
+- Payments due (item 2, owners only): `app/(tabs)/payments.tsx` reads `GET /owner/payments-due`
+  (`OwnerPaymentsService`): open and part-paid supplier invoices at the owner's branches (or the
+  picked one) and the whole pharmacy's, balance = total − paid, split into overdue, due by the
+  end of this week (today and six days after, pharmacy time) and later, per supplier, most
+  overdue first, plus unused return credits. Read only; paying stays on the web.
 
-<!-- cash -->
+- Cash by counter (item 2): `app/(tabs)/cash.tsx` reads `GET /owner/cash?date=` (today or
+  yesterday on the phone; `OwnerCashService`, `tenant.management` at each branch as the web's
+  Counters page): each counter's shifts opened or closed that day, and today any still open. A
+  closed shift shows the server's expected cash, the count and the difference with its note; an
+  open one shows what the drawer should hold so far (`expectedCash` from the till's own rows).
+  Read only; counting and closing stay at the counter (D6).
 
 <!-- team -->
 
