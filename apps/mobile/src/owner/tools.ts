@@ -39,9 +39,23 @@ export function isOwnerOrManager(input: OwnerToolInput): boolean {
 export const OWNER_TOOLS: readonly ToolEntry[] = [
   // digest
 
-  // payments
+  {
+    id: "payments",
+    title: "Payments due",
+    details: "What you owe each supplier this week, and what is overdue",
+    icon: "credit-card",
+    route: "/payments",
+    show: (input) => isOwner(input),
+  },
 
-  // cash
+  {
+    id: "cash",
+    title: "Cash by counter",
+    details: "Each counter's cash by shift, and any difference at close",
+    icon: "dollar-sign",
+    route: "/cash",
+    show: (input) => input.keys.includes("tenant.management"),
+  },
 
   // team
 

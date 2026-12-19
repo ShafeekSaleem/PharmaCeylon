@@ -11,4 +11,14 @@ describe("owner tools", () => {
     expect(isOwnerOrManager({ keys: [], roles: ["manager"] })).toBe(true);
     expect(isOwnerOrManager({ keys: [], roles: ["cashier"] })).toBe(false);
   });
+
+  it("shows payments due to owners only, and cash with the Counters permission", () => {
+    const ids = (roles: string[], keys: string[]) => ownerTools({ keys, roles }).map((tool) => tool.id);
+    expect(ids(["owner"], ["tenant.management"])).toEqual(
+      expect.arrayContaining(["payments", "cash"]),
+    );
+    expect(ids(["manager"], ["tenant.management"])).toContain("cash");
+    expect(ids(["manager"], ["tenant.management"])).not.toContain("payments");
+    expect(ids(["manager"], [])).not.toContain("cash");
+  });
 });

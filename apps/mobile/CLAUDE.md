@@ -310,9 +310,18 @@ them sells, dispenses, receives or moves stock (D6), and no push names an amount
 
 <!-- digest -->
 
-<!-- payments -->
+- Payments due (item 2, owners only): `app/(tabs)/payments.tsx` reads `GET /owner/payments-due`
+  (`OwnerPaymentsService`): open and part-paid supplier invoices at the owner's branches (or the
+  picked one) and the whole pharmacy's, balance = total − paid, split into overdue, due by the
+  end of this week (today and six days after, pharmacy time) and later, per supplier, most
+  overdue first, plus unused return credits. Read only; paying stays on the web.
 
-<!-- cash -->
+- Cash by counter (item 2): `app/(tabs)/cash.tsx` reads `GET /owner/cash?date=` (today or
+  yesterday on the phone; `OwnerCashService`, `tenant.management` at each branch as the web's
+  Counters page): each counter's shifts opened or closed that day, and today any still open. A
+  closed shift shows the server's expected cash, the count and the difference with its note; an
+  open one shows what the drawer should hold so far (`expectedCash` from the till's own rows).
+  Read only; counting and closing stay at the counter (D6).
 
 <!-- team -->
 

@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { OwnerCashModule } from "./cash/cash.module";
+import { OwnerPaymentsModule } from "./payments/payments.module";
 
 /**
  * Phone app plan, Phase 3 (Dec 19): the owner features the phone reaches from "For owners" on
@@ -10,9 +12,9 @@ import { Module } from "@nestjs/common";
   imports: [
     // digest
 
-    // payments
+    OwnerPaymentsModule,
 
-    // cash
+    OwnerCashModule,
 
     // team
 
