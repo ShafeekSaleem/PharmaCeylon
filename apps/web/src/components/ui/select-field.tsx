@@ -124,8 +124,16 @@ export function SelectField({
     const el = controlRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    setMenuPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
-  }, [open]);
+    // A menu wider than its control (wideMenu, compact) is kept inside the window: near the right
+    // edge it lines up with the control's right edge instead of running off the screen.
+    const minWidth = wideMenu ? 260 : compact ? 160 : rect.width;
+    const width = Math.max(rect.width, minWidth);
+    const left =
+      rect.left + width > window.innerWidth - 8
+        ? Math.max(8, rect.right - width)
+        : rect.left;
+    setMenuPos({ top: rect.bottom + 4, left, width: rect.width });
+  }, [open, wideMenu, compact]);
 
   useEffect(() => {
     if (open) setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);

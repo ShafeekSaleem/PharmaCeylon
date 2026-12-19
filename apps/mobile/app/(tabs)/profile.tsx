@@ -34,6 +34,7 @@ import {
   quietHoursChoice,
   THEME_OPTIONS,
 } from "../../src/profile/settings";
+import { CLOSE_TIME_CHOICES, closeTimeLabel } from "../../src/owner/digest";
 import { pushDevice } from "../../src/push";
 import { ALL_BRANCHES, useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
@@ -257,6 +258,57 @@ export default function ProfileScreen() {
             <Text style={styles.note}>Loading your alert settings…</Text>
           )}
           {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+        </Section>
+
+        {/* Phone plan Phase 3: the two daily summaries, pushed with generic words (D5). */}
+        <Section title="Daily summaries">
+          {shown ? (
+            <>
+              <SwitchRow
+                icon="sunrise"
+                label="Morning summary"
+                hint="At 7:30 AM: yesterday against last week, cash at close and what needs you"
+                value={shown.phoneMorningSummary !== false}
+                disabled={change.isPending || !pushOn}
+                onChange={(on) => change.mutate({ phoneMorningSummary: on })}
+              />
+              <SwitchRow
+                icon="sunset"
+                label="Day-close summary"
+                hint="Today's sales against last week and any cash differences"
+                value={shown.phoneCloseSummary !== false}
+                disabled={change.isPending || !pushOn}
+                onChange={(on) => change.mutate({ phoneCloseSummary: on })}
+              />
+              {shown.phoneCloseSummary !== false ? (
+                <View style={styles.segments} accessibilityRole="radiogroup">
+                  {CLOSE_TIME_CHOICES.map((time) => {
+                    const on = (shown.phoneCloseSummaryTime ?? "22:00") === time;
+                    return (
+                      <Pressable
+                        key={time}
+                        style={[styles.segment, on && styles.segmentOn]}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`Day-close summary at ${closeTimeLabel(time)}`}
+                        accessibilityState={{ selected: on, disabled: change.isPending }}
+                        disabled={change.isPending || !pushOn}
+                        onPress={() => change.mutate({ phoneCloseSummaryTime: time })}
+                      >
+                        <Text style={[styles.segmentText, on && styles.segmentTextOn]}>
+                          {closeTimeLabel(time)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+              <Text style={styles.note}>
+                {pushOn
+                  ? "The push only says a summary is ready. Open it to see the figures."
+                  : "Turn on push alerts to get the summaries."}
+              </Text>
+            </>
+          ) : null}
         </Section>
 
         <Section title="Security">
