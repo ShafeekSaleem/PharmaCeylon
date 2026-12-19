@@ -1,4 +1,4 @@
-import { PUSH_SNOOZE_ACTION_ID } from "@pharmaceylon/shared";
+import { ownerDigestOf, PUSH_SNOOZE_ACTION_ID } from "@pharmaceylon/shared";
 import type { Href } from "expo-router";
 import type { NotificationItem } from "../api/notifications";
 import { alertActions, decisionTargetOf } from "../alerts/presentation";
@@ -83,6 +83,9 @@ export function routeForAlert(
       params: { kind: decision.kind, id: decision.entityId, branch: decision.branchId },
     };
   }
+  // Phone plan Phase 3: a summary notice opens the summary, on the day it was for.
+  const digest = item.archivedAt ? null : ownerDigestOf(item.metadata);
+  if (digest) return { pathname: "/digest", params: { kind: digest.kind, date: digest.dateKey } };
   // A notice that stands for a task opens Work, where the task is (17 Dec 2026): Alerts lists
   // only things to know.
   if (!item.archivedAt && isTaskNotice(item)) return { pathname: "/daily-work" };

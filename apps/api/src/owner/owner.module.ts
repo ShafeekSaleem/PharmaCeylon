@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { OwnerDigestModule } from "./digest/digest.module";
 import { OwnerTeamModule } from "./team/team.module";
 
 /**
@@ -9,7 +10,7 @@ import { OwnerTeamModule } from "./team/team.module";
  */
 @Module({
   imports: [
-    // digest
+    OwnerDigestModule,
 
     // payments
 

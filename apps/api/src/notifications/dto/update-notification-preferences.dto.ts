@@ -1,4 +1,5 @@
 import { NotificationCategory } from "@prisma/client";
+import { OWNER_DIGEST_CLOSE_TIMES, type OwnerDigestCloseTime } from "@pharmaceylon/shared";
 import {
   ArrayMaxSize,
   IsArray,
@@ -101,4 +102,18 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsIn(DIGEST_FREQUENCIES)
   emailDigestFrequency?: DigestFrequency;
+
+  /** Phone app plan, Phase 3: the morning summary pushed to the phone at 07:30. */
+  @IsOptional()
+  @IsBoolean()
+  phoneMorningSummary?: boolean;
+
+  /** Phone app plan, Phase 3: the day-close summary pushed to the phone. */
+  @IsOptional()
+  @IsBoolean()
+  phoneCloseSummary?: boolean;
+
+  @IsOptional()
+  @IsIn(OWNER_DIGEST_CLOSE_TIMES)
+  phoneCloseSummaryTime?: OwnerDigestCloseTime;
 }

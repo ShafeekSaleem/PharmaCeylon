@@ -1829,41 +1829,47 @@ model Notification {
 }
 
 model NotificationPreference {
-  id                   String   @id @default(uuid()) @db.Uuid
-  tenantId             String   @map("tenant_id") @db.Uuid
-  userId               String   @map("user_id") @db.Uuid
-  inventoryEnabled     Boolean  @default(true) @map("inventory_enabled")
-  expiryEnabled        Boolean  @default(true) @map("expiry_enabled")
-  purchasingEnabled    Boolean  @default(true) @map("purchasing_enabled")
-  transfersEnabled     Boolean  @default(true) @map("transfers_enabled")
-  stocktakesEnabled    Boolean  @default(true) @map("stocktakes_enabled")
-  salesEnabled         Boolean  @default(true) @map("sales_enabled")
-  complianceEnabled    Boolean  @default(true) @map("compliance_enabled")
-  systemEnabled        Boolean  @default(true) @map("system_enabled")
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  userId                String   @map("user_id") @db.Uuid
+  inventoryEnabled      Boolean  @default(true) @map("inventory_enabled")
+  expiryEnabled         Boolean  @default(true) @map("expiry_enabled")
+  purchasingEnabled     Boolean  @default(true) @map("purchasing_enabled")
+  transfersEnabled      Boolean  @default(true) @map("transfers_enabled")
+  stocktakesEnabled     Boolean  @default(true) @map("stocktakes_enabled")
+  salesEnabled          Boolean  @default(true) @map("sales_enabled")
+  complianceEnabled     Boolean  @default(true) @map("compliance_enabled")
+  systemEnabled         Boolean  @default(true) @map("system_enabled")
   /// N1 #391 (D2): a banner on the desktop counter for new critical notifications.
-  desktopBannerEnabled Boolean  @default(true) @map("desktop_banner_enabled")
+  desktopBannerEnabled  Boolean  @default(true) @map("desktop_banner_enabled")
   /// N1 #391 (D3): the categories whose critical notifications are emailed at once, as a JSON
   /// array of NotificationCategory. Null = the default for the person's role (every category
   /// for owners, none for everyone else).
-  emailCategories      Json?    @map("email_categories")
+  emailCategories       Json?    @map("email_categories")
   /// N1 #391 (D3): one email a day with the day's sales and refunds and what still needs them.
-  emailDigestEnabled   Boolean  @default(false) @map("email_digest_enabled")
+  emailDigestEnabled    Boolean  @default(false) @map("email_digest_enabled")
   /// "20:00" (that evening) or "07:00" (the next morning), pharmacy time.
-  emailDigestTime      String   @default("20:00") @map("email_digest_time") @db.VarChar(5)
+  emailDigestTime       String   @default("20:00") @map("email_digest_time") @db.VarChar(5)
   /// N1 review: "daily" (at emailDigestTime) or "weekly" (Mondays 07:00, the week before).
-  emailDigestFrequency String   @default("daily") @map("email_digest_frequency") @db.VarChar(8)
+  emailDigestFrequency  String   @default("daily") @map("email_digest_frequency") @db.VarChar(8)
   /// M2 #398 Phase 3: alerts pushed to the person's phones (the PharmaCeylon app). The lock
   /// screen shows generic words only, never amounts or names (D5).
-  pushEnabled          Boolean  @default(true) @map("push_enabled")
+  pushEnabled           Boolean  @default(true) @map("push_enabled")
   /// Phone app review Phase 1: no sound or buzz between these two times, pharmacy time
   /// ("22:00" to "07:00"); the alerts still arrive, silently. Both null = no quiet hours.
-  pushQuietFrom        String?  @map("push_quiet_from") @db.VarChar(5)
-  pushQuietTo          String?  @map("push_quiet_to") @db.VarChar(5)
+  pushQuietFrom         String?  @map("push_quiet_from") @db.VarChar(5)
+  pushQuietTo           String?  @map("push_quiet_to") @db.VarChar(5)
   /// Phone app review Phase 1: the branches whose alerts are pushed, as a JSON array of branch
   /// ids. Null = every branch. Alerts that belong to no branch are always pushed.
-  pushBranchIds        Json?    @map("push_branch_ids")
-  createdAt            DateTime @default(now()) @map("created_at")
-  updatedAt            DateTime @updatedAt @map("updated_at")
+  pushBranchIds         Json?    @map("push_branch_ids")
+  /// Phone app plan, Phase 3: the morning summary (yesterday's figures) pushed at 07:30.
+  phoneMorningSummary   Boolean  @default(true) @map("phone_morning_summary")
+  /// Phone app plan, Phase 3: the day-close summary, pushed at `phoneCloseSummaryTime`.
+  phoneCloseSummary     Boolean  @default(true) @map("phone_close_summary")
+  /// "20:00", "21:00", "22:00" or "23:00", pharmacy time.
+  phoneCloseSummaryTime String   @default("22:00") @map("phone_close_summary_time") @db.VarChar(5)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
 
   tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user   AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NotificationCategory } from "@prisma/client";
+import { OWNER_DIGEST_NOTICE_PREFIX } from "@pharmaceylon/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { TenantTransactionContext } from "../prisma/tenant-transaction-context.service";
 import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
@@ -105,12 +106,23 @@ type ExpoReceipt = { status: "ok" | "error"; message?: string; details?: { error
  * amount, product, customer or staff name ever shows on a locked phone. The app reads the
  * notification itself, signed in, when the push is opened.
  */
-export function pushText(items: readonly Pick<PushRow, "requiresAction">[]): {
+export function pushText(
+  items: readonly (Pick<PushRow, "requiresAction"> & Partial<Pick<PushRow, "dedupeKey">>)[],
+): {
   title: string;
   body: string;
 } {
   const title = "PharmaCeylon";
   const decisions = items.filter((item) => item.requiresAction).length;
+  // Phone plan Phase 3: a summary on its own says which one is ready, and nothing more.
+  if (items.length === 1 && items[0].dedupeKey?.startsWith(OWNER_DIGEST_NOTICE_PREFIX)) {
+    return {
+      title,
+      body: items[0].dedupeKey.startsWith(`${OWNER_DIGEST_NOTICE_PREFIX}morning:`)
+        ? "Your morning summary is ready."
+        : "Your day-close summary is ready.",
+    };
+  }
   if (items.length === 1) {
     return {
       title,
