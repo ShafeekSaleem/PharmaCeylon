@@ -29,4 +29,11 @@ describe("owner tools", () => {
     );
     expect(ids([])).not.toContain("expiry");
   });
+
+  it("shows team and sales lookup by the web pages' own permissions", () => {
+    const ids = (keys: string[]) => ownerTools({ keys, roles: ["manager"] }).map((tool) => tool.id);
+    expect(ids(["users.view", "sales.view"])).toEqual(expect.arrayContaining(["team", "sales"]));
+    expect(ids([])).not.toContain("team");
+    expect(ids([])).not.toContain("sales");
+  });
 });

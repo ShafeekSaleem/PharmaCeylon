@@ -84,6 +84,17 @@ export default function PhoneAppPrivacyPage() {
             pharmacy&apos;s records with your name, just as they are on the web.
           </li>
           <li>
+            <strong>Sales lookups.</strong> When you look up a sale, the
+            invoice number or customer phone number you type is sent to
+            PharmaCeylon to find matching sales, just as it is on the
+            web&apos;s Sales page. It is used for nothing else.
+          </li>
+          <li>
+            <strong>Signing staff out.</strong> When you sign a staff member
+            out of every device, PharmaCeylon records who did it and when in
+            the pharmacy&apos;s records, just as it does on the web.
+          </li>
+          <li>
             <strong>A push alert address.</strong> If you allow notifications,
             the app registers a push token for your phone with PharmaCeylon so
             it can send you alerts. The token is linked to your account, is used

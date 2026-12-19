@@ -64,9 +64,23 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
     show: (input) => input.keys.includes("tenant.management"),
   },
 
-  // team
+  {
+    id: "team",
+    title: "Team on shift",
+    details: "Who is signed in at each counter, and sign someone out",
+    icon: "users",
+    route: "/team",
+    show: (input) => input.keys.includes("users.view"),
+  },
 
-  // sales
+  {
+    id: "sales",
+    title: "Sales lookup",
+    details: "Find a sale by invoice number or customer phone",
+    icon: "search",
+    route: "/sales-lookup",
+    show: (input) => input.keys.includes("sales.view"),
+  },
 
   {
     id: "targets",
