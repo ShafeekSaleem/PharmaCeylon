@@ -264,6 +264,8 @@ describe("W4 pending approvals through shared Daily work", () => {
       expect(second.items.map(row => row.id)).toEqual([`refund:${created[2]!.request.id}`]);
       expect(second.items[0]!.blocked).toBe(false);
       expect((await refunds.getOne(fx.tenantId, branch(), created[0]!.request.id)).lines[0]).toMatchObject({ qty: 1, disposition: "restock", productName: expect.any(String), batchNo: expect.any(String) });
+      // Phone Phase 2: the sale's date and days since it, for the decision screen.
+      expect(await refunds.getOne(fx.tenantId, branch(), created[0]!.request.id)).toMatchObject({ saleSoldAt: expect.any(String), daysSinceSale: expect.any(Number) });
       const one = created[0]!;
       await refunds.approve(user(fx.ownerId), branch(), one.request.id, { approvalId: randomUUID(), ...one.request.approvalReview! });
       await refunds.cancel(user(fx.managerId), branch(), created[1]!.request.id);

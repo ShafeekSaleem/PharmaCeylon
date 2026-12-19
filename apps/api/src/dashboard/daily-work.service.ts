@@ -157,10 +157,13 @@ export class DailyWorkService {
           CASE WHEN p.status = 'pending_approval' THEN 'purchase_order.approve' WHEN p.status = 'draft' THEN 'purchase_order.draft' ELSE 'purchase_order.receive' END AS kind,
           'purchasing' AS category,
           CASE WHEN p.status = 'pending_approval' THEN 'Review purchase order'
+            WHEN p.status = 'draft' AND p.sent_back_at IS NOT NULL THEN 'Answer question on purchase order'
             WHEN p.status = 'draft' THEN 'Finish purchase order' ELSE 'Receive purchase order' END AS title,
           s.name AS detail, p.po_number AS reference, p.status::text AS status,
           '/purchasing?po=' || p.id AS href,
-          CASE WHEN p.status = 'pending_approval' THEN 'Review order' WHEN p.status = 'draft' THEN 'Continue order' ELSE 'Open receiving' END AS action,
+          CASE WHEN p.status = 'pending_approval' THEN 'Review order'
+            WHEN p.status = 'draft' AND p.sent_back_at IS NOT NULL THEN 'Answer question'
+            WHEN p.status = 'draft' THEN 'Continue order' ELSE 'Open receiving' END AS action,
           p.created_at AS created_at, ${deadline(Prisma.sql`p.expected_on`)} AS due_at,
           CASE WHEN p.status = 'pending_approval' THEN 'Branch approvers' WHEN p.status = 'draft' THEN u.full_name ELSE 'Receiving team' END AS owner,
           (p.status = 'draft' AND p.created_by = ${uid}::uuid) AS source_mine,

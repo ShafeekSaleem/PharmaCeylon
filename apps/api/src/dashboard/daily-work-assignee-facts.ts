@@ -8,7 +8,11 @@ import type { DailyWorkAssigneeCandidate, DailyWorkKind } from "@pharmaceylon/sh
 
 /** The audit events that finish each kind of task, for "did this kind of task last". */
 export const DAILY_WORK_FINISH_EVENTS: Partial<Record<DailyWorkKind, readonly string[]>> = {
-  "purchase_order.approve": ["purchase_order.approved", "purchase_order.rejected"],
+  "purchase_order.approve": [
+    "purchase_order.approved",
+    "purchase_order.rejected",
+    "purchase_order.sent_back",
+  ],
   "purchase_order.receive": ["goods_receipt.posted"],
   "held_delivery.approve": [
     "purchase_order.held_delivery_approved",

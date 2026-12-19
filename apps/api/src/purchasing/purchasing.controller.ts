@@ -19,6 +19,7 @@ import { RequireBranchId } from "../security/decorators/require-branch.decorator
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { RejectReasonDto, rejectReason } from "../common/reject-reason.dto";
 import { ApprovePurchaseOrderDto } from "./dto/approve-purchase-order.dto";
+import { ResubmitPurchaseOrderDto, SendBackPurchaseOrderDto } from "./dto/send-back-purchase-order.dto";
 import { CreatePurchaseOrderDto } from "./dto/create-purchase-order.dto";
 import { ReceiveGoodsDto } from "./dto/receive-goods.dto";
 import { UpdatePurchaseOrderDto } from "./dto/update-purchase-order.dto";
@@ -152,7 +153,10 @@ export class PurchasingController {
   ) {
     const access = await this.access.resolve(user, branchId);
     const canViewCost = access.has("costs.view");
-    const po = await this.purchasing.getPurchaseOrder(user.tenantId, branchId, id, { canViewCost });
+    const po = await this.purchasing.getPurchaseOrder(user.tenantId, branchId, id, {
+      canViewCost,
+      insights: true,
+    });
     const heldDeliveries = await this.heldDeliveries.list(user.tenantId, branchId, {
       purchaseOrderId: id,
       canViewCost,
@@ -256,6 +260,59 @@ export class PurchasingController {
     );
     await this.tellRaiser(user, branchId, po, false, reason);
     return po;
+  }
+
+  /**
+   * Phone Phase 2 "Send back with a question": back to draft for whoever raised it, with the
+   * question kept on the order. Same permission and self-approval rule as approving. The
+   * notification says only that it came back; the question is read on the order itself.
+   */
+  @RequirePermission("purchasing.approve")
+  @Post("purchase-orders/:id/send-back")
+  async sendBack(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: SendBackPurchaseOrderDto,
+  ) {
+    const access = await this.access.resolve(user, branchId);
+    const po = await this.purchasing.sendBackPurchaseOrder(user.tenantId, branchId, access, id, {
+      question: dto.question,
+      expectedUpdatedAt: dto.expectedUpdatedAt,
+    });
+    if (po.createdBy !== user.userId) {
+      await this.notifications.notifyUser(
+        user.tenantId,
+        po.createdBy,
+        NotificationCategory.purchasing,
+        {
+          severity: NotificationSeverity.warning,
+          title: `Order sent back · ${po.poNumber}`,
+          message:
+            "There is a question about it. Open the order to read it, then send it for approval again.",
+          actionLabel: "Open the order",
+          actionHref: `/purchasing?po=${po.id}`,
+          entityType: "purchase_order",
+          entityId: po.id,
+        },
+        { branchId },
+      );
+    }
+    return po;
+  }
+
+  /** Answer a send back's question and send the order for approval again. */
+  @RequirePermission("purchasing.manage")
+  @Post("purchase-orders/:id/resubmit")
+  resubmit(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: ResubmitPurchaseOrderDto = {},
+  ) {
+    return this.purchasing.resubmitPurchaseOrder(user.tenantId, branchId, user.userId, id, {
+      answer: dto?.answer ?? null,
+    });
   }
 
   @RequirePermission("purchasing.approve")
