@@ -32,7 +32,9 @@ function setup(grants: Record<string, string[]> = {}) {
       completed: branchId === "b-1" ? 4 : 2,
       previousSales: 0,
       previousCompleted: 0,
-      dailyTarget: null,
+      dailyTarget: branchId === "b-1" ? 1000 : null,
+      monthlyTarget: branchId === "b-1" ? 31000 : null,
+      monthSales: branchId === "b-1" ? 9000 : null,
       asOf: "x",
     })),
     stockMetrics: jest.fn(async () => stock),
@@ -62,7 +64,7 @@ describe("TodayBranchesService (phone app review, Phase 1 item 1)", () => {
     expect(result.branches).toEqual([
       {
         branchId: "b-1",
-        sales: { total: 1200, count: 4 },
+        sales: { total: 1200, count: 4, dailyTarget: 1000, monthlyTarget: 31000, monthTotal: 9000 },
         counters: [],
         stock,
         doneCount: 3,
@@ -70,7 +72,7 @@ describe("TodayBranchesService (phone app review, Phase 1 item 1)", () => {
       },
       {
         branchId: "b-2",
-        sales: { total: 800, count: 2 },
+        sales: { total: 800, count: 2, dailyTarget: null, monthlyTarget: null, monthTotal: null },
         counters: [],
         stock,
         doneCount: 3,
@@ -78,6 +80,12 @@ describe("TodayBranchesService (phone app review, Phase 1 item 1)", () => {
       },
     ]);
     expect(typeof result.asOf).toBe("string");
+  });
+
+  it("asks for the month's figures so each branch carries its targets (phone Today, phase 2)", async () => {
+    const { service, metrics } = setup();
+    await service.read(owner);
+    expect(metrics.performanceToday).toHaveBeenCalledWith(owner, "b-1", { month: true });
   });
 
   it("is only for owners and managers of two or more branches, like performance-today", async () => {
@@ -109,7 +117,7 @@ describe("TodayBranchesService (phone app review, Phase 1 item 1)", () => {
     ]);
     const result = await service.read(manager);
     const second = result.branches[1]!;
-    expect(second.sales).toEqual({ total: 800, count: 2 });
+    expect(second.sales).toMatchObject({ total: 800, count: 2 });
     expect(second.counters).toBeNull();
     expect(second.stock).toBeNull();
     expect(second.failed).toEqual([]);

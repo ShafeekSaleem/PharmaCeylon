@@ -31,7 +31,8 @@ src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, sess
 src/scope/         the branch picked at the top of each tab ("All branches" sends no x-branch-id)
 src/api/           also dashboard.ts (Today and Daily work reads, assign, escalate) and
                    notifications.ts (the Alerts inbox)
-src/today/         summary.ts: Today's totals, counters and branch chips, by the web's rules
+src/today/         summary.ts: Today's totals, counters and branch chips, by the web's rules;
+                   targets.ts: the day's and month's target bars
 src/work/          Daily work labels and grouping, and the task sheet (history, assign, escalate)
 src/alerts/        Alerts chips, empty messages and which buttons an alert offers
 src/stock/         the Stock tab's labels: units, status tags, "Also at", the sheet's note and
@@ -151,6 +152,13 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   in `failed`. An older API without the route (404) falls back to the per-branch reads. Marking a
   row done on Work doesn't touch that read, so Today reads it again when it comes back on screen
   if it is over 15 s old. No connection fails the read so the kept copy stays on screen.
+- Targets on Today (phone phase 2): `sales-metrics` carries `targets: { daily, monthly }` (null
+  each with none set in Settings > Branches; `null` for a cashier's own figures) and
+  `today/branches` carries `dailyTarget`, `monthlyTarget` and `monthTotal` on each branch's sales
+  (the month is only read for a branch with a target). The sales card shows a still bar for
+  Today and This month only when a target exists (`src/today/targets.ts`). "All branches" adds
+  up only branches with a target, with their own sales, and says "2 of 3 branches". An older API
+  or kept copy has no `target` on the snapshot, so the bars hide; no `CACHE_VERSION` change.
 - Writes on a Daily work row go to the row's own branch (`itemBranchId`), with the
   `assignmentVersion` the phone saw; a 409 means someone changed it first, so refresh.
 - The offline copy keeps `me`, `branches`, `my-permissions`, `today`, `sales-trend` (Today's

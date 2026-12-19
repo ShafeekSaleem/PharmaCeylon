@@ -1,4 +1,4 @@
-import { DashboardMetricsService } from "./dashboard-metrics.service";
+import { DashboardMetricsService, dailyTargetFor } from "./dashboard-metrics.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 
 it("counts all controlled-stock exceptions and deduplicates overlapping low/expiry signals", async () => {
@@ -101,5 +101,109 @@ describe("DashboardMetricsService.performanceToday", () => {
       new Date(fixture.start), new Date(fixture.previousEnd),
       new Date(fixture.start), new Date(fixture.previousEnd),
     ]);
+  });
+});
+
+describe("sales targets (phone Today, phase 2)", () => {
+  const owner = {
+    tenantId: "tenant",
+    userId: "u",
+    branchRoles: [{ branchId: "branch", role: "owner" }],
+  } as unknown as RequestUser;
+  const cashier = {
+    tenantId: "tenant",
+    userId: "u",
+    branchRoles: [{ branchId: "branch", role: "cashier" }],
+  } as unknown as RequestUser;
+  const emptyResult = {
+    days: [],
+    hourly: [],
+    payments: [],
+    products: [],
+    staff: [],
+    holds: { count: 0, value: 0, pharmacist: 0 },
+    refunds: { count: 0, total: 0 },
+  };
+
+  afterEach(() => jest.useRealTimers());
+
+  it("spreads the month's target over the days of that month", () => {
+    expect(dailyTargetFor(null, "2026-12-19")).toBeNull();
+    expect(dailyTargetFor(31_000, "2026-12-19")).toBe(1000);
+    expect(dailyTargetFor(28_000, "2026-02-03")).toBe(1000);
+    expect(dailyTargetFor(29_000, "2028-02-03")).toBe(1000);
+  });
+
+  function salesService(target: { targetAmount: number } | null) {
+    const findTarget = jest.fn().mockResolvedValue(target);
+    const service = new DashboardMetricsService(
+      {
+        branch: { findFirst: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo" }) },
+        branchMonthlyTarget: { findFirst: findTarget },
+        $queryRaw: jest.fn().mockResolvedValue([emptyResult]),
+      } as never,
+      {} as never,
+    );
+    return { service, findTarget };
+  }
+
+  it("adds the branch's daily and monthly targets to sales-metrics", async () => {
+    jest.useFakeTimers({ now: new Date("2026-12-19T06:00:00Z") });
+    const { service, findTarget } = salesService({ targetAmount: 310_000 });
+    const result = await service.sales(owner, "branch");
+    expect(result.targets).toEqual({ daily: 10_000, monthly: 310_000 });
+    expect(findTarget).toHaveBeenCalledWith({
+      where: { tenantId: "tenant", branchId: "branch", yearMonth: "2026-12" },
+      select: { targetAmount: true },
+    });
+  });
+
+  it("gives null targets when the branch has none, and none at all on a cashier's own figures", async () => {
+    jest.useFakeTimers({ now: new Date("2026-12-19T06:00:00Z") });
+    const none = salesService(null);
+    expect((await none.service.sales(owner, "branch")).targets).toEqual({
+      daily: null,
+      monthly: null,
+    });
+    const personal = salesService({ targetAmount: 310_000 });
+    const result = await personal.service.sales(cashier, "branch");
+    expect(result.scope).toBe("personal");
+    expect(result.targets).toBeNull();
+    expect(personal.findTarget).not.toHaveBeenCalled();
+  });
+
+  function performanceService(target: { targetAmount: number } | null) {
+    const queryRaw = jest
+      .fn()
+      .mockResolvedValueOnce([{ sales: 500, previousSales: 0, completed: 2, previousCompleted: 0 }])
+      .mockResolvedValueOnce([{ sales: 42_000 }]);
+    const service = new DashboardMetricsService(
+      {
+        branch: { findFirst: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo" }) },
+        branchMonthlyTarget: { findFirst: jest.fn().mockResolvedValue(target) },
+        $queryRaw: queryRaw,
+      } as never,
+      {} as never,
+    );
+    return { service, queryRaw };
+  }
+
+  it("reads the month's sales for performance-today only when asked and a target is set", async () => {
+    jest.useFakeTimers({ now: new Date("2026-12-19T06:00:00Z") });
+    const plain = performanceService({ targetAmount: 310_000 });
+    const without = await plain.service.performanceToday(owner, "branch");
+    expect(without).not.toHaveProperty("monthSales");
+    expect(plain.queryRaw).toHaveBeenCalledTimes(1);
+
+    const withMonth = performanceService({ targetAmount: 310_000 });
+    const result = await withMonth.service.performanceToday(owner, "branch", { month: true });
+    expect(result).toMatchObject({ dailyTarget: 10_000, monthlyTarget: 310_000, monthSales: 42_000 });
+    // The month starts at midnight on the 1st in Colombo (UTC+5:30).
+    expect(withMonth.queryRaw.mock.calls[1]).toContainEqual(new Date("2026-11-30T18:30:00Z"));
+
+    const noTarget = performanceService(null);
+    const empty = await noTarget.service.performanceToday(owner, "branch", { month: true });
+    expect(empty).toMatchObject({ dailyTarget: null, monthlyTarget: null, monthSales: null });
+    expect(noTarget.queryRaw).toHaveBeenCalledTimes(1);
   });
 });

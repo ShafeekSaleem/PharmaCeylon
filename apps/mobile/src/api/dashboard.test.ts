@@ -65,6 +65,40 @@ describe("fetchBranchToday (M2 #398 Phase 2)", () => {
     expect(calls.some((call) => call.url.pathname.endsWith("/sales-metrics"))).toBe(false);
   });
 
+  it("carries the branch's targets and month so far from sales-metrics (phone phase 2)", async () => {
+    const { api } = client((url) => {
+      if (url.pathname.endsWith("/sales-metrics")) {
+        return json(200, {
+          ...salesMetrics,
+          month: { total: 40_000, count: 30 },
+          targets: { daily: 10_000, monthly: 310_000 },
+        });
+      }
+      if (url.pathname.endsWith("/counters")) return json(200, []);
+      return json(200, stock);
+    });
+    const snapshot = await fetchBranchToday(api, "b1", "branch");
+    expect(snapshot.sales).toEqual({ total: 1500, count: 3 });
+    expect(snapshot.target).toEqual({ daily: 10_000, monthly: 310_000, month: 40_000 });
+  });
+
+  it("has no target from an older sales-metrics, and only the daily one from performance-today", async () => {
+    const { api } = client((url) => {
+      if (url.pathname.endsWith("/sales-metrics")) return json(200, salesMetrics);
+      if (url.pathname.endsWith("/performance-today")) {
+        return json(200, { ...performance, dailyTarget: 1000 });
+      }
+      if (url.pathname.endsWith("/counters")) return json(200, []);
+      return json(200, stock);
+    });
+    expect((await fetchBranchToday(api, "b1", "branch")).target).toBeUndefined();
+    expect((await fetchBranchToday(api, "b1", "overview")).target).toEqual({
+      daily: 1000,
+      monthly: null,
+      month: null,
+    });
+  });
+
   it("leaves out what the person may not see, and notes what failed", async () => {
     const { api } = client((url) => {
       if (url.pathname.endsWith("/counters")) return json(403, { message: "No access" });
@@ -204,6 +238,24 @@ describe("fetchTodayOverview (phone app review, Phase 1)", () => {
     // The finished count isn't one of the snapshot's parts, so it never shows as a failed figure.
     expect(overview.snapshots[1]!.failed).toEqual([]);
     expect(overview.done).toEqual({ b1: 2 });
+  });
+
+  it("passes each branch's targets on, and none from an API without them (phone phase 2)", async () => {
+    const { api } = client(() =>
+      json(200, {
+        asOf: "x",
+        branches: [
+          row("b1", {
+            sales: { total: 100, count: 1, dailyTarget: 500, monthlyTarget: 15_500, monthTotal: 900 },
+          }),
+          row("b2"),
+        ],
+      }),
+    );
+    const overview = await fetchTodayOverview(api, ["b1", "b2"], "b1");
+    expect(overview.snapshots[0]!.sales).toEqual({ total: 100, count: 1 });
+    expect(overview.snapshots[0]!.target).toEqual({ daily: 500, monthly: 15_500, month: 900 });
+    expect(overview.snapshots[1]).not.toHaveProperty("target");
   });
 
   it("leaves out a branch the server no longer shows in the overview", async () => {
