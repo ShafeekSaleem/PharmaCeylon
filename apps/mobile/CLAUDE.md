@@ -27,10 +27,11 @@ src/api/           client.ts (bearer fetch client, one refresh then retry on 401
                    every call), query-client.ts, connection.ts (can the phone reach the API now),
                    permissions.ts (me, branches, my-permissions queries), idempotency.ts
 src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
-                   + branch, memory only), secure-store.ts, phone-lock.ts, app-lock.ts
+                   + branch, memory only), secure-store.ts, phone-lock.ts, app-lock.ts,
+                   session-id.ts (this phone's session id, from its refresh token)
 src/scope/         the branch picked at the top of each tab ("All branches" sends no x-branch-id)
 src/api/           also dashboard.ts (Today and Daily work reads, assign, escalate) and
-                   notifications.ts (the Alerts inbox)
+                   notifications.ts (the Alerts inbox), sessions.ts (profile: signed in)
 src/today/         summary.ts: Today's totals, counters and branch chips, by the web's rules;
                    targets.ts: the day's and month's target bars
 src/work/          Daily work labels and grouping, and the task sheet (history, assign, escalate)
@@ -38,6 +39,7 @@ src/alerts/        Alerts chips, empty messages and which buttons an alert offer
 src/stock/         the Stock tab's labels: units, status tags, "Also at", the sheet's note and
                    batch rows (reads in src/api/stock.ts; not kept for offline), and
                    AskBranch.tsx + ask.ts: "Ask <branch> to send" (src/api/stock-requests.ts)
+src/profile/       settings.ts (the profile page's switches), sessions.ts (where you are signed in)
 src/approvals/     decisions.ts (each kind's read, approve and reject, ported from the web's
                    notification-decisions.ts), presentation.ts (chips, waits, reasons, errors),
                    decided.ts ("Decided just now", memory only)
@@ -116,6 +118,16 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
 - Logins send `client: "phone"`. The API refuses anyone who isn't an owner or manager, lists the
   session as "Phone" on the web's sessions page, and keeps it for 7 days without use
   (`JWT_PHONE_REFRESH_TTL_SECONDS`).
+- Sessions on the profile page (phone phase 2): `GET /auth/me/sessions` and `DELETE
+  /auth/me/sessions/:id`, the web's Password & sign-in routes (not `@CounterWork`), in
+  `src/api/sessions.ts`; rows and names in `src/profile/sessions.ts` (`sessionLabel` from
+  `@pharmaceylon/shared`, which the web uses too). The access token has no session id, so
+  `authStore.currentSessionId()` reads it from the phone's own refresh token (`session-id.ts`,
+  never sent or kept apart). A refresh rotates it, so the list is read between two reads of the
+  id; if they differ twice, nothing is marked and nothing can be signed out. "This phone" is never
+  offered (the page's Sign out is for that), and `signOutSessions` refuses it again just before
+  sending. Each Sign out and "Sign out all others" (shown with two or more others) asks once more
+  ("Yes, sign out"). Not kept for offline.
 - Refresh through `authStore.refreshAccessToken()` only. It runs one refresh at a time and saves
   the rotated token before anything else: the API treats a refresh token used twice as stolen and
   signs the whole family out.
