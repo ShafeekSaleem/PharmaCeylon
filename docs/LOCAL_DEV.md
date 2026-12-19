@@ -39,6 +39,9 @@ npm run seed:recent -w api -- --days=14
 It goes through the real services with the clock set to each event, needs no running API, and
 skips anything it already created, so running it again later in the day only tops up today's sales.
 
+For the hosted test database (Neon), GitHub runs the same seed: Actions > **Seed test server** >
+Run workflow (uses the `NEON_DATABASE_URL` secret; default `--days=2`).
+
 To demo PharmaCeylon POS, run this last:
 
 ```bash
