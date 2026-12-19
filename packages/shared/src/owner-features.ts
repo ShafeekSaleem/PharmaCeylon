@@ -8,7 +8,7 @@ export * from "./owner/payments";
 
 export * from "./owner/cash";
 
-// team
+export * from "./owner/team";
 
 // sales
 

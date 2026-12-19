@@ -133,9 +133,12 @@ function AppTabs() {
 
       <Tabs.Screen name="cash" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
-      {/* team */}
+      <Tabs.Screen name="team" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
-      {/* sales */}
+      <Tabs.Screen
+        name="sales-lookup"
+        options={{ href: null, tabBarStyle: { display: "none" } }}
+      />
 
       <Tabs.Screen name="targets" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
