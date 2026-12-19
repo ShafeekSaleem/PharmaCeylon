@@ -12,14 +12,6 @@ describe("owner tools", () => {
     expect(isOwnerOrManager({ keys: [], roles: ["cashier"] })).toBe(false);
   });
 
-<<<<<<< HEAD
-  it("shows targets with sales and expiry with stock", () => {
-    const ids = (keys: string[]) => ownerTools({ keys, roles: ["owner"] }).map((tool) => tool.id);
-    expect(ids(["sales.view", "inventory.view"])).toEqual(
-      expect.arrayContaining(["targets", "expiry"]),
-    );
-    expect(ids([])).not.toContain("expiry");
-=======
   it("shows payments due to owners only, and cash with the Counters permission", () => {
     const ids = (roles: string[], keys: string[]) => ownerTools({ keys, roles }).map((tool) => tool.id);
     expect(ids(["owner"], ["tenant.management"])).toEqual(
@@ -28,6 +20,13 @@ describe("owner tools", () => {
     expect(ids(["manager"], ["tenant.management"])).toContain("cash");
     expect(ids(["manager"], ["tenant.management"])).not.toContain("payments");
     expect(ids(["manager"], [])).not.toContain("cash");
->>>>>>> origin/develop
+  });
+
+  it("shows targets with sales and expiry with stock", () => {
+    const ids = (keys: string[]) => ownerTools({ keys, roles: ["owner"] }).map((tool) => tool.id);
+    expect(ids(["sales.view", "inventory.view"])).toEqual(
+      expect.arrayContaining(["targets", "expiry"]),
+    );
+    expect(ids([])).not.toContain("expiry");
   });
 });
