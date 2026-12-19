@@ -382,7 +382,6 @@ export function SalesTrendCard({
       <div className={css.head}>
         <div className={css.titleBlock}>
           <h2 id={titleId}>Sales, last {days} days</h2>
-          <p>{quiet ?? "Net sales · today’s total is partial"}</p>
         </div>
         <div className={css.trendControls}>
           <div
@@ -440,7 +439,9 @@ export function SalesTrendCard({
               shortLabel: `${n} days`,
             }))}
           />
-          {branches && branches.length > 1 ? (
+        </div>
+        {branches && branches.length > 1 ? (
+          <div className={css.headRow2}>
             <SelectField
               compact
               hideLabel
@@ -454,15 +455,10 @@ export function SalesTrendCard({
                 ...branches.map(({ id, name }) => ({ value: id, label: name })),
               ]}
             />
-          ) : null}
-        </div>
-        {reportHref ? (
-          <div className={css.report}>
-            <DashboardWidgetLink href={reportHref}>
-              Sales report
-            </DashboardWidgetLink>
           </div>
-        ) : null}
+        ) : (
+          <p className={css.subtitle}>{quiet ?? "Net sales · today’s total is partial"}</p>
+        )}
       </div>
       {branches?.length === 0 ? (
         <p className={css.empty}>No branches to show.</p>
@@ -571,15 +567,22 @@ export function SalesTrendCard({
               })}
             </ol>
           </div>
-          {hasComparison ? (
-            <p
-              className={css.comparisonLegend}
-              title="The dotted line stops before today because today’s sales are partial"
-            >
-              <span aria-hidden="true" />
-              Previous {days} days
-            </p>
-          ) : null}
+          <div className={css.footRow}>
+            {hasComparison ? (
+              <p
+                className={css.comparisonLegend}
+                title="The dotted line stops before today because today’s sales are partial"
+              >
+                <span aria-hidden="true" />
+                Previous {days} days
+              </p>
+            ) : (
+              <span />
+            )}
+            {reportHref ? (
+              <DashboardWidgetLink href={reportHref}>Sales report</DashboardWidgetLink>
+            ) : null}
+          </div>
         </>
       )}
     </section>

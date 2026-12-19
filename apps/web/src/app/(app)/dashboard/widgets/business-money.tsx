@@ -79,7 +79,6 @@ export function BusinessMoneyCard({
   return (
     <DashboardPanel
       title="Money"
-      subtitle="Business-wide · owners only"
       footerHref="/reports?category=profitability&report=gross-profit"
       footerLabel="Financial reports"
       compact
@@ -129,7 +128,7 @@ export function BusinessMoneyCard({
               ? "No sales yet today"
               : "No margin figures yet"}
       </p>
-      <dl className={list.payMix}>
+      <dl className={`${list.payMix} ${list.payMixTight}`}>
         <dt className={list.payMixTitle}>
           How customers paid
           <span>{paymentPeriod}</span>

@@ -217,3 +217,34 @@ a.headlineLink:is(:hover, :focus-visible) {
   color: var(--pc-primary);
   text-decoration: underline;
 }
+/* Stock health: the reorder step sits beside the stock value instead of under the tiles. */
+.headlineRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.headlineRow .headline {
+  margin: 0;
+}
+.inlineAction {
+  flex: none;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--dash-line, var(--pc-border));
+  border-radius: 8px;
+  color: var(--pc-primary);
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: var(--dash-sub-line, 1.125rem);
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color var(--dash-ease, 120ms ease), background-color var(--dash-ease, 120ms ease);
+}
+.inlineAction:is(:hover, :focus-visible) {
+  border-color: var(--pc-primary);
+  background: var(--pc-primary-soft);
+}
+.payMix.payMixTight {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+}

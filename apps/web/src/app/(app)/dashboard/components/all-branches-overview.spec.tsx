@@ -93,7 +93,6 @@ it("titles an owner's view All branches and shows the business-wide Money card",
   expect(screen.getByRole("heading", { level: 1, name: "All branches" })).toBeInTheDocument();
   await screen.findByText("Owed to suppliers");
   expect(screen.getByRole("heading", { name: "Money" })).toBeInTheDocument();
-  expect(screen.getByText("Business-wide · owners only")).toBeInTheDocument();
   expect(
     screen.getByText(/^2 suppliers · LKR 200(\.00)? overdue · LKR 400(\.00)? due in 7 days$/),
   ).toBeInTheDocument();
