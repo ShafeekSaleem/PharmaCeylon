@@ -24,6 +24,31 @@ const MODULE_FILTER_LABELS = {
 };
 
 /** Phase-2 non-v6 queue: table rows in [data-testid=daily-work-queue]. */
+
+/** Dec 19: prints how tall the page and each default card are at a laptop size (1440 × 900), so a
+ * reviewer can check from the job log that the default dashboard fits one screen. */
+async function reportFit(page, label) {
+  const previous = page.viewportSize();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(400);
+  const report = await page.evaluate(() => {
+    const box = (el) => {
+      const r = el.getBoundingClientRect();
+      return `${Math.round(r.top + window.scrollY)}+${Math.round(r.height)}`;
+    };
+    const cards = [...document.querySelectorAll("main section[aria-labelledby], main [aria-label$='key figures']")]
+      .map((el) => `${(el.querySelector("h2")?.textContent ?? el.getAttribute("aria-label") ?? "?").trim()}: ${box(el)}`);
+    return {
+      viewport: window.innerHeight,
+      page: document.scrollingElement.scrollHeight,
+      cards,
+    };
+  });
+  console.log(`[fit] ${label}: page ${report.page}px in a ${report.viewport}px window`);
+  for (const card of report.cards) console.log(`[fit]   ${card}`);
+  if (previous) await page.setViewportSize(previous);
+}
+
 async function waitForDailyWorkRowCount(workQueue, count) {
   const rows = workQueue.locator('[data-testid="daily-work-item-row"]');
   const deadline = Date.now() + 15_000;
@@ -676,6 +701,7 @@ try {
         await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).count(),
         0,
       );
+      await reportFit(page, `${role} Current branch`);
       await page.screenshot({
         path: resolve(out, role + "-overview-light.png"),
         fullPage: true,
@@ -1065,10 +1091,12 @@ try {
         await comparison.getByRole("button", { name: "Next page" }).count(),
         0,
       );
-      await page
-        .getByRole("region", { name: "Branches and counters" })
-        .getByText("Check-in delayed", { exact: true })
-        .waitFor();
+      // Dec 19: Branches and counters is added in Customise, not shown by default.
+      assert.equal(
+        await page.getByRole("region", { name: "Branches and counters" }).count(),
+        0,
+      );
+      await reportFit(page, `${role} ${branchesLabel}`);
       // Owners get the business-wide Money card; managers get Expiring soon in its place.
       await page
         .getByRole("heading", {
@@ -1118,7 +1146,7 @@ try {
       );
       const first = priorities.getByRole("listitem").first();
       await first.waitFor();
-      if (due.total > 5) {
+      if (due.total > 4) {
         const secondPage = page.waitForResponse((response) => {
           const url = new URL(response.url());
           return (
@@ -1130,7 +1158,7 @@ try {
         });
         await priorities.getByRole("button", { name: "Next page" }).click();
         await secondPage;
-        await priorities.getByText(/6–\d+ of \d+ priorities/).waitFor();
+        await priorities.getByText(/5–\d+ of \d+\+? due items/).waitFor();
       }
       assert.equal(
         await scope.getByRole("button", { name: /Switch branch/ }).count(),
