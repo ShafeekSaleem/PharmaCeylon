@@ -61,6 +61,11 @@ export default function PhoneAppPrivacyPage() {
             and answer it. It is never shown in a push alert.
           </li>
           <li>
+            <strong>Sales targets.</strong> When you set a branch&apos;s sales
+            target for next month, the amount is kept in the pharmacy&apos;s
+            records with your name, just as it is when set on the web.
+          </li>
+          <li>
             <strong>Stock searches.</strong> When you look up stock, the words
             you type are sent to PharmaCeylon to find matching products, just
             as they are on the web. They are used for nothing else.

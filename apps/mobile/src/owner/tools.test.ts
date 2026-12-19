@@ -22,6 +22,14 @@ describe("owner tools", () => {
     expect(ids(["manager"], [])).not.toContain("cash");
   });
 
+  it("shows targets with sales and expiry with stock", () => {
+    const ids = (keys: string[]) => ownerTools({ keys, roles: ["owner"] }).map((tool) => tool.id);
+    expect(ids(["sales.view", "inventory.view"])).toEqual(
+      expect.arrayContaining(["targets", "expiry"]),
+    );
+    expect(ids([])).not.toContain("expiry");
+  });
+
   it("shows team and sales lookup by the web pages' own permissions", () => {
     const ids = (keys: string[]) => ownerTools({ keys, roles: ["manager"] }).map((tool) => tool.id);
     expect(ids(["users.view", "sales.view"])).toEqual(expect.arrayContaining(["team", "sales"]));

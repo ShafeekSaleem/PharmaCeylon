@@ -82,9 +82,23 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
     show: (input) => input.keys.includes("sales.view"),
   },
 
-  // targets
+  {
+    id: "targets",
+    title: "Monthly targets",
+    details: "Each branch against this month's target, and next month's",
+    icon: "target",
+    route: "/targets",
+    show: (input) => input.keys.includes("sales.view"),
+  },
 
-  // expiry
+  {
+    id: "expiry",
+    title: "Expiry money at risk",
+    details: "Stock value expiring in the next 90 days",
+    icon: "clock",
+    route: "/expiry-risk",
+    show: (input) => input.keys.includes("inventory.view"),
+  },
 
   // cover
 

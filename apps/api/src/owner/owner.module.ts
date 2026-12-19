@@ -1,7 +1,9 @@
 import { Module } from "@nestjs/common";
 import { OwnerCashModule } from "./cash/cash.module";
 import { OwnerDigestModule } from "./digest/digest.module";
+import { OwnerExpiryModule } from "./expiry/expiry.module";
 import { OwnerPaymentsModule } from "./payments/payments.module";
+import { OwnerTargetsModule } from "./targets/targets.module";
 import { OwnerTeamModule } from "./team/team.module";
 
 /**
@@ -22,9 +24,9 @@ import { OwnerTeamModule } from "./team/team.module";
 
     // sales
 
-    // targets
+    OwnerTargetsModule,
 
-    // expiry
+    OwnerExpiryModule,
 
     // cover
 
