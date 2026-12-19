@@ -25,6 +25,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import type { RequestUser } from "../../security/interfaces/authenticated-request.interface";
 import { assertOwner, ownerBranches } from "../owner-scope";
 import { CreateApprovalCoverDto } from "./cover.dto";
+import { lockGrantorCovers } from "./cover-lock";
 
 const DAY_MS = 86_400_000;
 
@@ -136,20 +137,23 @@ export class ApprovalCoverService {
 
     const startsAt = startOfBusinessDay(zone, dto.startsOn);
     const endsAt = startOfBusinessDay(zone, shiftKey(dto.endsOn, 1));
-    const overlap = await this.prisma.approvalCover.findFirst({
-      where: {
-        tenantId: user.tenantId,
-        grantorUserId: user.userId,
-        revokedAt: null,
-        startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
-      },
-      select: { id: true },
-    });
-    if (overlap) throw new ConflictException("You already have cover on some of those days. End it first.");
-
     const reason = dto.reason?.trim() || null;
     const cover = await this.prisma.$transaction(async (tx) => {
+      // One owner's covers are checked and written one request at a time, so two requests sent
+      // together can't both pass the overlap check (review on #503).
+      await lockGrantorCovers(tx, user.tenantId, user.userId);
+      const overlap = await tx.approvalCover.findFirst({
+        where: {
+          tenantId: user.tenantId,
+          grantorUserId: user.userId,
+          revokedAt: null,
+          startsAt: { lt: endsAt },
+          endsAt: { gt: startsAt },
+        },
+        select: { id: true },
+      });
+      if (overlap) throw new ConflictException("You already have cover on some of those days. End it first.");
+
       const created = await tx.approvalCover.create({
         data: {
           tenantId: user.tenantId,

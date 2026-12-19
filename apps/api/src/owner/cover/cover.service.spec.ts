@@ -29,8 +29,17 @@ const NOW = new Date("2026-12-20T04:30:00Z");
 
 function setup(opts: { managerAt?: string[]; overlap?: boolean } = {}) {
   const created: unknown[] = [];
+  const order: string[] = [];
   const tx = {
+    $executeRaw: jest.fn(async () => {
+      order.push("lock");
+      return 0;
+    }),
     approvalCover: {
+      findFirst: jest.fn(async () => {
+        order.push("overlap check");
+        return opts.overlap ? { id: "old" } : null;
+      }),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         created.push(data);
         return {
@@ -70,13 +79,13 @@ function setup(opts: { managerAt?: string[]; overlap?: boolean } = {}) {
       ]),
     },
     approvalCover: {
-      findFirst: jest.fn().mockResolvedValue(opts.overlap ? { id: "old" } : null),
+      findFirst: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
     },
     $transaction: jest.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
   };
   const audit = { log: jest.fn() };
-  return { prisma, tx, audit, created, service: new ApprovalCoverService(prisma as never, audit as never) };
+  return { prisma, tx, audit, created, order, service: new ApprovalCoverService(prisma as never, audit as never) };
 }
 
 const dto = (extra = {}) => ({
@@ -162,8 +171,19 @@ describe("ApprovalCoverService.create", () => {
   });
 
   it("refuses a second cover on the same days", async () => {
-    const { service } = setup({ overlap: true });
+    const { service, created } = setup({ overlap: true });
     await expect(service.create(owner, dto(), NOW)).rejects.toBeInstanceOf(ConflictException);
+    expect(created).toHaveLength(0);
+  });
+
+  it("checks for overlap inside the write, after locking the owner's covers (review on #503)", async () => {
+    const { service, tx, order } = setup();
+    await service.create(owner, dto(), NOW);
+    expect(order).toEqual(["lock", "overlap check"]);
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const lockKey = (tx.$executeRaw.mock.calls[0] as unknown[]).slice(1);
+    expect(lockKey).toEqual(["approval-cover:t1:owner"]);
+    expect(tx.approvalCover.create).toHaveBeenCalledTimes(1);
   });
 });
 
