@@ -10,7 +10,8 @@ export type DecidedEntry = {
   entityId: string;
   kind: DecisionKind;
   subject: string;
-  outcome: "approved" | "rejected";
+  /** "sent back" (phone Phase 2): returned to its raiser with a question. */
+  outcome: "approved" | "rejected" | "sent back";
   at: number;
 };
 

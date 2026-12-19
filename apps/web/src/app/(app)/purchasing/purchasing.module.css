@@ -1772,3 +1772,16 @@
   color: var(--pc-muted-fg);
   white-space: nowrap;
 }
+
+/* ── Phone Phase 2: an order sent back with a question ── */
+.sentBackQuestion {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--pc-foreground);
+  white-space: pre-wrap;
+}
+
+.sentBackAnswer {
+  color: var(--pc-foreground);
+  white-space: pre-wrap;
+}

@@ -27,24 +27,27 @@ src/api/           client.ts (bearer fetch client, one refresh then retry on 401
                    every call), query-client.ts, connection.ts (can the phone reach the API now),
                    permissions.ts (me, branches, my-permissions queries), idempotency.ts
 src/auth/          auth-store.ts (sign in, refresh, sign out), auth-api.ts, session.ts (access token
-                   + branch, memory only), secure-store.ts, phone-lock.ts, app-lock.ts
+                   + branch, memory only), secure-store.ts, phone-lock.ts, app-lock.ts,
+                   session-id.ts (this phone's session id, from its refresh token)
 src/scope/         the branch picked at the top of each tab ("All branches" sends no x-branch-id)
 src/api/           also dashboard.ts (Today and Daily work reads, assign, escalate) and
-                   notifications.ts (the Alerts inbox)
-src/today/         summary.ts: Today's totals, counters and branch chips, by the web's rules
+                   notifications.ts (the Alerts inbox), sessions.ts (profile: signed in)
+src/today/         summary.ts: Today's totals, counters and branch chips, by the web's rules;
+                   targets.ts: the day's and month's target bars
 src/work/          Daily work labels and grouping, and the task sheet (history, assign, escalate)
 src/alerts/        Alerts chips, empty messages and which buttons an alert offers
 src/stock/         the Stock tab's labels: units, status tags, "Also at", the sheet's note and
                    batch rows (reads in src/api/stock.ts; not kept for offline), and
                    AskBranch.tsx + ask.ts: "Ask <branch> to send" (src/api/stock-requests.ts)
+src/profile/       settings.ts (the profile page's switches), sessions.ts (where you are signed in)
 src/approvals/     decisions.ts (each kind's read, approve and reject, ported from the web's
                    notification-decisions.ts), more-decisions.ts (supplier returns and prepared
                    deliveries), presentation.ts (chips, waits, reasons, errors), decided.ts
                    ("Decided just now", memory only)
 src/offline/       the read-only copy kept on the phone (cache.ts) and its file (file-storage.ts)
 src/push/          push alerts: device.ts (permission, Expo token, register and take back),
-                   opening.ts (a tapped push waits for unlock, then opens), index.ts (the
-                   expo-notifications wiring)
+                   opening.ts (a tapped push, or its "Snooze 1 h", waits for unlock, then
+                   opens or snoozes), index.ts (the expo-notifications wiring and buttons)
 src/navigation/    which tabs show, from /tenant/my-permissions
 src/ui/            Button, BottomSheet, Logo, ScreenHeader, bits.tsx (chips, pills, offline banner,
                    "Updated" line, web links), format.ts, motion.tsx (PressableRow, EnterRow,
@@ -116,6 +119,16 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
 - Logins send `client: "phone"`. The API refuses anyone who isn't an owner or manager, lists the
   session as "Phone" on the web's sessions page, and keeps it for 7 days without use
   (`JWT_PHONE_REFRESH_TTL_SECONDS`).
+- Sessions on the profile page (phone phase 2): `GET /auth/me/sessions` and `DELETE
+  /auth/me/sessions/:id`, the web's Password & sign-in routes (not `@CounterWork`), in
+  `src/api/sessions.ts`; rows and names in `src/profile/sessions.ts` (`sessionLabel` from
+  `@pharmaceylon/shared`, which the web uses too). The access token has no session id, so
+  `authStore.currentSessionId()` reads it from the phone's own refresh token (`session-id.ts`,
+  never sent or kept apart). A refresh rotates it, so the list is read between two reads of the
+  id; if they differ twice, nothing is marked and nothing can be signed out. "This phone" is never
+  offered (the page's Sign out is for that), and `signOutSessions` refuses it again just before
+  sending. Each Sign out and "Sign out all others" (shown with two or more others) asks once more
+  ("Yes, sign out"). Not kept for offline.
 - Refresh through `authStore.refreshAccessToken()` only. It runs one refresh at a time and saves
   the rotated token before anything else: the API treats a refresh token used twice as stolen and
   signs the whole family out.
@@ -152,6 +165,19 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   notice with no buttons opens the decision screen from its task (`metadata.kind` + `itemId`, or
   `lateFor` on "Still waiting"). Keep `MOBILE_NATIVE_DECISION_KINDS` in `@pharmaceylon/shared` in
   step with `DECISION_KINDS`.
+- Decision details (phone Phase 2): a purchase order line reads "Name × 200 · LKR 12.50 each ·
+  LKR 2,500.00" (`purchaseLineText`; units × cost less the line discount, before tax) plus "last
+  paid LKR 11.00" when the API's `lastPaid` differs; facts add "Spent with <supplier> this month"
+  (`supplierSpendThisMonth`, issued orders). A refund adds "Sale date", "Days since sale" and
+  "Refunds at this counter this week". The API withholds the money ones without `costs.view`
+  (null → "Hidden (no cost access)"); an older API leaves the fields off and the phone omits them.
+- Send back (phone Phase 2): `LoadedDecision.sendBack` is set only for purchase orders, the one
+  kind that can go back to its raiser for changes (refunds, payouts, transfers and write-offs
+  have no state their raiser can edit and resend, so they keep Approve and Reject). The button
+  sits beside Reject with the same rules (off offline, hidden when you may not approve it), the
+  sheet asks "What do you want to ask <first name>?" (required, 500 characters), and the post
+  carries `expectedUpdatedAt`. The order goes back to draft; the question is shown on the web
+  order and on the phone once it is resubmitted, never in a push.
 - Phone sessions carry `client: "phone"` in the access token. Routes marked `@CounterWork()` on
   the API (selling, refunds paid out, receiving, stock moves, posting) refuse them with
   `TERMINAL_REQUIRED`; `jwt-auth.guard.spec.ts` lists every marked route.
@@ -164,6 +190,13 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   in `failed`. An older API without the route (404) falls back to the per-branch reads. Marking a
   row done on Work doesn't touch that read, so Today reads it again when it comes back on screen
   if it is over 15 s old. No connection fails the read so the kept copy stays on screen.
+- Targets on Today (phone phase 2): `sales-metrics` carries `targets: { daily, monthly }` (null
+  each with none set in Settings > Branches; `null` for a cashier's own figures) and
+  `today/branches` carries `dailyTarget`, `monthlyTarget` and `monthTotal` on each branch's sales
+  (the month is only read for a branch with a target). The sales card shows a still bar for
+  Today and This month only when a target exists (`src/today/targets.ts`). "All branches" adds
+  up only branches with a target, with their own sales, and says "2 of 3 branches". An older API
+  or kept copy has no `target` on the snapshot, so the bars hide; no `CACHE_VERSION` change.
 - Writes on a Daily work row go to the row's own branch (`itemBranchId`), with the
   `assignmentVersion` the phone saw; a 409 means someone changed it first, so refresh.
 - The offline copy keeps `me`, `branches`, `my-permissions`, `today`, `sales-trend` (Today's
@@ -222,6 +255,14 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   carries only the notification's id; a tap waits for unlock, reads `GET /notifications/:id`,
   and opens the decision screen for a decision (an approve action, or a task notice whose kind the
   phone decides) or the Alerts tab on that alert (`?open=`).
+- "Snooze 1 h" on a push (phone phase 2): the API sets Expo's `categoryId` (`alert-snooze`,
+  `push-actions.ts` in `@pharmaceylon/shared`) only on a push for one alert the Alerts tab could
+  snooze: not a decision, not a task notice (`isTaskNoticeKey`), not a push for several alerts
+  (`pushCategoryFor` in `notification-push-rules.ts`). The phone makes the button set at start
+  (`setNotificationCategoryAsync` in `src/push/index.ts`). The button opens the app; the press
+  waits in `pendingOpen` like a tap, and only after unlock is the alert read fresh and snoozed
+  (`pushSnoozePlan`: decisions, task notices and archived alerts open instead), then Alerts shows
+  a short line (`?notice=`). Nothing is sent from the lock screen; the push text stays generic.
 - Push channels (Phase 1): decisions go to `alerts` (the old channel, so installed phones keep
   their settings), stock and expiry to `stock`, the rest to `general`, and anything in the
   person's quiet hours to `quiet` (no sound or buzz). The rules are in the API's
@@ -252,7 +293,7 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   on. Raise `expo.version` in `app.json` for every store release.
 - Anything new the app sends off the phone also changes the privacy policy page
   (`apps/web/src/app/privacy/phone-app/page.tsx`) and the data safety answers in the release doc.
-- Decisions (approve, reject) are never retried automatically; reads retry only on no
+- Decisions (approve, reject, send back) are never retried automatically; reads retry only on no
   connection, timeouts and server errors.
 - API error copy, idempotency keys and permission checks come from `@pharmaceylon/shared`, the
   same helpers the web uses. Don't copy them into the app.

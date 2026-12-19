@@ -15,6 +15,11 @@ export const DAILY_WORK_DONE_EVENTS: Readonly<
     title: "Rejected purchase order",
     permission: "purchasing.view",
   },
+  // Phone Phase 2: back to whoever raised it with a question; the approval task is done.
+  "purchase_order.sent_back": {
+    title: "Sent back purchase order",
+    permission: "purchasing.view",
+  },
   "goods_receipt.posted": {
     title: "Received delivery",
     permission: "purchasing.view",

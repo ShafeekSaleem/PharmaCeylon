@@ -6,8 +6,19 @@ import { type ColorValue, Text, View } from "react-native";
 import { api, myPermissionsQuery } from "../../src/api";
 import { useAuth } from "../../src/auth";
 import { dailyWorkQuery } from "../../src/api/dashboard";
-import { notificationQuery, unreadCountQuery } from "../../src/api/notifications";
-import { pendingOpen, pushDevice, routeForAlert } from "../../src/push";
+import {
+  changeAlert,
+  notificationKeys,
+  notificationQuery,
+  unreadCountQuery,
+} from "../../src/api/notifications";
+import {
+  pendingOpen,
+  pushDevice,
+  pushSnoozePlan,
+  routeAfterSnooze,
+  routeForAlert,
+} from "../../src/push";
 import { visibleTabs } from "../../src/navigation/tabs";
 import { workBadgeCount } from "../../src/work/presentation";
 import { ScopeProvider, useScope } from "../../src/scope";
@@ -123,7 +134,8 @@ function AppTabs() {
  * Push alerts (M2 #398 Phase 3 part 2). Once the app is unlocked and the branches are known, this
  * phone gives its push token to the API (Android asks for permission the first time). A push that
  * was tapped is opened here: a decision opens the decision screen, anything else opens the Alerts
- * tab on that alert. If the alert can't be read, the Alerts tab opens.
+ * tab on that alert. If the alert can't be read, the Alerts tab opens. "Snooze 1 h" on a push
+ * (phone phase 2) snoozes it here, after unlock, and opens Alerts with a short line.
  */
 function usePushAlerts(ready: boolean, unlocked: boolean) {
   const queryClient = useQueryClient();
@@ -135,12 +147,31 @@ function usePushAlerts(ready: boolean, unlocked: boolean) {
 
   useEffect(() => {
     if (!ready || !unlocked || !tapped) return;
-    const id = pendingOpen.take();
-    if (!id) return;
-    queryClient
-      .fetchQuery(notificationQuery(api, id))
-      .then((item) => router.navigate(routeForAlert(item)))
-      .catch(() => router.navigate("/alerts"));
+    const push = pendingOpen.take();
+    if (!push) return;
+    const { id } = push;
+    // Phone phase 2: "Snooze 1 h" on the push. Only now, unlocked and signed in, is the alert
+    // read fresh and snoozed by the Alerts tab's rules; then Alerts says it was done.
+    async function snooze() {
+      const item = await queryClient.fetchQuery({ ...notificationQuery(api, id), staleTime: 0 });
+      const plan = pushSnoozePlan(item);
+      if (plan === "open") return router.navigate(routeForAlert(item));
+      if (plan === "snooze") {
+        try {
+          await changeAlert(api, id, "snooze");
+        } catch {
+          return router.navigate(routeAfterSnooze(id, false));
+        }
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
+      }
+      router.navigate(routeAfterSnooze(id, true));
+    }
+    const opened = push.snooze
+      ? snooze()
+      : queryClient
+          .fetchQuery(notificationQuery(api, id))
+          .then((item) => router.navigate(routeForAlert(item)));
+    opened.catch(() => router.navigate("/alerts"));
   }, [ready, unlocked, tapped, queryClient]);
 }
 

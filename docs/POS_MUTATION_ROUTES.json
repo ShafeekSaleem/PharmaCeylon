@@ -896,6 +896,16 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/purchasing/purchase-orders/:id/resubmit",
+    "source": "apps/api/src/purchasing/purchasing.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/purchasing/purchase-orders/:id/send-back",
+    "source": "apps/api/src/purchasing/purchasing.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/purchasing/purchase-orders/:id/short-close",
     "source": "apps/api/src/purchasing/purchasing.controller.ts"
   },

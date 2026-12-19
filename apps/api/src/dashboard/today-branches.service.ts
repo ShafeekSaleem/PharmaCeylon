@@ -81,9 +81,13 @@ export class TodayBranchesService {
 
     const [sales, counters, stock, done] = await Promise.allSettled([
       may("sales")
-        ? this.metrics
-            .performanceToday(user, branchId)
-            .then((row) => ({ total: row.sales, count: row.completed }))
+        ? this.metrics.performanceToday(user, branchId, { month: true }).then((row) => ({
+            total: row.sales,
+            count: row.completed,
+            dailyTarget: row.dailyTarget,
+            monthlyTarget: "monthlyTarget" in row ? row.monthlyTarget : null,
+            monthTotal: "monthSales" in row ? row.monthSales : null,
+          }))
         : Promise.resolve(null),
       may("counters") ? this.counters.listCounters(user, branchId) : Promise.resolve(null),
       may("stock") ? this.metrics.stockMetrics(user, branchId) : Promise.resolve(null),

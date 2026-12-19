@@ -145,6 +145,12 @@ export type LoadedDecision = {
   href: string;
   approve: () => Promise<string>;
   reject: (reason: string | null) => Promise<string>;
+  /**
+   * Phone Phase 2 "Send back with a question": returns the document to whoever raised it, with
+   * the question, instead of rejecting it. Only on kinds that can go back for changes (purchase
+   * orders); absent elsewhere, and the screen then shows no Send back.
+   */
+  sendBack?: (question: string) => Promise<string>;
 };
 
 export const NO_LONGER_WAITING =
@@ -202,6 +208,8 @@ type PurchaseOrderLine = {
   discountPercent?: string | number | null;
   taxPercent?: string | number | null;
   product?: { name?: string | null } | null;
+  /** Phone Phase 2: the unit cost last paid at this branch; null without cost access. */
+  lastPaid?: { unitCost: string } | null;
 };
 
 /**
@@ -235,6 +243,10 @@ type RefundRequest = {
   approvalReview: Review | null;
   requester?: { id?: string | null; fullName?: string | null } | null;
   lines?: { productName?: string | null; qty?: number | null }[];
+  /** Phone Phase 2: the sale's date and its counter's refunds this week (older APIs omit them). */
+  saleSoldAt?: string | null;
+  daysSinceSale?: number | null;
+  counterRefundsThisWeek?: number | null;
 };
 
 type PurchaseOrder = {
@@ -253,6 +265,10 @@ type PurchaseOrder = {
   notes?: string | null;
   supplier?: { name?: string | null } | null;
   items?: PurchaseOrderLine[];
+  /** Phone Phase 2: issued spend with this supplier this month; null without cost access. */
+  supplierSpendThisMonth?: { amount: string } | null;
+  /** Phone Phase 2: the latest send back, shown again once it is answered and resubmitted. */
+  sentBack?: { question: string; answer?: string | null } | null;
 };
 
 type Transfer = {
@@ -427,6 +443,7 @@ export async function loadDecision(
         facts: facts([
           ["Sale", refund.invoiceNo],
           ["Paid back by", methodWords(refund.refundMethod)],
+          ...refundSaleFacts(refund),
         ]),
         next: "If you approve, the refund waits at the counter, where the money is paid back.",
         rejectNeedsReason: false,
@@ -466,12 +483,13 @@ export async function loadDecision(
         changedAt: po.updatedAt ?? null,
         reason: po.notes?.trim() || null,
         lines: items
-          .map((item) => lineText(item.product?.name, item.orderedQty))
+          .map((item) => purchaseLineText(item))
           .filter((line): line is string => line !== null),
         facts: facts([
           ["Supplier", po.supplier?.name],
           ["For", purposeText(po.purpose, po.purposeNote)],
           ["Expected", po.expectedOn ? formatDisplayDate(po.expectedOn) : null],
+          ...purchaseOrderFacts(po),
         ]),
         next: "If you approve, the order is issued to the supplier.",
         rejectNeedsReason: false,
@@ -488,6 +506,14 @@ export async function loadDecision(
         reject: async (reason) => {
           await post(`/purchasing/purchase-orders/${enc}/reject`, reasonBody(reason));
           return `${label} rejected.`;
+        },
+        sendBack: async (question) => {
+          // Refused like Approve if the order changed or stopped waiting since this read.
+          await post(`/purchasing/purchase-orders/${enc}/send-back`, {
+            question,
+            ...(po.updatedAt ? { expectedUpdatedAt: po.updatedAt } : {}),
+          });
+          return sentBackText(po.creator?.fullName);
         },
       };
     }
@@ -743,4 +769,81 @@ export function purposeText(
   if (!isPoPurpose(purpose)) return null;
   if (purpose === "other") return note?.trim() || PO_PURPOSE_LABELS.other;
   return PO_PURPOSE_LABELS[purpose];
+}
+
+/** Phone Phase 2: the longest question the server keeps (`SEND_BACK_TEXT_MAX`). */
+export const SEND_BACK_QUESTION_MAX = 500;
+
+/** "Nimal" from "Nimal Perera". */
+export function firstNameOf(name: string | null | undefined): string | null {
+  return name?.trim().split(/\s+/)[0] || null;
+}
+
+/** The sheet's question: "What do you want to ask Nimal?" */
+export function sendBackPrompt(name: string | null | undefined): string {
+  const first = firstNameOf(name);
+  return first ? `What do you want to ask ${first}?` : "What do you want to ask?";
+}
+
+/** "Sent back to Nimal with your question." */
+export function sentBackText(name: string | null | undefined): string {
+  const first = firstNameOf(name);
+  return first ? `Sent back to ${first} with your question.` : "Sent back with your question.";
+}
+
+/**
+ * Phone Phase 2 "Decision details": "Paracetamol 500mg × 200 · LKR 12.50 each · LKR 2,500.00",
+ * with "last paid LKR 11.00" when the last price differs. The line total is units × cost less
+ * the line's discount, before tax (the order total adds tax and shipping). With costs hidden
+ * (null) or no product name it stays "name × qty".
+ */
+export function purchaseLineText(item: PurchaseOrderLine): string | null {
+  const base = lineText(item.product?.name, item.orderedQty);
+  if (!base || item.unitCost === null || item.unitCost === undefined) return base;
+  const unit = Number(item.unitCost);
+  if (!Number.isFinite(unit)) return base;
+  const gross = (Number(item.orderedQty) || 0) * unit;
+  const total = gross - gross * ((Number(item.discountPercent ?? 0) || 0) / 100);
+  const parts = [base, `${formatMoney(unit)} each`, formatMoney(total)];
+  const last = item.lastPaid ? Number(item.lastPaid.unitCost) : NaN;
+  if (Number.isFinite(last) && Math.abs(last - unit) >= 0.005) {
+    parts.push(`last paid ${formatMoney(last)}`);
+  }
+  return parts.join(" · ");
+}
+
+/** This month's spend with the supplier, and a send back's question and answer once resubmitted. */
+function purchaseOrderFacts(po: PurchaseOrder): [string, string | null | undefined][] {
+  const rows: [string, string | null | undefined][] = [];
+  if (po.supplierSpendThisMonth !== undefined) {
+    const supplier = po.supplier?.name?.trim();
+    rows.push([
+      supplier ? `Spent with ${supplier} this month` : "Spent with supplier this month",
+      po.supplierSpendThisMonth === null
+        ? "Hidden (no cost access)"
+        : money(po.supplierSpendThisMonth.amount),
+    ]);
+  }
+  if (po.sentBack?.question) {
+    rows.push(["Sent back with", po.sentBack.question]);
+    rows.push(["Answer", po.sentBack.answer?.trim() || "No answer given"]);
+  }
+  return rows;
+}
+
+/** "Sale date", "Days since sale", "Refunds at this counter this week". */
+function refundSaleFacts(refund: RefundRequest): [string, string | null | undefined][] {
+  const days = refund.daysSinceSale;
+  const count = refund.counterRefundsThisWeek;
+  return [
+    ["Sale date", refund.saleSoldAt ? formatDisplayDate(refund.saleSoldAt) : null],
+    [
+      "Days since sale",
+      days === null || days === undefined ? null : days === 0 ? "Same day" : String(days),
+    ],
+    [
+      "Refunds at this counter this week",
+      count === null || count === undefined ? null : String(count),
+    ],
+  ];
 }

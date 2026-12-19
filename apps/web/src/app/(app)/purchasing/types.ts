@@ -256,6 +256,16 @@ export type PurchaseOrderDetail = Omit<PurchaseOrderListItem, "supplier" | "good
   preparedReceipts?: PreparedReceipt[];
   /** You raised this order and your role can't approve its own requests. */
   selfApprovalBlocked?: boolean;
+  /** Phone Phase 2: set while it was sent back with a question (draft), cleared by nothing. */
+  sentBackAt?: string | null;
+  /** The latest send back: the question, who asked, and the answer once resubmitted. */
+  sentBack?: {
+    question: string;
+    at: string;
+    by: { id: string; fullName: string | null };
+    answer: string | null;
+    answeredAt: string | null;
+  } | null;
 };
 
 export type CreatePoLine = {

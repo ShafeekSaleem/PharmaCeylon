@@ -17,7 +17,18 @@ export const TODAY_BRANCHES_MAX = 50;
 
 export type DashboardTodayBranch = {
   branchId: string;
-  sales: { total: number; count: number } | null;
+  sales: {
+    total: number;
+    count: number;
+    /**
+     * Phone Today (phase 2), left out by older APIs: the branch's daily and monthly targets
+     * (`null` with none set), and its sales this month so far on the same rules as `total`
+     * (`null` when there is no monthly target, as it is only read for one).
+     */
+    dailyTarget?: number | null;
+    monthlyTarget?: number | null;
+    monthTotal?: number | null;
+  } | null;
   counters: TerminalCounterView[] | null;
   stock: DashboardStockMetrics | null;
   /** Tasks finished today at this branch, as `GET /dashboard/work/done` counts them. */

@@ -31,7 +31,13 @@ import { IDEMPOTENCY_SCOPE } from "../common/idempotency.constants";
 import { isPrismaUniqueFieldError, normalizeIdempotencyKey } from "../common/idempotency.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
-import { businessToday, dateKeyToUtc, safeTimeZone } from "../common/business-date.util";
+import {
+  businessDateKey,
+  businessToday,
+  dateKeyToUtc,
+  safeTimeZone,
+  startOfBusinessDay,
+} from "../common/business-date.util";
 import { StockService } from "../inventory/stock/stock.service";
 import { StockReadService } from "../inventory/stock/stock-read.service";
 import { assertMayApprove, type ActorAccess } from "../security/access.service";
@@ -39,6 +45,7 @@ import { createInvoiceFromGoodsReceipt } from "../suppliers/suppliers.service";
 import { CreatePurchaseOrderDto, PurchaseOrderItemInputDto } from "./dto/create-purchase-order.dto";
 import { ReceiveGoodsDto } from "./dto/receive-goods.dto";
 import { UpdatePurchaseOrderDto } from "./dto/update-purchase-order.dto";
+import { SEND_BACK_TEXT_MAX } from "./dto/send-back-purchase-order.dto";
 import {
   effectiveUnitCost,
   maxReceivableQty,
@@ -54,6 +61,27 @@ import { assertBrowserMayPostPhysical } from "../security/browser-counter-cutove
 /** Said when an approver's copy of an order is older than the order. */
 export const PO_CHANGED_MESSAGE =
   "This order changed since you opened it — review it again before approving";
+
+
+/** Orders that went to the supplier: what "last paid" and "spent this month" read. */
+const ORDERS_SENT_TO_SUPPLIER: PoStatus[] = [
+  PoStatus.issued,
+  PoStatus.partially_received,
+  PoStatus.received,
+  PoStatus.short_closed,
+];
+
+/** The first instant of the calendar month `at` falls in, in `timeZone`, and of the next. */
+export function businessMonthBounds(timeZone: string, at: Date = new Date()) {
+  const key = businessDateKey(timeZone, at);
+  const year = Number(key.slice(0, 4));
+  const month = Number(key.slice(5, 7));
+  const next = month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, "0")}-01`;
+  return {
+    from: startOfBusinessDay(timeZone, `${key.slice(0, 7)}-01`),
+    to: startOfBusinessDay(timeZone, next),
+  };
+}
 
 function decimal(value: string | number): Prisma.Decimal {
   return new Prisma.Decimal(value);
@@ -126,6 +154,10 @@ export class PurchasingService {
      * through between the check and the update.
      */
     expectedUpdatedAt?: Date,
+    /** More columns that move with the status (a send back's question). */
+    extra: Prisma.PurchaseOrderUpdateManyMutationInput = {},
+    /** More conditions the row must still meet when the write lands. */
+    whereExtra: Prisma.PurchaseOrderWhereInput = {},
   ) {
     // Going to the supplier stamps when it went (the order list's "Issued 6 Nov").
     const mutation = await this.prisma.purchaseOrder.updateMany({
@@ -135,8 +167,12 @@ export class PurchasingService {
         branchId,
         status: { in: from },
         ...(expectedUpdatedAt ? { updatedAt: expectedUpdatedAt } : {}),
+        ...whereExtra,
       },
-      data: to === PoStatus.issued ? { status: to, issuedAt: new Date() } : { status: to },
+      data: {
+        ...(to === PoStatus.issued ? { status: to, issuedAt: new Date() } : { status: to }),
+        ...extra,
+      },
     });
     if (mutation.count !== 1) {
       const exists = await this.prisma.purchaseOrder.count({ where: { id, tenantId, branchId } });
@@ -278,7 +314,14 @@ export class PurchasingService {
     tenantId: string,
     branchId: string,
     id: string,
-    opts: { canViewCost?: boolean } = {},
+    opts: {
+      canViewCost?: boolean;
+      /**
+       * Phone Phase 2 "Decision details": what was last paid for each product and this month's
+       * spend with the supplier, for the order's own read. Internal callers leave it off.
+       */
+      insights?: boolean;
+    } = {},
   ) {
     const canViewCost = opts.canViewCost !== false;
     const po = await this.prisma.purchaseOrder.findFirst({
@@ -290,6 +333,9 @@ export class PurchasingService {
       },
     });
     if (!po) throw new NotFoundException("Purchase order not found");
+    const insights = opts.insights
+      ? await this.orderInsights(tenantId, branchId, po, canViewCost)
+      : null;
 
     // What this branch last paid and charged for each product — the receiving form offers
     // these as starting values instead of inventing a price from the order's unit cost.
@@ -306,6 +352,9 @@ export class PurchasingService {
     const lastByProduct = new Map(lastBatches.map((b) => [b.productId, b]));
     return {
       ...po,
+      ...(insights
+        ? { supplierSpendThisMonth: insights.supplierSpendThisMonth, sentBack: insights.sentBack }
+        : {}),
       shippingCharges: canViewCost ? po.shippingCharges : null,
       // The deliveries on this order carry the same money as its lines do — on the delivery line
       // itself and on the batch it created. Blanking only the order lines left the cost on screen
@@ -338,9 +387,115 @@ export class PurchasingService {
             canViewCost && last
               ? { costPrice: last.costPrice.toString(), sellingPrice: last.sellingPrice.toString() }
               : null,
+          ...(insights ? { lastPaid: insights.lastPaid.get(item.productId) ?? null } : {}),
         };
       }),
     };
+  }
+
+  /**
+   * Phone Phase 2 "Decision details", read only for the order's own page:
+   * - `lastPaid` per product: the unit cost on the latest line for that product on another
+   *   order of this branch that went to the supplier (issued, partly or fully received, or
+   *   short-closed) before this order was raised, any supplier.
+   * - `supplierSpendThisMonth`: orders to this supplier at this branch issued this calendar
+   *   month (branch time zone), valued as the dashboard values purchases: unit cost × ordered
+   *   units, before discount, tax and shipping. This order is left out until it is issued.
+   * Both are money, so both are `null` without `costs.view`, like `unitCost`.
+   * - `sentBack`: the latest send back's question, who asked and the answer, if any.
+   */
+  private async orderInsights(
+    tenantId: string,
+    branchId: string,
+    po: {
+      id: string;
+      supplierId: string;
+      createdAt: Date;
+      items: { productId: string }[];
+      sentBackQuestion?: string | null;
+      sentBackAt?: Date | null;
+      sentBackBy?: string | null;
+      sentBackAnswer?: string | null;
+      sentBackAnsweredAt?: Date | null;
+    },
+    canViewCost: boolean,
+  ) {
+    const lastPaid = new Map<string, { unitCost: string; poNumber: string; at: string }>();
+    let supplierSpendThisMonth: {
+      amount: string;
+      orders: number;
+      from: string;
+      basis: "issued_orders";
+    } | null = null;
+    const productIds = [...new Set(po.items.map((item) => item.productId))];
+    if (canViewCost) {
+      const statuses = Prisma.join(ORDERS_SENT_TO_SUPPLIER.map((status) => Prisma.sql`${status}::"PoStatus"`));
+      const branch = await this.prisma.branch.findFirst({
+        where: { tenantId, id: branchId },
+        select: { timezone: true },
+      });
+      const month = businessMonthBounds(safeTimeZone(branch?.timezone));
+      const [lastRows, spendRows] = await Promise.all([
+        productIds.length
+          ? this.prisma.$queryRaw<
+              { product_id: string; unit_cost: string; po_number: string; at: Date }[]
+            >`
+              SELECT DISTINCT ON (i.product_id) i.product_id, i.unit_cost::text AS unit_cost,
+                p.po_number, COALESCE(p.issued_at, p.created_at) AS at
+              FROM purchase_order_item i
+              JOIN purchase_order p ON p.id = i.purchase_order_id AND p.tenant_id = i.tenant_id
+              WHERE i.tenant_id = ${tenantId}::uuid AND p.branch_id = ${branchId}::uuid
+                AND p.id <> ${po.id}::uuid AND p.status IN (${statuses})
+                AND i.product_id IN (${Prisma.join(productIds.map((id) => Prisma.sql`${id}::uuid`))})
+                AND COALESCE(p.issued_at, p.created_at) < ${po.createdAt}
+              ORDER BY i.product_id, COALESCE(p.issued_at, p.created_at) DESC, p.created_at DESC`
+          : Promise.resolve([]),
+        this.prisma.$queryRaw<{ amount: string | null; orders: number }[]>`
+          SELECT COALESCE(SUM(i.unit_cost * i.ordered_qty), 0)::text AS amount,
+            COUNT(DISTINCT p.id)::int AS orders
+          FROM purchase_order p
+          JOIN purchase_order_item i ON i.purchase_order_id = p.id AND i.tenant_id = p.tenant_id
+          WHERE p.tenant_id = ${tenantId}::uuid AND p.branch_id = ${branchId}::uuid
+            AND p.supplier_id = ${po.supplierId}::uuid AND p.status IN (${statuses})
+            AND COALESCE(p.issued_at, p.created_at) >= ${month.from}
+            AND COALESCE(p.issued_at, p.created_at) < ${month.to}`,
+      ]);
+      for (const row of lastRows ?? []) {
+        lastPaid.set(row.product_id, {
+          unitCost: new Prisma.Decimal(row.unit_cost).toFixed(2),
+          poNumber: row.po_number,
+          at: new Date(row.at).toISOString(),
+        });
+      }
+      const spend = spendRows?.[0];
+      supplierSpendThisMonth = {
+        amount: new Prisma.Decimal(spend?.amount ?? "0").toFixed(2),
+        orders: Number(spend?.orders ?? 0),
+        from: month.from.toISOString(),
+        basis: "issued_orders",
+      };
+    }
+    let sentBack: {
+      question: string;
+      at: string;
+      by: { id: string; fullName: string | null };
+      answer: string | null;
+      answeredAt: string | null;
+    } | null = null;
+    if (po.sentBackQuestion && po.sentBackAt && po.sentBackBy) {
+      const asker = await this.prisma.appUser.findFirst({
+        where: { tenantId, id: po.sentBackBy },
+        select: { fullName: true },
+      });
+      sentBack = {
+        question: po.sentBackQuestion,
+        at: po.sentBackAt.toISOString(),
+        by: { id: po.sentBackBy, fullName: asker?.fullName ?? null },
+        answer: po.sentBackAnswer ?? null,
+        answeredAt: po.sentBackAnsweredAt?.toISOString() ?? null,
+      };
+    }
+    return { lastPaid, supplierSpendThisMonth, sentBack };
   }
 
   async createPurchaseOrder(
@@ -1761,6 +1916,13 @@ export class PurchasingService {
     if (po.status !== PoStatus.draft) {
       throw new BadRequestException("Only draft POs can be issued");
     }
+    if (po.sentBackAt) {
+      throw new BadRequestException({
+        code: "PO_SENT_BACK",
+        message:
+          "This order was sent back with a question. Answer it and send the order for approval again.",
+      });
+    }
     await this.transition(
       tenantId,
       branchId,
@@ -1768,6 +1930,10 @@ export class PurchasingService {
       [PoStatus.draft],
       PoStatus.issued,
       "This purchase order changed while you were issuing it — refresh and try again",
+      undefined,
+      {},
+      // A send back landing meanwhile keeps the order from being issued without approval.
+      { sentBackAt: null },
     );
     await this.audit.log({
       tenantId,
@@ -1856,6 +2022,130 @@ export class PurchasingService {
       ...(reason ? { payload: { reason } } : {}),
     });
     return { ...po, status: PoStatus.cancelled };
+  }
+
+  /**
+   * Phone Phase 2 "Send back with a question": a pending order goes back to draft with a
+   * question for whoever raised it, instead of being rejected. The route requires
+   * `purchasing.approve`, the same as approving; whoever may not approve the order (their own,
+   * without self-approval) may not send it back either. Like approving, it lands only on the
+   * order the approver saw (`expectedUpdatedAt`) and only while it is still waiting. A sent back
+   * draft cannot be issued straight away; `resubmitPurchaseOrder` sends it for approval again.
+   */
+  async sendBackPurchaseOrder(
+    tenantId: string,
+    branchId: string,
+    access: ActorAccess,
+    id: string,
+    input: { question: string; expectedUpdatedAt?: string },
+  ) {
+    const question = input.question?.trim() ?? "";
+    if (!question) throw new BadRequestException("Say what you want to ask");
+    if (question.length > SEND_BACK_TEXT_MAX) {
+      throw new BadRequestException(`Keep the question under ${SEND_BACK_TEXT_MAX} characters`);
+    }
+    const po = await this.getPurchaseOrder(tenantId, branchId, id);
+    if (po.status !== PoStatus.pending_approval) {
+      throw new BadRequestException(
+        "This purchase order is no longer waiting for approval — refresh to see its status",
+      );
+    }
+    const expected = input.expectedUpdatedAt ? new Date(input.expectedUpdatedAt) : undefined;
+    if (expected && Number.isNaN(expected.getTime())) {
+      throw new BadRequestException("expectedUpdatedAt is not a valid time");
+    }
+    if (expected && expected.getTime() !== po.updatedAt.getTime()) {
+      throw new ConflictException(PO_CHANGED_MESSAGE);
+    }
+    assertMayApprove(access, [po.createdBy], "purchase order");
+    const at = new Date();
+    await this.transition(
+      tenantId,
+      branchId,
+      id,
+      [PoStatus.pending_approval],
+      PoStatus.draft,
+      "This purchase order is no longer waiting for approval — refresh to see its status",
+      expected,
+      {
+        sentBackQuestion: question,
+        sentBackAt: at,
+        sentBackBy: access.userId,
+        sentBackAnswer: null,
+        sentBackAnsweredAt: null,
+      },
+    );
+    await this.audit.log({
+      tenantId,
+      branchId,
+      actorUserId: access.userId,
+      eventName: "purchase_order.sent_back",
+      entityName: "purchase_order",
+      entityId: id,
+      payload: { question, raisedBy: po.createdBy },
+    });
+    return {
+      ...po,
+      status: PoStatus.draft,
+      sentBackQuestion: question,
+      sentBackAt: at,
+      sentBackBy: access.userId,
+      sentBackAnswer: null,
+      sentBackAnsweredAt: null,
+    };
+  }
+
+  /**
+   * Phone Phase 2: whoever works on a sent back order answers the question (optional words)
+   * and sends it for approval again: draft → pending_approval. Needs `purchasing.manage`, as
+   * editing the draft does. Only a draft that was sent back can be resubmitted; any other draft
+   * is issued or submitted as before.
+   */
+  async resubmitPurchaseOrder(
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    id: string,
+    input: { answer?: string | null } = {},
+  ) {
+    const answer = input.answer?.trim() || null;
+    if (answer && answer.length > SEND_BACK_TEXT_MAX) {
+      throw new BadRequestException(`Keep the answer under ${SEND_BACK_TEXT_MAX} characters`);
+    }
+    const po = await this.getPurchaseOrder(tenantId, branchId, id);
+    if (po.status !== PoStatus.draft || !po.sentBackAt) {
+      throw new BadRequestException(
+        "Only an order that was sent back with a question can be sent for approval again",
+      );
+    }
+    const at = new Date();
+    await this.transition(
+      tenantId,
+      branchId,
+      id,
+      [PoStatus.draft],
+      PoStatus.pending_approval,
+      "This purchase order changed meanwhile — refresh and try again",
+      undefined,
+      { sentBackAnswer: answer, sentBackAnsweredAt: at },
+      // The round being answered is the one this read saw.
+      { sentBackAt: po.sentBackAt },
+    );
+    await this.audit.log({
+      tenantId,
+      branchId,
+      actorUserId: userId,
+      eventName: "purchase_order.resubmitted",
+      entityName: "purchase_order",
+      entityId: id,
+      payload: { answered: answer !== null },
+    });
+    return {
+      ...po,
+      status: PoStatus.pending_approval,
+      sentBackAnswer: answer,
+      sentBackAnsweredAt: at,
+    };
   }
 
   /** Short-close a partially_received PO → short_closed. Requires `purchasing.approve`. */

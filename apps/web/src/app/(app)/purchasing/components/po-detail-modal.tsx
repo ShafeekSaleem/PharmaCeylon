@@ -52,6 +52,7 @@ import {
 } from "../types";
 import { PurchasingSelect } from "./purchasing-select";
 import { HeldDeliveryBanner, heldLineUnits } from "./held-delivery-banner";
+import { SentBackBanner } from "./sent-back-banner";
 import { PreparedReceiptPanel } from "./prepared-receipt-panel";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
@@ -357,6 +358,23 @@ export function PoDetailModal({
       await completeAndReturnToList();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Issue failed");
+      setBusy(false);
+    }
+  }
+
+  /** Phone Phase 2: answer a send back's question and send the order for approval again. */
+  async function resubmit(answer: string) {
+    if (!detail) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await apiJson(`/purchasing/purchase-orders/${detail.id}/resubmit`, {
+        method: "POST",
+        body: JSON.stringify(answer ? { answer } : {}),
+      });
+      await completeAndReturnToList();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Sending it again failed");
       setBusy(false);
     }
   }
@@ -927,7 +945,8 @@ export function PoDetailModal({
                         Short-close
                       </ModalButton>
                     )}
-                    {canWrite && canIssue(detail.status) && (
+                    {/* A sent back draft goes for approval again from its banner, never straight out. */}
+                    {canWrite && canIssue(detail.status) && !detail.sentBackAt && (
                       <ModalButton
                         variant="primary"
                         onClick={() => void issue()}
@@ -1027,6 +1046,12 @@ export function PoDetailModal({
               </div>
             )}
             <div className={overlayActive ? css.detailBodyBlurred : undefined}>
+              <SentBackBanner
+                order={detail}
+                canResubmit={canWrite}
+                busy={busy}
+                onResubmit={(answer) => void resubmit(answer)}
+              />
               {editMode && editForm && (
                 <div className={css.editPanel}>
                   <h3 className={css.editPanelTitle}>

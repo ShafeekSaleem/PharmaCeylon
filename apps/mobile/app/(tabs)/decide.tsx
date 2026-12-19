@@ -15,6 +15,8 @@ import {
   loadDecision,
   NoLongerWaitingError,
   type DecisionTarget,
+  SEND_BACK_QUESTION_MAX,
+  sendBackPrompt,
 } from "../../src/approvals/decisions";
 import {
   decisionErrorMessage,
@@ -39,7 +41,7 @@ import { buzz } from "../../src/ui/haptics";
 /** One approval id per document version for the life of the app, as on the web. */
 const approvalIdFor = createApprovalIds(randomUUID);
 
-type Outcome = { kind: "approved" | "rejected"; message: string };
+type Outcome = { kind: "approved" | "rejected" | "sent back"; message: string };
 
 function param(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value) ?? "";
@@ -121,6 +123,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
   const [problem, setProblem] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const [sendingBack, setSendingBack] = useState(false);
   const words = KIND_WORDS[target.kind];
 
   const decision = useQuery({
@@ -153,7 +156,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
     setOutcome(next);
     setProblem(null);
     // A short buzz once the server has taken the decision (Dec 16, option 3).
-    buzz(next.kind);
+    buzz(next.kind === "approved" ? "approved" : "rejected");
     void queryClient.invalidateQueries({ queryKey: ["daily-work"] });
     void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     void queryClient.invalidateQueries({ queryKey: ["today"] });
@@ -182,6 +185,21 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
     },
   });
 
+  const sendBack = useMutation({
+    mutationFn: ({ loaded, question }: { loaded: LoadedDecision; question: string }) => {
+      if (!loaded.sendBack) throw new Error("This can't be sent back from the phone.");
+      return loaded.sendBack(question);
+    },
+    onSuccess: (message, { loaded }) => {
+      setSendingBack(false);
+      decided({ kind: "sent back", message }, loaded);
+    },
+    onError: (error) => {
+      setSendingBack(false);
+      failed(error);
+    },
+  });
+
   async function onApprove(loaded: LoadedDecision) {
     setProblem(null);
     setChecking(true);
@@ -199,7 +217,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
     approve.mutate(loaded);
   }
 
-  const busy = checking || approve.isPending || reject.isPending;
+  const busy = checking || approve.isPending || reject.isPending || sendBack.isPending;
   const title = data?.reference ?? words.label;
 
   return (
@@ -220,6 +238,10 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
             onReject={() => {
               setProblem(null);
               setRejecting(true);
+            }}
+            onSendBack={() => {
+              setProblem(null);
+              setSendingBack(true);
             }}
           />
         ) : null
@@ -278,6 +300,22 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
           });
         }}
       />
+
+      <SendBackSheet
+        visible={sendingBack}
+        data={data ?? null}
+        who={data?.raisedBy.name ?? who}
+        busy={sendBack.isPending}
+        offline={offline}
+        onClose={() => setSendingBack(false)}
+        onSendBack={(question) => {
+          if (!data) return;
+          // Same as Reject: the question stays in the sheet if the connection is gone.
+          void connection.check().then((reachable) => {
+            if (reachable) sendBack.mutate({ loaded: data, question });
+          });
+        }}
+      />
     </Frame>
   );
 }
@@ -324,18 +362,23 @@ function Frame({
 
 function StatusBanner({ outcome }: { outcome: Outcome }) {
   const styles = useStyles();
-  const { palette, tones } = useTheme();
+  const { colors, palette, tones } = useTheme();
   const approved = outcome.kind === "approved";
+  const sentBack = outcome.kind === "sent back";
+  const ink = approved ? palette.success : sentBack ? colors.text : tones.dangerInk;
   return (
-    <View style={[styles.banner, approved ? styles.bannerOk : styles.bannerNo]}>
+    <View
+      style={[
+        styles.banner,
+        approved ? styles.bannerOk : sentBack ? styles.bannerSentBack : styles.bannerNo,
+      ]}
+    >
       <Feather
-        name={approved ? "check-circle" : "x-circle"}
+        name={approved ? "check-circle" : sentBack ? "corner-up-left" : "x-circle"}
         size={20}
-        color={approved ? palette.success : tones.dangerInk}
+        color={ink}
       />
-      <Text style={[styles.bannerText, { color: approved ? palette.success : tones.dangerInk }]}>
-        {outcome.message}
-      </Text>
+      <Text style={[styles.bannerText, { color: ink }]}>{outcome.message}</Text>
     </View>
   );
 }
@@ -487,6 +530,7 @@ function Footer({
   approving,
   onApprove,
   onReject,
+  onSendBack,
 }: {
   data: LoadedDecision;
   offline: boolean;
@@ -495,10 +539,24 @@ function Footer({
   approving: boolean;
   onApprove: () => void;
   onReject: () => void;
+  onSendBack: () => void;
 }) {
   const styles = useStyles();
+  // Send back follows the same rules as Approve: not on your own when you may not approve it.
+  const canSendBack = Boolean(data.sendBack) && !ownBlocked && !data.waitsOnWeb;
   return (
     <View style={styles.footerRow}>
+      {canSendBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: offline || busy }}
+          disabled={offline || busy}
+          onPress={onSendBack}
+          style={[styles.rejectButton, (offline || busy) && styles.dim]}
+        >
+          <Text style={styles.sendBackText}>Send back</Text>
+        </Pressable>
+      ) : null}
       {data.canReject ? (
         <Pressable
           accessibilityRole="button"
@@ -661,6 +719,90 @@ function RejectForm({
   );
 }
 
+function SendBackSheet({
+  visible,
+  data,
+  who,
+  busy,
+  offline,
+  onClose,
+  onSendBack,
+}: {
+  visible: boolean;
+  data: LoadedDecision | null;
+  who: string | null;
+  busy: boolean;
+  offline: boolean;
+  onClose: () => void;
+  onSendBack: (question: string) => void;
+}) {
+  return (
+    <BottomSheet visible={visible && data !== null} onClose={onClose}>
+      {data && visible ? (
+        <SendBackForm
+          who={who}
+          busy={busy}
+          offline={offline}
+          onSendBack={onSendBack}
+          onClose={onClose}
+        />
+      ) : null}
+    </BottomSheet>
+  );
+}
+
+/**
+ * Phone Phase 2: a third choice beside Approve and Reject. The document goes back to whoever
+ * raised it with a required question; the question shows only inside the app and the web.
+ */
+function SendBackForm({
+  who,
+  busy,
+  offline,
+  onSendBack,
+  onClose,
+}: {
+  who: string | null;
+  busy: boolean;
+  offline: boolean;
+  onSendBack: (question: string) => void;
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const [question, setQuestion] = useState("");
+  const text = question.trim();
+  const blocked = busy || offline || !text;
+  return (
+    <View style={styles.sheet}>
+      <Text style={styles.sheetTitle}>{sendBackPrompt(who)}</Text>
+      <Text style={styles.muted}>
+        It goes back to them to change and send again. Nothing is rejected.
+      </Text>
+      <TextInput
+        value={question}
+        onChangeText={setQuestion}
+        placeholder="Your question"
+        placeholderTextColor={colors.textMuted}
+        maxLength={SEND_BACK_QUESTION_MAX}
+        multiline
+        autoFocus
+        style={styles.input}
+        accessibilityLabel="Your question"
+      />
+      {offline ? (
+        <Text style={styles.sheetOffline}>
+          No connection. Send it back once you&apos;re back online.
+        </Text>
+      ) : null}
+      <View style={styles.sheetActions}>
+        <Button label="Send back" busy={busy} disabled={blocked} onPress={() => onSendBack(text)} />
+        <Button label="Keep it waiting" variant="text" onPress={onClose} />
+      </View>
+    </View>
+  );
+}
+
 const useStyles = makeStyles(({ colors, palette, tones }) => ({
   root: { flex: 1, backgroundColor: colors.canvas },
   header: {
@@ -710,6 +852,7 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
   },
   bannerOk: { backgroundColor: palette.successSoft, borderColor: palette.successLine },
   bannerNo: { backgroundColor: tones.dangerBg, borderColor: tones.dangerLine },
+  bannerSentBack: { backgroundColor: colors.surface, borderColor: colors.line },
   bannerText: { flex: 1, fontSize: 15, fontWeight: "600", lineHeight: 21 },
   card: { gap: 6, marginTop: 0 },
   pillRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
@@ -768,6 +911,7 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
     backgroundColor: colors.surface,
   },
   rejectText: { fontSize: 16, fontWeight: "600", color: palette.danger },
+  sendBackText: { fontSize: 16, fontWeight: "600", color: colors.text },
   dim: { opacity: 0.5 },
   sheet: { gap: 12 },
   sheetTitle: { fontSize: 20, fontWeight: "700", color: colors.text },

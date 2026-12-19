@@ -990,6 +990,81 @@ describe("Purchasing against PostgreSQL", () => {
     });
   });
 
+  describe("send back with a question (phone Phase 2)", () => {
+    it("returns the order to its raiser, keeps it from being issued, and approves it once resubmitted", async () => {
+      const raised = await purchasing().createPurchaseOrder(fx.tenantId, fx.mainBranchId, fx.clerkId, {
+        supplierId: fx.supplierId,
+        submitForApproval: true,
+        items: [{ productId: fx.productId, orderedQty: 30, unitCost: "21.00", taxPercent: 0 }],
+      } as never);
+      const seen = await purchasing().getPurchaseOrder(fx.tenantId, fx.mainBranchId, raised.id);
+
+      await purchasing().sendBackPurchaseOrder(fx.tenantId, fx.mainBranchId, approver(), raised.id, {
+        question: "Why 30 this week?",
+        expectedUpdatedAt: seen.updatedAt.toISOString(),
+      });
+      const back = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: raised.id } });
+      expect(back.status).toBe("draft");
+      expect(back.sentBackQuestion).toBe("Why 30 this week?");
+      expect(back.sentBackBy).toBe(fx.managerId);
+      expect(
+        await prisma.auditEvent.count({
+          where: { tenantId: fx.tenantId, entityId: raised.id, eventName: "purchase_order.sent_back" },
+        }),
+      ).toBe(1);
+
+      // Not waiting any more: a second send back, or approving the old copy, is refused.
+      await expect(
+        purchasing().sendBackPurchaseOrder(fx.tenantId, fx.mainBranchId, approver(), raised.id, {
+          question: "Again?",
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        purchasing().issuePurchaseOrder(fx.tenantId, fx.mainBranchId, fx.clerkId, raised.id),
+      ).rejects.toThrow(/sent back with a question/);
+
+      await purchasing().resubmitPurchaseOrder(fx.tenantId, fx.mainBranchId, fx.clerkId, raised.id, {
+        answer: "Two weeks of stock for the clinic",
+      });
+      const again = await purchasing().getPurchaseOrder(fx.tenantId, fx.mainBranchId, raised.id, {
+        insights: true,
+      });
+      expect(again.status).toBe("pending_approval");
+      expect(again.sentBack).toMatchObject({
+        question: "Why 30 this week?",
+        answer: "Two weeks of stock for the clinic",
+      });
+      await purchasing().approvePurchaseOrder(fx.tenantId, fx.mainBranchId, approver(), raised.id, {
+        expectedUpdatedAt: again.updatedAt.toISOString(),
+      });
+      expect(
+        (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: raised.id } })).status,
+      ).toBe("issued");
+    });
+  });
+
+  describe("decision details (phone Phase 2)", () => {
+    it("shows the last price paid and this month's issued spend with the supplier", async () => {
+      await issuedOrder([{ productId: fx.productId, orderedQty: 10, unitCost: "33.00", taxPercent: 0 }]);
+      const before = await purchasing().getPurchaseOrder(fx.tenantId, fx.mainBranchId, (
+        await purchasing().createPurchaseOrder(fx.tenantId, fx.mainBranchId, fx.clerkId, {
+          supplierId: fx.supplierId,
+          submitForApproval: true,
+          items: [{ productId: fx.productId, orderedQty: 5, unitCost: "35.00", taxPercent: 0 }],
+        } as never)
+      ).id, { insights: true });
+      expect(before.items[0]).toMatchObject({ lastPaid: { unitCost: "33.00" } });
+      expect(Number(before.supplierSpendThisMonth?.amount)).toBeGreaterThanOrEqual(330);
+
+      const hidden = await purchasing().getPurchaseOrder(fx.tenantId, fx.mainBranchId, before.id, {
+        canViewCost: false,
+        insights: true,
+      });
+      expect(hidden.items[0]).toMatchObject({ unitCost: null, lastPaid: null });
+      expect(hidden.supplierSpendThisMonth).toBeNull();
+    });
+  });
+
   describe("document numbers", () => {
     it("gives two documents different numbers when a branch's first two are claimed at once", async () => {
       const branch = await prisma.branch.create({
