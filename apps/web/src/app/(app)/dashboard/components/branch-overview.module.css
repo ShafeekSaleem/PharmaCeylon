@@ -841,3 +841,48 @@ a.figure:is(:hover, :focus-visible) {
 .prioritiesPanel .footer {
   border-top: 1px solid var(--dash-line, var(--pc-border));
 }
+
+/* Today's priorities header (Dec 19): title and link on the first line, counts and tabs on the
+   second, so the tabs don't take a row of their own. */
+.prioritiesHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 1rem;
+  row-gap: 0.35rem;
+}
+.prioritiesHeader > p {
+  margin: 0;
+}
+.prioritiesPanel .prioritiesHeader .tabs {
+  justify-content: flex-end;
+  padding: 0;
+}
+@media (max-width: 1280px) {
+  .prioritiesHeader > p,
+  .prioritiesPanel .prioritiesHeader .tabs {
+    grid-column: 1 / -1;
+  }
+  .prioritiesPanel .prioritiesHeader .tabs {
+    justify-content: flex-start;
+  }
+}
+.prioritiesPanel .tasks li {
+  min-height: 2.75rem;
+  padding: 0.4rem 1.25rem;
+}
+
+/* Key figures: the day-on-day change sits on the same line as its detail. */
+.figure {
+  padding: 0.75rem 1rem;
+}
+.figure > .detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.6rem;
+  row-gap: 0.2rem;
+}
+.figure > .detail > .dayChangeRow {
+  margin-top: 0;
+}

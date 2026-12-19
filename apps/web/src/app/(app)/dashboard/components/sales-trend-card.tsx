@@ -434,7 +434,11 @@ export function SalesTrendCard({
               const next = Number(value) as TrendDays;
               if (next !== days) setDays(next);
             }}
-            options={RANGES.map((n) => ({ value: String(n), label: `Last ${n} days` }))}
+            options={RANGES.map((n) => ({
+              value: String(n),
+              label: `Last ${n} days`,
+              shortLabel: `${n} days`,
+            }))}
           />
           {branches && branches.length > 1 ? (
             <SelectField

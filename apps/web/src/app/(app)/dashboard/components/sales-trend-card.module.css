@@ -323,11 +323,19 @@
 
 /* Range and branch pickers: the app's own themed dropdown (Dec 19). */
 .rangeSelect {
-  width: 8.5rem;
+  width: 6.5rem;
 }
 .branchSelect {
-  width: 11.5rem;
+  width: 10rem;
   max-width: 100%;
+}
+.trendControls {
+  flex-wrap: nowrap;
+}
+@media (max-width: 1280px) {
+  .trendControls {
+    flex-wrap: wrap;
+  }
 }
 /* The tooltip sits above the bar's value, never over the bars it describes (Dec 19). */
 .tooltip {

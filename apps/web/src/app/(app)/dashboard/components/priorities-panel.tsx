@@ -89,30 +89,28 @@ export function PrioritiesPanel({
       id={scope ? undefined : "branch-priorities"}
       aria-labelledby={titleId}
     >
-      <header className={css.header}>
-        <div>
-          <h2 id={titleId}>Today’s priorities</h2>
-          <p>
-            {ready
-              ? `${overdue} overdue · ${response.counts.approvals ?? 0} waiting for your decision${subtitleNote?.(response) ?? ""}`
-              : fallbackSubtitle}
-          </p>
-        </div>
+      <header className={`${css.header} ${css.prioritiesHeader}`}>
+        <h2 id={titleId}>Today’s priorities</h2>
         <DashboardWidgetLink href={openHref}>Open Daily work</DashboardWidgetLink>
+        <p>
+          {ready
+            ? `${overdue} overdue · ${response.counts.approvals ?? 0} waiting for your decision${subtitleNote?.(response) ?? ""}`
+            : fallbackSubtitle}
+        </p>
+        <div role="group" aria-label="Filter priorities" className={css.tabs}>
+          {TABS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={tab === key}
+              onClick={() => selectTab(key)}
+            >
+              {label}
+              {ready ? ` · ${countByTab[key] ?? 0}` : ""}
+            </button>
+          ))}
+        </div>
       </header>
-      <div role="group" aria-label="Filter priorities" className={css.tabs}>
-        {TABS.map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={tab === key}
-            onClick={() => selectTab(key)}
-          >
-            {label}
-            {ready ? ` · ${countByTab[key] ?? 0}` : ""}
-          </button>
-        ))}
-      </div>
       {work.error || unavailable ? (
         <div className={css.message} role="alert">
           Couldn’t load priorities.{" "}
