@@ -139,6 +139,19 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   copy. Approve and Reject are off with no connection, and the server checks permission,
   self-approval and staleness again (refund, transfer and write-off reviews; a purchase order's
   `expectedUpdatedAt`). A 409 or 400 reads the document again. Reasons go in `{ reason }`.
+- Decision details (phone Phase 2): a purchase order line reads "Name × 200 · LKR 12.50 each ·
+  LKR 2,500.00" (`purchaseLineText`; units × cost less the line discount, before tax) plus "last
+  paid LKR 11.00" when the API's `lastPaid` differs; facts add "Spent with <supplier> this month"
+  (`supplierSpendThisMonth`, issued orders). A refund adds "Sale date", "Days since sale" and
+  "Refunds at this counter this week". The API withholds the money ones without `costs.view`
+  (null → "Hidden (no cost access)"); an older API leaves the fields off and the phone omits them.
+- Send back (phone Phase 2): `LoadedDecision.sendBack` is set only for purchase orders, the one
+  kind that can go back to its raiser for changes (refunds, payouts, transfers and write-offs
+  have no state their raiser can edit and resend, so they keep Approve and Reject). The button
+  sits beside Reject with the same rules (off offline, hidden when you may not approve it), the
+  sheet asks "What do you want to ask <first name>?" (required, 500 characters), and the post
+  carries `expectedUpdatedAt`. The order goes back to draft; the question is shown on the web
+  order and on the phone once it is resubmitted, never in a push.
 - Phone sessions carry `client: "phone"` in the access token. Routes marked `@CounterWork()` on
   the API (selling, refunds paid out, receiving, stock moves, posting) refuse them with
   `TERMINAL_REQUIRED`; `jwt-auth.guard.spec.ts` lists every marked route.
@@ -238,7 +251,7 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   on. Raise `expo.version` in `app.json` for every store release.
 - Anything new the app sends off the phone also changes the privacy policy page
   (`apps/web/src/app/privacy/phone-app/page.tsx`) and the data safety answers in the release doc.
-- Decisions (approve, reject) are never retried automatically; reads retry only on no
+- Decisions (approve, reject, send back) are never retried automatically; reads retry only on no
   connection, timeouts and server errors.
 - API error copy, idempotency keys and permission checks come from `@pharmaceylon/shared`, the
   same helpers the web uses. Don't copy them into the app.

@@ -6,7 +6,7 @@ export const metadata: Metadata = {
 };
 
 /** Last changed. Update it with every change below, and say what changed in the pull request. */
-const UPDATED = "16 December 2026";
+const UPDATED = "19 December 2026";
 
 /**
  * M2 #398 Phase 4: the privacy policy of the PharmaCeylon phone app (Android, owners and managers),
@@ -56,6 +56,9 @@ export default function PhoneAppPrivacyPage() {
             <strong>Your decisions.</strong> When you approve or reject a
             request, PharmaCeylon records who decided, when, and any reason you
             typed, in the pharmacy&apos;s records, just as it does on the web.
+            When you send a purchase order back with a question, the question
+            is kept on the order with your name, so whoever raised it can read
+            and answer it. It is never shown in a push alert.
           </li>
           <li>
             <strong>Stock searches.</strong> When you look up stock, the words
