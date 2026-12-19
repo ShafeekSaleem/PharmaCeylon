@@ -6,7 +6,8 @@ import { pushNotificationId } from "./device";
 /**
  * Opening a push (M2 #398 Phase 3 part 2). A tap can arrive while the app is locked or still
  * starting, so it is kept here until the tabs are showing, then read signed in and opened:
- * - a decision the phone can make opens the decision screen;
+ * - a decision the phone can make opens the decision screen, also from a task notice whose
+ *   `metadata.kind` is one (Phase 2 item 6);
  * - anything else opens the Alerts tab on that alert, whose button opens it on the web.
  */
 
@@ -61,7 +62,8 @@ export type PendingOpen = ReturnType<typeof createPendingOpen>;
 
 /** Where a tapped push goes, once the alert has been read. */
 export function routeForAlert(
-  item: Pick<NotificationItem, "id" | "actions" | "archivedAt" | "metadata">,
+  item: Pick<NotificationItem, "id" | "actions" | "archivedAt" | "metadata"> &
+    Partial<Pick<NotificationItem, "branchId">>,
 ): Href {
   const decision = item.archivedAt ? null : decisionTargetOf(item);
   if (decision) {

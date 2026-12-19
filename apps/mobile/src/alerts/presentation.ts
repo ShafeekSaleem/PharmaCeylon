@@ -6,7 +6,7 @@ import type {
   NotificationItem,
   NotificationsResponse,
 } from "../api/notifications";
-import { type DecisionTarget, isDecisionKind } from "../approvals/decisions";
+import { type DecisionTarget, entityIdOf, isDecisionKind } from "../approvals/decisions";
 import type { PushSetup } from "../push/device";
 
 /** How the Alerts tab writes the inbox (M2 #398 Phase 2), from the approved mockup. */
@@ -60,14 +60,32 @@ export function alertActions(item: Pick<NotificationItem, "archivedAt" | "snooze
 
 /**
  * The decision a notice asks for, when the phone can make it (M2 #398 Phase 3). The notice's
- * approve action carries the kind, document and branch; the decision screen reads the document
- * fresh from its module before anything is decided.
+ * approve action carries the kind, document and branch, or else its task does (`metadata.kind` and
+ * `metadata.itemId`); the decision screen reads the document fresh from its module before anything
+ * is decided.
  */
-export function decisionTargetOf(item: Pick<NotificationItem, "actions">): DecisionTarget | null {
+export function decisionTargetOf(
+  item: Pick<NotificationItem, "actions"> &
+    Partial<Pick<NotificationItem, "metadata" | "branchId">>,
+): DecisionTarget | null {
   const action = item.actions?.find((a) => a.type === "approve");
-  if (!action || action.type !== "approve" || !isDecisionKind(action.kind)) return null;
-  if (!action.entityId || !action.branchId) return null;
-  return { kind: action.kind, entityId: action.entityId, branchId: action.branchId };
+  if (action && action.type === "approve") {
+    if (!isDecisionKind(action.kind) || !action.entityId || !action.branchId) return null;
+    return { kind: action.kind, entityId: action.entityId, branchId: action.branchId };
+  }
+  // Phase 2 item 6: a decision whose notice has no buttons (supplier returns, prepared
+  // deliveries, payouts, stocktakes, held deliveries) still names its task in `metadata`.
+  // "Still waiting" reminders name it as `lateFor`.
+  const meta = item.metadata as
+    | { kind?: unknown; itemId?: unknown; lateFor?: unknown }
+    | null
+    | undefined;
+  if (!meta || typeof meta !== "object" || !item.branchId) return null;
+  if (typeof meta.kind !== "string" || !isDecisionKind(meta.kind)) return null;
+  const itemId = typeof meta.itemId === "string" ? meta.itemId : meta.lateFor;
+  if (typeof itemId !== "string" || !itemId) return null;
+  const entityId = entityIdOf(itemId);
+  return entityId ? { kind: meta.kind, entityId, branchId: item.branchId } : null;
 }
 
 /**
@@ -131,7 +149,8 @@ export type AlertTone = "decide" | "critical" | "warning" | "info";
 
 /** The colour of the row's icon: teal for a decision, then red, amber or grey by severity. */
 export function alertTone(
-  item: Pick<NotificationItem, "actions" | "severity" | "archivedAt">,
+  item: Pick<NotificationItem, "actions" | "severity" | "archivedAt"> &
+    Partial<Pick<NotificationItem, "metadata" | "branchId">>,
 ): AlertTone {
   if (!item.archivedAt && decisionTargetOf(item)) return "decide";
   if (item.severity === "critical") return "critical";
