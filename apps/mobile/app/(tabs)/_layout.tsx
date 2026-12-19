@@ -126,6 +126,23 @@ function AppTabs() {
       <Tabs.Screen name="profile" options={{ href: null, tabBarStyle: { display: "none" } }} />
       <Tabs.Screen name="new-work" options={{ href: null, tabBarStyle: { display: "none" } }} />
       <Tabs.Screen name="expiry-plan" options={{ href: null, tabBarStyle: { display: "none" } }} />
+      {/* Phone plan Phase 3, owner screens (one slot each, opened from "For owners" on Today) */}
+      <Tabs.Screen name="digest" options={{ href: null, tabBarStyle: { display: "none" } }} />
+
+      {/* payments */}
+
+      {/* cash */}
+
+      {/* team */}
+
+      {/* sales */}
+
+      {/* targets */}
+
+      {/* expiry */}
+
+      {/* cover */}
+
     </Tabs>
   );
 }

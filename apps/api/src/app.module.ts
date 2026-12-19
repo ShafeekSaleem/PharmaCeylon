@@ -48,6 +48,7 @@ import { OperationalAuthorizationModule } from "./security/operational-authoriza
 import { TerminalCommandsModule } from "./terminal-commands/terminal-commands.module";
 import { ClinicalModule } from "./clinical/clinical.module";
 import { MobileModule } from "./mobile/mobile.module";
+import { OwnerModule } from "./owner/owner.module";
 
 @Module({
   imports: [
@@ -97,6 +98,7 @@ import { MobileModule } from "./mobile/mobile.module";
     TerminalCommandsModule,
     ClinicalModule,
     MobileModule,
+    OwnerModule,
   ],
   controllers: [HealthController],
   providers: [

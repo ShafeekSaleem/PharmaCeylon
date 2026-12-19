@@ -75,6 +75,8 @@ import {
 } from "../../src/today/targets";
 import { categoryIcon, rowButton, startRoute, type WorkRowView } from "../../src/work/presentation";
 import { HERO_OVERLAP, ScreenHeader } from "../../src/ui/ScreenHeader";
+import { OwnerToolsCard } from "../../src/owner/OwnerToolsCard";
+import { ownerTools } from "../../src/owner/tools";
 
 /**
  * Today (M2 #398 Phase 2): the day's sales, counters, stock and late tasks for the branch picked
@@ -151,6 +153,10 @@ export default function TodayScreen() {
 
   const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
   const tabs = visibleTabs(permissions.data?.keys ?? []);
+  const tools = ownerTools({
+    keys: permissions.data?.keys ?? [],
+    roles: (me?.branchRoles ?? []).map((entry) => entry.role),
+  });
   const doneQueries = useQueries({
     queries: (overview ? [] : shownBranches).map((branch) => ({
       ...workDoneQuery(api, branch.id),
@@ -294,6 +300,8 @@ export default function TodayScreen() {
                 tabs={tabs}
               />
             ))}
+
+            <OwnerToolsCard tools={tools} />
           </>
         )}
 

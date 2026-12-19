@@ -300,6 +300,39 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
 - Upgrade Expo with `npx expo install expo@<version> --fix`, never by bumping `expo`,
   `react-native` or `react` alone.
 
+## For owners (phone plan Phase 3)
+
+"For owners" at the bottom of Today lists the owner features, one row each
+(`src/owner/tools.ts`, `src/owner/OwnerToolsCard.tsx`), shown to owners and managers by their
+permissions at the picked scope; the API checks every read again. Each feature is a hidden screen
+in `app/(tabs)/`, its reads in `src/api/`, and its API module in `apps/api/src/owner/`. None of
+them sells, dispenses, receives or moves stock (D6), and no push names an amount (D5).
+
+- Daily summary (item 1): `app/(tabs)/digest.tsx` reads `GET /owner/digest?kind=morning|close`
+  (`src/api/digest.ts`, words in `src/owner/digest.ts`): per branch where the person is owner or
+  manager, the day's sales after refunds against the same weekday a week before (up to the same
+  time while today runs), counter shifts closed with a cash difference, and what is waiting now.
+  The API's `OwnerDigestSchedulerService` puts a summary notice in Alerts at 07:30 (yesterday)
+  and at the picked close time (today; 20:00 to 23:00, default 22:00), only for owners and
+  managers with a phone signed in and push on; the push says only "Your morning summary is
+  ready." (D5). Its `metadata` is `{ digest, date }` (`ownerDigestOf`), so the push and the
+  Alerts row open the summary on that day. The switches and close time are on the profile page
+  (`phoneMorningSummary`, `phoneCloseSummary`, `phoneCloseSummaryTime`). Not kept for offline.
+
+<!-- payments -->
+
+<!-- cash -->
+
+<!-- team -->
+
+<!-- sales -->
+
+<!-- targets -->
+
+<!-- expiry -->
+
+<!-- cover -->
+
 ## Monorepo notes
 
 The web and the desktop counter stay on React 18, so the repo root keeps React 18 and this app
