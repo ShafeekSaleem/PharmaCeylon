@@ -346,9 +346,17 @@ them sells, dispenses, receives or moves stock (D6), and no push names an amount
 
 <!-- sales -->
 
-<!-- targets -->
+- Monthly targets (item 5): `app/(tabs)/targets.tsx` reads `GET /owner/targets`
+  (`OwnerTargetsService`, `sales.view` at each branch): this month's sales after refunds against
+  its target with what each remaining day needs, last month's result, and next month's target.
+  "Set January target" is the web's own `PUT /analytics/branch-monthly-targets` at that branch,
+  offered only with `analytics.manage_targets` there (`maySet`); this month's stays on the web.
 
-<!-- expiry -->
+- Expiry money at risk (item 5): `app/(tabs)/expiry-risk.tsx` reads `GET /owner/expiry-risk`
+  (`OwnerExpiryService`, `inventory.view`): on-hand stock (`batch_stock`) whose batch expires
+  within 30, 31 to 60 and 61 to 90 days, and what is past its date, at selling price and at
+  cost only with `costs.view`. Batches waiting for a real expiry date are left out. Each branch
+  opens its expiry plan.
 
 - Approval cover (item 6, owners): `app/(tabs)/cover.tsx` uses `/owner/approval-cover`
   (`ApprovalCoverService`; giving and ending need `tenant.approval_rules`, as changing who may
