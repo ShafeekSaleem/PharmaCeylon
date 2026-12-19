@@ -182,6 +182,11 @@ export type PushPreference = {
   pushQuietTo?: string | null;
   /** Phase 1: the branches whose alerts are pushed. Null = every branch. */
   pushBranchIds?: string[] | null;
+  /** Phone plan Phase 3: the morning summary at 07:30 and the day-close summary. */
+  phoneMorningSummary?: boolean;
+  phoneCloseSummary?: boolean;
+  /** "20:00" to "23:00", pharmacy time. */
+  phoneCloseSummaryTime?: string;
 };
 
 export type PreferenceSwitch =

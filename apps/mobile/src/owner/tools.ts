@@ -37,7 +37,14 @@ export function isOwnerOrManager(input: OwnerToolInput): boolean {
 
 /** The tools in the order the card lists them. */
 export const OWNER_TOOLS: readonly ToolEntry[] = [
-  // digest
+  {
+    id: "digest",
+    title: "Daily summary",
+    details: "Yesterday against last week, cash at close and what needs you",
+    icon: "sunrise",
+    route: "/digest",
+    show: isOwnerOrManager,
+  },
 
   {
     id: "payments",
