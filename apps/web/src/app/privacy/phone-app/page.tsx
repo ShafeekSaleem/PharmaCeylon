@@ -66,6 +66,13 @@ export default function PhoneAppPrivacyPage() {
             as they are on the web. They are used for nothing else.
           </li>
           <li>
+            <strong>Barcode scans.</strong> If you choose to scan a pack in
+            Stock, the app asks to use your phone&apos;s camera. The camera
+            picture is read on your phone only to find the barcode&apos;s
+            number, and is never saved or sent. The number is then searched for
+            in the same way as typed words. The app never uses the microphone.
+          </li>
+          <li>
             <strong>Stock requests.</strong> When you ask another branch to send
             stock, the product, the number of units, the branch you asked and any
             note you typed are sent to PharmaCeylon and kept in the
@@ -94,7 +101,9 @@ export default function PhoneAppPrivacyPage() {
         <h2 className={css.heading}>What stays on your phone</h2>
         <p>
           The app keeps a read-only copy of the screens you last opened so you
-          can see them without a connection. It is deleted when you sign out.
+          can see them without a connection, including the first pages of the
+          Stock list, which it searches on the phone when there is no
+          connection. The copy is encrypted and is deleted when you sign out.
           Your fingerprint, face or PIN is checked by your phone itself; the app
           only learns whether the check passed and never receives your
           fingerprint or face data.
@@ -106,7 +115,9 @@ export default function PhoneAppPrivacyPage() {
             It shows no advertising and has no advertising or tracking code.
           </li>
           <li>
-            It does not read your location, contacts, photos, files or camera.
+            It does not read your location, contacts, photos or files. It uses
+            the camera only while you scan a barcode, and never records audio,
+            photos or video.
           </li>
           <li>
             We do not sell any data, or share it with anyone for their own use.

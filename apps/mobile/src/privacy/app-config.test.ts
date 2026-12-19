@@ -30,6 +30,29 @@ describe("Android permissions in app.json", () => {
 });
 
 /**
+ * Phone plan Phase 3 item 7: the camera reads a product's barcode in Stock and nothing else. The
+ * microphone stays off, and no photo or video is kept.
+ */
+describe("Camera in app.json", () => {
+  const blocked: string[] = appJson.expo.android.blockedPermissions ?? [];
+  const camera = (appJson.expo.plugins as unknown[]).find(
+    (plugin): plugin is [string, Record<string, unknown>] =>
+      Array.isArray(plugin) && plugin[0] === "expo-camera",
+  );
+
+  it("asks for the camera only, with the reason shown to the person", () => {
+    expect(Object.keys(packageJson.dependencies)).toContain("expo-camera");
+    expect(camera?.[1].cameraPermission).toMatch(/barcode/);
+    expect(camera?.[1].microphonePermission).toBe(false);
+    expect(camera?.[1].recordAudioAndroid).toBe(false);
+  });
+
+  it("blocks the microphone on Android", () => {
+    expect(blocked).toContain("android.permission.RECORD_AUDIO");
+  });
+});
+
+/**
  * Dec 14 review: Android's own backup would copy the app's files, the offline copy of the
  * pharmacy's figures included, into the phone's Google backup. A new phone signs in fresh anyway.
  */
