@@ -89,9 +89,19 @@ export function BusinessMoneyCard({
         <dd>
           {financial && !financialFailed ? (
             <>
-              <span className={list.headlineValue}>
-                {formatMoney(financial.payablesOutstanding)}
-              </span>
+              {canViewInvoices ? (
+                <Link
+                  className={`${list.headlineValue} ${list.headlineLink}`}
+                  href="/purchasing/invoices"
+                  aria-label={`Review supplier payments, ${formatMoney(financial.payablesOutstanding)} owed`}
+                >
+                  {formatMoney(financial.payablesOutstanding)}
+                </Link>
+              ) : (
+                <span className={list.headlineValue}>
+                  {formatMoney(financial.payablesOutstanding)}
+                </span>
+              )}
               <span className={list.rowDetail}>{owedDetail}</span>
             </>
           ) : (
@@ -148,11 +158,6 @@ export function BusinessMoneyCard({
           </dd>
         )}
       </dl>
-      {canViewInvoices ? (
-        <Link className={list.action} href="/purchasing/invoices">
-          Review supplier payments
-        </Link>
-      ) : null}
     </DashboardPanel>
   );
 }

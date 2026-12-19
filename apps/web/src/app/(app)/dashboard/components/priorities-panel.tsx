@@ -18,8 +18,29 @@ const TABS = [
 ] as const;
 export type PriorityTab = (typeof TABS)[number][0];
 
-/** Today's priorities shows four rows a page, so the default dashboard fits one screen (Dec 19). */
+/** Today's priorities shows four rows a page on a typical screen (Dec 19). */
 export const PRIORITIES_PAGE_SIZE = 4;
+
+/** Rows a page for a window this tall, so the default dashboard fits without scrolling: three
+ * on a short laptop screen, five on a tall monitor (Dec 19). */
+export function prioritiesRowsFor(height: number): number {
+  if (height >= 1000) return 5;
+  if (height >= 930) return PRIORITIES_PAGE_SIZE;
+  return 3;
+}
+
+function useRowsForWindow(): number {
+  const [rows, setRows] = useState(() =>
+    typeof window === "undefined" ? PRIORITIES_PAGE_SIZE : prioritiesRowsFor(window.innerHeight),
+  );
+  useEffect(() => {
+    const update = () => setRows(prioritiesRowsFor(window.innerHeight));
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return rows;
+}
 
 type Props = {
   /** The branch the request goes through (the top-bar branch). */
@@ -59,7 +80,8 @@ export function PrioritiesPanel({
   onData,
 }: Props) {
   const [tab, setTab] = useState<PriorityTab>("due");
-  const work = useDailyWork(branchId, refreshKey, "all", PRIORITIES_PAGE_SIZE, {
+  const pageSize = useRowsForWindow();
+  const work = useDailyWork(branchId, refreshKey, "all", pageSize, {
     scope,
     deadline: tab === "due" ? "due" : undefined,
   });

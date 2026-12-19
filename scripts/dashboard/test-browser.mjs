@@ -1146,7 +1146,11 @@ try {
       );
       const first = priorities.getByRole("listitem").first();
       await first.waitFor();
-      if (due.total > 4) {
+      // Rows a page follow the window height (three to five), so read how many are shown.
+      // At 1440 × 1100 that is five.
+      const shown = Math.min(5, due.total);
+      await priorities.getByRole("listitem").nth(shown - 1).waitFor();
+      if (due.total > shown) {
         const secondPage = page.waitForResponse((response) => {
           const url = new URL(response.url());
           return (
@@ -1158,7 +1162,9 @@ try {
         });
         await priorities.getByRole("button", { name: "Next page" }).click();
         await secondPage;
-        await priorities.getByText(/5–\d+ of \d+\+? due items/).waitFor();
+        await priorities
+          .getByText(new RegExp(`^${shown + 1}–\\d+ of \\d+\\+? due items$`))
+          .waitFor();
       }
       assert.equal(
         await scope.getByRole("button", { name: /Switch branch/ }).count(),

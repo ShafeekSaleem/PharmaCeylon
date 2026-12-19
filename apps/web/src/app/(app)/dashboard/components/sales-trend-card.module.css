@@ -344,3 +344,6 @@
 .trendControls {
   margin-top: 0.5rem;
 }
+.compact .chart {
+  --plot: 6rem;
+}

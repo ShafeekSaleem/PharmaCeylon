@@ -73,7 +73,7 @@ export function InventoryHealthWidget({
           </span>
         </dd>
       </dl>
-      <ul className={list.list} aria-label="Stock problems">
+      <ul className={`${list.list} ${list.tiles}`} aria-label="Stock problems">
         {rows.map(({ label, value, href, tone }) => {
           const active = typeof value === "number" && value > 0;
           const content = (
