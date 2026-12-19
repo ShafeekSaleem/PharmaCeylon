@@ -25,6 +25,8 @@ export const STOCK_PAGE_SIZE = 30;
 export type StockProduct = {
   id: string;
   sku: string | null;
+  /** The pack's barcode, when one is set (phone plan Phase 3: scan and offline search). */
+  barcode?: string | null;
   name: string;
   genericName: string | null;
   brandName: string | null;

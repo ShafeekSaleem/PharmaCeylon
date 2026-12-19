@@ -129,9 +129,9 @@ function AppTabs() {
       {/* Phone plan Phase 3, owner screens (one slot each, opened from "For owners" on Today) */}
       <Tabs.Screen name="digest" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
-      {/* payments */}
+      <Tabs.Screen name="payments" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
-      {/* cash */}
+      <Tabs.Screen name="cash" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
       <Tabs.Screen name="team" options={{ href: null, tabBarStyle: { display: "none" } }} />
 

@@ -137,6 +137,13 @@ service providers working on PharmaCeylon's behalf, which Google does not count 
 | App info and performance › Diagnostics | Yes | Required | No | App functionality, Analytics |
 | Device or other IDs (push token) | Yes | Optional | No | App functionality |
 
+Camera (phone plan Phase 3, barcode scan in Stock): the camera picture is read on the phone and
+never leaves it, so Google does not count it as collected; the barcode number that is searched
+for is already covered by the "In-app search history" row. The app asks for `CAMERA` only and
+blocks `RECORD_AUDIO`. When this version goes to the Play Console, check the app content's
+permissions page against these answers: no data safety row changes are needed for the camera
+unless Google's form asks otherwise. Changing the answers in the Play Console is the owner's step.
+
 Not collected: location, contacts, photos and videos, files, calendar, messages, audio, health
 and fitness, financial info, web browsing, installed apps. Business records the app **shows**
 (sales, stock, customers on refunds) come from PharmaCeylon's servers and are not collected from the

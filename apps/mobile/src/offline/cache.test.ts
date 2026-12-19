@@ -50,6 +50,23 @@ describe("offline copy (M2 #398 Phase 2)", () => {
     ]);
   });
 
+  it("keeps the Stock list's first pages and counts, not its searches (phone plan Phase 3)", () => {
+    const client = newClient();
+    client.setQueryData(["stock", "list", "b1", "all", "", 0], { items: [] });
+    client.setQueryData(["stock", "list", "b1", "all", "", 7], { items: [] });
+    client.setQueryData(["stock", "list", "b1", "all", "panadol", 0], { items: [] });
+    client.setQueryData(["stock", "counts", "b1"], { all: 1 });
+    client.setQueryData(["stock", "product", "b1", "p1"], { batches: [] });
+    const kept = JSON.parse(serializeCache(client, 5_000));
+    expect(kept.state.queries.map((q: { queryKey: unknown[] }) => q.queryKey)).toEqual(
+      expect.arrayContaining([
+        ["stock", "list", "b1", "all", "", 0],
+        ["stock", "counts", "b1"],
+      ]),
+    );
+    expect(kept.state.queries).toHaveLength(2);
+  });
+
   it("only keeps answers that loaded", () => {
     const client = newClient();
     client.setQueryData(["today", "branch", "b1"], { ok: true });

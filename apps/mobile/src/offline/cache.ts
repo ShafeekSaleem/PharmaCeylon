@@ -5,6 +5,7 @@ import {
   type Query,
   type QueryClient,
 } from "@tanstack/react-query";
+import { isKeptStockKey } from "../stock/kept";
 
 /**
  * The read-only copy kept on the phone (M2 #398 Phase 2). What the Today, Daily work and Alerts
@@ -49,9 +50,9 @@ type CacheFile = { version: number; savedAt: number; state: DehydratedState };
 
 export function shouldPersistQuery(query: Pick<Query, "queryKey" | "state">): boolean {
   const root = query.queryKey[0];
-  return (
-    query.state.status === "success" && typeof root === "string" && PERSISTED_QUERY_ROOTS.has(root)
-  );
+  if (query.state.status !== "success" || typeof root !== "string") return false;
+  // Phone plan Phase 3: the Stock list's browsing pages and chip counts, not its searches.
+  return PERSISTED_QUERY_ROOTS.has(root) || isKeptStockKey(query.queryKey);
 }
 
 export function serializeCache(client: QueryClient, now: number = Date.now()): string {
