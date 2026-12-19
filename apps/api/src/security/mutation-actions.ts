@@ -130,6 +130,9 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/setup/go-live": "management",
   "DELETE /api/v1/onboarding/logo": "management",
   "POST /api/v1/onboarding/logo": "management",
+  // Phone plan Phase 3: an owner names a manager to cover approvals while away (access only).
+  "POST /api/v1/owner/approval-cover": "identity",
+  "POST /api/v1/owner/approval-cover/:id/end": "identity",
   "POST /api/v1/prescriptions": "clinical",
   "POST /api/v1/products": "management",
   "DELETE /api/v1/products/:id": "management",
