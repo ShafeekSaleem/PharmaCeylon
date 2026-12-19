@@ -12,9 +12,9 @@ export * from "./owner/cash";
 
 // sales
 
-// targets
+export * from "./owner/targets";
 
-// expiry
+export * from "./owner/expiry";
 
 // cover
 
