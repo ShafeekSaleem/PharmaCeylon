@@ -8,7 +8,7 @@
 
 // cash
 
-// team
+export * from "./owner/team";
 
 // sales
 

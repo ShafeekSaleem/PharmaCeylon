@@ -314,9 +314,20 @@ them sells, dispenses, receives or moves stock (D6), and no push names an amount
 
 <!-- cash -->
 
-<!-- team -->
+- Team on shift (item 3): `app/(tabs)/team.tsx` reads `GET /owner/team` (`OwnerTeamService`,
+  `users.view` at each branch): who is signed in at each counter now (open
+  `terminal_staff_session` rows), everyone with a role there with how many browsers and phones
+  are signed in as them, and invitations not accepted yet. "Sign out" is the web's "Sign out
+  everywhere" (`POST /admin/users/:id/force-logout`, `users.manage`), asked at the member's
+  branch after "Yes, sign out", never retried; it also ends their counter sign-ins, so the sheet
+  says which counter locks. `canSignOut` never offers yourself, or an owner to a non-owner.
+  There is no staff self sign-up in PharmaCeylon (staff join by invitation), so the plan's
+  "approve sign-ups" shows pending invitations; inviting stays on the web.
 
-<!-- sales -->
+- Sales lookup (item 4): `app/(tabs)/sales-lookup.tsx` uses the web Sales page's reads,
+  `GET /sales/history` (`invoiceNo`, or `customerPhone` when the search is seven or more digits;
+  `saleSearchOf`) and `GET /sales/history/:id`, so it shows only what `sales.view` allows. Read
+  only: refunds and voids stay at the counter (D6). Not kept for offline.
 
 <!-- targets -->
 
