@@ -137,9 +137,12 @@ function AppTabs() {
 
       {/* sales */}
 
-      {/* targets */}
+      <Tabs.Screen name="targets" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
-      {/* expiry */}
+      <Tabs.Screen
+        name="expiry-risk"
+        options={{ href: null, tabBarStyle: { display: "none" } }}
+      />
 
       {/* cover */}
 

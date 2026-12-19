@@ -11,4 +11,12 @@ describe("owner tools", () => {
     expect(isOwnerOrManager({ keys: [], roles: ["manager"] })).toBe(true);
     expect(isOwnerOrManager({ keys: [], roles: ["cashier"] })).toBe(false);
   });
+
+  it("shows targets with sales and expiry with stock", () => {
+    const ids = (keys: string[]) => ownerTools({ keys, roles: ["owner"] }).map((tool) => tool.id);
+    expect(ids(["sales.view", "inventory.view"])).toEqual(
+      expect.arrayContaining(["targets", "expiry"]),
+    );
+    expect(ids([])).not.toContain("expiry");
+  });
 });

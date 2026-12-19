@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { OwnerExpiryModule } from "./expiry/expiry.module";
+import { OwnerTargetsModule } from "./targets/targets.module";
 
 /**
  * Phone app plan, Phase 3 (Dec 19): the owner features the phone reaches from "For owners" on
@@ -18,9 +20,9 @@ import { Module } from "@nestjs/common";
 
     // sales
 
-    // targets
+    OwnerTargetsModule,
 
-    // expiry
+    OwnerExpiryModule,
 
     // cover
 

@@ -12,9 +12,9 @@
 
 // sales
 
-// targets
+export * from "./owner/targets";
 
-// expiry
+export * from "./owner/expiry";
 
 // cover
 
