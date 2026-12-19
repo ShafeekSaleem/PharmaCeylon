@@ -573,15 +573,14 @@ try {
       const priorities = page.getByRole("region", {
         name: "Today’s priorities",
       });
-      if (role === "owner") {
-        const payments = page
-          .locator("section")
-          .filter({ has: page.getByRole("heading", { name: "Supplier payments", exact: true }) })
-          .last();
-        await payments.getByText("Invoices for this branch only", { exact: true }).waitFor();
-        assert.match(await payments.innerText(), /30,000/);
-        await payments.getByText("1 supplier · 1 open invoice", { exact: true }).waitFor();
-      }
+      // Dec 19: the default view is four cards with no second row of tiles; counters, supplier
+      // payments and deliveries are added in Customise.
+      assert.equal(await page.getByRole("list", { name: "Branch signals" }).count(), 0);
+      assert.equal(await page.getByRole("list", { name: "Counter status" }).count(), 0);
+      assert.equal(
+        await page.getByRole("heading", { name: "Supplier payments", exact: true }).count(),
+        0,
+      );
       const branchWork = await page.request.get(
         "http://localhost:3000/api/v1/dashboard/work?deadline=due&pageSize=4",
         {
@@ -608,13 +607,6 @@ try {
         .getByRole("button", { name: `Due now · ${due.total}` })
         .waitFor();
       assert.equal(await page.locator("[data-fab]").count(), 0);
-      const counters = page.getByRole("list", { name: "Counter status" });
-      await counters.getByText("Check-in delayed", { exact: true }).waitFor();
-      assert.equal(await counters.getByRole("listitem").count(), 3);
-      assert.equal(
-        await counters.getByText("Online", { exact: true }).count(),
-        2,
-      );
       const salesTrend = page.getByRole("region", {
         name: /^Sales, last (7|14|30) days$/,
       });
@@ -631,16 +623,28 @@ try {
         7,
       );
       await salesTrend.getByText("LKR", { exact: true }).waitFor();
-      const range = salesTrend.getByRole("combobox", {
+      // The range picker is the app's own dropdown, not the browser's (Dec 19).
+      const range = salesTrend.getByRole("button", {
         name: "Sales trend range",
       });
+      const pickRange = async (label) => {
+        await range.click();
+        await page.getByRole("option", { name: label, exact: true }).click();
+      };
       const firstDay = salesTrend.locator("li[aria-label]").first();
       await firstDay.hover();
-      await firstDay.locator("[data-side]").waitFor({ state: "visible" });
-      await range.selectOption("14");
+      const tip = firstDay.locator("[data-side]");
+      await tip.waitFor({ state: "visible" });
+      // The tooltip sits above the bar's value, so it never covers the bars.
+      {
+        const tipBox = await tip.boundingBox();
+        const barBox = await firstDay.locator("[data-sales-bar]").boundingBox();
+        assert.ok(tipBox && barBox && tipBox.y + tipBox.height <= barBox.y, "tooltip above the bar");
+      }
+      await pickRange("Last 14 days");
       await salesTrend.locator("li[aria-label]").nth(13).waitFor();
       await salesTrend.getByText("Previous 14 days", { exact: true }).waitFor();
-      await range.selectOption("7");
+      await pickRange("Last 7 days");
       await salesTrend.getByText("Previous 7 days", { exact: true }).waitFor();
       assert.equal(
         await priorities.getByRole("link", { name: /Daily work/ }).count(),
@@ -696,13 +700,26 @@ try {
           .getByRole("button", { name: "Add Payment mix", exact: true })
           .click();
         await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).waitFor();
-        {
-          const widget = "Cashier performance";
+        for (const widget of ["Cashier performance", "Counters", "Supplier payments"]) {
           await page
             .getByRole("button", { name: "Add a widget", exact: true })
             .click();
           await page.getByRole("button", { name: `Add ${widget}`, exact: true }).click();
         }
+        const counters = page.getByRole("list", { name: "Counter status" });
+        await counters.getByText("Check-in delayed", { exact: true }).waitFor();
+        assert.equal(await counters.getByRole("listitem").count(), 3);
+        assert.equal(
+          await counters.getByText("Online", { exact: true }).count(),
+          2,
+        );
+        const payments = page
+          .locator("section")
+          .filter({ has: page.getByRole("heading", { name: "Supplier payments", exact: true }) })
+          .last();
+        await payments.getByText("Invoices for this branch only", { exact: true }).waitFor();
+        assert.match(await payments.innerText(), /30,000/);
+        await payments.getByText("1 supplier · 1 open invoice", { exact: true }).waitFor();
         const disableGridTransitions = () =>
           page.addStyleTag({
             content: ".react-grid-item { transition: none !important; }",

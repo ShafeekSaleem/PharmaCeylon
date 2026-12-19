@@ -3,7 +3,6 @@
 import css from "./customise-controls.module.css";
 
 export type FigureChoice = { id: string; label: string };
-export type SignalChoice = { key: string; label: string };
 
 /** The line at the top of a view while it is being customised. */
 export function CustomiseBanner({
@@ -68,51 +67,6 @@ export function FigureSlots({
           </select>
         </label>
       ))}
-    </section>
-  );
-}
-
-/** On and off switches for the signals under the key figures. */
-export function SignalToggles({
-  signals,
-  hidden,
-  onChange,
-}: {
-  signals: SignalChoice[];
-  hidden: string[];
-  onChange: (next: string[]) => void;
-}) {
-  return (
-    <section className={css.signals} aria-labelledby="customise-signals">
-      <div>
-        <h2 id="customise-signals" className={css.title}>
-          Stock and operations
-        </h2>
-        <p className={css.hint}>Always shown. Hide single signals here.</p>
-      </div>
-      <div className={css.toggles} role="group" aria-label="Signals to show">
-        {signals.map((signal) => {
-          const shown = !hidden.includes(signal.key);
-          return (
-            <button
-              key={signal.key}
-              type="button"
-              className={css.toggle}
-              aria-pressed={shown}
-              onClick={() =>
-                onChange(
-                  shown
-                    ? [...hidden, signal.key]
-                    : hidden.filter((key) => key !== signal.key),
-                )
-              }
-            >
-              {signal.label}
-              <span className={css.toggleState}>{shown ? "Shown" : "Hidden"}</span>
-            </button>
-          );
-        })}
-      </div>
     </section>
   );
 }

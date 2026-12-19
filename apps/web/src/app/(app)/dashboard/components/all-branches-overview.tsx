@@ -1,12 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { PerformanceFigures } from "./performance-figures";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   DISPLAY_LOCALE,
   type CounterJournalSyncStatus,
+  type DailyWorkResponse,
   type DashboardStockMetrics,
   type TerminalCounterView,
 } from "@pharmaceylon/shared";
@@ -26,23 +27,19 @@ import {
   IconRefresh,
   IconUsers,
 } from "@/components/icons";
-import { lastHeardText } from "../../settings/counters/counter-status";
-import { useDailyWork } from "../hooks/use-daily-work";
 import {
-  COUNTER_HEALTH_LABEL,
-  counterSignalFigures,
   counterStatusRows,
   unsyncedSalesTotal,
   type CounterStatusRow,
 } from "../lib/counter-status";
-import { DashboardWidgetLink } from "./dashboard-panel";
 import { PaginationControls } from "./pagination-controls";
+import { PrioritiesPanel } from "./priorities-panel";
+import { BranchPerformanceCard } from "./branch-performance-card";
+import { BranchesCountersCard } from "./branches-counters-card";
 import { DayChange, Figure } from "./dashboard-figure";
 import type { CustomerBreakdown } from "../hooks/use-customer-breakdown";
 import type { PurchaseOrderListItem } from "@/app/(app)/purchasing/types";
-import { dashboardHref } from "../lib/pos-links";
 import { SalesTrendCard } from "./sales-trend-card";
-import { SignalsStrip, type Signal } from "./signals-strip";
 import {
   DeliveriesCard,
   upcomingDeliveries,
@@ -53,7 +50,11 @@ import {
   type BusinessMargin,
   marginTotals,
 } from "../widgets/business-money";
-import type { FinancialSnapshot, SalesPulse } from "../hooks/use-dashboard-data";
+import type {
+  BranchPerformanceRow,
+  FinancialSnapshot,
+  SalesPulse,
+} from "../hooks/use-dashboard-data";
 import {
   dashboardDateTitle,
   dashboardRefreshLabel,
@@ -71,17 +72,14 @@ import {
   FigureSlots,
   LayoutNote,
   HiddenCards,
-  SignalToggles,
 } from "./customise-controls";
 import dash from "../dashboard.module.css";
 import css from "./branch-overview.module.css";
 import layout from "./all-branches.module.css";
 import list from "./widget-list.module.css";
 
-/** Branches loaded at once, and branch cards per page in Branches and counters. */
+/** Branches loaded at once. */
 const PAGE_SIZE = 4;
-/** Rows per page in Today's priorities and Branch performance, as on the Current branch view. */
-const LIST_PAGE_SIZE = 5;
 /** Rows per page in the narrow cards. */
 const NARROW_PAGE_SIZE = 3;
 
@@ -96,10 +94,12 @@ export const DEFAULT_BRANCHES_FIGURES = [
   "branches-at-target",
 ];
 
-/** Card order until someone changes it. Today's priorities is always first and is not listed. */
+/** Card order until someone changes it (Dec 19): four cards that fit one screen. Today's priorities
+ * is always first and is not listed; Branches and counters and Deliveries this week are added in
+ * Customise. */
 export const DEFAULT_BRANCHES_CARDS: CardOrder = {
-  wide: ["performance", "counters"],
-  narrow: ["sales-trend", "money", "deliveries"],
+  wide: ["performance"],
+  narrow: ["sales-trend", "money"],
 };
 
 type Sales = {
@@ -194,74 +194,6 @@ async function loadBranch(
   };
 }
 
-function Comparison({ today, previous }: { today: number; previous: number }) {
-  if (previous === 0) return <span title="No activity yesterday">—</span>;
-  const delta = (today - previous) / Math.abs(previous);
-  return (
-    <span className={delta >= 0 ? css.positiveText : css.negativeText}>
-      {new Intl.NumberFormat(DISPLAY_LOCALE, {
-        style: "percent",
-        maximumFractionDigits: 1,
-        signDisplay: "exceptZero",
-      }).format(delta)}
-    </span>
-  );
-}
-
-function BranchCounters({ row }: { row: BranchSnapshot }) {
-  const [requestedPage, setPage] = useState(0);
-  const counters = row.counters ?? [];
-  const perPage = 3;
-  const pageCount = Math.ceil(counters.length / perPage);
-  const page = Math.min(requestedPage, Math.max(0, pageCount - 1));
-  const offset = page * perPage;
-  return (
-    <article className={css.branchCounterCard}>
-      <h3 className={css.branchCounterHeading}>
-        <span className={css.icon} aria-hidden="true">
-          <IconMapPin size={15} />
-        </span>
-        {row.name}
-      </h3>
-      {row.counters === null ? (
-        <p className={css.detail}>Counter status unavailable</p>
-      ) : counters.length ? (
-        <ul className={css.branchCounters}>
-          {counters.slice(offset, offset + perPage).map((counter) => (
-            <li key={counter.registerId}>
-              <div>
-                <strong>{counter.label}</strong>
-                <div className={css.detail}>
-                  {counter.lastSyncAt == null
-                    ? "No check-in"
-                    : lastHeardText(counter.lastSyncAt, row.timezone)}
-                </div>
-              </div>
-              <span
-                className={`${css.counterPill} ${css[counter.health] ?? ""}`}
-              >
-                <span className={css.dot} aria-hidden />
-                {counter.health === "quiet"
-                  ? "Check-in delayed"
-                  : COUNTER_HEALTH_LABEL[counter.health]}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className={css.detail}>No active counters</p>
-      )}
-      <PaginationControls
-        page={page}
-        pageCount={pageCount}
-        onPrev={() => setPage(page - 1)}
-        onNext={() => setPage(page + 1)}
-        rangeLabel={`${offset + 1}–${Math.min(offset + perPage, counters.length)} of ${counters.length} counters`}
-      />
-    </article>
-  );
-}
-
 /** Managers' narrow card in place of Money: batches expiring within 30 days, one row per branch. */
 function ExpiringSoonCard({
   rows,
@@ -321,7 +253,7 @@ function ExpiringSoonCard({
 
 /**
  * The All branches view (owners) and My branches view (managers): the same skeleton as Current
- * branch. Key figures, then signals, then a 3-part area: the wide cards take two thirds and the
+ * branch. Key figures, then a 3-part area: the wide cards take two thirds and the
  * narrow cards one third, each column stacking its cards at their own heights so nothing leaves
  * a gap.
  */
@@ -340,8 +272,12 @@ export function AllBranchesOverview() {
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [requestedPage, setRequestedPage] = useState(0);
-  const [requestedCounterPage, setRequestedCounterPage] = useState(0);
+  const [workData, setWorkData] = useState<DailyWorkResponse | null>(null);
+  const [month, setMonth] = useState<Map<string, BranchPerformanceRow> | null>(null);
+  const onWorkData = useCallback(
+    (response: DailyWorkResponse | null) => setWorkData(response),
+    [],
+  );
   const assigned = useMemo(
     () =>
       new Set(
@@ -361,10 +297,7 @@ export function AllBranchesOverview() {
     ) &&
     user?.branchRoles.every((entry) => assigned.has(entry.branchId));
   const showDeliveries = permissionKeys.includes("purchasing.view");
-  const work = useDailyWork(branchId, String(refresh), "all", LIST_PAGE_SIZE, {
-    scope: "branches",
-    deadline: "due",
-  });
+  const canReadMonth = permissionKeys.includes("analytics.view");
   const custom = useDashboardLayout(
     ownerReport ? "owner" : "manager",
     NO_CANVAS,
@@ -381,6 +314,24 @@ export function AllBranchesOverview() {
     setPayablesFailed(false);
     setMargin(null);
     setPulse(null);
+    setMonth(null);
+    if (canReadMonth) {
+      void apiJson<{ branches: BranchPerformanceRow[] }>("/analytics/branch-performance", {
+        signal: abort.signal,
+      }).then(
+        (res) => {
+          if (abort.signal.aborted) return;
+          setMonth(
+            new Map(
+              (res.branches ?? [])
+                .filter((row) => assigned.has(row.branchId))
+                .map((row) => [row.branchId, row]),
+            ),
+          );
+        },
+        () => undefined,
+      );
+    }
     if (ownerReport) {
       setMoneyLoading(true);
       void Promise.allSettled([
@@ -438,11 +389,10 @@ export function AllBranchesOverview() {
         }
       });
     return () => abort.abort();
-  }, [assigned, ownerReport, showDeliveries, refresh]);
+  }, [assigned, ownerReport, showDeliveries, refresh, canReadMonth]);
 
-  const counts = work.error ? undefined : work.data?.counts;
   const workByBranch = new Map(
-    (work.error ? [] : (work.data?.branches ?? [])).map((row) => [
+    (workData?.branches ?? []).map((row) => [
       row.branchId,
       row,
     ]),
@@ -451,11 +401,8 @@ export function AllBranchesOverview() {
   const ranked = [...rows].sort(
     (a, b) => rankValue(b) - rankValue(a) || a.name.localeCompare(b.name),
   );
-  const maxSales = Math.max(1, ...ranked.map((row) => row.sales?.sales ?? 0));
   const counterRows = rows.flatMap((row) => row.counters ?? []);
-  const delayed = counterRows.filter((row) => row.health === "quiet").length;
   const unsynced = unsyncedSalesTotal(counterRows);
-  const counterFigures = counterSignalFigures(counterRows);
   const sales = rows.flatMap((row) => row.sales ?? []);
   const sum = (
     key: "sales" | "completed" | "previousSales" | "previousCompleted",
@@ -475,15 +422,6 @@ export function AllBranchesOverview() {
     sales.length < rows.length
       ? `Data for ${sales.length} of ${rows.length} branches`
       : "Sales unavailable";
-  const pageCount = Math.ceil(rows.length / LIST_PAGE_SIZE);
-  const page = Math.min(requestedPage, Math.max(0, pageCount - 1));
-  const counterPageCount = Math.ceil(rows.length / PAGE_SIZE);
-  const counterPage = Math.min(
-    requestedCounterPage,
-    Math.max(0, counterPageCount - 1),
-  );
-  const start = page * LIST_PAGE_SIZE;
-  const counterStart = counterPage * PAGE_SIZE;
   const switchTo = (id: string | null | undefined) => {
     if (id && id !== branchId) setBranchId(id);
   };
@@ -491,55 +429,14 @@ export function AllBranchesOverview() {
     switchTo(id);
     router.push("/dashboard");
   };
-  const priorities = work.data;
-  const covered =
-    rows.length > 0 &&
-    rows.every((row) => workByBranch.get(row.id)?.status === "ok");
+  const covered = (response: DailyWorkResponse) =>
+    rows.length === 0 ||
+    rows.every((row) =>
+      response.branches?.some((b) => b.branchId === row.id && b.status === "ok"),
+    );
   const title = ownerReport ? "All branches" : "My branches";
   /** The pharmacy's day, taken from its branches; they share one timezone in practice. */
   const headerZone = rows[0]?.timezone ?? undefined;
-
-  const total = (values: number[]) =>
-    values.length ? values.reduce((n, value) => n + value, 0) : null;
-  const signals: Signal[] = [
-    {
-      key: "out",
-      label: "Out of stock",
-      value: total(stock.map((item) => item.out)),
-      detail: `Products${coverage(stock.length)}`,
-      tone: "danger",
-    },
-    {
-      key: "low",
-      label: "Low stock",
-      value: total(stock.map((item) => item.low)),
-      detail: `Below reorder level${coverage(stock.length)}`,
-      tone: "warn",
-    },
-    {
-      key: "expiry",
-      label: "Expiring in 30 days",
-      value: total(expiry),
-      detail: `Batches${coverage(expiry.length)}`,
-      tone: "warn",
-    },
-    {
-      key: "deliveries",
-      label: "Overdue deliveries",
-      value: showDeliveries && deliveries.length ? lateOrders : null,
-      detail: `Purchase orders${coverage(deliveries.length)}`,
-      href: "/dashboard?work=branches&filter=overdue",
-      tone: "danger",
-    },
-    {
-      key: "counters",
-      label: "Counters",
-      value: rows.some((row) => row.counters != null) ? counterFigures.checkedIn : null,
-      detail: counterFigures.detail,
-      href: "#branches-counters",
-      tone: "warn",
-    },
-  ];
 
   const deliveryRows: DeliveryRow[] = rows
     .flatMap((row) =>
@@ -690,9 +587,6 @@ export function AllBranchesOverview() {
     DEFAULT_BRANCHES_FIGURES,
     figureOptions.map(({ id }) => id),
   );
-  const shownSignals = signals.filter(
-    (signal) => !prefs.hiddenSignals.includes(signal.key),
-  );
 
   const cards: Record<
     string,
@@ -702,175 +596,37 @@ export function AllBranchesOverview() {
       title: "Branch performance",
       width: "wide",
       node: (
-        <section className={css.panel} aria-labelledby="branch-performance">
-            <header className={css.header}>
-              <div>
-                <h2 id="branch-performance">Branch performance</h2>
-                <p>Net sales in LKR · compared at the same time yesterday</p>
-              </div>
-              {ownerReport ? (
-                <DashboardWidgetLink href="/reports?category=sales&report=branch-sales">
-                  Compare branches
-                </DashboardWidgetLink>
-              ) : null}
-            </header>
-            <div className={css.performanceScroll}>
-              <table className={css.performanceTable}>
-                <thead>
-                  <tr>
-                    <th>Branch</th>
-                    <th>Net sales</th>
-                    <th>vs yesterday</th>
-                    <th>Target</th>
-                    <th>Stockouts</th>
-                    <th>Overdue</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ranked.slice(start, start + LIST_PAGE_SIZE).map((row) => {
-                    const sync = Math.max(
-                      0,
-                      ...(row.counters?.map((counter) => counter.lastSyncAt ?? 0) ??
-                        []),
-                    );
-                    const metrics = row.sales;
-                    const workSummary = workByBranch.get(row.id);
-                    return (
-                      <tr key={row.id}>
-                        <td>
-                          <button
-                            className={css.textLink}
-                            type="button"
-                            onClick={() => openBranch(row.id)}
-                          >
-                            {row.name} ›
-                          </button>
-                          <div className={css.detail}>
-                            {sync
-                              ? `Last check-in ${lastHeardText(sync, row.timezone)}`
-                              : "Check-in unavailable"}
-                          </div>
-                        </td>
-                        <td>
-                          {metrics ? (
-                            <>
-                              <strong>
-                                {metrics.sales.toLocaleString(DISPLAY_LOCALE, {
-                                  maximumFractionDigits: 2,
-                                })}
-                              </strong>
-                              <div className={css.salesBar} aria-hidden>
-                                <span
-                                  style={{
-                                    width: `${Math.max(0, (metrics.sales / maxSales) * 100)}%`,
-                                  }}
-                                />
-                              </div>
-                            </>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td>
-                          {metrics ? (
-                            <Comparison
-                              today={metrics.sales}
-                              previous={metrics.previousSales}
-                            />
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td>
-                          {metrics?.dailyTarget
-                            ? `${Math.round((metrics.sales / metrics.dailyTarget) * 100)}%`
-                            : "—"}
-                        </td>
-                        <td>
-                          {row.stock?.out ? (
-                            <Link
-                              className={css.textLink}
-                              href="/inventory?view=out"
-                              aria-label={`View ${row.stock.out} stockouts at ${row.name}`}
-                              onClick={() => switchTo(row.id)}
-                            >
-                              {row.stock.out}
-                            </Link>
-                          ) : (
-                            (row.stock?.out ?? "—")
-                          )}
-                        </td>
-                        <td>
-                          {workSummary?.status === "ok"
-                            ? workSummary.counts.overdue
-                            : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <div className={css.overviewPager}>
-              <PaginationControls
-                page={page}
-                pageCount={pageCount}
-                onPrev={() => setRequestedPage(page - 1)}
-                onNext={() => setRequestedPage(page + 1)}
-                rangeLabel={`${start + 1}–${Math.min(start + LIST_PAGE_SIZE, rows.length)} of ${rows.length} branches`}
-              />
-            </div>
-          </section>
+        <BranchPerformanceCard
+          rows={rows.map((row) => ({
+            id: row.id,
+            name: row.name,
+            timezone: row.timezone,
+            sales: row.sales,
+            stockouts: row.stock?.out ?? null,
+            overdueWork:
+              workByBranch.get(row.id)?.status === "ok"
+                ? workByBranch.get(row.id)!.counts.overdue
+                : null,
+            lastCheckIn: row.counters?.length
+              ? Math.max(0, ...row.counters.map((counter) => counter.lastSyncAt ?? 0)) || null
+              : null,
+          }))}
+          month={month}
+          ownerReport={Boolean(ownerReport)}
+          canSetTargets={Boolean(ownerReport) && permissionKeys.includes("tenant.management")}
+          onOpenBranch={openBranch}
+          onSwitchBranch={switchTo}
+        />
       ),
     },
     counters: {
       title: "Branches and counters",
       width: "wide",
       node: (
-        <section
-            id="branches-counters"
-            className={`${css.panel} ${css.branchCounterPanel}`}
-            aria-labelledby="branches-counters-title"
-          >
-            <header className={css.header}>
-              <div>
-                <h2 id="branches-counters-title">Branches and counters</h2>
-                <p>
-                  {rows.length} {rows.length === 1 ? "branch" : "branches"} ·{" "}
-                  {rows.every((row) => row.counters != null)
-                    ? `${counterRows.length} counters`
-                    : "Some counters unavailable"}
-                </p>
-              </div>
-              {permissionKeys.includes("tenant.management") ? (
-                <DashboardWidgetLink href="/settings/counters">
-                  Manage counters
-                </DashboardWidgetLink>
-              ) : null}
-            </header>
-            {rows.length > 0 ? (
-              <p className={css.counterCoverage} role="status">
-                {delayed ? `${delayed} delayed · ` : ""}
-                {unsynced
-                  ? `${unsynced.count} offline sales waiting to sync · oldest report ${lastHeardText(unsynced.reportedAt, rows[0].timezone).toLowerCase()}`
-                  : "No offline sales waiting to sync"}
-              </p>
-            ) : null}
-            <div className={css.branchCounterGrid}>
-              {ranked
-                .slice(counterStart, counterStart + PAGE_SIZE)
-                .map((row) => (
-                  <BranchCounters key={row.id} row={row} />
-                ))}
-            </div>
-            <PaginationControls
-              page={counterPage}
-              pageCount={counterPageCount}
-              onPrev={() => setRequestedCounterPage(counterPage - 1)}
-              onNext={() => setRequestedCounterPage(counterPage + 1)}
-              rangeLabel={`${counterStart + 1}–${Math.min(counterStart + PAGE_SIZE, rows.length)} of ${rows.length} branches`}
-            />
-          </section>
+        <BranchesCountersCard
+          rows={ranked}
+          canManage={permissionKeys.includes("tenant.management")}
+        />
       ),
     },
     "sales-trend": {
@@ -879,6 +635,7 @@ export function AllBranchesOverview() {
       node: (
         rows.length > 0 ? (
             <SalesTrendCard
+              compact
               onOverviewSeries={setSeries}
               branchReport={ownerReport}
               analyticsBranchId={null}
@@ -1068,100 +825,18 @@ export function AllBranchesOverview() {
           ))}
         </section>
       )}
-      {editing ? (
-        <SignalToggles
-          signals={signals}
-          hidden={prefs.hiddenSignals}
-          onChange={(next) =>
-            custom.updatePreferences({ ...prefs, hiddenSignals: next })
-          }
-        />
-      ) : (
-        <SignalsStrip signals={shownSignals} label={`${title} signals`} />
-      )}
       <div className={layout.columns}>
         <div className={layout.wide}>
-          <section
-            className={css.overviewListPanel}
-            aria-labelledby="branches-priorities"
-          >
-            <header className={css.header}>
-              <div>
-                <h2 id="branches-priorities">Today’s priorities</h2>
-                <p>
-                  {counts
-                    ? `${counts.overdue} overdue · ${counts.approvals} waiting for your decision${covered ? "" : " · some branches missing"}`
-                    : rows.length
-                      ? branchesText(rows.length)
-                      : "Across your branches"}
-                </p>
-              </div>
-              <div className={css.priorityActions}>
-                <DashboardWidgetLink href="/dashboard?work=branches">
-                  Open Daily work
-                </DashboardWidgetLink>
-              </div>
-            </header>
-            {work.error ? (
-              <p className={css.message} role="alert">
-                Couldn’t load priorities.{" "}
-                <button onClick={work.reload}>Try again</button>
-              </p>
-            ) : priorities?.items.length ? (
-              <ul className={css.overviewPriorities}>
-                {priorities.items.map((item) => (
-                  <li key={`${item.branchId}:${item.id}`}>
-                    <div>
-                      <strong>{item.title}</strong>
-                      <div className={css.detail}>
-                        {[item.branchName, item.detail]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
-                    </div>
-                    <div className={css.priorityActions}>
-                      <span className={item.overdue ? css.late : css.soon}>
-                        {item.overdue ? "Overdue" : "Due today"}
-                      </span>
-                      {dashboardHref(item.href) ? (
-                        <Link
-                          className={css.textLink}
-                          href={dashboardHref(item.href)!}
-                          onClick={() => switchTo(item.branchId)}
-                        >
-                          {item.blocked ? "View request" : item.action} →
-                        </Link>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className={css.message}>
-                {work.loading
-                  ? "Loading priorities…"
-                  : "No overdue work or deadlines today."}
-              </p>
-            )}
-            <div className={css.overviewPager}>
-              {priorities && !work.error ? (
-                <>
-                  {priorities.truncated ? (
-                    <p className={css.coverageNotice}>
-                      Some priorities are outside the current preview.
-                    </p>
-                  ) : null}
-                  <PaginationControls
-                    page={priorities.page - 1}
-                    pageCount={Math.ceil(priorities.total / priorities.pageSize)}
-                    onPrev={() => work.setPage(priorities.page - 1)}
-                    onNext={() => work.setPage(priorities.page + 1)}
-                    rangeLabel={`${(priorities.page - 1) * priorities.pageSize + 1}–${Math.min(priorities.page * priorities.pageSize, priorities.total)} of ${priorities.total} priorities`}
-                  />
-                </>
-              ) : null}
-            </div>
-          </section>
+          <PrioritiesPanel
+            branchId={branchId}
+            refreshKey={String(refresh)}
+            scope="branches"
+            fallbackSubtitle={rows.length ? branchesText(rows.length) : "Across your branches"}
+            openHref="/dashboard?work=branches"
+            onOpenItem={(item) => switchTo(item.branchId)}
+            subtitleNote={(response) => (covered(response) ? "" : " · some branches missing")}
+            onData={onWorkData}
+          />
           {renderColumn("wide")}
         </div>
         <div className={layout.narrow}>{renderColumn("narrow")}</div>

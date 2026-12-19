@@ -33,10 +33,6 @@ jest.mock("@/lib/permissions", () => ({
     accessResolved: true,
   }),
 }));
-const mockCounterStatus = jest.fn();
-jest.mock("../hooks/use-counter-status", () => ({
-  useCounterStatus: (...args: unknown[]) => mockCounterStatus(...args),
-}));
 jest.mock("../lib/counter-status", () => ({
   ...jest.requireActual("../lib/counter-status"),
   counterStatusRows: () => [
@@ -85,9 +81,6 @@ const data = {
 describe("DashboardFixedGrid overview slot", () => {
   beforeEach(() => {
     mockPermissionKeys = ["analytics.view_footfall"];
-    mockCounterStatus.mockImplementation((_data: unknown, enabled: boolean) =>
-      enabled ? { counters: [], journals: null, failed: false } : null,
-    );
     mockSearch = "";
   });
 
@@ -132,7 +125,8 @@ describe("DashboardFixedGrid overview slot", () => {
     expect(screen.getByTestId("branches-overview")).toBeInTheDocument();
     expect(screen.queryByTestId("active-branch-queue")).not.toBeInTheDocument();
   });
-  it("puts the branch signals under the key figures, each a link to its list", () => {
+  it("shows no second row of tiles under the key figures (Dec 19)", () => {
+    mockPermissionKeys = ["analytics.view_footfall", "tenant.management"];
     render(
       <DashboardFixedGrid
         role="owner"
@@ -147,38 +141,10 @@ describe("DashboardFixedGrid overview slot", () => {
         counterLive={false}
       />,
     );
-    const strip = screen.getByRole("list", { name: "Branch signals" });
-    expect(strip).toHaveTextContent("Out of stock15products");
-    expect(screen.getByRole("link", { name: /Low stock\s*26/ })).toHaveAttribute(
-      "href",
-      "/inventory?view=low",
-    );
-    expect(screen.getByRole("link", { name: /Overdue deliveries\s*1\s*purchase order/ })).toHaveAttribute(
-      "href",
-      "/dashboard?work=branch&filter=overdue_deliveries",
-    );
-    expect(screen.getByText("2 overdue · 3 waiting for your decision")).toBeInTheDocument();
-  });
-  it("keeps the Counters signal off until it is turned on in Customise", () => {
-    mockPermissionKeys = ["analytics.view_footfall", "tenant.management"];
-    const { rerender } = render(
-      <DashboardFixedGrid role="owner" data={data} refreshKey={null} counterLive={false} />,
-    );
+    expect(screen.queryByRole("list", { name: "Branch signals" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Low stock/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Counters/ })).not.toBeInTheDocument();
-    expect(mockCounterStatus).toHaveBeenLastCalledWith(data, false);
-
-    const layout = {
-      isEditing: false,
-      preferences: { saved: true, figures: null, hiddenSignals: [], cards: null },
-      updatePreferences: jest.fn(),
-    } as unknown as Parameters<typeof DashboardFixedGrid>[0]["layout"];
-    rerender(
-      <DashboardFixedGrid role="owner" data={data} refreshKey={null} counterLive={false} layout={layout} />,
-    );
-    expect(mockCounterStatus).toHaveBeenLastCalledWith(data, true);
-    expect(
-      screen.getByRole("link", { name: /Counters\s*1\s*of 3 checked in · 1 delayed · 1 need a look/ }),
-    ).toHaveAttribute("href", "/settings/counters");
+    expect(screen.getByText("2 overdue · 3 waiting for your decision")).toBeInTheDocument();
   });
 
   it("explains how the widgets lay themselves out while the view is customised", () => {
@@ -203,15 +169,4 @@ describe("DashboardFixedGrid overview slot", () => {
     expect(screen.getByText(/Wide widgets take 2 of the 3 parts/)).toBeInTheDocument();
   });
 
-  it("leaves the Counters signal out for staff who can't manage counters", () => {
-    const layout = {
-      isEditing: false,
-      preferences: { saved: true, figures: null, hiddenSignals: [], cards: null },
-      updatePreferences: jest.fn(),
-    } as unknown as Parameters<typeof DashboardFixedGrid>[0]["layout"];
-    render(
-      <DashboardFixedGrid role="manager" data={data} refreshKey={null} counterLive={false} layout={layout} />,
-    );
-    expect(screen.queryByRole("link", { name: /Counters/ })).not.toBeInTheDocument();
-  });
 });

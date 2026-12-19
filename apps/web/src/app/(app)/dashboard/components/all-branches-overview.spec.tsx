@@ -107,6 +107,12 @@ it("titles an owner's view All branches and shows the business-wide Money card",
   expect(screen.getByText("Card 40%")).toBeInTheDocument();
   expect(screen.getByText(/ · 2 branches · Updated just now$/)).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Expiring soon" })).toBeNull();
+  // The default view is four cards that fit one screen (Dec 19): no tile row, no counters card,
+  // no deliveries card until someone adds them in Customise.
+  expect(screen.queryByRole("list", { name: "All branches signals" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Branches and counters" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Deliveries this week" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Branch performance" })).toBeInTheDocument();
   expect(
     request.mock.calls.filter(([path]) => path === payablesPath),
   ).toHaveLength(1);
@@ -115,6 +121,18 @@ it("titles an owner's view All branches and shows the business-wide Money card",
 
 it("titles a manager's view My branches and lists this week's deliveries across their branches", async () => {
   request.mockImplementation(async (path, options) => {
+    // Deliveries this week is added in Customise (Dec 19); this manager has added it.
+    if (path === "/dashboard/layout")
+      return {
+        widgets: [
+          { key: "view:branches", x: 0, y: 0 },
+          { key: "card:branches:performance", x: 0, y: 0 },
+          { key: "card:branches:sales-trend", x: 1, y: 0 },
+          { key: "card:branches:money", x: 1, y: 1 },
+          { key: "card:branches:deliveries", x: 1, y: 2 },
+        ],
+        updatedAt: "2026-12-19T00:00:00Z",
+      };
     if (path !== ordersPath) throw new Error("Unavailable");
     const branch = new Headers(options?.headers).get("x-branch-id");
     const po = (id: string, status: string, expectedOn: string) => ({
@@ -146,10 +164,7 @@ it("titles a manager's view My branches and lists this week's deliveries across 
     "Supplier k1PO-k1 · kandyToday",
   ]);
   expect(rows[0]).toHaveAttribute("href", "/purchasing?po=c2");
-  const signals = screen.getByRole("list", { name: "My branches signals" });
-  expect(
-    within(signals).getByRole("link", { name: /Overdue deliveries\s*1/ }),
-  ).toHaveAttribute("href", "/dashboard?work=branches&filter=overdue");
+  expect(screen.queryByRole("list", { name: "My branches signals" })).toBeNull();
   expect(screen.getByRole("heading", { name: "Expiring soon" })).toBeInTheDocument();
   expect(
     request.mock.calls
@@ -163,7 +178,7 @@ it("titles a manager's view My branches and lists this week's deliveries across 
   ).toBe(false);
 });
 
-it("lets an owner pick key figures, hide a signal and a card, and saves them for All branches only", async () => {
+it("lets an owner pick key figures, add and hide cards, and saves them for All branches only", async () => {
   const user = userEvent.setup();
   const saved = [{ key: "branch.sales-trend", x: 8, y: 0 }];
   request.mockImplementation(async (path, options) => {
@@ -177,7 +192,7 @@ it("lets an owner pick key figures, hide a signal and a card, and saves them for
   expect(screen.getByText(/Customising the All branches view/)).toBeInTheDocument();
   expect(screen.getByText(/the page never has gaps/)).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Key figure 4"), "completed-sales");
-  await user.click(screen.getByRole("button", { name: /^Counters/ }));
+  await user.click(screen.getByRole("button", { name: "Show Branches and counters" }));
   await user.click(screen.getByRole("button", { name: "Hide Branch performance" }));
   expect(screen.getByRole("button", { name: "Show Branch performance" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Save layout" }));
@@ -194,12 +209,11 @@ it("lets an owner pick key figures, hide a signal and a card, and saves them for
       "branch.sales-trend",
       "view:branches",
       "figure:branches:completed-sales",
-      "signal-off:branches:counters",
       "card:branches:counters",
       "card:branches:sales-trend",
     ]),
   );
   expect(keys).not.toContain("card:branches:performance");
   expect(screen.queryByRole("heading", { name: "Branch performance" })).toBeNull();
-  expect(screen.queryByRole("link", { name: /^Counters/ })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Branches and counters" })).toBeInTheDocument();
 });

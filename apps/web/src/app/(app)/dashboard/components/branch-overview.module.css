@@ -812,3 +812,32 @@ a.figure:is(:hover, :focus-visible) {
 .operations a:hover {
   background: color-mix(in srgb, var(--pc-primary) 12%, var(--pc-card-bg));
 }
+
+/* ---- One-screen default (Dec 19): the key figures, Today's priorities and the cards beside it
+   are a little tighter so the four default cards fit a laptop screen without scrolling. ---- */
+.figures {
+  gap: 0.875rem;
+}
+.figure {
+  padding: 0.8rem 1rem;
+}
+.figureValue {
+  margin: 0.3rem 0 0.15rem;
+}
+.prioritiesPanel .header {
+  padding-bottom: 0.6rem;
+}
+.prioritiesPanel .tabs {
+  padding: 0 1.25rem 0.6rem;
+}
+.prioritiesPanel .tasks li {
+  min-height: 3rem;
+  padding: 0.5rem 1.25rem;
+}
+.prioritiesPanel .inlinePager,
+.prioritiesPanel .footer {
+  padding: 0.45rem 1.25rem;
+}
+.prioritiesPanel .footer {
+  border-top: 1px solid var(--dash-line, var(--pc-border));
+}

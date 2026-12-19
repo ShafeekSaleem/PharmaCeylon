@@ -65,18 +65,16 @@ function defaultLayoutForRole(role: DashboardRole): WidgetInstance[] {
   return buildDefaultLayout(widgets);
 }
 
-/** Current branch (redesign, Dec 2026): the widget area is three equal tracks. Today's priorities
- * is pinned at the top of the left two (see DashboardCanvas); the other wide cards stack under it
- * and the narrow ones fill the right track. Rows are first-paint guesses; vertical compaction packs
- * every card up against the one above once it has been measured. */
+/** Current branch (Dec 19): four cards that fit one screen. Today's priorities is pinned at the top
+ * of the left two tracks (see DashboardCanvas) with Sales and money today under it; the sales trend
+ * and stock health take the right track. Everything else (counters, supplier payments, deliveries)
+ * is added in Customise, and the page scrolls from then on. Rows are first-paint guesses; vertical
+ * compaction packs every card up against the one above once it has been measured. */
 function branchOverviewLayout(role: "owner" | "manager"): WidgetInstance[] {
   return [
     { key: "branch.financial", x: 0, y: 40 },
-    { key: "counter.status", x: 0, y: 60 },
     { key: "branch.sales-trend", x: 8, y: 0 },
     { key: `${role}.inventory-health`, x: 8, y: 14 },
-    ...(role === "owner" ? [{ key: "owner.supplier-payments-due", x: 8, y: 30 }] : []),
-    { key: "branch.deliveries", x: 8, y: 44 },
   ];
 }
 

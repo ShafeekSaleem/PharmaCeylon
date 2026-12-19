@@ -34,6 +34,8 @@ export type SelectFieldProps = {
   hideLabel?: boolean;
   ariaLabel?: string;
   wideMenu?: boolean;
+  /** A shorter control for card headers and toolbars (the dashboard's chart controls). */
+  compact?: boolean;
 };
 
 type MenuPosition = { top: number; left: number; width: number };
@@ -65,6 +67,7 @@ export function SelectField({
   hideLabel = false,
   ariaLabel,
   wideMenu = false,
+  compact = false,
 }: SelectFieldProps) {
   const autoId = useId();
   const fieldId = id ?? autoId;
@@ -177,6 +180,7 @@ export function SelectField({
     .join(" ");
   const controlCls = [
     styles.control,
+    compact ? styles.controlCompact : "",
     hasError ? styles.error : "",
     open ? styles.controlOpen : "",
   ]
@@ -222,7 +226,7 @@ export function SelectField({
         {open && !disabled && menuPos
           ? createPortal(
               <ul
-                className={`${styles.menu}${wideMenu ? ` ${styles.menuWide}` : ""}`}
+                className={`${styles.menu}${wideMenu ? ` ${styles.menuWide}` : ""}${compact ? ` ${styles.menuCompact}` : ""}`}
                 role="listbox"
                 aria-labelledby={fieldId}
                 ref={listRef}

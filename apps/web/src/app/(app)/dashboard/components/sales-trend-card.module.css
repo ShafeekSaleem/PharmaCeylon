@@ -109,21 +109,6 @@
   margin: 0.55rem 0 0;
 }
 
-.rangeSelect {
-  background: var(--pc-card-bg);
-  color: var(--pc-foreground);
-  border: 1px solid var(--pc-border);
-  border-radius: 0.45rem;
-  padding: 0.35rem 0.5rem;
-  font: inherit;
-  font-size: var(--dash-meta-size, 0.75rem);
-}
-.rangeSelect {
-  grid-column: 2;
-  grid-row: 2;
-  justify-self: end;
-  max-width: 100%;
-}
 
 .report {
   grid-column: 2;
@@ -269,16 +254,6 @@
   color:var(--pc-muted-fg);
 }
 .report {font-size: var(--dash-meta-size, 0.75rem);line-height:1.3;align-self:start}
-.rangeSelect {
-  border:1px solid color-mix(in srgb,var(--pc-primary) 35%,var(--pc-border));
-  background:color-mix(in srgb,var(--pc-primary) 6%,var(--pc-card-bg));
-  color:var(--pc-primary);
-  font-weight:600;
-  cursor:pointer;
-  min-height:1.85rem;
-}
-.rangeSelect option {background:var(--pc-card-bg);color:var(--pc-foreground)}
-.rangeSelect:is(:hover,:focus-visible) {border-color:var(--pc-primary);outline-color:var(--pc-primary)}
 .day {position:relative;cursor:crosshair}
 .day:is(:hover,:focus-visible) .plot {
   background:color-mix(in srgb,var(--pc-primary) 10%,transparent);
@@ -288,7 +263,6 @@
 .tooltip {
   display:none;
   position:absolute;
-  top:0;
   left:50%;
   transform:translateX(-50%);
   border:1px solid var(--pc-border);
@@ -334,19 +308,6 @@
 .report {
   font-weight: 500;
 }
-.rangeSelect {
-  font-size: var(--dash-sub-size, 0.8125rem);
-  font-weight: 500;
-  border-radius: 8px;
-  border-color: var(--dash-line-hover, var(--pc-border));
-  background: var(--pc-card-bg);
-  color: var(--ui-text);
-  transition: background-color var(--dash-ease, 120ms ease), border-color var(--dash-ease, 120ms ease);
-}
-.rangeSelect:is(:hover, :focus-visible) {
-  background: var(--dash-control-hover, var(--pc-card-bg));
-  border-color: var(--dash-line-hover, var(--pc-primary));
-}
 .dayLabel,
 .value {
   font-size: var(--dash-meta-size, 0.75rem);
@@ -358,4 +319,20 @@
 .tooltip {
   font-size: var(--dash-meta-size, 0.75rem);
   border-radius: 8px;
+}
+
+/* Range and branch pickers: the app's own themed dropdown (Dec 19). */
+.rangeSelect {
+  width: 8.5rem;
+}
+.branchSelect {
+  width: 11.5rem;
+  max-width: 100%;
+}
+/* The tooltip sits above the bar's value, never over the bars it describes (Dec 19). */
+.tooltip {
+  z-index: 6;
+}
+.trendControls {
+  margin-top: 0.5rem;
 }

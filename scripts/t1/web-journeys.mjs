@@ -477,6 +477,13 @@ try {
       );
       await open(page, "/dashboard");
       const feed = await (await work).json();
+      // Dec 19: the default dashboard is four cards that fit one screen; the manager adds the
+      // Counters card in Customise.
+      await page.getByRole("button", { name: "Customise", exact: true }).click();
+      await page.getByRole("button", { name: "Add a widget", exact: true }).click();
+      await page.getByRole("button", { name: "Add Counters", exact: true }).click();
+      await page.getByRole("button", { name: "Save layout", exact: true }).click();
+      await page.getByRole("button", { name: "Customise", exact: true }).waitFor();
       // Counter problems: all counters are available across the widget pages.
       const status = page.getByRole("list", { name: "Counter status" });
       const counterPanel = page.locator("section").filter({ has: status });
