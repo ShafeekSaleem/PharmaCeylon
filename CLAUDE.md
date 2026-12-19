@@ -133,7 +133,9 @@ live in `apps/api/test/integration` (`npm run test:integration -w api`, needs Po
 Approvals: decisions that depend on *who* raised a document go through `AccessService`
 (`security/access.service.ts`) — permissions at the branch plus the tenant's
 `selfApprovalRoleKeys` setting (owners and managers by default). Never branch on `RoleName` in a
-service for authority; use `access.has(...)` and `assertMayApprove(...)`.
+service for authority; use `access.has(...)` and `assertMayApprove(...)`. Beside that setting,
+an owner's approval cover (`security/approval-cover.ts`, phone plan Phase 3) lets a manager
+approve their own requests at the covered branches while the cover runs; it grants nothing else.
 
 ### Buying in packs, selling in units
 

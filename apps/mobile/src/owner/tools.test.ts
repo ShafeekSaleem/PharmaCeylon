@@ -36,4 +36,10 @@ describe("owner tools", () => {
     expect(ids([])).not.toContain("team");
     expect(ids([])).not.toContain("sales");
   });
+
+  it("offers approval cover to owners", () => {
+    const ids = (roles: string[]) => ownerTools({ keys: [], roles }).map((tool) => tool.id);
+    expect(ids(["owner"])).toContain("cover");
+    expect(ids(["manager"])).not.toContain("cover");
+  });
 });

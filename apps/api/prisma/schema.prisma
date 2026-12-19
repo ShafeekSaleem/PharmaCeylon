@@ -583,6 +583,7 @@ model Tenant {
   notificationPreferences NotificationPreference[]
   pushDevices             PushDevice[]
   pushTickets             PushTicket[]
+  approvalCovers          ApprovalCover[]
   notificationRefreshes   NotificationRefresh[]
   notificationDigests     NotificationDigest[]
   emailOutbox             EmailOutbox[]
@@ -716,6 +717,7 @@ model Branch {
   loyaltySales           LoyaltySale[]
   customerPayments       CustomerPayment[]
   loyaltyRedemptionCodes LoyaltyRedemptionCode[]
+  approvalCovers         ApprovalCoverBranch[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1912,6 +1914,45 @@ model PushTicket {
 
   @@index([createdAt])
   @@map("push_ticket")
+}
+
+/// Phone app plan, Phase 3 item 6: an owner hands their approvals to a manager for set dates
+/// while they are away. While a cover runs, the manager may approve requests they raised
+/// themselves at the covered branches, beside the tenant's `selfApprovalRoleKeys`
+/// (`AccessService`). It gives no other permission: the manager already approves there by role.
+/// Content never changes; ending a cover early is recorded once.
+model ApprovalCover {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  grantorUserId String    @map("grantor_user_id") @db.Uuid
+  coverUserId   String    @map("cover_user_id") @db.Uuid
+  /// From the start of the first day to the start of the day after the last, pharmacy time.
+  startsAt      DateTime  @map("starts_at")
+  endsAt        DateTime  @map("ends_at")
+  reason        String?   @db.VarChar(200)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokedBy     String?   @map("revoked_by") @db.Uuid
+
+  tenant   Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branches ApprovalCoverBranch[]
+
+  @@index([tenantId, coverUserId, endsAt])
+  @@index([tenantId, grantorUserId, endsAt])
+  @@map("approval_cover")
+}
+
+model ApprovalCoverBranch {
+  coverId  String @map("cover_id") @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+
+  cover  ApprovalCover @relation(fields: [coverId], references: [id], onDelete: Cascade)
+  branch Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([coverId, branchId])
+  @@index([tenantId, branchId])
+  @@map("approval_cover_branch")
 }
 
 /// N1 #391 (D3): one row per person per pharmacy day whose daily summary was sent (or tried),

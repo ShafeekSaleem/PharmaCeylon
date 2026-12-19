@@ -147,7 +147,7 @@ function AppTabs() {
         options={{ href: null, tabBarStyle: { display: "none" } }}
       />
 
-      {/* cover */}
+      <Tabs.Screen name="cover" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
     </Tabs>
   );

@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { ApprovalCoverModule } from "./cover/cover.module";
 import { OwnerCashModule } from "./cash/cash.module";
 import { OwnerDigestModule } from "./digest/digest.module";
 import { OwnerExpiryModule } from "./expiry/expiry.module";
@@ -28,7 +29,7 @@ import { OwnerTeamModule } from "./team/team.module";
 
     OwnerExpiryModule,
 
-    // cover
+    ApprovalCoverModule,
 
   ],
 })

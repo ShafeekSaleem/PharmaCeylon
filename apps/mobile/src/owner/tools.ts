@@ -100,7 +100,14 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
     show: (input) => input.keys.includes("inventory.view"),
   },
 
-  // cover
+  {
+    id: "cover",
+    title: "Approval cover",
+    details: "Hand your approvals to a manager while you are away",
+    icon: "user-check",
+    route: "/cover",
+    show: (input) => isOwner(input),
+  },
 
 ];
 

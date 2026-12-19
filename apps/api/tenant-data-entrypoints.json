@@ -374,6 +374,11 @@
       "reason": "Read-only business-day sales rollups, explicitly bound to tenant and active branch, with operator filtering for cashier-only users. Child joins also constrain tenant_id."
     },
     {
+      "path": "src/owner/cover/cover-lock.ts",
+      "mode": "scoped-domain-lock",
+      "reason": "Transaction-scoped advisory lock on the caller's tenant + owner id only, taken before a new approval cover is checked for overlap and written, so two requests from one owner serialize; no data is read or written by raw SQL."
+    },
+    {
       "path": "src/owner/digest/digest.service.ts",
       "mode": "tenant-filtered-aggregate",
       "reason": "Read-only sales rollups for the phone summaries, bound to the caller's tenant and to active branches where they are the owner or a manager."

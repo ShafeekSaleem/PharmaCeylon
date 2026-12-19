@@ -369,7 +369,15 @@ them sells, dispenses, receives or moves stock (D6), and no push names an amount
   cost only with `costs.view`. Batches waiting for a real expiry date are left out. Each branch
   opens its expiry plan.
 
-<!-- cover -->
+- Approval cover (item 6, owners): `app/(tabs)/cover.tsx` uses `/owner/approval-cover`
+  (`ApprovalCoverService`; giving and ending need `tenant.approval_rules`, as changing who may
+  approve their own requests does). An owner hands their approvals at some of their branches to
+  a manager of each for up to 31 whole pharmacy days, starting today to 90 days ahead. The API
+  rule beside self-approval (`coverLetsSelfApprove` in `AccessService`): while a cover runs, the
+  manager's `canSelfApprove` is true at the covered branches, so they may approve requests they
+  raised themselves; it grants no other permission, and lapses if the owner who gave it is no
+  longer an active owner. Giving and ending are audited (`approval_cover.created`, `.ended`);
+  the manager gets an Alerts notice. Ending early takes effect at once.
 
 ## Monorepo notes
 

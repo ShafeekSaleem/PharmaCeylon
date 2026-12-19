@@ -566,6 +566,16 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/owner/approval-cover",
+    "source": "apps/api/src/owner/cover/cover.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/owner/approval-cover/:id/end",
+    "source": "apps/api/src/owner/cover/cover.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/prescriptions",
     "source": "apps/api/src/customers/prescriptions.controller.ts"
   },

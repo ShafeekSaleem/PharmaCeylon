@@ -16,6 +16,6 @@ export * from "./owner/targets";
 
 export * from "./owner/expiry";
 
-// cover
+export * from "./owner/cover";
 
 export {};
