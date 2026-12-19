@@ -16,6 +16,6 @@
 
 // expiry
 
-// cover
+export * from "./owner/cover";
 
 export {};

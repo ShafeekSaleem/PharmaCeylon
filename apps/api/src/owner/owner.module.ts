@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { ApprovalCoverModule } from "./cover/cover.module";
 
 /**
  * Phone app plan, Phase 3 (Dec 19): the owner features the phone reaches from "For owners" on
@@ -22,7 +23,7 @@ import { Module } from "@nestjs/common";
 
     // expiry
 
-    // cover
+    ApprovalCoverModule,
 
   ],
 })

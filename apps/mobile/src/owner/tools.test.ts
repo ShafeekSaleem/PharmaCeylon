@@ -11,4 +11,10 @@ describe("owner tools", () => {
     expect(isOwnerOrManager({ keys: [], roles: ["manager"] })).toBe(true);
     expect(isOwnerOrManager({ keys: [], roles: ["cashier"] })).toBe(false);
   });
+
+  it("offers approval cover to owners", () => {
+    const ids = (roles: string[]) => ownerTools({ keys: [], roles }).map((tool) => tool.id);
+    expect(ids(["owner"])).toContain("cover");
+    expect(ids(["manager"])).not.toContain("cover");
+  });
 });

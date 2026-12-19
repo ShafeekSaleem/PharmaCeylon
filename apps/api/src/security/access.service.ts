@@ -4,6 +4,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { defaultPermissionsForRole, PERMISSION_KEYS } from "./permission-catalog";
 import { RequestUser } from "./interfaces/authenticated-request.interface";
 import { PermissionsService } from "./permissions.service";
+import { coverLetsSelfApprove } from "./approval-cover";
 
 /** Roles that may approve their own requests when a tenant hasn't changed the setting. */
 export const DEFAULT_SELF_APPROVAL_ROLE_KEYS = [RoleName.owner, RoleName.manager] as const;
@@ -76,8 +77,13 @@ export class AccessService {
     }
     const settings = await tx.tenantSettings.findUnique({ where: { tenantId: user.tenantId }, select: { selfApprovalRoleKeys: true } });
     const selfApprovers = new Set<string>(settings?.selfApprovalRoleKeys ?? DEFAULT_SELF_APPROVAL_ROLE_KEYS);
+    let canSelfApprove = [...roleKeys].some(key => selfApprovers.has(key));
+    // Phone plan Phase 3: a manager covering for an owner who is away (approval cover).
+    if (!canSelfApprove && atBranch.some(role => role.role === RoleName.manager)) {
+      canSelfApprove = await coverLetsSelfApprove(tx, user.tenantId, user.userId, branchId);
+    }
     return { userId: user.userId, permissions: grants, roleKeys: [...roleKeys],
-      canSelfApprove: [...roleKeys].some(key => selfApprovers.has(key)), has: key => grants.has(key) };
+      canSelfApprove, has: key => grants.has(key) };
   }
 
   async resolve(user: RequestUser, branchId: string | undefined): Promise<ActorAccess> {
@@ -116,11 +122,16 @@ export class AccessService {
       settings?.selfApprovalRoleKeys ?? DEFAULT_SELF_APPROVAL_ROLE_KEYS,
     );
 
+    let canSelfApprove = [...roleKeys].some((key) => selfApprovers.has(key));
+    // Phone plan Phase 3: a manager covering for an owner who is away (approval cover).
+    if (!canSelfApprove && branchId && atBranch.some((entry) => entry.role === RoleName.manager)) {
+      canSelfApprove = await coverLetsSelfApprove(this.prisma, user.tenantId, user.userId, branchId);
+    }
     return {
       userId: user.userId,
       permissions,
       roleKeys: [...roleKeys],
-      canSelfApprove: [...roleKeys].some((key) => selfApprovers.has(key)),
+      canSelfApprove,
       has: (permission: string) => permissions.has(permission),
     };
   }

@@ -141,7 +141,7 @@ function AppTabs() {
 
       {/* expiry */}
 
-      {/* cover */}
+      <Tabs.Screen name="cover" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
     </Tabs>
   );
