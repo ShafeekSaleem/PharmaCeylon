@@ -47,7 +47,7 @@ it("shows today's sales, this month against target and a status for each branch"
     />,
   );
   const stats = screen.getByText("Branches").closest("dl")!;
-  expect(within(stats).getByText("On track this month").nextSibling).toHaveTextContent("1");
+  expect(within(stats).getByText("On track").nextSibling).toHaveTextContent("1");
   expect(within(stats).getByText("Behind target").nextSibling).toHaveTextContent("1");
   const rows = screen.getAllByRole("row").slice(1);
   expect(rows[0]).toHaveTextContent(/colombo.*Best/);
