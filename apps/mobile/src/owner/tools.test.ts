@@ -12,9 +12,20 @@ describe("owner tools", () => {
     expect(isOwnerOrManager({ keys: [], roles: ["cashier"] })).toBe(false);
   });
 
+<<<<<<< HEAD
   it("offers approval cover to owners", () => {
     const ids = (roles: string[]) => ownerTools({ keys: [], roles }).map((tool) => tool.id);
     expect(ids(["owner"])).toContain("cover");
     expect(ids(["manager"])).not.toContain("cover");
+=======
+  it("shows payments due to owners only, and cash with the Counters permission", () => {
+    const ids = (roles: string[], keys: string[]) => ownerTools({ keys, roles }).map((tool) => tool.id);
+    expect(ids(["owner"], ["tenant.management"])).toEqual(
+      expect.arrayContaining(["payments", "cash"]),
+    );
+    expect(ids(["manager"], ["tenant.management"])).toContain("cash");
+    expect(ids(["manager"], ["tenant.management"])).not.toContain("payments");
+    expect(ids(["manager"], [])).not.toContain("cash");
+>>>>>>> origin/develop
   });
 });

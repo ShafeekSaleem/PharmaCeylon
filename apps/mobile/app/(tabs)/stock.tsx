@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
+import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -20,10 +20,13 @@ import {
   stockCountsQuery,
   type StockListRow,
   stockPageCount,
+  type StockListResponse,
   stockPageQuery,
 } from "../../src/api/stock";
 import { useScope } from "../../src/scope";
 import { AskBranch } from "../../src/stock/AskBranch";
+import { BarcodeScanner } from "../../src/stock/BarcodeScanner";
+import { isKeptStockKey, keptMatches } from "../../src/stock/kept";
 import {
   batchRow,
   elsewhereText,
@@ -56,6 +59,10 @@ const SEARCH_PAUSE_MS = 300;
  * request for another branch to send stock (option 4); changes to stock itself are made at the
  * counter or on the web. Under "All branches" the person picks which branch to
  * look in, and the others show as "Also at".
+ *
+ * Phone plan Phase 3 item 7: the scan button reads a pack's barcode and searches for it, opening
+ * the product straight away when exactly one matches. The first pages of each chip are kept in
+ * the offline copy, so with no signal a search looks through those kept products instead.
  */
 export default function StockScreen() {
   const styles = useStyles();
@@ -68,6 +75,10 @@ export default function StockScreen() {
   const [page, setPage] = useState(0);
   const [opened, setOpened] = useState<StockListRow | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  // The search a scan started, so its one match opens by itself.
+  const [scannedSearch, setScannedSearch] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const listRef = useRef<FlatList<StockListRow>>(null);
 
   // A "Low stock" chip on Today opens this tab on Low (or Out) for that branch (Dec 17). The
@@ -117,11 +128,34 @@ export default function StockScreen() {
     enabled: ready && branchId !== null,
   });
 
-  const rows = list.data?.items ?? [];
-  const total = list.data?.total ?? 0;
-  const pageCount = stockPageCount(total);
   const unreachable = useConnection(connection) === "offline";
-  const offline = (unreachable || isNetworkError(list.error)) && list.data !== undefined;
+  // With no signal, a search the phone hasn't run before looks through the kept pages.
+  const searchingKept =
+    search !== "" && !list.data && (unreachable || isNetworkError(list.error));
+  const kept = useMemo(() => {
+    if (!searchingKept || branchId === null) return null;
+    const pages = queryClient
+      .getQueriesData<StockListResponse>({ queryKey: ["stock", "list", branchId] as QueryKey })
+      .filter(([key]) => isKeptStockKey(key))
+      .map(([, data]) => data);
+    return keptMatches(pages, search);
+  }, [searchingKept, branchId, search, queryClient]);
+
+  const rows = kept ?? list.data?.items ?? [];
+  const total = kept ? kept.length : (list.data?.total ?? 0);
+  const pageCount = stockPageCount(total);
+  const offline =
+    (unreachable || isNetworkError(list.error)) && (list.data !== undefined || kept !== null);
+
+  // A scan that finds exactly one product opens it, once its search has an answer.
+  const scanAnswered =
+    scannedSearch !== null &&
+    scannedSearch === search &&
+    (kept !== null || list.error !== null || (!list.isPending && !list.isPlaceholderData));
+  if (scanAnswered) {
+    setScannedSearch(null);
+    if (rows.length === 1) setOpened(rows[0]);
+  }
   // The page on screen stays while the one asked for loads.
   const turning = list.isPlaceholderData;
 
@@ -184,6 +218,14 @@ export default function StockScreen() {
             <Feather name="x-circle" size={18} color={colors.textMuted} />
           </Pressable>
         ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Scan a barcode"
+          hitSlop={8}
+          onPress={() => setScanning(true)}
+        >
+          <Feather name="maximize" size={20} color={colors.accent} />
+        </Pressable>
       </View>
       <ScrollView
         horizontal
@@ -203,7 +245,11 @@ export default function StockScreen() {
       {offline ? (
         <View style={styles.offline}>
           <Feather name="wifi-off" size={18} color={tones.warnInk} />
-          <Text style={styles.offlineText}>Offline. These are the last numbers read.</Text>
+          <Text style={styles.offlineText}>
+            {kept
+              ? "Offline. Searching the products kept on this phone, with the last numbers read."
+              : "Offline. These are the last numbers read."}
+          </Text>
         </View>
       ) : null}
     </View>
@@ -217,12 +263,12 @@ export default function StockScreen() {
         title="Stock"
         status={list.data ? <UpdatedLabel at={list.dataUpdatedAt} /> : null}
       />
-      {!ready || branchId === null || (list.isPending && !list.error) ? (
+      {!ready || branchId === null || (list.isPending && !list.error && kept === null) ? (
         <View style={styles.pad}>
           {header}
           <ActivityIndicator color={colors.accent} style={styles.loading} />
         </View>
-      ) : !list.data ? (
+      ) : !list.data && kept === null ? (
         <View style={styles.pad}>
           {header}
           <LoadProblem
@@ -263,11 +309,15 @@ export default function StockScreen() {
           ListEmptyComponent={
             <View style={styles.empty}>
               <Feather name="package" size={28} color={colors.textMuted} />
-              <Text style={styles.emptyText}>{emptyStockText(chip, search)}</Text>
+              <Text style={styles.emptyText}>
+                {kept
+                  ? "None of the products kept on this phone match. Try again with a signal."
+                  : emptyStockText(chip, search)}
+              </Text>
             </View>
           }
           ListFooterComponent={
-            pageCount > 1 ? (
+            pageCount > 1 && !kept ? (
               <View style={styles.pager}>
                 <PressableRow
                   feel="button"
@@ -310,6 +360,16 @@ export default function StockScreen() {
           }
         />
       )}
+      <BarcodeScanner
+        visible={scanning}
+        onClose={() => setScanning(false)}
+        onScanned={(text) => {
+          setScanning(false);
+          setTyped(text);
+          setSearch(text);
+          setScannedSearch(text);
+        }}
+      />
       <BottomSheet visible={opened !== null} onClose={() => setOpened(null)}>
         {opened && branchId ? (
           <ProductSheet row={opened} branchId={branchId} onClose={() => setOpened(null)} />
