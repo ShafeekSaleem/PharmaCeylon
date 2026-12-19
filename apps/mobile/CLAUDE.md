@@ -300,6 +300,30 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
 - Upgrade Expo with `npx expo install expo@<version> --fix`, never by bumping `expo`,
   `react-native` or `react` alone.
 
+## For owners (phone plan Phase 3)
+
+"For owners" at the bottom of Today lists the owner features, one row each
+(`src/owner/tools.ts`, `src/owner/OwnerToolsCard.tsx`), shown to owners and managers by their
+permissions at the picked scope; the API checks every read again. Each feature is a hidden screen
+in `app/(tabs)/`, its reads in `src/api/`, and its API module in `apps/api/src/owner/`. None of
+them sells, dispenses, receives or moves stock (D6), and no push names an amount (D5).
+
+<!-- digest -->
+
+<!-- payments -->
+
+<!-- cash -->
+
+<!-- team -->
+
+<!-- sales -->
+
+<!-- targets -->
+
+<!-- expiry -->
+
+<!-- cover -->
+
 ## Monorepo notes
 
 The web and the desktop counter stay on React 18, so the repo root keeps React 18 and this app

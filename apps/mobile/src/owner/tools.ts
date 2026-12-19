@@ -1,0 +1,62 @@
+import type { Href } from "expo-router";
+import type { Feather } from "@expo/vector-icons";
+import type { ComponentProps } from "react";
+
+/**
+ * Phone app plan, Phase 3 (Dec 19): the owner features reached from the "For owners" card at the
+ * bottom of Today. Each entry is one screen. Which entries a person sees follows their roles and
+ * permissions for the branch scope they picked; the API checks every read again.
+ *
+ * One slot per feature, kept apart by a blank line, so the features can be added in any order.
+ */
+export type OwnerToolInput = {
+  /** Permission keys at the picked scope (`/tenant/my-permissions`). */
+  keys: readonly string[];
+  /** Roles the person holds, at any branch. */
+  roles: readonly string[];
+};
+
+export type OwnerTool = {
+  id: string;
+  title: string;
+  details: string;
+  icon: ComponentProps<typeof Feather>["name"];
+  route: Href;
+};
+
+type ToolEntry = OwnerTool & { show: (input: OwnerToolInput) => boolean };
+
+/** Owners and managers run the phone app; some tools are for owners only. */
+export function isOwner(input: OwnerToolInput): boolean {
+  return input.roles.includes("owner");
+}
+
+export function isOwnerOrManager(input: OwnerToolInput): boolean {
+  return input.roles.includes("owner") || input.roles.includes("manager");
+}
+
+/** The tools in the order the card lists them. */
+export const OWNER_TOOLS: readonly ToolEntry[] = [
+  // digest
+
+  // payments
+
+  // cash
+
+  // team
+
+  // sales
+
+  // targets
+
+  // expiry
+
+  // cover
+
+];
+
+/** What the "For owners" card lists for this person. */
+export function ownerTools(input: OwnerToolInput): OwnerTool[] {
+  if (!isOwnerOrManager(input)) return [];
+  return OWNER_TOOLS.filter((tool) => tool.show(input)).map(({ show: _show, ...tool }) => tool);
+}
