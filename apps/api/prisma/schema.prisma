@@ -2924,6 +2924,15 @@ model PurchaseOrder {
   issuedAt             DateTime?  @map("issued_at")
   approvalVersion      Int        @default(1) @map("approval_version")
   metadataVersion      Int        @default(1) @map("metadata_version")
+  /// Phone Phase 2 "Send back": an approver returned a pending order to draft with a question
+  /// for whoever raised it. The latest question stays (with its answer once resubmitted);
+  /// earlier rounds are in the audit trail. A draft with `sentBackAt` set cannot be issued
+  /// straight away: it goes back for approval (`resubmit`).
+  sentBackQuestion     String?    @map("sent_back_question") @db.VarChar(500)
+  sentBackAt           DateTime?  @map("sent_back_at")
+  sentBackBy           String?    @map("sent_back_by") @db.Uuid
+  sentBackAnswer       String?    @map("sent_back_answer") @db.VarChar(500)
+  sentBackAnsweredAt   DateTime?  @map("sent_back_answered_at")
 
   branch   Branch   @relation(fields: [branchId], references: [id])
   supplier Supplier @relation(fields: [supplierId], references: [id])

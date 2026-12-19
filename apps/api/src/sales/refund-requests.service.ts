@@ -14,6 +14,13 @@ import {
 import { randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { meetsApprovalThreshold } from "../common/approval-threshold.util";
+import {
+  addDays,
+  businessToday,
+  daysBetween,
+  safeTimeZone,
+  startOfBusinessDay,
+} from "../common/business-date.util";
 import { nextTenantDocumentNumber } from "../common/document-sequence.util";
 import { IDEMPOTENCY_SCOPE } from "../common/idempotency.constants";
 import { isPrismaUniqueFieldError, normalizeIdempotencyKey } from "../common/idempotency.util";
@@ -45,6 +52,13 @@ type StoredRefundLine = {
   disposition: RefundDisposition;
 };
 const OPEN: SaleRefundRequestStatus[] = [SaleRefundRequestStatus.prepared, SaleRefundRequestStatus.approved];
+
+/** The first instant of the week (Monday) `at` falls in, in `timeZone`. */
+export function businessWeekStart(timeZone: string, at: Date = new Date()): Date {
+  const today = businessToday(timeZone, at);
+  const monday = addDays(today, -((today.getUTCDay() + 6) % 7));
+  return startOfBusinessDay(timeZone, monday.toISOString().slice(0, 10));
+}
 
 const storedLines = (row: Pick<SaleRefundRequest, "lines">) => row.lines as unknown as StoredRefundLine[];
 const toStored = (plan: RefundPlan): StoredRefundLine[] =>
@@ -392,7 +406,61 @@ export class RefundRequestsService {
     const row = await this.prisma.saleRefundRequest.findFirst({ where: { tenantId, branchId, id } });
     if (!row) throw new NotFoundException("Refund request not found");
     const [viewed] = await this.view(tenantId, branchId, [row]);
-    return viewed!;
+    return { ...viewed!, ...(await this.saleContext(tenantId, branchId, row.saleId)) };
+  }
+
+  /**
+   * Phone Phase 2 "Decision details", for one refund's read: when the sale was made, whole days
+   * since then (branch calendar), and how many refunds were raised this week (from Monday,
+   * branch time) against sales rung up on the same counter, this one included and cancelled
+   * ones left out. A sale from the web POS has no counter, so the count is null.
+   */
+  private async saleContext(tenantId: string, branchId: string, saleId: string) {
+    const [sale, branch] = await Promise.all([
+      this.prisma.sale.findFirst({
+        where: { tenantId, branchId, id: saleId },
+        select: { soldAt: true, terminalId: true },
+      }),
+      this.prisma.branch.findFirst({ where: { tenantId, id: branchId }, select: { timezone: true } }),
+    ]);
+    if (!sale) return {};
+    const timeZone = safeTimeZone(branch?.timezone);
+    const now = new Date();
+    const context: {
+      saleSoldAt: string;
+      daysSinceSale: number;
+      counter: { id: string; label: string | null } | null;
+      counterRefundsThisWeek: number | null;
+      weekStartsAt: string;
+    } = {
+      saleSoldAt: sale.soldAt.toISOString(),
+      daysSinceSale: Math.max(
+        0,
+        daysBetween(businessToday(timeZone, sale.soldAt), businessToday(timeZone, now)),
+      ),
+      counter: null,
+      counterRefundsThisWeek: null,
+      weekStartsAt: businessWeekStart(timeZone, now).toISOString(),
+    };
+    if (sale.terminalId) {
+      const weekStart = new Date(context.weekStartsAt);
+      const [terminal, counted] = await Promise.all([
+        this.prisma.operationalTerminal.findFirst({
+          where: { tenantId, branchId, id: sale.terminalId },
+          select: { label: true },
+        }),
+        this.prisma.$queryRaw<{ n: number }[]>`
+          SELECT COUNT(*)::int AS n
+          FROM sale_refund_request r
+          JOIN sale s ON s.id = r.sale_id AND s.tenant_id = r.tenant_id AND s.branch_id = r.branch_id
+          WHERE r.tenant_id = ${tenantId}::uuid AND r.branch_id = ${branchId}::uuid
+            AND s.terminal_id = ${sale.terminalId}::uuid
+            AND r.status <> 'cancelled' AND r.requested_at >= ${weekStart}`,
+      ]);
+      context.counter = { id: sale.terminalId, label: terminal?.label ?? null };
+      context.counterRefundsThisWeek = Number(counted?.[0]?.n ?? 0);
+    }
+    return context;
   }
 
   private async view(tenantId: string, branchId: string, rows: SaleRefundRequest[]) {

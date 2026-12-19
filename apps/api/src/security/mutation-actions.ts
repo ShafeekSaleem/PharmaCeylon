@@ -199,6 +199,8 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/purchasing/purchase-orders/:id/issue": "management",
   "POST /api/v1/purchasing/purchase-orders/:id/prepared-receipts": "management",
   "POST /api/v1/purchasing/purchase-orders/:id/reject": "management",
+  "POST /api/v1/purchasing/purchase-orders/:id/resubmit": "management",
+  "POST /api/v1/purchasing/purchase-orders/:id/send-back": "management",
   "POST /api/v1/purchasing/purchase-orders/:id/short-close": "management",
   "POST /api/v1/purchasing/purchase-orders/receive": "stock",
   "POST /api/v1/returns": "management",
