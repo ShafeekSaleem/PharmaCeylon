@@ -374,6 +374,11 @@
       "reason": "Read-only business-day sales rollups, explicitly bound to tenant and active branch, with operator filtering for cashier-only users. Child joins also constrain tenant_id."
     },
     {
+      "path": "src/owner/digest/digest.service.ts",
+      "mode": "tenant-filtered-aggregate",
+      "reason": "Read-only sales rollups for the phone summaries, bound to the caller's tenant and to active branches where they are the owner or a manager."
+    },
+    {
       "path": "src/owner/expiry/expiry.service.ts",
       "mode": "tenant-filtered-aggregate",
       "reason": "Read-only expiry value rollup for the phone, bound to the caller's tenant and to active branches where they are the owner or a manager; the batch join also constrains tenant_id."
