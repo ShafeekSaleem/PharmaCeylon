@@ -35,6 +35,8 @@ describe("Approvals presentation (M2 #398 Phase 3)", () => {
     item("refund:2", "sale_refund.approve", 30),
     item("delivery:3", "held_delivery.approve", 1),
     item("return:5", "goods_return.approve", 1),
+    item("prepared:6", "prepared_receipt.approve", 1),
+    item("mismatch:7", "counter_mismatch.review", 1),
     item("task:4", "stock.reorder", 1, false),
   ];
 
@@ -44,6 +46,8 @@ describe("Approvals presentation (M2 #398 Phase 3)", () => {
       { kind: "purchase_order.approve", entityId: "1", branchId: "b1" },
       { kind: "sale_refund.approve", entityId: "2", branchId: "b1" },
       { kind: "held_delivery.approve", entityId: "3", branchId: "b1" },
+      { kind: "goods_return.approve", entityId: "5", branchId: "b1" },
+      { kind: "prepared_receipt.approve", entityId: "6", branchId: "b1" },
     ]);
     expect(webOnly).toBe(1);
     expect(webOnlyText(webOnly)).toMatch(/^1 more approval is on the web/);
@@ -53,19 +57,21 @@ describe("Approvals presentation (M2 #398 Phase 3)", () => {
   it("counts and filters by chip", () => {
     const { rows } = splitApprovals(items, source);
     const counts = chipCounts(rows);
-    expect(counts.all).toBe(3);
+    expect(counts.all).toBe(5);
     expect(counts["purchase_order.approve"]).toBe(1);
     expect(counts["held_delivery.approve"]).toBe(1);
+    expect(counts["goods_return.approve"]).toBe(1);
+    expect(counts["prepared_receipt.approve"]).toBe(1);
     expect(counts["transfer.approve"]).toBe(0);
     expect(filterRows(rows, "sale_refund.approve")).toHaveLength(1);
-    expect(filterRows(rows, "all")).toHaveLength(3);
+    expect(filterRows(rows, "all")).toHaveLength(5);
   });
 
   it("shows long waits after a day", () => {
     expect(waitingText(new Date(now - 2 * HOUR).toISOString(), now).long).toBe(false);
     expect(waitingText(new Date(now - 25 * HOUR).toISOString(), now).long).toBe(true);
     const { rows } = splitApprovals(items, source);
-    expect(waitingSummary(rows, now)).toMatch(/^3 waiting · oldest /);
+    expect(waitingSummary(rows, now)).toMatch(/^5 waiting · oldest /);
     expect(waitingSummary([], now)).toBe("Nothing waiting");
   });
 

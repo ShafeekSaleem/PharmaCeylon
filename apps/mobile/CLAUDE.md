@@ -41,8 +41,9 @@ src/stock/         the Stock tab's labels: units, status tags, "Also at", the sh
                    AskBranch.tsx + ask.ts: "Ask <branch> to send" (src/api/stock-requests.ts)
 src/profile/       settings.ts (the profile page's switches), sessions.ts (where you are signed in)
 src/approvals/     decisions.ts (each kind's read, approve and reject, ported from the web's
-                   notification-decisions.ts), presentation.ts (chips, waits, reasons, errors),
-                   decided.ts ("Decided just now", memory only)
+                   notification-decisions.ts), more-decisions.ts (supplier returns and prepared
+                   deliveries), presentation.ts (chips, waits, reasons, errors), decided.ts
+                   ("Decided just now", memory only)
 src/offline/       the read-only copy kept on the phone (cache.ts) and its file (file-storage.ts)
 src/push/          push alerts: device.ts (permission, Expo token, register and take back),
                    opening.ts (a tapped push, or its "Snooze 1 h", waits for unlock, then
@@ -152,6 +153,18 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   copy. Approve and Reject are off with no connection, and the server checks permission,
   self-approval and staleness again (refund, transfer and write-off reviews; a purchase order's
   `expectedUpdatedAt`). A 409 or 400 reads the document again. Reasons go in `{ reason }`.
+- More decisions (phone app plan Phase 2 item 6, 19 Dec): supplier returns
+  (`goods_return.approve`: `GET /returns/:id`, `POST .../approve` with the review, `.../reject` with
+  no reason, so Reject asks to confirm) and prepared deliveries (`prepared_receipt.approve`: found
+  in `GET /purchasing/prepared-receipts?status=draft`, names from the order, `POST .../approve`
+  with the review, `.../cancel` with a required reason). Approving moves nothing: sending back
+  (`/returns/:id/complete`) and receiving (`/prepared-receipts/:id/post`) stay `@CounterWork()`.
+  Cash collected and payment recovery are not decisions (the first records a card-machine refund
+  reference or the sale that took the charge, the second has no action on the web yet), so they
+  stay "Open" on the web, as do counter reports, sale incidents and offline journals. A decision
+  notice with no buttons opens the decision screen from its task (`metadata.kind` + `itemId`, or
+  `lateFor` on "Still waiting"). Keep `MOBILE_NATIVE_DECISION_KINDS` in `@pharmaceylon/shared` in
+  step with `DECISION_KINDS`.
 - Decision details (phone Phase 2): a purchase order line reads "Name × 200 · LKR 12.50 each ·
   LKR 2,500.00" (`purchaseLineText`; units × cost less the line discount, before tax) plus "last
   paid LKR 11.00" when the API's `lastPaid` differs; facts add "Spent with <supplier> this month"
@@ -240,7 +253,8 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   once, grouped per person, with generic words and no amounts or names (D5), and only to people
   with a phone session still signed in, push on (`pushEnabled`) and the category on. The push
   carries only the notification's id; a tap waits for unlock, reads `GET /notifications/:id`,
-  and opens the decision screen for a decision or the Alerts tab on that alert (`?open=`).
+  and opens the decision screen for a decision (an approve action, or a task notice whose kind the
+  phone decides) or the Alerts tab on that alert (`?open=`).
 - "Snooze 1 h" on a push (phone phase 2): the API sets Expo's `categoryId` (`alert-snooze`,
   `push-actions.ts` in `@pharmaceylon/shared`) only on a push for one alert the Alerts tab could
   snooze: not a decision, not a task notice (`isTaskNoticeKey`), not a push for several alerts

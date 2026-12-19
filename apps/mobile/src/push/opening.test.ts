@@ -76,6 +76,23 @@ describe("opening a push (M2 #398 Phase 3 part 2)", () => {
     ).toEqual({ pathname: "/alerts", params: { open: ID } });
   });
 
+  it("opens the decision screen for a decision task's notice (Phase 2 item 6)", () => {
+    const task = { kind: "goods_return.approve", where: "web", itemId: "return:r1" };
+    expect(
+      routeForAlert({ id: ID, archivedAt: null, actions: [], metadata: task, branchId: "b1" }),
+    ).toEqual({
+      pathname: "/decide",
+      params: { kind: "goods_return.approve", id: "r1", branch: "b1" },
+    });
+    const prepared = { kind: "prepared_receipt.approve", where: "web", itemId: "prepared:p1" };
+    expect(
+      routeForAlert({ id: ID, archivedAt: null, actions: [], metadata: prepared, branchId: "b1" }),
+    ).toEqual({
+      pathname: "/decide",
+      params: { kind: "prepared_receipt.approve", id: "p1", branch: "b1" },
+    });
+  });
+
   it("keeps a press of Snooze 1 h until unlock, like a tap (phone phase 2)", () => {
     const pending = createPendingOpen();
     pending.tapped({

@@ -38,6 +38,9 @@ export const MOBILE_NATIVE_DECISION_KINDS: readonly DailyWorkKind[] = [
   "supplier_cash_payout.approve",
   "stocktake.approve",
   "held_delivery.approve",
+  // Phone app plan Phase 2 item 6: approving moves nothing; dispatch and receiving stay at the counter.
+  "goods_return.approve",
+  "prepared_receipt.approve",
 ];
 
 /**

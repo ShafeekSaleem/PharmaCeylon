@@ -60,10 +60,41 @@ describe("Alerts presentation (M2 #398 Phase 2)", () => {
       branchId: "b1",
     });
     expect(
-      decisionTargetOf({ actions: [{ ...approve, kind: "goods_return.approve" }] }),
+      decisionTargetOf({ actions: [{ ...approve, kind: "counter_mismatch.review" }] }),
     ).toBeNull();
     expect(decisionTargetOf({ actions: [{ type: "open", label: "Open", href: "/x" }] })).toBeNull();
     expect(decisionTargetOf({})).toBeNull();
+  });
+
+  it("opens the decision screen from a task notice with no buttons (Phase 2 item 6)", () => {
+    const meta = (kind: string, itemId = "return:r1") => ({ kind, itemId, where: "Galle" });
+    expect(
+      decisionTargetOf({ actions: [], branchId: "b1", metadata: meta("goods_return.approve") }),
+    ).toEqual({ kind: "goods_return.approve", entityId: "r1", branchId: "b1" });
+    expect(
+      decisionTargetOf({
+        actions: [],
+        branchId: "b1",
+        metadata: meta("prepared_receipt.approve", "prepared:p1"),
+      }),
+    ).toEqual({ kind: "prepared_receipt.approve", entityId: "p1", branchId: "b1" });
+    expect(
+      decisionTargetOf({
+        actions: [],
+        branchId: "b1",
+        metadata: { kind: "goods_return.approve", where: "web", lateFor: "return:r2" },
+      }),
+    ).toEqual({ kind: "goods_return.approve", entityId: "r2", branchId: "b1" });
+    // Not a phone decision, no branch, or no task: nothing to open.
+    expect(
+      decisionTargetOf({ actions: [], branchId: "b1", metadata: meta("collected_money.review") }),
+    ).toBeNull();
+    expect(
+      decisionTargetOf({ actions: [], branchId: null, metadata: meta("goods_return.approve") }),
+    ).toBeNull();
+    expect(
+      decisionTargetOf({ actions: [], branchId: "b1", metadata: { kind: "goods_return.approve" } }),
+    ).toBeNull();
   });
 });
 

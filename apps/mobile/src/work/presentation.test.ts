@@ -176,10 +176,23 @@ describe("One Work list (17 Dec 2026, phase 1)", () => {
   it("gives each row one button: Review, Assign or Open, and none at the counter", () => {
     const [d] = groupBySection([decision], { now }).flatMap((group) => group.rows);
     expect(rowButton(d!.item, d!.view)).toEqual({ label: "Review", go: "decide" });
-    expect(rowButton(item({ kind: "goods_return.approve" }), { primaryAction: "review" })).toEqual({
-      label: "Review",
-      go: "details",
-    });
+    expect(
+      rowButton(item({ kind: "counter_mismatch.review" }), { primaryAction: "review" }),
+    ).toEqual({ label: "Review", go: "details" });
+    // Phase 2 item 6: supplier returns and prepared deliveries are decided on the phone.
+    for (const kind of ["goods_return.approve", "prepared_receipt.approve"] as const) {
+      expect(rowButton(item({ kind }), { primaryAction: "review" })).toEqual({
+        label: "Review",
+        go: "decide",
+      });
+    }
+    // Cash collected and payment recovery are not decisions: they open on the web.
+    for (const kind of ["collected_money.review", "payment_recovery.review"] as const) {
+      expect(rowButton(item({ kind }), { primaryAction: "open" })).toEqual({
+        label: "Open",
+        go: "details",
+      });
+    }
     expect(rowButton(item({}), { primaryAction: "assign" })).toEqual({
       label: "Assign",
       go: "assign",
