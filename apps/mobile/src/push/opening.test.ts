@@ -76,6 +76,17 @@ describe("opening a push (M2 #398 Phase 3 part 2)", () => {
     ).toEqual({ pathname: "/alerts", params: { open: ID } });
   });
 
+  it("opens a summary notice on its own day (phone plan Phase 3)", () => {
+    const metadata = { digest: "morning", date: "2026-12-18" };
+    expect(routeForAlert({ id: ID, archivedAt: null, actions: [], metadata })).toEqual({
+      pathname: "/digest",
+      params: { kind: "morning", date: "2026-12-18" },
+    });
+    expect(
+      routeForAlert({ id: ID, archivedAt: "2026-12-19T00:00:00Z", actions: [], metadata }),
+    ).toEqual({ pathname: "/alerts", params: { open: ID } });
+  });
+
   it("opens the decision screen for a decision task's notice (Phase 2 item 6)", () => {
     const task = { kind: "goods_return.approve", where: "web", itemId: "return:r1" };
     expect(

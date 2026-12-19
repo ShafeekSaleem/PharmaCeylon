@@ -273,3 +273,16 @@
   display: block;
   max-width: 11rem;
 }
+
+/* Dec 19 check on the live site: a long figure such as "LKR 120,450.00" stays on one line, and
+   the label gives way first. */
+.stats dt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stats dd {
+  flex: none;
+  white-space: nowrap;
+}

@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ownerDigestOf } from "@pharmaceylon/shared";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -391,6 +392,8 @@ function AlertRow({
   const actions = alertActions(item);
   const url = useWebUrl(item.actionHref);
   const decision = item.archivedAt ? null : decisionTargetOf(item);
+  // Phone plan Phase 3: a morning or day-close summary opens on the phone, not the web.
+  const digest = ownerDigestOf(item.metadata);
   const tone = alertTone(item);
   const tint = useToneColors(tone);
 
@@ -463,6 +466,20 @@ function AlertRow({
                 }
               >
                 <Text style={styles.actionFilledText}>Review and decide</Text>
+              </PressableRow>
+            ) : digest ? (
+              <PressableRow
+                feel="button"
+                accessibilityRole="button"
+                style={[styles.action, styles.actionFilled]}
+                onPress={() =>
+                  router.push({
+                    pathname: "/digest",
+                    params: { kind: digest.kind, date: digest.dateKey },
+                  })
+                }
+              >
+                <Text style={styles.actionFilledText}>Open summary</Text>
               </PressableRow>
             ) : url ? (
               <PressableRow

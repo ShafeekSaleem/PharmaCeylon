@@ -129,11 +129,11 @@ export function BranchPerformanceCard({
           <dd>{rows.length}</dd>
         </div>
         <div>
-          <dt>Net sales today</dt>
+          <dt>Sales today</dt>
           <dd>{rows.some((row) => row.sales) ? formatMoney(salesToday) : "—"}</dd>
         </div>
         <div>
-          <dt>On track this month</dt>
+          <dt>On track</dt>
           <dd className={css.good}>{month ? onTrack : "—"}</dd>
         </div>
         <div>

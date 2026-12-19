@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { ApprovalCoverModule } from "./cover/cover.module";
+import { OwnerDigestModule } from "./digest/digest.module";
 
 /**
  * Phone app plan, Phase 3 (Dec 19): the owner features the phone reaches from "For owners" on
@@ -9,7 +10,7 @@ import { ApprovalCoverModule } from "./cover/cover.module";
  */
 @Module({
   imports: [
-    // digest
+    OwnerDigestModule,
 
     // payments
 

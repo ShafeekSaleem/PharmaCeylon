@@ -29,6 +29,21 @@ describe("pushText (D5: nothing private on the lock screen)", () => {
         .body,
     ).toBe("You have 3 new alerts.");
   });
+
+  it("says only which summary is ready (phone plan Phase 3)", () => {
+    expect(
+      pushText([{ requiresAction: false, dedupeKey: "phone-digest:morning:2026-12-18" }]).body,
+    ).toBe("Your morning summary is ready.");
+    expect(
+      pushText([{ requiresAction: false, dedupeKey: "phone-digest:close:2026-12-19" }]).body,
+    ).toBe("Your day-close summary is ready.");
+    expect(
+      pushText([
+        { requiresAction: false, dedupeKey: "phone-digest:close:2026-12-19" },
+        { requiresAction: false, dedupeKey: "stock:low:x" },
+      ]).body,
+    ).toBe("You have 2 new alerts.");
+  });
 });
 
 describe("isExpoPushToken", () => {
