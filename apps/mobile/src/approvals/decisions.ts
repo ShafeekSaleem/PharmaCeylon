@@ -1,6 +1,7 @@
 import { formatDisplayDate, PO_PURPOSE_LABELS, isPoPurpose } from "@pharmaceylon/shared";
 import type { ApiClient } from "../api/client";
 import { formatMoney } from "../ui/format";
+import { loadGoodsReturnDecision, loadPreparedReceiptDecision } from "./more-decisions";
 
 /**
  * The phone's Approvals (M2 #398 Phase 3, widened after the Dec 14 review): the decisions an
@@ -18,6 +19,8 @@ export const DECISION_KINDS = [
   "supplier_cash_payout.approve",
   "stocktake.approve",
   "held_delivery.approve",
+  "goods_return.approve",
+  "prepared_receipt.approve",
 ] as const;
 
 export type DecisionKind = (typeof DECISION_KINDS)[number];
@@ -31,7 +34,7 @@ export type DecisionTarget = { kind: DecisionKind; entityId: string; branchId: s
 
 /**
  * Daily work ids are "po:<id>", "transfer:<id>", "adjustment:<id>", "refund:<id>", "payout:<id>",
- * "stocktake:<id>" and "delivery:<id>".
+ * "stocktake:<id>", "delivery:<id>", "return:<id>" and "prepared:<id>".
  */
 export function entityIdOf(itemId: string): string {
   const colon = itemId.indexOf(":");
@@ -45,7 +48,16 @@ export const KIND_WORDS: Record<
     label: string;
     noun: string;
     chip: string;
-    icon: "rotate-ccw" | "truck" | "repeat" | "trash-2" | "dollar-sign" | "clipboard" | "package";
+    icon:
+      | "rotate-ccw"
+      | "truck"
+      | "repeat"
+      | "trash-2"
+      | "dollar-sign"
+      | "clipboard"
+      | "package"
+      | "corner-up-left"
+      | "inbox";
   }
 > = {
   "sale_refund.approve": { label: "Refund", noun: "refund", chip: "Refunds", icon: "rotate-ccw" },
@@ -79,6 +91,18 @@ export const KIND_WORDS: Record<
     noun: "held delivery",
     chip: "Deliveries",
     icon: "package",
+  },
+  "goods_return.approve": {
+    label: "Supplier return",
+    noun: "supplier return",
+    chip: "Returns",
+    icon: "corner-up-left",
+  },
+  "prepared_receipt.approve": {
+    label: "Prepared delivery",
+    noun: "prepared delivery",
+    chip: "Prepared",
+    icon: "inbox",
   },
 };
 
@@ -704,6 +728,10 @@ export async function loadDecision(
         },
       };
     }
+    case "goods_return.approve":
+      return loadGoodsReturnDecision({ client, approvalIdFor }, target, signal);
+    case "prepared_receipt.approve":
+      return loadPreparedReceiptDecision({ client, approvalIdFor }, target, signal);
   }
 }
 
