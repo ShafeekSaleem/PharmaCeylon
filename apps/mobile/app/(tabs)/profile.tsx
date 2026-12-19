@@ -14,6 +14,8 @@ import {
   setPreferences,
 } from "../../src/api/notifications";
 import { authStore } from "../../src/auth";
+import { mySessionsQuery, sessionKeys, signOutSessions } from "../../src/api/sessions";
+import { otherSessionIds, sessionRows, signOutProblem } from "../../src/profile/sessions";
 import {
   LOCK_AFTER_CHOICES,
   securitySettings,
@@ -38,7 +40,7 @@ import { makeStyles, useTheme } from "../../src/theme";
 import { themeChoice, useThemeChoice } from "../../src/theme-choice";
 import { BottomSheet } from "../../src/ui/BottomSheet";
 import { Button } from "../../src/ui/Button";
-import { useCardStyle, useWebUrl } from "../../src/ui/bits";
+import { useCardStyle, useNow, useWebUrl } from "../../src/ui/bits";
 import { initialsOf } from "../../src/ui/format";
 import { openPlayStore } from "../../src/update/UpdateGate";
 
@@ -46,8 +48,8 @@ type FeatherName = React.ComponentProps<typeof Feather>["name"];
 
 /**
  * The profile page (Dec 14 mockups), opened from the initials at the top of every tab: the branch
- * shown first, light or dark, which alerts reach this person, the app lock, the version, the
- * privacy policy and Sign out.
+ * shown first, light or dark, which alerts reach this person, the app lock, where they are signed
+ * in (phone phase 2), the version, the privacy policy and Sign out.
  */
 export default function ProfileScreen() {
   const styles = useStyles();
@@ -293,6 +295,8 @@ export default function ProfileScreen() {
           />
         </Section>
 
+        <SessionsSection ready={ready} />
+
         <Section title="About">
           <Row icon="info" label={version ? `Version ${version}` : "PharmaCeylon"} />
           <Row
@@ -371,6 +375,105 @@ export default function ProfileScreen() {
         </View>
       </BottomSheet>
     </View>
+  );
+}
+
+/** This phone's session, read from its own refresh token; never sent anywhere. */
+const currentSessionId = () => authStore.currentSessionId();
+
+/**
+ * Phone phase 2: the phones, browsers and counters signed in as this person, as on the web's
+ * Password & sign-in page. Every other session has Sign out, and there is "Sign out all others";
+ * each asks once more ("Yes, sign out") before anything is sent. This phone is never offered:
+ * the page's own Sign out is for that.
+ */
+function SessionsSection({ ready }: { ready: boolean }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const queryClient = useQueryClient();
+  const now = useNow();
+  // Which sign-out is waiting for its second tap: a session id, or "others".
+  const [sure, setSure] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const list = useQuery({ ...mySessionsQuery(api, currentSessionId), enabled: ready });
+  const signOut = useMutation({
+    mutationFn: (ids: string[]) => signOutSessions(api, ids, currentSessionId),
+    onMutate: () => setProblem(null),
+    onSuccess: ({ failed }) => setProblem(signOutProblem(failed.length)),
+    onError: (error) =>
+      setProblem(
+        error instanceof Error && error.message
+          ? error.message
+          : "Couldn't sign that out. Check the connection and try again.",
+      ),
+    onSettled: () => {
+      setSure(null);
+      void queryClient.invalidateQueries({ queryKey: sessionKeys.mine() });
+    },
+  });
+  const rows = list.data ? sessionRows(list.data.sessions, list.data.currentId, now) : [];
+  const others = otherSessionIds(rows);
+  const pendingIds = signOut.isPending ? (signOut.variables ?? []) : [];
+
+  function press(key: string, ids: string[]) {
+    if (sure !== key) {
+      setProblem(null);
+      setSure(key);
+      return;
+    }
+    signOut.mutate(ids);
+  }
+
+  return (
+    <Section title="Signed in">
+      {list.data ? (
+        <>
+          {rows.map((row) => (
+            <View key={row.id} style={styles.row}>
+              <View style={styles.rowIcon}>
+                <Feather name={row.icon} size={18} color={colors.accent} />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={[styles.rowLabel, row.current && styles.rowLabelStrong]}>
+                  {row.title}
+                </Text>
+                <Text style={styles.rowHint}>{row.detail}</Text>
+              </View>
+              {row.canSignOut ? (
+                <Button
+                  label={sure === row.id ? "Yes, sign out" : "Sign out"}
+                  variant={sure === row.id ? "outline" : "text"}
+                  busy={pendingIds.length === 1 && pendingIds[0] === row.id}
+                  disabled={signOut.isPending}
+                  onPress={() => press(row.id, [row.id])}
+                />
+              ) : null}
+            </View>
+          ))}
+          {others.length > 1 ? (
+            <Button
+              label={
+                sure === "others" ? `Yes, sign out ${others.length} sessions` : "Sign out all others"
+              }
+              variant={sure === "others" ? "outline" : "text"}
+              busy={pendingIds.length > 1}
+              disabled={signOut.isPending}
+              onPress={() => press("others", others)}
+            />
+          ) : null}
+          <Text style={styles.note}>
+            {others.length === 0
+              ? "Only this phone is signed in as you."
+              : "A session signed out here can't renew its sign-in, so it stops within minutes."}
+          </Text>
+        </>
+      ) : list.isError ? (
+        <Text style={styles.note}>Couldn&apos;t load where you are signed in.</Text>
+      ) : (
+        <Text style={styles.note}>Loading where you are signed in…</Text>
+      )}
+      {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+    </Section>
   );
 }
 
@@ -505,6 +608,7 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
   },
   rowText: { flex: 1 },
   rowLabel: { fontSize: 16, color: colors.text },
+  rowLabelStrong: { fontWeight: "600" },
   rowHint: { fontSize: 13, color: colors.textMuted, marginTop: 2, lineHeight: 18 },
   segments: {
     flexDirection: "row",

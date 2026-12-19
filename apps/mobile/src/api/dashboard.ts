@@ -50,17 +50,25 @@ export type TodayBranchSnapshot = {
   sales: { total: number; count: number } | null;
   counters: TerminalCounterView[] | null;
   stock: DashboardStockMetrics | null;
+  /**
+   * Phone phase 2: the branch's sales targets and its month so far (`month`, `null` when not
+   * read). Left out by older APIs and older kept copies, which hides the progress bars.
+   */
+  target?: TodayTarget;
   /** Parts that failed for a reason other than access, so the screen can say so. */
   failed: ("sales" | "counters" | "stock")[];
   asOf: string;
 };
+
+/** A branch's targets, each `null` when none is set, and its sales this month so far. */
+export type TodayTarget = { daily: number | null; monthly: number | null; month: number | null };
 
 type PerformanceToday = {
   sales: number;
   previousSales: number;
   completed: number;
   previousCompleted: number;
-  dailyTarget: number | null;
+  dailyTarget?: number | null;
   asOf: string;
 };
 
@@ -82,12 +90,21 @@ export async function fetchBranchToday(
   const options = { branchId, signal };
   const [sales, counters, stock] = await Promise.allSettled([
     mode === "overview"
-      ? client
-          .get<PerformanceToday>("/dashboard/performance-today", options)
-          .then((row) => ({ total: row.sales, count: row.completed }))
-      : client
-          .get<DashboardSalesMetrics>("/dashboard/sales-metrics", options)
-          .then((row) => ({ total: row.today.total, count: row.today.count })),
+      ? client.get<PerformanceToday>("/dashboard/performance-today", options).then((row) => ({
+          total: row.sales,
+          count: row.completed,
+          target:
+            row.dailyTarget === undefined
+              ? undefined
+              : { daily: row.dailyTarget, monthly: null, month: null },
+        }))
+      : client.get<DashboardSalesMetrics>("/dashboard/sales-metrics", options).then((row) => ({
+          total: row.today.total,
+          count: row.today.count,
+          target: row.targets
+            ? { daily: row.targets.daily, monthly: row.targets.monthly, month: row.month.total }
+            : undefined,
+        })),
     client.get<TerminalCounterView[]>("/terminals/counters", options),
     client.get<DashboardStockMetrics>("/dashboard/stock-metrics", options),
   ]);
@@ -103,11 +120,13 @@ export async function fetchBranchToday(
     if (!isRefusal(result.reason)) failed.push(part);
   }
 
+  const sold = sales.status === "fulfilled" ? sales.value : null;
   return {
     branchId,
-    sales: sales.status === "fulfilled" ? sales.value : null,
+    sales: sold ? { total: sold.total, count: sold.count } : null,
     counters: counters.status === "fulfilled" ? counters.value : null,
     stock: stock.status === "fulfilled" ? stock.value : null,
+    ...(sold?.target ? { target: sold.target } : {}),
     failed,
     asOf: new Date().toISOString(),
   };
@@ -154,7 +173,8 @@ export async function fetchTodayOverview(
       if (!row) continue;
       snapshots.push({
         branchId,
-        sales: row.sales,
+        sales: row.sales ? { total: row.sales.total, count: row.sales.count } : null,
+        ...(row.sales ? targetOf(row.sales) : {}),
         counters: row.counters,
         stock: row.stock,
         failed: row.failed.filter(
@@ -183,6 +203,20 @@ export async function fetchTodayOverview(
     if (row.status === "fulfilled") done[branchIds[index]!] = row.value.count;
   });
   return { snapshots, done };
+}
+
+/** The targets on one branch of `GET /dashboard/today/branches`; none from an older API. */
+function targetOf(
+  sales: NonNullable<DashboardTodayBranches["branches"][number]["sales"]>,
+): { target?: TodayTarget } {
+  if (sales.dailyTarget === undefined && sales.monthlyTarget === undefined) return {};
+  return {
+    target: {
+      daily: sales.dailyTarget ?? null,
+      monthly: sales.monthlyTarget ?? null,
+      month: sales.monthTotal ?? null,
+    },
+  };
 }
 
 export function todayOverviewQuery(client: ApiClient, branchIds: readonly string[], via: string) {

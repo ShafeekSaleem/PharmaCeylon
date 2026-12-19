@@ -5,6 +5,7 @@ import {
   inQuietHours,
   minutesFromTime,
   minutesInZone,
+  pushCategoryFor,
   pushChannelFor,
 } from "./notification-push-rules";
 
@@ -56,5 +57,19 @@ describe("push rules (phone app review, Phase 1)", () => {
     expect(branchChosen(chosen, "b2")).toBe(false);
     expect(branchChosen(chosen, null)).toBe(true);
     expect(branchChosen(null, "b2")).toBe(true);
+  });
+});
+
+describe("pushCategoryFor (phone phase 2: Snooze 1 h on the push)", () => {
+  const alert = { requiresAction: false, dedupeKey: "event:transfer:1" };
+  it("offers the snooze buttons only on one alert that isn't a decision or a task notice", () => {
+    expect(pushCategoryFor([alert])).toBe("alert-snooze");
+    expect(pushCategoryFor([{ ...alert, requiresAction: true }])).toBeUndefined();
+    expect(
+      pushCategoryFor([{ ...alert, dedupeKey: "operational:b:work:transfer:1:transfer.receive" }]),
+    ).toBeUndefined();
+    expect(pushCategoryFor([{ ...alert, dedupeKey: "event:work-assigned:todo:1:x" }])).toBeUndefined();
+    expect(pushCategoryFor([alert, alert])).toBeUndefined();
+    expect(pushCategoryFor([])).toBeUndefined();
   });
 });

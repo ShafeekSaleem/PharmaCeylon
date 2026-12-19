@@ -450,7 +450,16 @@ export type DashboardSalesMetrics = {
   }>;
   holds: { count: number; value: number; pharmacist: number };
   refunds: { count: number; total: number };
+  /**
+   * Phone Today (phase 2): the branch's sales targets for this month (Settings > Branches), the
+   * daily one being the month's spread over its days. `null` on a personal (cashier) answer;
+   * left out by older APIs. Measured against `today.total` and `month.total`.
+   */
+  targets?: SalesTargets | null;
 };
+
+/** A branch's sales targets: `null` where the branch has none for the month. */
+export type SalesTargets = { daily: number | null; monthly: number | null };
 
 export type DashboardStockMetrics = {
   low: number;

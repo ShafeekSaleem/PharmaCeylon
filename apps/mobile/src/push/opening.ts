@@ -1,6 +1,7 @@
+import { PUSH_SNOOZE_ACTION_ID } from "@pharmaceylon/shared";
 import type { Href } from "expo-router";
 import type { NotificationItem } from "../api/notifications";
-import { decisionTargetOf } from "../alerts/presentation";
+import { alertActions, decisionTargetOf } from "../alerts/presentation";
 import { pushNotificationId } from "./device";
 
 /**
@@ -8,18 +9,27 @@ import { pushNotificationId } from "./device";
  * starting, so it is kept here until the tabs are showing, then read signed in and opened:
  * - a decision the phone can make opens the decision screen;
  * - anything else opens the Alerts tab on that alert, whose button opens it on the web.
+ *
+ * Phone phase 2: "Snooze 1 h" on the push opens the app too. It waits here the same way, and the
+ * snooze is sent only once the app is unlocked and signed in: the access token lives in memory,
+ * so nothing can be sent from the lock screen.
  */
 
 export type PushTap = {
   /** Expo's id for the delivered push, so one tap is handled once. */
   key: string;
-  /** Only a plain tap opens something; other buttons are ignored. */
+  /** A plain tap on the push. */
   isDefaultAction: boolean;
+  /** The button pressed, when it wasn't a plain tap; only "Snooze 1 h" is acted on. */
+  actionId?: string;
   data: unknown;
 };
 
+/** A push waiting for unlock: the alert, and whether its "Snooze 1 h" button was pressed. */
+export type PendingPush = { id: string; snooze: boolean };
+
 export function createPendingOpen() {
-  let pending: string | null = null;
+  let pending: PendingPush | null = null;
   const seen = new Set<string>();
   const listeners = new Set<() => void>();
   const changed = () => {
@@ -29,16 +39,17 @@ export function createPendingOpen() {
   return {
     /** A tap on a push, from the listener or from the push that launched the app. */
     tapped(tap: PushTap): void {
-      if (!tap.isDefaultAction || seen.has(tap.key)) return;
+      const snooze = !tap.isDefaultAction && tap.actionId === PUSH_SNOOZE_ACTION_ID;
+      if ((!tap.isDefaultAction && !snooze) || seen.has(tap.key)) return;
       seen.add(tap.key);
       const id = pushNotificationId(tap.data);
       if (!id) return;
-      pending = id;
+      pending = { id, snooze };
       changed();
     },
     peek: () => pending,
     /** The tabs take it once they are ready. */
-    take(): string | null {
+    take(): PendingPush | null {
       const id = pending;
       pending = null;
       if (id) changed();
@@ -84,4 +95,47 @@ export function isTaskNotice(item: Pick<NotificationItem, "metadata">): boolean 
     meta !== null &&
     typeof (meta as { itemId?: unknown }).itemId === "string"
   );
+}
+
+/**
+ * What "Snooze 1 h" on a push does once the alert has been read signed in, by the Alerts tab's
+ * own rules (`alertActions`): `snooze` it; `already` snoozed, so only say so; or `open` it as a
+ * tap would, for a decision, a task notice (snoozed on Work under the task's rules) or an
+ * archived alert. The API only puts the button on alerts that can be snoozed; this checks again.
+ */
+export type PushSnoozePlan = "snooze" | "already" | "open";
+
+export function pushSnoozePlan(
+  item: Pick<
+    NotificationItem,
+    "requiresAction" | "actions" | "archivedAt" | "snoozedUntil" | "metadata"
+  >,
+  now: number = Date.now(),
+): PushSnoozePlan {
+  if (item.requiresAction || decisionTargetOf(item) || isTaskNotice(item)) return "open";
+  const snoozedUntil = item.snoozedUntil ? Date.parse(item.snoozedUntil) : NaN;
+  if (!item.archivedAt && snoozedUntil > now) return "already";
+  return alertActions({ archivedAt: item.archivedAt, snoozedUntil: null }).snooze
+    ? "snooze"
+    : "open";
+}
+
+/** The short line the Alerts tab shows after a snooze from a push (`?notice=`). */
+export const PUSH_NOTICES = {
+  snoozed: "Snoozed for 1 hour. It comes back unread.",
+  "snooze-failed": "Couldn't snooze that alert. Try again here.",
+} as const;
+export type PushNotice = keyof typeof PUSH_NOTICES;
+
+export function pushNoticeText(value: unknown): string | null {
+  return typeof value === "string" && value in PUSH_NOTICES
+    ? PUSH_NOTICES[value as PushNotice]
+    : null;
+}
+
+/** Where the app goes after "Snooze 1 h": Alerts with the line, on the alert if it failed. */
+export function routeAfterSnooze(id: string, ok: boolean): Href {
+  return ok
+    ? { pathname: "/alerts", params: { notice: "snoozed" } }
+    : { pathname: "/alerts", params: { open: id, notice: "snooze-failed" } };
 }

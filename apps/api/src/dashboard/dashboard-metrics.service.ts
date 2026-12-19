@@ -22,7 +22,13 @@ export class DashboardMetricsService {
     private readonly stock: StockReadService,
   ) {}
 
-  async performanceToday(user: RequestUser, branchId: string) {
+  /**
+   * A branch's sales so far today against the same time yesterday, and its daily target (the
+   * month's target spread over the days of the month). With `month` (the phone's Today, phase 2)
+   * it also gives the month's target and, only when the branch has one, the month's sales so far
+   * on the same rules, so a branch without a target costs no extra read.
+   */
+  async performanceToday(user: RequestUser, branchId: string, options: { month?: boolean } = {}) {
     const branch = await this.prisma.branch.findFirst({
       where: { id: branchId, tenantId: user.tenantId, isActive: true },
       select: { timezone: true },
@@ -64,12 +70,29 @@ export class DashboardMetricsService {
         select: { targetAmount: true },
       }),
     ]);
-    const monthEnd = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0));
-    return {
+    const monthlyTarget = target ? Number(target.targetAmount) : null;
+    const base = {
       ...rows[0]!,
-      dailyTarget: target ? Number(target.targetAmount) / monthEnd.getUTCDate() : null,
+      dailyTarget: dailyTargetFor(monthlyTarget, dayKey),
       asOf: asOf.toISOString(),
     };
+    if (!options.month) return base;
+    if (monthlyTarget === null) return { ...base, monthlyTarget, monthSales: null };
+    const monthStart = startOfBusinessDay(zone, `${dayKey.slice(0, 7)}-01`);
+    const [month] = await this.prisma.$queryRaw<Array<{ sales: number }>>`
+      SELECT coalesce(sum(amount), 0)::float8 AS sales FROM (
+        SELECT grand_total AS amount FROM sale
+        WHERE tenant_id = ${where.tenantId}::uuid AND branch_id = ${branchId}::uuid
+          AND status IN ('posted', 'partially_refunded', 'refunded')
+          AND sold_at BETWEEN ${monthStart} AND ${asOf}
+        UNION ALL
+        SELECT -amount FROM goods_return
+        WHERE tenant_id = ${where.tenantId}::uuid AND branch_id = ${branchId}::uuid
+          AND type = 'customer' AND status = 'completed'
+          AND created_at BETWEEN ${monthStart} AND ${asOf}
+      ) month
+    `;
+    return { ...base, monthlyTarget, monthSales: month?.sales ?? 0 };
   }
 
   async stockMetrics(
@@ -206,6 +229,15 @@ export class DashboardMetricsService {
           ${personal ? Prisma.sql`AND r.requested_by = ${user.userId}::uuid` : Prisma.empty}) AS refunds`);
     const empty = { total: 0, count: 0, units: 0 };
     const monthKey = todayKey.slice(0, 7);
+    // Phone Today (phase 2): the branch's targets, beside the totals they are measured against.
+    // A cashier's own sales are not the branch's, so a personal answer carries none.
+    const target = personal
+      ? null
+      : await this.prisma.branchMonthlyTarget.findFirst({
+          where: { tenantId: user.tenantId, branchId, yearMonth: monthKey },
+          select: { targetAmount: true },
+        });
+    const monthlyTarget = target ? Number(target.targetAmount) : null;
     return {
       scope: personal ? "personal" : "branch",
       timezone,
@@ -247,6 +279,18 @@ export class DashboardMetricsService {
       staff: result.staff,
       holds: result.holds,
       refunds: result.refunds,
+      targets: personal
+        ? null
+        : { daily: dailyTargetFor(monthlyTarget, todayKey), monthly: monthlyTarget },
     };
   }
+}
+
+/** The month's target spread evenly over the days of the month `dayKey` (YYYY-MM-DD) is in. */
+export function dailyTargetFor(monthlyTarget: number | null, dayKey: string): number | null {
+  if (monthlyTarget === null) return null;
+  const year = Number(dayKey.slice(0, 4));
+  const month = Number(dayKey.slice(5, 7));
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return monthlyTarget / days;
 }

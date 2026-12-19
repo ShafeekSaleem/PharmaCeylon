@@ -67,6 +67,12 @@ import {
   weekChangeText,
 } from "../../src/today/trend";
 import { formatMoney, greeting, plural } from "../../src/ui/format";
+import {
+  targetLine,
+  targetProgress,
+  targetSpoken,
+  type TargetProgress,
+} from "../../src/today/targets";
 import { categoryIcon, rowButton, startRoute, type WorkRowView } from "../../src/work/presentation";
 import { HERO_OVERLAP, ScreenHeader } from "../../src/ui/ScreenHeader";
 
@@ -183,6 +189,7 @@ export default function TodayScreen() {
       )
     : branchQueries.map((query) => query.data);
   const totals = todayTotals(snapshots, shownBranches.length, now);
+  const targets = targetProgress(snapshots);
   const tasks = taskCountsByBranch(work.data, branchId);
 
   async function refresh() {
@@ -235,6 +242,7 @@ export default function TodayScreen() {
               anySales={snapshots.some((snapshot) => snapshot?.sales)}
               trend={trend}
               trendLoading={trendLoading}
+              targets={targets}
             />
 
             {work.data ? (
@@ -317,6 +325,7 @@ function SalesCard({
   anySales,
   trend,
   trendLoading,
+  targets,
 }: {
   totals: ReturnType<typeof todayTotals>;
   overview: boolean;
@@ -325,6 +334,8 @@ function SalesCard({
   trend: TrendPoint[] | null;
   /** The chart hasn't been read yet; its place is kept with grey bars. */
   trendLoading: boolean;
+  /** Progress to the day's and month's targets; empty when no target is set. */
+  targets: TargetProgress[];
 }) {
   const cardStyle = useCardStyle();
   const styles = useStyles();
@@ -438,6 +449,40 @@ function SalesCard({
           value={
             totals.counters ? `${totals.counters.open} of ${totals.counters.total}` : "Not shown"
           }
+        />
+      </View>
+
+      {targets.length ? (
+        <View style={styles.targets}>
+          {targets.map((bar) => (
+            <TargetBar key={bar.key} bar={bar} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * One target bar (phone phase 2): "Today" or "This month", how far along, and the target. Still,
+ * with no animation, so it needs nothing for "less motion".
+ */
+function TargetBar({ bar }: { bar: TargetProgress }) {
+  const styles = useStyles();
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={targetSpoken(bar)}>
+      <View style={styles.targetTop}>
+        <Text style={styles.targetLabel}>
+          {bar.label}
+          {bar.branches ? <Text style={styles.targetNote}> · {bar.branches}</Text> : null}
+        </Text>
+        <Text style={[styles.targetText, bar.reached && styles.targetTextReached]}>
+          {bar.reached ? `Target reached · ${targetLine(bar)}` : targetLine(bar)}
+        </Text>
+      </View>
+      <View style={styles.track}>
+        <View
+          style={[styles.fill, bar.reached && styles.fillReached, { width: `${bar.fill}%` }]}
         />
       </View>
     </View>
@@ -785,4 +830,17 @@ const useStyles = makeStyles(({ colors, palette, tones }) => ({
   fill: { height: 6, borderRadius: 3, backgroundColor: colors.accent },
   shareText: { fontSize: 13, color: colors.textMuted, minWidth: 84, textAlign: "right" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  targets: { gap: 10, marginTop: 14 },
+  targetTop: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    columnGap: 8,
+    marginBottom: 4,
+  },
+  targetLabel: { fontSize: 13, fontWeight: "600", color: colors.text },
+  targetNote: { fontWeight: "400", color: colors.textMuted },
+  targetText: { fontSize: 13, color: colors.textMuted },
+  targetTextReached: { color: palette.success, fontWeight: "600" },
+  fillReached: { backgroundColor: palette.success },
 }));

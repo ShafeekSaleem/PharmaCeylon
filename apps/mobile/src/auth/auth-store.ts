@@ -1,6 +1,7 @@
 import { ApiError } from "@pharmaceylon/shared";
 import { NETWORK_ERROR_STATUS } from "../api/client";
 import { type AuthApi, firstNameOf } from "./auth-api";
+import { sessionIdOfRefreshToken } from "./session-id";
 
 /**
  * Where the person stands with the app (M2 #398 Phase 1):
@@ -188,6 +189,16 @@ export function createAuthStore({ authApi, storage, session, beforeSignOut }: Au
         }
       }
       await wipe(null);
+    },
+
+    /**
+     * Phone phase 2: the server session this phone is signed in as (`session-id.ts`), for the
+     * profile page's session list. Waits for a refresh on its way, which rotates the session.
+     */
+    async currentSessionId(): Promise<string | null> {
+      if (refreshing) await refreshing.catch(() => false);
+      const refreshToken = await storage.readRefreshToken();
+      return refreshToken ? sessionIdOfRefreshToken(refreshToken) : null;
     },
 
     clearNotice(): void {

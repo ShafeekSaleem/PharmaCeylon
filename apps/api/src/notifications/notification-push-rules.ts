@@ -1,4 +1,5 @@
 import { NotificationCategory } from "@prisma/client";
+import { isTaskNoticeKey, PUSH_SNOOZE_CATEGORY_ID } from "@pharmaceylon/shared";
 
 /**
  * Phone app review, Phase 1 item 4: which Android channel a push goes to, quiet hours and the
@@ -80,4 +81,19 @@ export function chosenBranchIds(value: unknown): ReadonlySet<string> | null {
 /** An alert with no branch (a tenant-wide one) is always pushed. */
 export function branchChosen(chosen: ReadonlySet<string> | null, branchId: string | null): boolean {
   return chosen === null || branchId === null || chosen.has(branchId);
+}
+
+/**
+ * Phone phase 2: the button set a push carries (Expo's `categoryId`), or none. "Snooze 1 h" only
+ * on a push for one alert the phone's Alerts tab could snooze: one alert, because the push names
+ * only the newest and a snooze must not hide alerts the person never saw; not a decision; not a
+ * notice for a Daily work task, which is snoozed on Work under the task's own rules.
+ */
+export function pushCategoryFor(
+  items: readonly { requiresAction: boolean; dedupeKey: string }[],
+): string | undefined {
+  if (items.length !== 1) return undefined;
+  const [item] = items;
+  if (item.requiresAction || isTaskNoticeKey(item.dedupeKey)) return undefined;
+  return PUSH_SNOOZE_CATEGORY_ID;
 }
