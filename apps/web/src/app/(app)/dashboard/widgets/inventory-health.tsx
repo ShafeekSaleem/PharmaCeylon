@@ -60,6 +60,7 @@ export function InventoryHealthWidget({
   return (
     <DashboardPanel
       title="Stock health"
+      insight="stockHealth"
       icon={<IconPackage size={15} />}
       compact
       footerHref="/reports?category=inventory&report=stock-health&scope=branch"

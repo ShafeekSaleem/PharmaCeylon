@@ -662,10 +662,15 @@ try {
       const tip = firstDay.locator("[data-side]");
       await tip.waitFor({ state: "visible" });
       // The tooltip sits above the bar's value, so it never covers the bars.
+      // Both boxes are read in one step: the card's insight line can load between two separate
+      // reads and move the chart, which made the check fail on a layout that was correct.
       {
-        const tipBox = await tip.boundingBox();
-        const barBox = await firstDay.locator("[data-sales-bar]").boundingBox();
-        assert.ok(tipBox && barBox && tipBox.y + tipBox.height <= barBox.y, "tooltip above the bar");
+        const gap = await firstDay.evaluate((day) => {
+          const tipBox = day.querySelector("[data-side]")?.getBoundingClientRect();
+          const barBox = day.querySelector("[data-sales-bar]")?.getBoundingClientRect();
+          return tipBox && barBox ? barBox.top - tipBox.bottom : null;
+        });
+        assert.ok(gap !== null && gap >= 0, `tooltip above the bar (gap ${gap})`);
       }
       await pickRange("Last 14 days");
       await salesTrend.locator("li[aria-label]").nth(13).waitFor();

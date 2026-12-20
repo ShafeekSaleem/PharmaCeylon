@@ -33,6 +33,7 @@ import { PharmacistDashboard } from "./roles/pharmacist-dashboard";
 import { catalogForRole } from "./widgets/registry";
 import css from "./dashboard.module.css";
 import { FirstStepsCard } from "./components/first-steps-card";
+import { WidgetInsightsProvider } from "./hooks/use-widget-insights";
 
 /** The All branches page, which fills a tall screen the same way as the branch view (Dec 20). */
 function FillPage({ children }: { children: ReactNode }) {
@@ -58,14 +59,22 @@ export default function DashboardPage() {
   ) {
     return (
       <FillPage>
-        <AllBranchesOverview key={`${user?.tenantId}:${user?.id}`} />
+        <WidgetInsightsProvider scope="branches" branchId={branchId}>
+          <AllBranchesOverview key={`${user?.tenantId}:${user?.id}`} />
+        </WidgetInsightsProvider>
       </FillPage>
     );
   }
+  // Widget insights (Dec 20): owners and managers only, for the branch in the top bar.
+  const runsBranch = (user?.branchRoles ?? []).some(
+    (entry) => entry.role === "owner" || (entry.role === "manager" && entry.branchId === branchId),
+  );
   return (
-    <DashboardWorkspace
-      key={`${user?.tenantId ?? "none"}:${user?.id ?? "anonymous"}:${branchId ?? "none"}`}
-    />
+    <WidgetInsightsProvider scope="branch" branchId={branchId} enabled={runsBranch}>
+      <DashboardWorkspace
+        key={`${user?.tenantId ?? "none"}:${user?.id ?? "anonymous"}:${branchId ?? "none"}`}
+      />
+    </WidgetInsightsProvider>
   );
 }
 

@@ -58,7 +58,7 @@ export function ManagerPendingApprovalsWidget({ data }: { data: DashboardData })
   const pageCount = Math.max(1, Math.ceil(approvalItems.length / APPROVALS_PAGE_SIZE));
 
   return (
-    <DashboardPanel title="Pending Approvals" icon={<IconClipboardList size={15} />}>
+    <DashboardPanel title="Pending Approvals" icon={<IconClipboardList size={15} />} insight="approvals">
       {approvalItems.length === 0 ? (
         <p className={css.emptyState}>No pending approvals right now.</p>
       ) : (

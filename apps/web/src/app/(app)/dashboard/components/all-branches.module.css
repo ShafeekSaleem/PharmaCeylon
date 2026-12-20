@@ -3,19 +3,19 @@
    heights, so a short card never leaves a gap under it. */
 .view {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 14px;
+  gap: 12px;
   align-items: start;
 }
 .wide,
 .narrow {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 @media (max-width: 1024px) {

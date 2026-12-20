@@ -918,3 +918,35 @@ a.figure:is(:hover, :focus-visible) {
   margin: 0.2rem 0 0.1rem;
   line-height: 2rem;
 }
+
+/* ---- Room for widget insights (Dec 20): every list keeps its rows, and the space for the notes
+   comes from a one-line page header, shorter key figures and tighter card headers, so the default
+   view still fits a 1440 x 900 screen. ---- */
+.overviewHeader > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.75rem;
+}
+.overviewHeader h1 {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+.overviewHeader p {
+  margin: 0;
+}
+.figure {
+  padding: 0.6rem 0.9rem;
+}
+.figureValue {
+  margin: 0.1rem 0 0.05rem;
+}
+.figure .detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+}
+.header {
+  padding: 0.75rem 1rem 0.5rem;
+}
