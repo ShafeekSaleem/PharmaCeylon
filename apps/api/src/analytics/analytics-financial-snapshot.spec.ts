@@ -1,4 +1,5 @@
 import { AnalyticsService } from "./analytics.service";
+import { receivablesByAge } from "../customers/receivables";
 import type { PrismaService } from "../prisma/prisma.service";
 import type { StockReadService } from "../inventory/stock/stock-read.service";
 
@@ -69,4 +70,25 @@ it("keeps the whole business's supplier invoices without a branch", async () => 
   expect(snapshot.payablesOutstanding).toBe(10600);
   expect(snapshot.payablesSupplierCount).toBe(4);
   expect(snapshot.payablesBusinessWide).toBeNull();
+});
+
+it("splits what customers owe by the age of the credit sale", () => {
+  const sale = (soldAt: string, unpaid: number) => ({ soldAt: new Date(soldAt), unpaid });
+  expect(
+    receivablesByAge(
+      [
+        sale("2026-12-10T08:00:00Z", 1000),
+        sale("2026-11-10T08:00:00Z", 400),
+        sale("2026-09-01T08:00:00Z", 250),
+        sale("2026-12-01T08:00:00Z", 0),
+      ] as never,
+      new Date("2026-12-18T06:00:00Z"),
+    ),
+  ).toEqual({ under30: 1000, from30To60: 400, over60: 250 });
+});
+
+it("includes the age split in the snapshot", async () => {
+  const { service } = setup([]);
+  const snapshot = await service.financialSnapshot("tenant");
+  expect(snapshot.receivablesAge).toEqual({ under30: 0, from30To60: 0, over60: 0 });
 });

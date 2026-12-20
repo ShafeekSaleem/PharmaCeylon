@@ -8,7 +8,7 @@ import {
   SupplierInvoiceStatus,
 } from "@prisma/client";
 import { resolveStockStatus } from "../products/stock-qty.util";
-import { creditSaleBalances, sumUnpaid } from "../customers/receivables";
+import { creditSaleBalances, receivablesByAge, sumUnpaid } from "../customers/receivables";
 import { PrismaService } from "../prisma/prisma.service";
 import { StockReadService } from "../inventory/stock/stock-read.service";
 import { addDays, businessDateKey, businessToday, safeTimeZone, startOfBusinessDay } from "../common/business-date.util";
@@ -777,6 +777,8 @@ export class AnalyticsService {
       payablesDue,
       receivablesOutstanding: receivables,
       receivablesCustomerCount: creditCustomers.length,
+      /** What customers owe by the age of the credit sale (Dec 20). */
+      receivablesAge: receivablesByAge(credit, new Date()),
       receivablesNote:
         "Credit sales on account, less customer payments.",
       payablesOutstanding: payables,
