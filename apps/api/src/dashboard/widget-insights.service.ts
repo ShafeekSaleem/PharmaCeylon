@@ -58,6 +58,9 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
  * branch the viewer oversees, and turns them into the short notes under each widget. A widget the
  * viewer can't see at every branch in scope is left out, and one rule failing never stops the rest.
  */
+/** How long a person's notes are kept before the next ask works them out again. */
+export const WIDGET_INSIGHTS_CACHE_MS = 60_000;
+
 @Injectable()
 export class WidgetInsightsService {
   private readonly logger = new Logger(WidgetInsightsService.name);
@@ -71,7 +74,43 @@ export class WidgetInsightsService {
     private readonly management: ManagementInsightsService,
   ) {}
 
+  /**
+   * The last answer for each person, branch and scope, kept for a minute, and the one being worked
+   * out now. The dashboard asks again on every refresh (page load, focus, its 60-second timer), and
+   * working the notes out reads every widget's figures, which took 10 to 30 seconds on the test
+   * server. Without this each new ask started over, so the notes often never arrived (Dec 20).
+   */
+  private readonly cache = new Map<string, { at: number; answer: Promise<WidgetInsightsResponse> }>();
+
   async read(user: RequestUser, branchId: string, scopeParam: string): Promise<WidgetInsightsResponse> {
+    const key = `${user.tenantId}:${user.userId}:${branchId}:${scopeParam}`;
+    const now = Date.now();
+    for (const [old, entry] of this.cache) {
+      if (now - entry.at >= WIDGET_INSIGHTS_CACHE_MS) this.cache.delete(old);
+    }
+    const kept = this.cache.get(key);
+    if (kept) return kept.answer;
+    const answer = this.compute(user, branchId, scopeParam).then(
+      (result) => {
+        const ms = Date.now() - now;
+        if (ms > 5_000) this.logger.log(`Widget insights took ${ms} ms`);
+        return result;
+      },
+      (error: unknown) => {
+        // A refusal or a failure is never kept: the next ask tries again.
+        this.cache.delete(key);
+        throw error;
+      },
+    );
+    this.cache.set(key, { at: now, answer });
+    return answer;
+  }
+
+  private async compute(
+    user: RequestUser,
+    branchId: string,
+    scopeParam: string,
+  ): Promise<WidgetInsightsResponse> {
     if (scopeParam !== "branch" && scopeParam !== "branches")
       throw new BadRequestException("scope must be branch or branches");
     const scope: InsightScope = scopeParam;
