@@ -1,6 +1,3 @@
-import { ownerWords } from "../owner/owner.words";
-import { ownerLookupWords } from "../owner/ownerLookup.words";
-import { ownerPlansWords } from "../owner/ownerPlans.words";
 import { appWords } from "./app.words";
 import type { WordList } from "./words";
 
@@ -16,7 +13,9 @@ import type { WordList } from "./words";
 
 // stock (import)
 
-// owner (import)
+import { ownerWords } from "../owner/owner.words";
+import { ownerLookupWords } from "../owner/ownerLookup.words";
+import { ownerPlansWords } from "../owner/ownerPlans.words";
 
 /**
  * Every word list in the app, checked together by `words.test.ts` (each phrase has its Sinhala
