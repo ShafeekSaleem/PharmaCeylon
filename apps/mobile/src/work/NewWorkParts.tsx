@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { api } from "../api";
+import { t } from "../i18n";
 import type { StockListRow } from "../api/stock";
 import { searchProducts } from "../api/work-create";
 import { makeStyles, useTheme } from "../theme";
@@ -18,6 +19,7 @@ import {
   restoreLine,
   setLineQty,
 } from "./new-work";
+import { workWords as words } from "./work.words";
 
 /** How long "Removed Panadol · Undo" stays under the list. */
 const UNDO_MS = 5_000;
@@ -84,7 +86,7 @@ export type FormLines = ReturnType<typeof useFormLines>;
  */
 export function LineList({
   form,
-  unitWord = "units",
+  unitWord,
   showQty = true,
   emptyText,
   lineNote,
@@ -98,6 +100,7 @@ export function LineList({
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
+  const unit = unitWord ?? t(words.units);
   return (
     <View style={styles.lines}>
       {form.lines.length === 0 ? <Text style={styles.muted}>{emptyText}</Text> : null}
@@ -117,13 +120,13 @@ export function LineList({
             {showQty ? (
               <Stepper
                 value={line.qty}
-                label={`${unitWord} of ${line.name}`}
+                label={t(words.unitsOf, { unit, name: line.name })}
                 onChange={(qty) => form.setQty(line.productId, qty)}
               />
             ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Remove ${line.name}`}
+              accessibilityLabel={t(words.remove, { name: line.name })}
               hitSlop={8}
               onPress={() => form.remove(line.productId)}
               style={styles.iconButton}
@@ -140,11 +143,11 @@ export function LineList({
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Undo"
+            accessibilityLabel={t(words.undo)}
             onPress={form.undo}
             style={styles.undoButton}
           >
-            <Text style={styles.link}>Undo</Text>
+            <Text style={styles.link}>{t(words.undo)}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -152,7 +155,7 @@ export function LineList({
         <Pressable accessibilityRole="button" onPress={form.addMore} style={styles.textButton}>
           <Feather name="plus" size={16} color={colors.accent} />
           <Text style={styles.link}>
-            {`Add ${Math.min(form.moreCount, NEW_WORK_FILL_MAX)} more from low stock`}
+            {t(words.addMoreLow, { count: Math.min(form.moreCount, NEW_WORK_FILL_MAX) })}
           </Text>
         </Pressable>
       ) : null}
@@ -186,7 +189,7 @@ function Stepper({
     <View style={styles.stepper}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Fewer ${label}`}
+        accessibilityLabel={t(words.fewer, { label })}
         disabled={value <= 1}
         onPress={() => onChange(value - 1)}
         style={[styles.stepButton, value <= 1 && styles.dim]}
@@ -205,7 +208,7 @@ function Stepper({
       />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`More ${label}`}
+        accessibilityLabel={t(words.more, { label })}
         disabled={value >= LINE_MAX_QTY}
         onPress={() => onChange(value + 1)}
         style={[styles.stepButton, value >= LINE_MAX_QTY && styles.dim]}
@@ -250,7 +253,7 @@ export function ProductSearch({
     return (
       <Pressable accessibilityRole="button" onPress={() => setOpen(true)} style={styles.textButton}>
         <Feather name="search" size={16} color={colors.accent} />
-        <Text style={styles.link}>Add a product</Text>
+        <Text style={styles.link}>{t(words.addProduct)}</Text>
       </Pressable>
     );
   }
@@ -260,10 +263,10 @@ export function ProductSearch({
       <TextInput
         value={text}
         onChangeText={setText}
-        placeholder="Name or barcode"
+        placeholder={t(words.nameOrBarcode)}
         placeholderTextColor={colors.textMuted}
         style={styles.input}
-        accessibilityLabel="Search for a product by name or barcode"
+        accessibilityLabel={t(words.searchProduct)}
         autoCorrect={false}
         autoFocus
       />
@@ -271,11 +274,11 @@ export function ProductSearch({
       {q.length >= 2 && results.isPending ? <ActivityIndicator color={colors.accent} /> : null}
       {results.error ? (
         <Text style={styles.problemText}>
-          {results.error instanceof Error ? results.error.message : "Couldn't search."}
+          {results.error instanceof Error ? results.error.message : t(words.searchFailed)}
         </Text>
       ) : null}
       {results.data && results.data.length === 0 ? (
-        <Text style={styles.muted}>Nothing matches.</Text>
+        <Text style={styles.muted}>{t(words.nothingMatches)}</Text>
       ) : null}
       {(results.data ?? []).map((row) => (
         <Pressable
@@ -298,7 +301,9 @@ export function ProductSearch({
             {row.product.name}
           </Text>
           <Text style={styles.muted}>
-            {row.availableQty <= 0 ? "None left" : `${row.availableQty} left`}
+            {row.availableQty <= 0
+              ? t(words.noneLeft)
+              : t(words.countLeft, { count: row.availableQty })}
           </Text>
         </Pressable>
       ))}
@@ -311,7 +316,7 @@ export function ProductSearch({
         }}
         style={styles.textButton}
       >
-        <Text style={styles.link}>Close search</Text>
+        <Text style={styles.link}>{t(words.closeSearch)}</Text>
       </Pressable>
     </View>
   );

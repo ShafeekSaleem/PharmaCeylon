@@ -8,29 +8,31 @@ import {
   type WorkPresentation,
   type WorkSection as WorkListSection,
   WORK_SECTION_ORDER,
-  WORK_SECTION_TITLES,
   DAILY_WORK_DISMISS_MS,
   isSuggestionKind,
   workStartLabel,
 } from "@pharmaceylon/shared";
 import { entityIdOf, isDecisionKind } from "../approvals/decisions";
 import type { Feather } from "@expo/vector-icons";
+import { localDateWords } from "../i18n/dates";
+import { type Phrase, t } from "../i18n/words";
 import { durationText } from "../ui/format";
+import { workWords as words } from "./work.words";
 
 /**
  * How the Daily work tab writes a task (M2 #398 Phase 2): the web's category names, a due label
  * from the mockups, and history lines in plain words.
  */
 
-const CATEGORY_LABELS: Record<WorkCategory, string> = {
-  purchasing: "Purchasing",
-  transfers: "Transfers",
-  returns: "Supplier returns",
-  stocktakes: "Stocktakes",
-  counter: "Counter",
-  inventory: "Stock safety",
-  setup: "Getting started",
-  todos: "To-dos",
+const CATEGORY_LABELS: Record<WorkCategory, Phrase> = {
+  purchasing: words.catPurchasing,
+  transfers: words.catTransfers,
+  returns: words.catReturns,
+  stocktakes: words.catStocktakes,
+  counter: words.catCounter,
+  inventory: words.catInventory,
+  setup: words.catSetup,
+  todos: words.catTodos,
 };
 
 const CATEGORY_ICONS: Record<WorkCategory, React.ComponentProps<typeof Feather>["name"]> = {
@@ -51,7 +53,8 @@ export function categoryIcon(category: WorkCategory): React.ComponentProps<typeo
 
 /** The web's names for task categories (`daily-work-derivations.ts`). */
 export function categoryLabel(category: WorkCategory): string {
-  return CATEGORY_LABELS[category] ?? "Other";
+  const phrase = CATEGORY_LABELS[category];
+  return phrase ? t(phrase) : t(words.catOther);
 }
 
 /**
@@ -59,11 +62,36 @@ export function categoryLabel(category: WorkCategory): string {
  * tab used to list; it shows only to someone who may decide something.
  */
 export const WORK_CHIPS = [
-  { filter: "all", label: "All" },
-  { filter: "approvals", label: "Needs my decision" },
-  { filter: "mine", label: "Mine" },
-  { filter: "overdue", label: "Overdue" },
-  { filter: "counter", label: "At the counter" },
+  {
+    filter: "all",
+    get label() {
+      return t(words.chipAll);
+    },
+  },
+  {
+    filter: "approvals",
+    get label() {
+      return t(words.chipApprovals);
+    },
+  },
+  {
+    filter: "mine",
+    get label() {
+      return t(words.chipMine);
+    },
+  },
+  {
+    filter: "overdue",
+    get label() {
+      return t(words.chipOverdue);
+    },
+  },
+  {
+    filter: "counter",
+    get label() {
+      return t(words.chipCounter);
+    },
+  },
 ] as const;
 
 export type WorkChipFilter = (typeof WORK_CHIPS)[number]["filter"];
@@ -91,17 +119,20 @@ export function dueLabel(
   if (item.dueAt) {
     const due = new Date(item.dueAt).getTime();
     if (item.overdue || due < now) {
-      return { tone: "danger", text: `${durationText(now - due)} late` };
+      return { tone: "danger", text: t(words.dueLate, { duration: durationText(now - due) }) };
     }
     if (dayKey(item.dueAt, timeZone) === dayKey(asOf, timeZone)) {
-      return { tone: "plain", text: "Due today" };
+      return { tone: "plain", text: t(words.dueToday) };
     }
-    return { tone: "plain", text: `Due ${formatDayMonth(item.dueAt, { timeZone })}` };
+    return {
+      tone: "plain",
+      text: t(words.dueOn, { date: localDateWords(formatDayMonth(item.dueAt, { timeZone })) }),
+    };
   }
   const waited = now - new Date(item.createdAt).getTime();
   return {
     tone: waited >= LONG_WAIT_MS ? "warn" : "plain",
-    text: `Waiting ${durationText(waited)}`,
+    text: t(words.waiting, { duration: durationText(waited) }),
   };
 }
 
@@ -141,23 +172,23 @@ export function canEscalate(item: Pick<DailyWorkItem, "where" | "priorityOverrid
   return item.where !== "counter" && item.priorityOverride?.level !== 0;
 }
 
-const HISTORY_LABELS: Record<string, string> = {
-  "daily_work.assigned": "Assigned",
-  "daily_work.unassigned": "Unassigned",
-  "daily_work.priority_set": "Priority changed",
-  "daily_work.priority_reset": "Priority set back to automatic",
-  "daily_work.escalated": "Escalated",
-  "daily_work.snoozed": "Snoozed",
-  "daily_work.unsnoozed": "Brought back from snooze",
+const HISTORY_LABELS: Record<string, Phrase> = {
+  "daily_work.assigned": words.histAssigned,
+  "daily_work.unassigned": words.histUnassigned,
+  "daily_work.priority_set": words.histPrioritySet,
+  "daily_work.priority_reset": words.histPriorityReset,
+  "daily_work.escalated": words.histEscalated,
+  "daily_work.snoozed": words.histSnoozed,
+  "daily_work.unsnoozed": words.histUnsnoozed,
 };
 
 /** "Escalated by Nimal Perera: Supplier is waiting". */
 export function historyLine(entry: DailyWorkAuditHistoryEntry): string {
-  const what = HISTORY_LABELS[entry.eventName] ?? "Changed";
-  const who = entry.actorName ? ` by ${entry.actorName}` : "";
+  const what = t(HISTORY_LABELS[entry.eventName] ?? words.histChanged);
+  const line = entry.actorName ? t(words.histBy, { what, name: entry.actorName }) : what;
   const said = entry.payload?.reason ?? entry.payload?.note;
   const reason = typeof said === "string" ? said.trim() : "";
-  return reason ? `${what}${who}: ${reason}` : `${what}${who}`;
+  return reason ? t(words.histReason, { line, reason }) : line;
 }
 
 /** How many people the Assign list shows before "Show everyone". */
@@ -185,7 +216,7 @@ export function pickerRows(
 
 /** The name on a row of the Assign list: "Assign to me" for yourself. */
 export function pickerName(person: Pick<DailyWorkAssigneeCandidate, "name" | "self">): string {
-  return person.self ? "Assign to me" : person.name;
+  return person.self ? t(words.assignToMe) : person.name;
 }
 
 /**
@@ -198,12 +229,16 @@ export function pickerLine(
     "role" | "eligible" | "reason" | "onShift" | "inToday" | "openTasks"
   >,
 ): string {
-  if (!person.eligible) return ineligibleReason(person.reason) ?? "Can't take this task";
+  if (!person.eligible) return ineligibleReason(person.reason) ?? t(words.cantTake);
   const parts = [person.role];
-  if (person.onShift) parts.push("on shift");
-  else if (person.inToday) parts.push("in today");
+  if (person.onShift) parts.push(t(words.onShift));
+  else if (person.inToday) parts.push(t(words.inToday));
   if (typeof person.openTasks === "number") {
-    parts.push(person.openTasks === 0 ? "nothing open" : `${person.openTasks} open`);
+    parts.push(
+      person.openTasks === 0
+        ? t(words.nothingOpen)
+        : t(words.openCount, { count: person.openTasks }),
+    );
   }
   return parts.join(" · ");
 }
@@ -227,21 +262,21 @@ export function undoAssignment(
 
 /** The toast after a pick: "Assigned to Nimal", "Assigned to you" or "Taken off". */
 export function assignedText(person: { name: string; self?: boolean } | null): string {
-  if (!person) return "No longer assigned to anyone";
-  return person.self ? "Assigned to you" : `Assigned to ${person.name}`;
+  if (!person) return t(words.assignedNobody);
+  return person.self ? t(words.assignedYou) : t(words.assignedTo, { name: person.name });
 }
 
 /** Explains why someone can't be picked in the Assign list. */
 export function ineligibleReason(reason: string | null): string | null {
   switch (reason) {
     case "requester_cannot_approve":
-      return "Asked for this, so can't approve it";
+      return t(words.whyRequester);
     case "missing_permission":
-      return "Can't do this step";
+      return t(words.whyPermission);
     case "account_disabled":
-      return "Account turned off";
+      return t(words.whyDisabled);
     case "no_branch_role":
-      return "Doesn't work at this branch";
+      return t(words.whyNoRole);
     default:
       return null;
   }
@@ -254,9 +289,9 @@ export function ineligibleReason(reason: string | null): string | null {
 export function ownerText(
   item: Pick<DailyWorkItem, "where" | "assignee" | "team" | "owner">,
 ): string {
-  if (item.where === "counter") return "Done at the counter";
+  if (item.where === "counter") return t(words.ownerCounter);
   if (item.assignee) return item.assignee.name;
-  if (item.team) return "Nobody yet";
+  if (item.team) return t(words.ownerNobody);
   return item.owner;
 }
 
@@ -290,6 +325,15 @@ export type WorkRowView = { item: DailyWorkItem; view: WorkPresentation };
 
 export type WorkListGroup = { section: WorkListSection; title: string; rows: WorkRowView[] };
 
+/** The parts' titles in the phone's words; the codes and their order come from the shared rules. */
+const SECTION_TITLES: Readonly<Record<WorkListSection, Phrase>> = {
+  decision: words.sectionDecision,
+  fix: words.sectionFix,
+  yours: words.sectionYours,
+  suggested: words.sectionSuggested,
+  counter: words.sectionCounter,
+};
+
 /**
  * The Work list's parts, in order: Needs your decision, Fix first, Your work, At the counter.
  * Inside a part the API's order (most urgent first) is kept. Empty parts are left out.
@@ -307,7 +351,7 @@ export function groupBySection(
   }
   return WORK_SECTION_ORDER.filter((section) => groups.has(section)).map((section) => ({
     section,
-    title: WORK_SECTION_TITLES[section],
+    title: t(SECTION_TITLES[section]),
     rows: groups.get(section)!,
   }));
 }
@@ -318,13 +362,28 @@ export function groupBySection(
  * the person picker; Open opens the sheet; Mark done closes a to-do or a routine's run.
  */
 export type RowButton =
-  | { label: "Review"; go: "decide" }
-  | { label: "Review" | "Open"; go: "details" }
-  | { label: "Assign"; go: "assign" }
+  | { label: string; go: "decide" }
+  | { label: string; go: "details" }
+  | { label: string; go: "assign" }
   /** Phase 3b: a suggestion or a stock request opens its form, filled in ("Create order"). */
   | { label: string; go: "start" }
   /** Phase 4: a to-do or a routine's run is marked done from the row, with Undo after. */
-  | { label: "Mark done"; go: "done" };
+  | { label: string; go: "done" };
+
+/** The start button's words by kind, in the phone's words (`workStartLabel` in shared). */
+const START_WORDS: Readonly<Record<string, Phrase>> = {
+  "reorder.suggest": words.startCreateOrder,
+  "stock_request.respond": words.startSend,
+  "batch.expiry_plan": words.buttonReview,
+};
+
+/** "Create order", "Send" or "Review" on a suggestion; null for a kind with no start button. */
+export function startLabel(kind: string): string | null {
+  const label = workStartLabel(kind);
+  if (!label) return null;
+  const phrase = START_WORDS[kind];
+  return phrase ? t(phrase) : label;
+}
 
 export function rowButton(
   item: Pick<DailyWorkItem, "kind">,
@@ -333,18 +392,18 @@ export function rowButton(
   switch (view.primaryAction) {
     case "review":
       return isDecisionKind(item.kind)
-        ? { label: "Review", go: "decide" }
-        : { label: "Review", go: "details" };
+        ? { label: t(words.buttonReview), go: "decide" }
+        : { label: t(words.buttonReview), go: "details" };
     case "assign":
-      return { label: "Assign", go: "assign" };
+      return { label: t(words.buttonAssign), go: "assign" };
     case "open":
-      return { label: "Open", go: "details" };
+      return { label: t(words.buttonOpen), go: "details" };
     case "start": {
-      const label = workStartLabel(item.kind);
-      return label ? { label, go: "start" } : { label: "Open", go: "details" };
+      const label = startLabel(item.kind);
+      return label ? { label, go: "start" } : { label: t(words.buttonOpen), go: "details" };
     }
     case "done":
-      return { label: "Mark done", go: "done" };
+      return { label: t(words.buttonMarkDone), go: "done" };
     default:
       return null;
   }
@@ -418,5 +477,5 @@ export function putAwayText(until: Date, timeZone?: string): string {
     month: "short",
     ...(timeZone ? { timeZone } : {}),
   });
-  return `Put away until ${day}`;
+  return t(words.putAwayUntil, { date: localDateWords(day) });
 }

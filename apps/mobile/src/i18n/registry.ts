@@ -8,7 +8,7 @@ import { shellWords } from "./shell.words";
 import { alertsWords } from "../alerts/alerts.words";
 import { todayWords } from "../today/today.words";
 
-// work (import)
+import { workWords } from "../work/work.words";
 
 import { decideWords } from "../approvals/decide.words";
 
@@ -31,7 +31,7 @@ export const WORD_LISTS: Record<string, WordList> = {
   today: todayWords,
   alerts: alertsWords,
 
-  // work
+  work: workWords,
 
   decide: decideWords,
 
