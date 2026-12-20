@@ -286,3 +286,11 @@
   flex: none;
   white-space: nowrap;
 }
+
+/* Dec 20 check on the live site: at 1440 wide "Sales today" gave way to its figure. The money
+   cell takes a wider share of the strip than the three counts beside it. */
+@media (min-width: 701px) {
+  .stats {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr) minmax(0, 0.9fr) minmax(0, 1fr);
+  }
+}

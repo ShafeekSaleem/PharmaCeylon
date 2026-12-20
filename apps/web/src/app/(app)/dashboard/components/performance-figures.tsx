@@ -48,7 +48,8 @@ export function PerformanceFigures({
         }
       />}
       {only !== "average" && <Figure
-        title={all ? "Branches at target" : "Daily target"}
+        // Today's daily target, as against Branch performance's month to target (Dec 20).
+        title={all ? "At today's target" : "Daily target"}
         icon={<IconTarget size={16} />}
         value={
           percent == null
@@ -60,7 +61,7 @@ export function PerformanceFigures({
         detail={
           <>
             {all
-              ? `${targets.length} of ${branches} branches reporting targets`
+              ? `Branches at today's daily target · ${targets.length} of ${branches} set`
               : target
                 ? `${formatMoney(target)} target`
                 : records.length
