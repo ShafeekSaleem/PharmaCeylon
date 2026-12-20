@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   WidgetInsight,
   WidgetInsightWidget,
@@ -30,27 +30,42 @@ export function WidgetInsightsProvider({
 }) {
   const refresh = useDashboardRefresh();
   const [widgets, setWidgets] = useState<WidgetInsightsResponse["widgets"] | null>(null);
+  /** The ask on its way, for this scope and branch; a refresh never cuts it off. */
+  const pending = useRef<{ key: string; abort: AbortController } | null>(null);
+  const key = enabled && branchId ? `${scope}:${branchId}` : null;
+
+  // A new scope or branch drops the old notes and any ask still on its way for them.
   useEffect(() => {
-    if (!enabled || !branchId) {
-      setWidgets(null);
-      return;
-    }
+    setWidgets(null);
+    return () => {
+      pending.current?.abort.abort();
+      pending.current = null;
+    };
+  }, [key]);
+
+  // Ask on arrival and on each dashboard refresh. Working the notes out can take a while, so a
+  // refresh that comes while an ask is on its way waits for that one instead of starting over
+  // (Dec 20: page focus and the 60-second refresh kept cutting the ask off, so no notes showed).
+  useEffect(() => {
+    if (!key || !branchId || pending.current?.key === key) return;
     const abort = new AbortController();
+    pending.current = { key, abort };
+    const done = () => {
+      if (pending.current?.abort === abort) pending.current = null;
+    };
     apiJson<WidgetInsightsResponse>(`/dashboard/widget-insights?scope=${scope}`, {
       signal: abort.signal,
       cache: "no-store",
       headers: { "x-branch-id": branchId },
     }).then(
       (data) => {
+        done();
         if (!abort.signal.aborted) setWidgets(data.widgets);
       },
-      // Insights are extra: when they can't load, the cards show their figures without them.
-      () => {
-        if (!abort.signal.aborted) setWidgets(null);
-      },
+      // Insights are extra: when they can't load, the cards keep what they showed before.
+      () => done(),
     );
-    return () => abort.abort();
-  }, [scope, branchId, enabled, refresh]);
+  }, [key, scope, branchId, refresh]);
   return <WidgetInsightsContext.Provider value={widgets}>{children}</WidgetInsightsContext.Provider>;
 }
 

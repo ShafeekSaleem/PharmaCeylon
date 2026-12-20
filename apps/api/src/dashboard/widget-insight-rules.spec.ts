@@ -336,3 +336,63 @@ describe("overdue trend history", () => {
     );
   });
 });
+
+describe("widget insights cache", () => {
+  const user = { tenantId: "t1", userId: "user-1" } as never;
+  const answer = { asOf: NOW.toISOString(), scope: "branch", branches: 1, widgets: {} } as const;
+  const make = () => {
+    const service = new WidgetInsightsService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const compute = jest.fn();
+    (service as unknown as { compute: typeof compute }).compute = compute;
+    return { service, compute };
+  };
+  afterEach(() => jest.useRealTimers());
+
+  it("answers a second ask from the first, also while the first is still being worked out", async () => {
+    const { service, compute } = make();
+    let finish: (value: typeof answer) => void = () => undefined;
+    compute.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const first = service.read(user, "b1", "branch");
+    const second = service.read(user, "b1", "branch");
+    finish(answer);
+    await expect(first).resolves.toBe(answer);
+    await expect(second).resolves.toBe(answer);
+    await expect(service.read(user, "b1", "branch")).resolves.toBe(answer);
+    expect(compute).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps each person, branch and scope apart", async () => {
+    const { service, compute } = make();
+    compute.mockResolvedValue(answer);
+    await service.read(user, "b1", "branch");
+    await service.read(user, "b2", "branch");
+    await service.read(user, "b1", "branches");
+    await service.read({ tenantId: "t1", userId: "user-2" } as never, "b1", "branch");
+    expect(compute).toHaveBeenCalledTimes(4);
+  });
+
+  it("works the notes out again after a minute", async () => {
+    jest.useFakeTimers({ now: NOW });
+    const { service, compute } = make();
+    compute.mockResolvedValue(answer);
+    await service.read(user, "b1", "branch");
+    jest.setSystemTime(new Date(NOW.getTime() + 61_000));
+    await service.read(user, "b1", "branch");
+    expect(compute).toHaveBeenCalledTimes(2);
+  });
+
+  it("never keeps a refusal or a failure", async () => {
+    const { service, compute } = make();
+    compute.mockRejectedValueOnce(new Error("no access")).mockResolvedValue(answer);
+    await expect(service.read(user, "b1", "branch")).rejects.toThrow("no access");
+    await expect(service.read(user, "b1", "branch")).resolves.toBe(answer);
+    expect(compute).toHaveBeenCalledTimes(2);
+  });
+});
