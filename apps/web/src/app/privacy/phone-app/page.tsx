@@ -6,7 +6,7 @@ export const metadata: Metadata = {
 };
 
 /** Last changed. Update it with every change below, and say what changed in the pull request. */
-const UPDATED = "19 December 2026";
+const UPDATED = "20 December 2026";
 
 /**
  * M2 #398 Phase 4: the privacy policy of the PharmaCeylon phone app (Android, owners and managers),
@@ -88,6 +88,16 @@ export default function PhoneAppPrivacyPage() {
             invoice number or customer phone number you type is sent to
             PharmaCeylon to find matching sales, just as it is on the
             web&apos;s Sales page. It is used for nothing else.
+          </li>
+          <li>
+            <strong>Loyalty lookups.</strong> When you look up a customer&apos;s
+            points, the phone number or name you type is sent to PharmaCeylon
+            to find matching customers, just as it is at the counter. The app
+            then shows that customer&apos;s membership and recent points; it
+            hides all but the last digits of other customers&apos; phone
+            numbers in the list. None of it goes into the copy the app keeps
+            for use without a connection, and the search is used for nothing
+            else.
           </li>
           <li>
             <strong>Signing staff out.</strong> When you sign a staff member

@@ -357,6 +357,20 @@ them sells, dispenses, receives or moves stock (D6), and no push names an amount
   `saleSearchOf`) and `GET /sales/history/:id`, so it shows only what `sales.view` allows. Read
   only: refunds and voids stay at the counter (D6). Not kept for offline.
 
+- Loyalty lookup (Phase 4 item 5): `app/(tabs)/loyalty.tsx` finds the customer with the
+  counter's search, `GET /customers?q=&take=20` (`customers.view`; name, phone or email as saved,
+  active customers only), sent for a phone of seven or more digits as typed or a name of two or
+  more characters (`customerSearchOf`), then reads `GET /customers/:id/loyalty` and the first 10
+  rows of `GET /customers/:id/loyalty/ledger` (`loyalty.view`; the ledger only for a member) in
+  `src/api/loyalty.ts`, with the picked branch in `x-branch-id` like the other owner reads. The
+  card shows tier, points and their worth, points expiring in 30 days, progress to the next tier,
+  member since and where they joined, and "Recent points" (words in `src/owner/loyalty.ts`).
+  Result rows mask the phone but for the last three digits and a long number's two-digit prefix
+  (`maskPhone`), since a name search lists other people. Unlike the sales lookup, that route
+  matches the phone as saved, spaces included, so the empty message asks to try it as saved. Read only: enrolling, adjusting, redeeming and the SMS code stay at the
+  counter (D6); none of those routes is called. The tool needs both permissions. Not kept for
+  offline.
+
 - Monthly targets (item 5): `app/(tabs)/targets.tsx` reads `GET /owner/targets`
   (`OwnerTargetsService`, `sales.view` at each branch): this month's sales after refunds against
   its target with what each remaining day needs, last month's result, and next month's target.
