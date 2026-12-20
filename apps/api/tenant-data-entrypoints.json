@@ -161,7 +161,7 @@
     {
       "path": "src/terminals/terminal-enrollment.service.ts",
       "mode": "tenant-filtered-aggregate",
-      "reason": "W6 #68 Settings → Counters: read-only max(grant expiresAt) per enrollment over offline_authority_issuance, filtered by bound tenant_id, branch_id and the branch's own enrollment ids, after resolveLive and tenant.management."
+      "reason": "W6 #68 Settings \u2192 Counters: read-only max(grant expiresAt) per enrollment over offline_authority_issuance, filtered by bound tenant_id, branch_id and the branch's own enrollment ids, after resolveLive and tenant.management."
     },
     {
       "path": "src/terminal-commands/counter-work.service.ts",
@@ -537,6 +537,11 @@
       "path": "src/dashboard/management-insights.service.ts",
       "mode": "tenant-filtered-read-model",
       "reason": "#463 inter-branch transfer recommendations: one read of the last 14 days of posted sales, joining sale_item to sale on id and tenant_id, filtered by the caller's own tenant_id from the authenticated request and by branch ids already resolved under that tenant. It writes nothing."
+    },
+    {
+      "path": "src/dashboard/widget-insights.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "Widget insights (Dec 20, 2026): two reads, units sold in 28 days by out-of-stock items and the cost of stock expiring within 30 days. Both join sale_item to sale and batch_stock to batch on id, filter every table by the caller's own tenant_id from the authenticated request, and limit to branch ids already resolved under that tenant. They write nothing."
     }
   ]
 }
