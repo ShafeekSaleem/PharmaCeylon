@@ -12,6 +12,7 @@ import { securitySettings, useSecuritySettings } from "../src/auth/security-sett
 import { UnlockView } from "../src/auth/UnlockView";
 import { startCrashReporting, withCrashReporting } from "../src/crash";
 import { homeOpening, homeScreen } from "../src/home";
+import { languageChoice, useLanguage } from "../src/i18n";
 import { restoreCache, startPersisting } from "../src/offline/cache";
 import { forgetOfflineKey, offlineCopyStorage } from "../src/offline/offline-cipher";
 import { blockScreenshots } from "../src/privacy/screen-capture";
@@ -35,6 +36,8 @@ function RootLayout() {
   const system = useColorScheme();
   const theme = resolveTheme(choice, system);
   useEffect(() => void themeChoice.load(), []);
+  // Phase 4 item 1: English, Sinhala or Tamil, as picked on the profile page.
+  useEffect(() => void languageChoice.load(), []);
 
   return (
     <ThemeContext value={theme}>
@@ -53,6 +56,9 @@ function AppRoot() {
   const openedNow = nextOpened(status, opened);
   if (openedNow !== opened) setOpened(openedNow);
   const view = lockView(status, openedNow);
+  // Phase 4 item 1: the screens are drawn again in a newly picked language. The words are read
+  // as each screen draws, so the stack starts over (on Today) when the language changes.
+  const language = useLanguage();
 
   // The minute refreshes pause in the background, and coming back reads again what is stale.
   useEffect(() => connectAppFocus(AppState), []);
@@ -141,6 +147,7 @@ function AppRoot() {
               </View>
             ) : (
               <Stack
+                key={language}
                 screenOptions={{
                   headerShown: false,
                   contentStyle: { backgroundColor: colors.canvas },
@@ -168,7 +175,7 @@ function AppRoot() {
               onRequestClose={() => {}}
             >
               <View style={styles.lock}>
-                <UnlockView />
+                <UnlockView key={language} />
               </View>
             </Modal>
           </UpdateGate>
