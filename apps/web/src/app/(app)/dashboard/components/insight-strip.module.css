@@ -101,98 +101,49 @@
   background: var(--pc-hover-overlay);
 }
 .iconButton:focus-visible,
-.action:focus-visible,
-.textButton:focus-visible,
-.menu button:focus-visible {
+.action:focus-visible {
   outline: 2px solid var(--pc-ring);
   outline-offset: 2px;
 }
-.menuWrap {
-  position: relative;
-}
-.menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 0.35rem);
-  z-index: 20;
-  min-width: 12rem;
-  margin: 0;
-  padding: 0.3rem;
-  list-style: none;
-  background: var(--pc-card-bg);
-  border: 1px solid var(--pc-border);
-  border-radius: 10px;
-  box-shadow: var(--pc-shadow-card);
-}
-.menu button {
-  display: block;
-  width: 100%;
-  padding: 0.45rem 0.6rem;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--pc-foreground);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.menu button:hover {
-  background: var(--pc-hover-overlay);
-}
+/* The note's action is a capsule button, not a text link (Dec 20 review). */
 .action {
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.65rem;
+  border: 1px solid var(--insight-line);
+  border-radius: 999px;
+  background: var(--pc-card-bg);
   color: var(--insight-ink);
-  font-weight: 650;
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-weight: 600;
+  line-height: 1.25rem;
   text-decoration: none;
   white-space: nowrap;
 }
 .action:hover {
-  text-decoration: underline;
+  background: var(--insight-soft);
+  border-color: var(--insight-ink);
 }
-.why {
-  flex-basis: 100%;
-  margin: 0;
-  padding-left: 1.5rem;
-  color: var(--pc-muted-fg);
+
+/* One line, always (Dec 20 fit check): on a narrow card the capsule wrapped under the note and
+   added a line, which pushed the Current branch view past 900 px. The note now keeps to one line
+   beside its controls; the full note and its detail show on hover. */
+.strip {
+  flex-wrap: nowrap;
 }
-.textButton {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--pc-primary);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.all {
-  flex-basis: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin: 0;
-  padding: 0.35rem 0 0 1.5rem;
-  list-style: none;
-  border-top: 1px solid var(--insight-line);
-}
-.all li {
-  display: flex;
+.main {
+  flex: 1 1 0;
   align-items: center;
-  gap: 0.5rem;
 }
-.dot {
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--insight-ink);
-}
-.allText {
-  flex: 1;
-  min-width: 0;
-}
-.allAction {
-  color: var(--pc-primary);
-  font-weight: 600;
-  text-decoration: none;
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+.controls {
+  flex: none;
+}
+.action {
+  padding: 0.05rem 0.6rem;
+  line-height: 1.15rem;
 }

@@ -5070,3 +5070,18 @@ a.alertItem:hover {
 .canvas {
   margin-bottom: 0;
 }
+
+/* A card evened to a taller neighbour's height (Dec 20 review) fills its grid cell; the card itself
+   grows, so the extra space sits inside its own border. */
+.widgetFrame[data-stretch="true"] {
+  height: 100%;
+}
+.widgetFrame[data-stretch="true"] > .widgetFrameBody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.widgetFrame[data-stretch="true"] > .widgetFrameBody > * {
+  flex: 1 1 auto;
+}

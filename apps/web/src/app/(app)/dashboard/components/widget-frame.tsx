@@ -39,6 +39,8 @@ type Props = {
   /** Called with the card's natural height in px whenever it changes, so the canvas can give it
    * exactly the rows it needs (UI1 #205). */
   onHeight?: (key: string, px: number) => void;
+  /** Fill the grid cell to match a taller card beside it, instead of sizing to the content. */
+  stretch?: boolean;
   children: ReactNode;
 };
 
@@ -53,26 +55,51 @@ export function WidgetFrame({
   width,
   onRemove,
   onHeight,
+  stretch = false,
   children,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const report = useRef(onHeight);
   report.current = onHeight;
 
-  // The frame is as tall as its content, never stretched to its grid cell, so what this
-  // measures is the card's own height and the two can't feed each other.
+  // The frame is as tall as its content, so what this measures is the card's own height. A frame
+  // stretched to match a taller neighbour (Dec 20) fills its grid cell instead, so it is measured
+  // with the stretch lifted for that one read, and its content is watched for changes, because
+  // the stretched frame itself no longer changes size when the content does.
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => report.current?.(widgetKey, el.getBoundingClientRect().height);
+    const measure = () => {
+      if (!stretch) {
+        report.current?.(widgetKey, el.getBoundingClientRect().height);
+        return;
+      }
+      el.removeAttribute("data-stretch");
+      const natural = el.getBoundingClientRect().height;
+      el.setAttribute("data-stretch", "true");
+      report.current?.(widgetKey, natural);
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
+    let frame = 0;
+    const content =
+      stretch && typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(measure);
+          })
+        : null;
+    content?.observe(el, { childList: true, subtree: true, characterData: true });
     measure();
-    return () => observer.disconnect();
-  }, [widgetKey]);
+    return () => {
+      observer.disconnect();
+      content?.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [widgetKey, stretch]);
 
   return (
-    <div className={css.widgetFrame} ref={ref}>
+    <div className={css.widgetFrame} ref={ref} data-stretch={stretch ? "true" : undefined}>
       {isEditing ? (
         <div className={css.widgetFrameBar}>
           <span className={`${css.widgetDragHandle} rgl-drag-handle`}>

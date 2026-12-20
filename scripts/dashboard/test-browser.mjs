@@ -47,6 +47,26 @@ async function reportFit(page, label, size = { width: 1440, height: 900 }) {
   });
   console.log(`[fit] ${label} at ${size.width}: page ${report.page}px in a ${report.viewport}px window`);
   for (const card of report.cards) console.log(`[fit]   ${card}`);
+  // Dec 20 review: cards side by side whose heights are close share one height on a wide screen.
+  if (size.width >= 1200) {
+    const rows = await page.evaluate(() => {
+      const byTop = new Map();
+      for (const cell of document.querySelectorAll("main [data-widget-key]")) {
+        const frame = cell.firstElementChild;
+        if (!frame) continue;
+        const r = frame.getBoundingClientRect();
+        const top = Math.round(r.top);
+        byTop.set(top, [...(byTop.get(top) ?? []), { key: cell.dataset.widgetKey, height: Math.round(r.height) }]);
+      }
+      return [...byTop.values()].filter((row) => row.length > 1);
+    });
+    for (const row of rows) {
+      const heights = row.map((card) => card.height);
+      const ratio = Math.min(...heights) / Math.max(...heights);
+      console.log(`[even] ${label} at ${size.width}: ${row.map((card) => `${card.key} ${card.height}`).join(", ")}`);
+      assert.ok(ratio > 0.99 || ratio < 0.86, `cards in one row within 86% of each other share a height (${row.map((card) => `${card.key} ${card.height}`).join(", ")})`);
+    }
+  }
   if (previous) await page.setViewportSize(previous);
 }
 

@@ -200,9 +200,15 @@
   .tile:first-child {
     grid-column: auto;
     padding: 0.6rem 0.85rem;
-    border: 1px solid color-mix(in srgb, var(--tone) 16%, var(--pc-card-bg));
+    /* No fill at rest, only a plain outline; the tile's own soft tone shows on hover (Dec 20 review). */
+    border: 1px solid var(--dash-line, var(--pc-border));
     border-radius: 10px;
-    background: color-mix(in srgb, var(--tone) 6%, var(--pc-card-bg));
+    background: transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .tile:hover {
+    border-color: color-mix(in srgb, var(--tone) 30%, var(--pc-card-bg));
+    background: color-mix(in srgb, var(--tone) 8%, var(--pc-card-bg));
   }
   .tile:not(:first-child) .value {
     font-size: var(--dash-signal-size, 1.25rem);
