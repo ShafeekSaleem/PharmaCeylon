@@ -80,13 +80,13 @@ export function DashboardPanel({
         </div>
       </header>
       <div className={css.panelBody}>{children}</div>
-      {insight ? <InsightStrip widget={insight} box /> : null}
-      {!insight && insights?.length ? <InsightStrip widget="card" items={insights} box /> : null}
       {footerMeta ? (
         <footer className={css.panelFooter}>
           <span className={css.panelFooterMeta}>{footerMeta}</span>
         </footer>
       ) : null}
+      {insight ? <InsightStrip widget={insight} /> : null}
+      {!insight && insights?.length ? <InsightStrip widget="card" items={insights} /> : null}
     </section>
   );
 }

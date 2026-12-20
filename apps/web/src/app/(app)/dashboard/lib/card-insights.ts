@@ -400,3 +400,132 @@ export function footfallInsights(input: {
   }
   return [];
 }
+
+// ── Business overview ──────────────────────────────────────────────────────────────────────
+
+/** Ordering more than is being sold ties cash up in stock. */
+export function businessOverviewInsights(input: {
+  revenue: number;
+  purchases: number;
+  periodLabel: string;
+}): WidgetInsight[] {
+  if (input.revenue <= 0 || input.purchases <= input.revenue) return [];
+  return [
+    note(
+      "business-overview.buying-more",
+      "attention",
+      `Purchases are ahead of sales ${input.periodLabel.toLowerCase()}.`,
+      `${formatMoney(input.purchases)} ordered against ${formatMoney(input.revenue)} sold.`,
+      { label: "Purchase summary", href: "/reports?category=purchasing&report=purchase-summary" },
+    ),
+  ];
+}
+
+// ── Compare branches ───────────────────────────────────────────────────────────────────────
+
+export function compareBranchesInsights(
+  branches: ReadonlyArray<{ name: string; total: number; previousTotal: number }>,
+  days: number,
+): WidgetInsight[] {
+  const changes = branches
+    .filter((branch) => branch.previousTotal > 0)
+    .map((branch) => ({
+      ...branch,
+      change: Math.round(((branch.total - branch.previousTotal) / branch.previousTotal) * 100),
+    }));
+  const action = BRANCH_SALES;
+  const down = changes.filter((branch) => branch.change <= -20).sort((a, b) => a.change - b.change)[0];
+  if (down) {
+    return [
+      note(
+        "compare-branches.down",
+        "attention",
+        `${down.name} sold ${Math.abs(down.change)}% less than the ${days} days before.`,
+        `${formatMoney(down.total)} against ${formatMoney(down.previousTotal)}.`,
+        action,
+      ),
+    ];
+  }
+  const up = changes.filter((branch) => branch.change >= 20).sort((a, b) => b.change - a.change)[0];
+  if (up) {
+    return [
+      note(
+        "compare-branches.up",
+        "good",
+        `${up.name} sold ${up.change}% more than the ${days} days before.`,
+        `${formatMoney(up.total)} against ${formatMoney(up.previousTotal)}.`,
+        action,
+      ),
+    ];
+  }
+  return [];
+}
+
+// ── Top suppliers ──────────────────────────────────────────────────────────────────────────
+
+export function topSuppliersInsights(input: {
+  suppliers: ReadonlyArray<{ name: string; outstanding: number }>;
+  totalOutstanding: number;
+  totalOverduePos: number;
+}): WidgetInsight[] {
+  const out: WidgetInsight[] = [];
+  if (input.totalOverduePos > 0) {
+    out.push(
+      note(
+        "top-suppliers.overdue-orders",
+        "attention",
+        `${plural(input.totalOverduePos, "purchase order is", "purchase orders are")} past the expected date.`,
+        "A call to the supplier can confirm when it will arrive.",
+        { label: "Overdue orders", href: "/purchasing?status=overdue" },
+      ),
+    );
+  }
+  const top = [...input.suppliers].sort((a, b) => b.outstanding - a.outstanding)[0];
+  const share = top ? pct(top.outstanding, input.totalOutstanding) : 0;
+  if (top && input.suppliers.length > 1 && share >= 50) {
+    out.push(
+      note(
+        "top-suppliers.one-owed",
+        "info",
+        `${top.name} is owed ${share}% of what you owe suppliers.`,
+        `${formatMoney(top.outstanding)} of ${formatMoney(input.totalOutstanding)}.`,
+        { label: "Supplier performance", href: "/reports?category=purchasing&report=supplier-performance" },
+      ),
+    );
+  }
+  return sorted(out);
+}
+
+// ── Customer breakdown ─────────────────────────────────────────────────────────────────────
+
+export function customerBreakdownInsights(activity: {
+  total: number;
+  newCustomers: number;
+  walkIn: number;
+}): WidgetInsight[] {
+  const out: WidgetInsight[] = [];
+  const walkInShare = pct(activity.walkIn, activity.total);
+  if (activity.total >= 10 && walkInShare >= 80) {
+    out.push(
+      note(
+        "customers.walk-ins",
+        "info",
+        `${walkInShare}% of today's visits were walk-ins.`,
+        "Taking their mobile number at the counter lets them join the rewards programme.",
+        { label: "Customers", href: "/customers" },
+      ),
+    );
+  }
+  if (activity.newCustomers >= 5) {
+    out.push(
+      note(
+        "customers.new",
+        "good",
+        `${activity.newCustomers} new customers today.`,
+        `Out of ${activity.total} visits.`,
+        { label: "Customers", href: "/customers" },
+      ),
+    );
+  }
+  return sorted(out);
+}

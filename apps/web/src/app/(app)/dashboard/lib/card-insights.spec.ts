@@ -1,5 +1,9 @@
 import {
   branchRevenueInsights,
+  businessOverviewInsights,
+  compareBranchesInsights,
+  customerBreakdownInsights,
+  topSuppliersInsights,
   cashierInsights,
   counterWaitingInsights,
   footfallInsights,
@@ -129,5 +133,44 @@ describe("gallery card insights", () => {
     });
     expect(notes[0].headline).toBe("62% fewer visits than usual for these hours.");
     expect(footfallInsights({ values: [3], reference: [4], referenceLabel: "x", unit: "visits" })).toEqual([]);
+  });
+
+  it("business overview: purchases ahead of sales", () => {
+    expect(businessOverviewInsights({ revenue: 100, purchases: 150, periodLabel: "This month" })[0].headline).toBe(
+      "Purchases are ahead of sales this month.",
+    );
+    expect(businessOverviewInsights({ revenue: 200, purchases: 150, periodLabel: "This month" })).toEqual([]);
+    expect(businessOverviewInsights({ revenue: 0, purchases: 150, periodLabel: "This month" })).toEqual([]);
+  });
+
+  it("compare branches: a branch well down comes before one well up", () => {
+    const branches = [
+      { name: "Colombo", total: 130, previousTotal: 100 },
+      { name: "Kandy", total: 60, previousTotal: 100 },
+    ];
+    expect(compareBranchesInsights(branches, 7)[0].headline).toBe("Kandy sold 40% less than the 7 days before.");
+    expect(compareBranchesInsights([branches[0]], 7)[0].id).toBe("compare-branches.up");
+    expect(compareBranchesInsights([{ name: "New", total: 50, previousTotal: 0 }], 7)).toEqual([]);
+  });
+
+  it("top suppliers: overdue orders and one supplier owed most", () => {
+    const notes = topSuppliersInsights({
+      suppliers: [
+        { name: "Hemas", outstanding: 600 },
+        { name: "Cargills", outstanding: 200 },
+      ],
+      totalOutstanding: 1_000,
+      totalOverduePos: 2,
+    });
+    expect(ids(notes)).toEqual(["top-suppliers.overdue-orders", "top-suppliers.one-owed"]);
+    expect(notes[1].headline).toBe("Hemas is owed 60% of what you owe suppliers.");
+  });
+
+  it("customer breakdown: mostly walk-ins, and a good day for new customers", () => {
+    expect(ids(customerBreakdownInsights({ total: 20, newCustomers: 6, walkIn: 18 }))).toEqual([
+      "customers.walk-ins",
+      "customers.new",
+    ]);
+    expect(customerBreakdownInsights({ total: 5, newCustomers: 1, walkIn: 5 })).toEqual([]);
   });
 });

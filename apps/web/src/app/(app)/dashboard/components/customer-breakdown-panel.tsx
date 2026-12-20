@@ -4,6 +4,7 @@ import { useState } from "react";
 import { IconUserPlus, IconUsers } from "@/components/icons";
 import { useCustomerBreakdown } from "../hooks/use-customer-breakdown";
 import { DashboardPanel } from "./dashboard-panel";
+import { customerBreakdownInsights } from "../lib/card-insights";
 import css from "../dashboard.module.css";
 
 function pct(n: number, total: number): number {
@@ -93,6 +94,7 @@ export function CustomerBreakdownPanel({
       title={title}
       compact
       icon={<IconUsers size={15} />}
+      insights={data && !failed ? customerBreakdownInsights(data) : []}
       footerHref="/customers"
       footerLabel="Customers →"
     >

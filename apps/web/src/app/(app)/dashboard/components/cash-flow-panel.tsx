@@ -7,6 +7,7 @@ import { useDashboardRefresh } from "../hooks/use-dashboard-refresh";
 import { apiJson } from "@/lib/auth-client";
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { DashboardPanel } from "./dashboard-panel";
+import { paymentMixInsights } from "../lib/card-insights";
 import { PeriodToggle } from "./period-toggle";
 import { paymentMixColor } from "../lib/payment-mix-colors";
 import { SimpleDonutChart } from "./simple-charts";
@@ -101,6 +102,17 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
     <DashboardPanel
       title="Payment Mix"
       compact
+      insights={
+        failed
+          ? []
+          : paymentMixInsights(
+              slices.map((slice) => ({
+                ...slice,
+                pct: paymentMixTotal > 0 ? (slice.value / paymentMixTotal) * 100 : 0,
+              })),
+              periodLabel,
+            )
+      }
       className={css.splitPanel}
       footerHref="/reports?category=sales&report=payment-methods"
       footerLabel="View details →"

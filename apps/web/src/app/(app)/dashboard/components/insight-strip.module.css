@@ -1,5 +1,9 @@
 /* Widget insights (Dec 20, 2026): the note at the bottom of a dashboard widget. Tinted by how much
    it matters, using the status tokens so it follows the theme. */
+/* The wrapper sits at the foot of the card (Dec 20 review: one full-width style on every widget). */
+.edge {
+  margin-top: auto;
+}
 .strip {
   --insight-soft: var(--ui-info-soft);
   --insight-line: var(--ui-info-line);
@@ -8,23 +12,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.15rem 0.6rem;
-  /* A bar along the bottom edge of a card whose sections pad themselves, so it adds one line
-     and no margins (fit at 1440 x 900, Dec 20). */
-  margin: auto 0 0;
-  padding: 0.3rem 1rem;
+  margin: 0;
+  padding: 0.35rem 1rem;
   border-top: 1px solid var(--insight-line);
   border-radius: 0 0 var(--dash-radius, 12px) var(--dash-radius, 12px);
   background: var(--insight-soft);
   color: var(--pc-foreground);
   font-size: var(--dash-sub-size, 0.8125rem);
+  font-weight: 400;
   line-height: 1.4;
-}
-/* Inside a card that has its own padding: a tinted box under the content. */
-.box {
-  margin-top: 0.5rem;
-  padding: 0.3rem 0.6rem;
-  border: 1px solid var(--insight-line);
-  border-radius: 10px;
 }
 .risk {
   --insight-soft: var(--ui-danger-soft);
@@ -63,12 +59,6 @@
   margin: 0;
   min-width: 0;
   line-height: 1.3;
-}
-.text strong {
-  display: block;
-}
-.text strong {
-  font-weight: 650;
 }
 .controls {
   display: flex;
