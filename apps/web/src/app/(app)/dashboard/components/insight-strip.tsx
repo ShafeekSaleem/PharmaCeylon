@@ -80,7 +80,7 @@ export function InsightStrip({
         <span className={css.icon}>
           <Icon />
         </span>
-        <p className={css.text} aria-live="polite" title={current.detail || undefined}>
+        <p className={css.text} aria-live="polite" title={current.detail ? `${current.headline} ${current.detail}` : current.headline}>
           <strong>{current.headline}</strong>
         </p>
       </div>
