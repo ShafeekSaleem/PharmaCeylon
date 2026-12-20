@@ -1,4 +1,4 @@
-import type { WidgetInsight, WidgetInsightTone } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, type WidgetInsight, type WidgetInsightTone } from "@pharmaceylon/shared";
 import { formatMoney } from "@/lib/money";
 
 /**
@@ -169,7 +169,7 @@ export function receivingInsights(input: {
         "info",
         `${plural(input.transfersOnTheWay, "transfer is", "transfers are")} on the way.`,
         "Receive each one when it arrives so both branches' stock stays right.",
-        { label: "Open transfers", href: "/transfers" },
+        { label: "See transfers", href: "/transfers" },
       ),
     );
   }
@@ -192,7 +192,7 @@ export function loyaltyInsights(report: {
         "loyalty.expiring",
         "attention",
         `${plural(report.expiringSoon.members, "member's", "members'")} points expire in ${report.expiringSoon.days} days.`,
-        `${report.expiringSoon.points.toLocaleString("en-GB")} points in all. A reminder may bring them back to spend them.`,
+        `${report.expiringSoon.points.toLocaleString(DISPLAY_LOCALE)} points in all. A reminder may bring them back to spend them.`,
         LOYALTY_REPORT,
       ),
     );
@@ -214,7 +214,7 @@ export function loyaltyInsights(report: {
         "loyalty.joined",
         "good",
         `${plural(report.members.joined, "new member", "new members")} joined in the last 30 days.`,
-        `${report.members.active.toLocaleString("en-GB")} members in all.`,
+        `${report.members.active.toLocaleString(DISPLAY_LOCALE)} members in all.`,
         LOYALTY_REPORT,
       ),
     );
@@ -270,7 +270,7 @@ export function supplierPaymentInsights(input: {
   canViewInvoices: boolean;
 }): WidgetInsight[] {
   const action = input.canViewInvoices
-    ? { label: "Supplier invoices", href: "/purchasing/invoices" }
+    ? { label: "Pay invoices", href: "/purchasing/invoices" }
     : { label: "Spend by supplier", href: "/reports?category=purchasing&report=supplier-spend" };
   const out: WidgetInsight[] = [];
   if (input.overdue > 0) {
@@ -512,7 +512,7 @@ export function customerBreakdownInsights(activity: {
         "info",
         `${walkInShare}% of today's visits were walk-ins.`,
         "Taking their mobile number at the counter lets them join the rewards programme.",
-        { label: "Customers", href: "/customers" },
+        { label: "View customers", href: "/customers" },
       ),
     );
   }
@@ -523,7 +523,7 @@ export function customerBreakdownInsights(activity: {
         "good",
         `${activity.newCustomers} new customers today.`,
         `Out of ${activity.total} visits.`,
-        { label: "Customers", href: "/customers" },
+        { label: "View customers", href: "/customers" },
       ),
     );
   }
