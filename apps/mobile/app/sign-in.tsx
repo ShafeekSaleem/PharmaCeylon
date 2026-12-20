@@ -11,14 +11,15 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { authApi, authStore, useAuth } from "../src/auth";
-import { isOfflineError } from "../src/auth/auth-store";
+import { isOfflineError, SESSION_ENDED_NOTICE } from "../src/auth/auth-store";
 import { checkWithPhone, openScreenLockSettings } from "../src/auth/phone-lock";
+import { phoneCheckText } from "../src/auth/UnlockView";
+import { t } from "../src/i18n";
+import { shellWords as words } from "../src/i18n/shell.words";
 import { makeStyles, useTheme } from "../src/theme";
 import { BottomSheet } from "../src/ui/BottomSheet";
 import { Button } from "../src/ui/Button";
 import { Logo } from "../src/ui/Logo";
-
-const OFFLINE_MESSAGE = "Can't reach PharmaCeylon. Check the phone's connection and try again.";
 
 /** Sign in with the web back office's email and password, then turn on the phone lock (D2). */
 export default function SignInScreen() {
@@ -46,17 +47,18 @@ export default function SignInScreen() {
     } catch (caught) {
       setError(
         isOfflineError(caught)
-          ? OFFLINE_MESSAGE
+          ? t(words.cantReach)
           : caught instanceof Error && caught.message
             ? caught.message
-            : "Sign in didn't work. Try again.",
+            : t(words.signInFailed),
       );
     } finally {
       setBusy(false);
     }
   }
 
-  const message = error ?? notice;
+  // The sign-in's own "session ended" line is the phone's; other notices are the API's words.
+  const message = error ?? (notice === SESSION_ENDED_NOTICE ? t(words.sessionEnded) : notice);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -67,9 +69,9 @@ export default function SignInScreen() {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Logo />
           <Text style={styles.title} accessibilityRole="header">
-            Sign in
+            {t(words.signIn)}
           </Text>
-          <Text style={styles.lead}>Use the same email and password as the web back office.</Text>
+          <Text style={styles.lead}>{t(words.signInLead)}</Text>
 
           {message ? (
             <View style={styles.error} accessibilityLiveRegion="polite">
@@ -77,7 +79,7 @@ export default function SignInScreen() {
             </View>
           ) : null}
 
-          <Text style={styles.label}>Email</Text>
+          <Text style={styles.label}>{t(words.email)}</Text>
           <TextInput
             style={[styles.input, focused === "email" && styles.inputFocused]}
             value={email}
@@ -90,11 +92,11 @@ export default function SignInScreen() {
             keyboardType="email-address"
             textContentType="username"
             returnKeyType="next"
-            accessibilityLabel="Email"
+            accessibilityLabel={t(words.email)}
             editable={!busy}
           />
 
-          <Text style={styles.label}>Password</Text>
+          <Text style={styles.label}>{t(words.password)}</Text>
           <View
             style={[
               styles.input,
@@ -114,13 +116,13 @@ export default function SignInScreen() {
               textContentType="password"
               returnKeyType="go"
               onSubmitEditing={() => void submit()}
-              accessibilityLabel="Password"
+              accessibilityLabel={t(words.password)}
               editable={!busy}
             />
             <Pressable
               onPress={() => setShowPassword((shown) => !shown)}
               accessibilityRole="button"
-              accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+              accessibilityLabel={t(showPassword ? words.hidePassword : words.showPassword)}
               hitSlop={8}
             >
               <Feather name={showPassword ? "eye-off" : "eye"} size={20} color={colors.textMuted} />
@@ -133,12 +135,12 @@ export default function SignInScreen() {
             onPress={() => setResetOpen(true)}
             disabled={busy}
           >
-            <Text style={styles.link}>Forgot password?</Text>
+            <Text style={styles.link}>{t(words.forgotPassword)}</Text>
           </Pressable>
 
           <View style={styles.submit}>
             <Button
-              label="Sign in"
+              label={t(words.signIn)}
               testID="sign-in-submit"
               onPress={() => void submit()}
               busy={busy}
@@ -148,9 +150,7 @@ export default function SignInScreen() {
 
           <View style={styles.info}>
             <Feather name="info" size={18} color={colors.textMuted} />
-            <Text style={styles.infoText}>
-              Selling, dispensing and stock moves stay on the counter app at each branch.
-            </Text>
+            <Text style={styles.infoText}>{t(words.counterAppNote)}</Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -206,10 +206,10 @@ function ResetPasswordSheet({
     } catch (caught) {
       setProblem(
         isOfflineError(caught)
-          ? OFFLINE_MESSAGE
+          ? t(words.cantReach)
           : caught instanceof Error && caught.message
             ? caught.message
-            : "That didn't work. Try again in a minute.",
+            : t(words.resetFailed),
       );
     } finally {
       setBusy(false);
@@ -221,18 +221,16 @@ function ResetPasswordSheet({
       <View style={styles.sheetIcon}>
         <Feather name={sent ? "mail" : "key"} size={32} color={colors.accent} />
       </View>
-      <Text style={styles.sheetTitle}>{sent ? "Check your email" : "Reset your password"}</Text>
+      <Text style={styles.sheetTitle}>
+        {t(sent ? words.checkYourEmail : words.resetTitle)}
+      </Text>
       {sent ? (
         <Text style={styles.sheetBody} accessibilityLiveRegion="polite">
-          If {email.trim()} has a PharmaCeylon account, a link to set a new password is on its way.
-          Open it on this phone or a computer, then sign in here with the new password.
+          {t(words.resetSent, { email: email.trim() })}
         </Text>
       ) : (
         <>
-          <Text style={styles.sheetBody}>
-            We&apos;ll email you a link to set a new password. It works for the web back office and
-            this app.
-          </Text>
+          <Text style={styles.sheetBody}>{t(words.resetIntro)}</Text>
           <TextInput
             style={styles.input}
             value={email}
@@ -243,7 +241,7 @@ function ResetPasswordSheet({
             textContentType="emailAddress"
             returnKeyType="send"
             onSubmitEditing={() => void send()}
-            accessibilityLabel="Email for the reset link"
+            accessibilityLabel={t(words.resetEmailLabel)}
             editable={!busy}
           />
         </>
@@ -255,16 +253,16 @@ function ResetPasswordSheet({
       ) : null}
       <View style={[styles.sheetActions, styles.sheetActionsGap]}>
         {sent ? (
-          <Button label="Back to sign in" onPress={onClose} />
+          <Button label={t(words.backToSignIn)} onPress={onClose} />
         ) : (
           <>
             <Button
-              label="Send reset link"
+              label={t(words.sendResetLink)}
               onPress={() => void send()}
               busy={busy}
               disabled={!looksLikeEmail}
             />
-            <Button label="Cancel" variant="text" onPress={onClose} disabled={busy} />
+            <Button label={t(words.cancel)} variant="text" onPress={onClose} disabled={busy} />
           </>
         )}
       </View>
@@ -282,11 +280,14 @@ function LockSetupSheet({ visible }: { visible: boolean }) {
   async function turnOn() {
     setBusy(true);
     setProblem(null);
-    const result = await checkWithPhone("Turn on the PharmaCeylon lock");
+    const result = await checkWithPhone(t(words.turnOnLockPrompt));
     if (result.ok) {
       await authStore.turnOnPhoneLock();
     } else if (result.reason !== "cancelled") {
-      setProblem({ message: result.message, noScreenLock: result.reason === "noScreenLock" });
+      setProblem({
+        message: phoneCheckText(result),
+        noScreenLock: result.reason === "noScreenLock",
+      });
     }
     setBusy(false);
   }
@@ -296,11 +297,8 @@ function LockSetupSheet({ visible }: { visible: boolean }) {
       <View style={styles.sheetIcon}>
         <MaterialCommunityIcons name="fingerprint" size={36} color={colors.accent} />
       </View>
-      <Text style={styles.sheetTitle}>Lock the app with your phone</Text>
-      <Text style={styles.sheetBody}>
-        PharmaCeylon asks for your fingerprint, face or phone PIN when it opens and before every
-        approval.
-      </Text>
+      <Text style={styles.sheetTitle}>{t(words.lockSetupTitle)}</Text>
+      <Text style={styles.sheetBody}>{t(words.lockSetupBody)}</Text>
       {problem ? (
         <View style={styles.error} accessibilityLiveRegion="polite">
           <Text style={styles.errorText}>{problem.message}</Text>
@@ -309,13 +307,13 @@ function LockSetupSheet({ visible }: { visible: boolean }) {
       <View style={styles.sheetActions}>
         {problem?.noScreenLock ? (
           <Button
-            label="Open phone settings"
+            label={t(words.openPhoneSettings)}
             variant="outline"
             onPress={() => void openScreenLockSettings()}
           />
         ) : null}
-        <Button label="Turn on and continue" onPress={() => void turnOn()} busy={busy} />
-        <Button label="Sign out" variant="text" onPress={() => void authStore.signOut()} />
+        <Button label={t(words.turnOnAndContinue)} onPress={() => void turnOn()} busy={busy} />
+        <Button label={t(words.signOut)} variant="text" onPress={() => void authStore.signOut()} />
       </View>
     </BottomSheet>
   );

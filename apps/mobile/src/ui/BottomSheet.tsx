@@ -9,6 +9,8 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 import { makeStyles } from "../theme";
 
 /** How long the gray background takes to fade in. */
@@ -89,7 +91,7 @@ export function BottomSheet({ visible, onClose, children }: Props) {
         <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: fade }]}>
           <Pressable
             style={StyleSheet.absoluteFill}
-            accessibilityLabel={onClose ? "Close" : undefined}
+            accessibilityLabel={onClose ? t(words.close) : undefined}
             onPress={onClose}
             disabled={!onClose}
           />

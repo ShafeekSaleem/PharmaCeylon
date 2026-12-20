@@ -1,12 +1,11 @@
-import {
-  PUSH_SNOOZE_ACTION_ID,
-  PUSH_SNOOZE_ACTION_TITLE,
-  PUSH_SNOOZE_CATEGORY_ID,
-} from "@pharmaceylon/shared";
+import { PUSH_SNOOZE_ACTION_ID, PUSH_SNOOZE_CATEGORY_ID } from "@pharmaceylon/shared";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { Platform } from "react-native";
+import { languageChoice } from "../i18n/language";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 import { createPushDevice, PUSH_CHANNELS, type PushNative } from "./device";
 import { createPendingOpen } from "./opening";
 
@@ -70,12 +69,14 @@ function onTap(response: Notifications.NotificationResponse) {
 /**
  * Phone phase 2: the "Snooze 1 h" button the API names on a push for one alert that can be
  * snoozed (`categoryId`). It opens the app, which snoozes only after unlock (`opening.ts`).
+ * Its words are the phone's, in the chosen language (Phase 4 item 1), so it is set again when
+ * the language changes.
  */
 async function setPushButtons() {
   await Notifications.setNotificationCategoryAsync(PUSH_SNOOZE_CATEGORY_ID, [
     {
       identifier: PUSH_SNOOZE_ACTION_ID,
-      buttonTitle: PUSH_SNOOZE_ACTION_TITLE,
+      buttonTitle: t(words.pushSnoozeButton),
       options: { opensAppToForeground: true },
     },
   ]);
@@ -96,6 +97,7 @@ export function startPushListeners(onArrived: () => void): () => void {
     }),
   });
   void setPushButtons().catch(() => {});
+  const unsubscribeLanguage = languageChoice.subscribe(() => void setPushButtons().catch(() => {}));
   const launched = Notifications.getLastNotificationResponse();
   if (launched) onTap(launched);
   const tapped = Notifications.addNotificationResponseReceivedListener(onTap);
@@ -103,6 +105,7 @@ export function startPushListeners(onArrived: () => void): () => void {
   return () => {
     tapped.remove();
     arrived.remove();
+    unsubscribeLanguage();
   };
 }
 

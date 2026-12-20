@@ -1,3 +1,4 @@
+import { setCurrentLanguage } from "../i18n/words";
 import {
   clockText,
   durationText,
@@ -65,5 +66,22 @@ describe("greeting", () => {
     expect(greeting("Nimal Perera", new Date(2026, 11, 14, 14, 30))).toBe("Good afternoon, Nimal");
     expect(greeting("Nimal", new Date(2026, 11, 14, 19, 0))).toBe("Good evening, Nimal");
     expect(greeting(null, new Date(2026, 11, 14, 9, 0))).toBe("Good morning");
+  });
+});
+
+describe("in Sinhala and Tamil (phone plan Phase 4 item 1)", () => {
+  afterEach(() => setCurrentLanguage("en"));
+
+  it("writes the header, durations and the Updated line in the chosen language", () => {
+    const now = new Date(2026, 11, 12, 14, 30).getTime();
+    setCurrentLanguage("ta");
+    expect(headerDate(new Date(2026, 11, 12))).toBe("சனி, 12 டிசம்பர்");
+    expect(durationText(3 * 86_400_000)).toBe("3 நாட்கள்");
+    setCurrentLanguage("si");
+    expect(greeting("Nimal Perera", new Date(2026, 11, 14, 9, 0))).toBe("සුභ උදෑසනක්, Nimal");
+    expect(updatedText(new Date(2026, 11, 11, 18, 0).getTime(), now)).toBe(
+      "අවසන් වරට යාවත්කාලීන විය: 11 දෙසැ, 18:00",
+    );
+    expect(shortWhen(new Date(2026, 11, 10, 8, 15).getTime(), now)).toBe("10 දෙසැ");
   });
 });

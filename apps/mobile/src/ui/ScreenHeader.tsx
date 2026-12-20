@@ -3,6 +3,8 @@ import { router } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 import { ALL_BRANCHES, useScope } from "../scope";
 import { makeStyles, ON_HERO, useTheme } from "../theme";
 import { BottomSheet } from "./BottomSheet";
@@ -63,7 +65,7 @@ export function ScreenHeader({
         <Pressable
           style={[styles.avatar, hero && styles.heroAvatar]}
           accessibilityRole="button"
-          accessibilityLabel="Your profile and settings"
+          accessibilityLabel={t(words.profileButton)}
           onPress={() => router.navigate("/profile")}
         >
           <Text style={[styles.avatarText, hero && styles.heroText]}>
@@ -77,8 +79,8 @@ export function ScreenHeader({
           <Pressable
             style={[styles.scope, hero && styles.heroScope]}
             accessibilityRole="button"
-            accessibilityLabel={`Showing ${label}`}
-            accessibilityHint={canPick ? "Pick a branch" : undefined}
+            accessibilityLabel={t(words.showingScope, { scope: label })}
+            accessibilityHint={canPick ? t(words.pickBranch) : undefined}
             disabled={!canPick}
             onPress={() => setShowScope(true)}
           >
@@ -95,7 +97,7 @@ export function ScreenHeader({
       </View>
 
       <BottomSheet visible={showScope} onClose={() => setShowScope(false)}>
-        <Text style={styles.sheetTitle}>Show</Text>
+        <Text style={styles.sheetTitle}>{t(words.scopeSheetTitle)}</Text>
         {options.map((option) => {
           const selected = option.scope === scope;
           return (

@@ -41,6 +41,7 @@ import { makeStyles, useTheme } from "../../src/theme";
 import { themeChoice, useThemeChoice } from "../../src/theme-choice";
 import { LANGUAGE_NAMES, LANGUAGES, languageChoice, t, useLanguage } from "../../src/i18n";
 import { appWords } from "../../src/i18n/app.words";
+import { shellWords as words } from "../../src/i18n/shell.words";
 import { BottomSheet } from "../../src/ui/BottomSheet";
 import { Button } from "../../src/ui/Button";
 import { useCardStyle, useNow, useWebUrl } from "../../src/ui/bits";
@@ -76,7 +77,7 @@ export default function ProfileScreen() {
     mutationFn: (next: Partial<PushPreference>) => setPreferences(api, next),
     onMutate: () => setProblem(null),
     onSuccess: (saved) => queryClient.setQueryData(notificationKeys.preferences(), saved),
-    onError: () => setProblem("Couldn't save that. Check the connection and try again."),
+    onError: () => setProblem(t(words.saveFailed)),
   });
   // While a change is saving, show it as made.
   const shown: PushPreference | undefined = change.isPending
@@ -94,14 +95,14 @@ export default function ProfileScreen() {
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t(words.back)}
           onPress={goBack}
           style={styles.back}
         >
           <Feather name="arrow-left" size={24} color={colors.text} />
         </Pressable>
         <Text style={styles.headerTitle} accessibilityRole="header">
-          Profile and settings
+          {t(words.profileTitle)}
         </Text>
       </View>
 
@@ -112,7 +113,7 @@ export default function ProfileScreen() {
           </View>
           <View style={styles.personText}>
             <Text style={styles.name} numberOfLines={1}>
-              {me?.fullName ?? "Your account"}
+              {me?.fullName ?? t(words.yourAccount)}
             </Text>
             {me?.email ? (
               <Text style={styles.muted} numberOfLines={1}>
@@ -122,16 +123,16 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        <Section title="Branch shown first">
+        <Section title={t(words.branchShownFirst)}>
           <Row
             icon="map-pin"
-            label={ready ? label : "Loading your branches"}
-            hint={options.length > 1 ? "Today and the other tabs open on this" : undefined}
+            label={ready ? label : t(words.loadingBranches)}
+            hint={options.length > 1 ? t(words.branchShownFirstHint) : undefined}
             onPress={options.length > 1 ? () => setShowScope(true) : undefined}
           />
         </Section>
 
-        <Section title="Appearance">
+        <Section title={t(words.appearance)}>
           <View style={styles.segments} accessibilityRole="radiogroup">
             {THEME_OPTIONS.map((option) => {
               const on = option.choice === choice;
@@ -162,7 +163,7 @@ export default function ProfileScreen() {
             })}
           </View>
           {choice === "system" ? (
-            <Text style={styles.note}>Follows your phone&apos;s light or dark setting.</Text>
+            <Text style={styles.note}>{t(words.followsPhoneTheme)}</Text>
           ) : null}
         </Section>
 
@@ -191,12 +192,12 @@ export default function ProfileScreen() {
           {language !== "en" ? <Text style={styles.note}>{t(appWords.languageNote)}</Text> : null}
         </Section>
 
-        <Section title="Alerts">
+        <Section title={t(words.alertsSection)}>
           {shown ? (
             <>
               <SwitchRow
                 icon="bell"
-                label="Push alerts on this phone"
+                label={t(words.pushOnThisPhone)}
                 hint={pushNote(pushDevice.lastSetup(), pushOn) ?? undefined}
                 value={pushOn}
                 disabled={change.isPending}
@@ -213,7 +214,7 @@ export default function ProfileScreen() {
                 />
               ))}
               {/* Phase 1: quiet hours. Alerts still arrive, with no sound or buzz. */}
-              <Text style={styles.subTitle}>Quiet hours</Text>
+              <Text style={styles.subTitle}>{t(words.quietHours)}</Text>
               <View style={[styles.segments, styles.segmentsWrap]} accessibilityRole="radiogroup">
                 {QUIET_HOURS.map((option) => {
                   const on = quietHoursChoice(shown) === option.id;
@@ -222,7 +223,7 @@ export default function ProfileScreen() {
                       key={option.id}
                       style={[styles.segment, styles.segmentHalf, on && styles.segmentOn]}
                       accessibilityRole="radio"
-                      accessibilityLabel={`Quiet hours ${option.label}`}
+                      accessibilityLabel={t(words.quietHoursOption, { choice: option.label })}
                       accessibilityState={{ selected: on, disabled: change.isPending }}
                       disabled={change.isPending}
                       onPress={() =>
@@ -238,14 +239,17 @@ export default function ProfileScreen() {
               </View>
               <Text style={styles.note}>
                 {quietHoursChoice(shown) === "custom" && shown.pushQuietFrom && shown.pushQuietTo
-                  ? `Quiet from ${clockLabel(shown.pushQuietFrom)} to ${clockLabel(shown.pushQuietTo)}, set on the web. `
+                  ? `${t(words.quietCustom, {
+                      from: clockLabel(shown.pushQuietFrom),
+                      to: clockLabel(shown.pushQuietTo),
+                    })} `
                   : ""}
-                Alerts still arrive in quiet hours, with no sound or buzz.
+                {t(words.quietNote)}
               </Text>
               {/* Phase 1: which branches' alerts reach this phone. */}
               {branches.length > 1 ? (
                 <>
-                  <Text style={styles.subTitle}>Branches</Text>
+                  <Text style={styles.subTitle}>{t(words.branchesTitle)}</Text>
                   {branches.map((branch) => {
                     const on = branchPushOn(shown, branch.id);
                     const onlyOne =
@@ -254,7 +258,7 @@ export default function ProfileScreen() {
                       <SwitchRow
                         key={branch.id}
                         label={branch.name}
-                        hint={onlyOne ? "Keep at least one branch on" : undefined}
+                        hint={onlyOne ? t(words.keepOneBranch) : undefined}
                         value={on}
                         disabled={change.isPending || onlyOne}
                         onChange={(next) =>
@@ -270,40 +274,35 @@ export default function ProfileScreen() {
                       />
                     );
                   })}
-                  <Text style={styles.note}>
-                    Alerts for the whole pharmacy, not one branch, always come through.
-                  </Text>
+                  <Text style={styles.note}>{t(words.wholePharmacyNote)}</Text>
                 </>
               ) : null}
-              <Text style={styles.note}>
-                These are the same switches as Settings › Notifications on the web, so they change
-                your alerts there too.
-              </Text>
+              <Text style={styles.note}>{t(words.sameSwitchesAsWeb)}</Text>
             </>
           ) : prefs.isError ? (
-            <Text style={styles.note}>Couldn&apos;t load your alert settings.</Text>
+            <Text style={styles.note}>{t(words.alertSettingsFailed)}</Text>
           ) : (
-            <Text style={styles.note}>Loading your alert settings…</Text>
+            <Text style={styles.note}>{t(words.alertSettingsLoading)}</Text>
           )}
           {problem ? <Text style={styles.problem}>{problem}</Text> : null}
         </Section>
 
         {/* Phone plan Phase 3: the two daily summaries, pushed with generic words (D5). */}
-        <Section title="Daily summaries">
+        <Section title={t(words.dailySummaries)}>
           {shown ? (
             <>
               <SwitchRow
                 icon="sunrise"
-                label="Morning summary"
-                hint="At 7:30 AM: yesterday against last week, cash at close and what needs you"
+                label={t(words.morningSummary)}
+                hint={t(words.morningSummaryHint)}
                 value={shown.phoneMorningSummary !== false}
                 disabled={change.isPending || !pushOn}
                 onChange={(on) => change.mutate({ phoneMorningSummary: on })}
               />
               <SwitchRow
                 icon="sunset"
-                label="Day-close summary"
-                hint="Today's sales against last week and any cash differences"
+                label={t(words.closeSummary)}
+                hint={t(words.closeSummaryHint)}
                 value={shown.phoneCloseSummary !== false}
                 disabled={change.isPending || !pushOn}
                 onChange={(on) => change.mutate({ phoneCloseSummary: on })}
@@ -317,7 +316,7 @@ export default function ProfileScreen() {
                         key={time}
                         style={[styles.segment, on && styles.segmentOn]}
                         accessibilityRole="radio"
-                        accessibilityLabel={`Day-close summary at ${closeTimeLabel(time)}`}
+                        accessibilityLabel={t(words.closeSummaryAt, { time: closeTimeLabel(time) })}
                         accessibilityState={{ selected: on, disabled: change.isPending }}
                         disabled={change.isPending || !pushOn}
                         onPress={() => change.mutate({ phoneCloseSummaryTime: time })}
@@ -331,19 +330,19 @@ export default function ProfileScreen() {
                 </View>
               ) : null}
               <Text style={styles.note}>
-                {pushOn
-                  ? "The push only says a summary is ready. Open it to see the figures."
-                  : "Turn on push alerts to get the summaries."}
+                {pushOn ? t(words.summaryPushNote) : t(words.summaryNeedsPush)}
               </Text>
             </>
           ) : null}
         </Section>
 
-        <Section title="Security">
+        <Section title={t(words.security)}>
           <Row
             icon="lock"
-            label={`Locks after ${lockAfterText(security.lockAfterMinutes * 60_000)} in the background`}
-            hint="Unlock with your fingerprint, face or PIN"
+            label={t(words.locksAfter, {
+              time: lockAfterText(security.lockAfterMinutes * 60_000),
+            })}
+            hint={t(words.unlockHint)}
           />
           {/* Phase 1: a longer lock for someone who switches apps a lot during the day. */}
           <View style={styles.segments} accessibilityRole="radiogroup">
@@ -354,7 +353,9 @@ export default function ProfileScreen() {
                   key={minutes}
                   style={[styles.segment, on && styles.segmentOn]}
                   accessibilityRole="radio"
-                  accessibilityLabel={`Lock after ${lockAfterText(minutes * 60_000)}`}
+                  accessibilityLabel={t(words.lockAfterOption, {
+                    time: lockAfterText(minutes * 60_000),
+                  })}
                   accessibilityState={{ selected: on }}
                   onPress={() => void securitySettings.pickLockAfter(minutes)}
                 >
@@ -367,8 +368,8 @@ export default function ProfileScreen() {
           </View>
           <SwitchRow
             icon="eye-off"
-            label="Hide in recent apps"
-            hint="Every screen shows blank in the app switcher, and screenshots are blocked. Work and decisions are always hidden."
+            label={t(words.hideInRecents)}
+            hint={t(words.hideInRecentsHint)}
             value={security.hideInRecents}
             disabled={false}
             onChange={(on) => void securitySettings.setHideInRecents(on)}
@@ -377,18 +378,18 @@ export default function ProfileScreen() {
 
         <SessionsSection ready={ready} />
 
-        <Section title="About">
-          <Row icon="info" label={version ? `Version ${version}` : "PharmaCeylon"} />
+        <Section title={t(words.about)}>
+          <Row icon="info" label={version ? t(words.version, { version }) : "PharmaCeylon"} />
           <Row
             icon="download"
-            label="Check for updates"
-            hint="Opens PharmaCeylon in the Play Store"
+            label={t(words.checkForUpdates)}
+            hint={t(words.checkForUpdatesHint)}
             onPress={() => void openPlayStore()}
           />
           {privacyUrl ? (
             <Row
               icon="shield"
-              label="Privacy policy"
+              label={t(words.privacyPolicy)}
               onPress={() => void Linking.openURL(privacyUrl)}
             />
           ) : null}
@@ -400,12 +401,12 @@ export default function ProfileScreen() {
           onPress={() => setConfirmSignOut(true)}
         >
           <Feather name="log-out" size={20} color={colors.text} />
-          <Text style={styles.signOutText}>Sign out</Text>
+          <Text style={styles.signOutText}>{t(words.signOut)}</Text>
         </Pressable>
       </ScrollView>
 
       <BottomSheet visible={showScope} onClose={() => setShowScope(false)}>
-        <Text style={styles.sheetTitle}>Show first</Text>
+        <Text style={styles.sheetTitle}>{t(words.showFirst)}</Text>
         {options.map((option) => {
           const selected = option.scope === scope;
           return (
@@ -434,14 +435,11 @@ export default function ProfileScreen() {
       </BottomSheet>
 
       <BottomSheet visible={confirmSignOut} onClose={() => setConfirmSignOut(false)}>
-        <Text style={styles.sheetTitle}>Sign out of PharmaCeylon?</Text>
-        <Text style={styles.sheetNote}>
-          Signing out removes your sign-in and the saved figures from this phone. You can also sign
-          this phone out from Settings on the web back office.
-        </Text>
+        <Text style={styles.sheetTitle}>{t(words.signOutTitle)}</Text>
+        <Text style={styles.sheetNote}>{t(words.signOutNote)}</Text>
         <View style={styles.sheetButtons}>
           <Button
-            label="Sign out"
+            label={t(words.signOut)}
             busy={signingOut}
             onPress={() => {
               setSigningOut(true);
@@ -451,7 +449,7 @@ export default function ProfileScreen() {
               });
             }}
           />
-          <Button label="Cancel" variant="text" onPress={() => setConfirmSignOut(false)} />
+          <Button label={t(words.cancel)} variant="text" onPress={() => setConfirmSignOut(false)} />
         </View>
       </BottomSheet>
     </View>
@@ -484,7 +482,7 @@ function SessionsSection({ ready }: { ready: boolean }) {
       setProblem(
         error instanceof Error && error.message
           ? error.message
-          : "Couldn't sign that out. Check the connection and try again.",
+          : t(words.sessionSignOutFailed),
       ),
     onSettled: () => {
       setSure(null);
@@ -505,7 +503,7 @@ function SessionsSection({ ready }: { ready: boolean }) {
   }
 
   return (
-    <Section title="Signed in">
+    <Section title={t(words.signedInSection)}>
       {list.data ? (
         <>
           {rows.map((row) => (
@@ -521,7 +519,7 @@ function SessionsSection({ ready }: { ready: boolean }) {
               </View>
               {row.canSignOut ? (
                 <Button
-                  label={sure === row.id ? "Yes, sign out" : "Sign out"}
+                  label={t(sure === row.id ? words.yesSignOut : words.signOut)}
                   variant={sure === row.id ? "outline" : "text"}
                   busy={pendingIds.length === 1 && pendingIds[0] === row.id}
                   disabled={signOut.isPending}
@@ -533,7 +531,9 @@ function SessionsSection({ ready }: { ready: boolean }) {
           {others.length > 1 ? (
             <Button
               label={
-                sure === "others" ? `Yes, sign out ${others.length} sessions` : "Sign out all others"
+                sure === "others"
+                  ? t(words.yesSignOutSessions, { count: others.length })
+                  : t(words.signOutAllOthers)
               }
               variant={sure === "others" ? "outline" : "text"}
               busy={pendingIds.length > 1}
@@ -542,15 +542,13 @@ function SessionsSection({ ready }: { ready: boolean }) {
             />
           ) : null}
           <Text style={styles.note}>
-            {others.length === 0
-              ? "Only this phone is signed in as you."
-              : "A session signed out here can't renew its sign-in, so it stops within minutes."}
+            {others.length === 0 ? t(words.onlyThisPhone) : t(words.signedOutStops)}
           </Text>
         </>
       ) : list.isError ? (
-        <Text style={styles.note}>Couldn&apos;t load where you are signed in.</Text>
+        <Text style={styles.note}>{t(words.sessionsFailed)}</Text>
       ) : (
-        <Text style={styles.note}>Loading where you are signed in…</Text>
+        <Text style={styles.note}>{t(words.sessionsLoading)}</Text>
       )}
       {problem ? <Text style={styles.problem}>{problem}</Text> : null}
     </Section>

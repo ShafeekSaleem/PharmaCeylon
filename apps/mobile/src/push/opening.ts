@@ -2,6 +2,8 @@ import { ownerDigestOf, PUSH_SNOOZE_ACTION_ID } from "@pharmaceylon/shared";
 import type { Href } from "expo-router";
 import type { NotificationItem } from "../api/notifications";
 import { alertActions, decisionTargetOf } from "../alerts/presentation";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 import { pushNotificationId } from "./device";
 
 /**
@@ -127,14 +129,14 @@ export function pushSnoozePlan(
 
 /** The short line the Alerts tab shows after a snooze from a push (`?notice=`). */
 export const PUSH_NOTICES = {
-  snoozed: "Snoozed for 1 hour. It comes back unread.",
-  "snooze-failed": "Couldn't snooze that alert. Try again here.",
+  snoozed: words.pushSnoozed,
+  "snooze-failed": words.pushSnoozeFailed,
 } as const;
 export type PushNotice = keyof typeof PUSH_NOTICES;
 
 export function pushNoticeText(value: unknown): string | null {
   return typeof value === "string" && value in PUSH_NOTICES
-    ? PUSH_NOTICES[value as PushNotice]
+    ? t(PUSH_NOTICES[value as PushNotice])
     : null;
 }
 

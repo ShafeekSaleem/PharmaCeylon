@@ -9,6 +9,7 @@ import { dailyWorkQuery } from "../../src/api/dashboard";
 import { decisionsWaiting, homeOpening, homeScreen, shortcutsFor } from "../../src/home";
 import { t, takeReopenProfile } from "../../src/i18n";
 import { appWords } from "../../src/i18n/app.words";
+import { shellWords } from "../../src/i18n/shell.words";
 import {
   changeAlert,
   notificationKeys,
@@ -95,7 +96,7 @@ function AppTabs() {
         <Text style={styles.errorText}>
           {error instanceof Error && error.message
             ? error.message
-            : "Couldn't load your branches. Check the connection and open the app again."}
+            : t(shellWords.branchesFailed)}
         </Text>
       </View>
     );

@@ -1,6 +1,8 @@
 import { canSeeAllBranches, type BranchRoleEntry } from "@pharmaceylon/shared";
 import type { WorkSource } from "../api/dashboard";
 import type { TenantBranch } from "../api/permissions";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 
 /**
  * The branch scope picked at the top of each tab (M2 #398 Phase 1): one branch, or "All
@@ -40,14 +42,17 @@ export function scopeOptions(
     label: branch.name,
   }));
   if (canSeeAllBranches(branchRoles) && branches.length >= 2) {
-    options.unshift({ scope: ALL_BRANCHES, label: `All branches · ${branches.length}` });
+    options.unshift({
+      scope: ALL_BRANCHES,
+      label: t(words.allBranchesCount, { count: branches.length }),
+    });
   }
   return options;
 }
 
 export function scopeLabel(scope: BranchScope, branches: readonly TenantBranch[]): string {
-  if (scope === ALL_BRANCHES) return `All branches · ${branches.length}`;
-  return branches.find((branch) => branch.id === scope)?.name ?? "Branch";
+  if (scope === ALL_BRANCHES) return t(words.allBranchesCount, { count: branches.length });
+  return branches.find((branch) => branch.id === scope)?.name ?? t(words.branchFallback);
 }
 
 const OVERVIEW_ROLES: ReadonlySet<string> = new Set(["owner", "manager"]);
