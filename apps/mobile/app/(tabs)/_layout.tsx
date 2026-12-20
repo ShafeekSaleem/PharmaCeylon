@@ -140,6 +140,8 @@ function AppTabs() {
         options={{ href: null, tabBarStyle: { display: "none" } }}
       />
 
+      <Tabs.Screen name="loyalty" options={{ href: null, tabBarStyle: { display: "none" } }} />
+
       <Tabs.Screen name="targets" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
       <Tabs.Screen

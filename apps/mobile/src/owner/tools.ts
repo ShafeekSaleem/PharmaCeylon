@@ -83,6 +83,15 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
   },
 
   {
+    id: "loyalty",
+    title: "Loyalty lookup",
+    details: "A member's points, tier and recent points by phone or name",
+    icon: "award",
+    route: "/loyalty",
+    show: (input) => input.keys.includes("loyalty.view") && input.keys.includes("customers.view"),
+  },
+
+  {
     id: "targets",
     title: "Monthly targets",
     details: "Each branch against this month's target, and next month's",

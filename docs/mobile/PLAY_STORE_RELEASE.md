@@ -132,7 +132,7 @@ service providers working on PharmaCeylon's behalf, which Google does not count 
 | Personal info › User IDs | Yes | Required | No | App functionality, Account management |
 | App activity › App interactions (approve, reject and send back, stock requests to another branch, next month's sales targets, signing a staff member out) | Yes | Required | No | App functionality |
 | App activity › Other user-generated content (reject reasons, send back questions, notes on stock requests) | Yes | Optional | No | App functionality |
-| App activity › In-app search history (Stock tab product searches, sales lookups by invoice number or customer phone) | Yes | Optional | No | App functionality |
+| App activity › In-app search history (Stock tab product searches, sales lookups by invoice number or customer phone, loyalty lookups by customer phone or name) | Yes | Optional | No | App functionality |
 | App info and performance › Crash logs | Yes | Required | No | App functionality, Analytics |
 | App info and performance › Diagnostics | Yes | Required | No | App functionality, Analytics |
 | Device or other IDs (push token) | Yes | Optional | No | App functionality |
@@ -146,7 +146,7 @@ unless Google's form asks otherwise. Changing the answers in the Play Console is
 
 Not collected: location, contacts, photos and videos, files, calendar, messages, audio, health
 and fitness, financial info, web browsing, installed apps. Business records the app **shows**
-(sales, stock, customers on refunds) come from PharmaCeylon's servers and are not collected from the
+(sales, stock, customers on refunds, customers' loyalty points) come from PharmaCeylon's servers and are not collected from the
 phone. If crash reports are not turned on (no DSN), the two "App info and performance" rows don't
 apply.
 

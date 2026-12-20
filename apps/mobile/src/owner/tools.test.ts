@@ -37,6 +37,19 @@ describe("owner tools", () => {
     expect(ids([])).not.toContain("sales");
   });
 
+  it("shows loyalty lookup with both the loyalty and customer permissions", () => {
+    const ids = (keys: string[]) => ownerTools({ keys, roles: ["manager"] }).map((tool) => tool.id);
+    expect(ids(["loyalty.view", "customers.view"])).toContain("loyalty");
+    expect(ids(["loyalty.view"])).not.toContain("loyalty");
+    expect(ids(["customers.view"])).not.toContain("loyalty");
+    const order = ownerTools({
+      keys: ["sales.view", "loyalty.view", "customers.view"],
+      roles: ["owner"],
+    });
+    const at = (id: string) => order.findIndex((tool) => tool.id === id);
+    expect(at("loyalty")).toBe(at("sales") + 1);
+  });
+
   it("offers approval cover to owners", () => {
     const ids = (roles: string[]) => ownerTools({ keys: [], roles }).map((tool) => tool.id);
     expect(ids(["owner"])).toContain("cover");
