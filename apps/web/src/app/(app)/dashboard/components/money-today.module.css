@@ -82,6 +82,11 @@
 .wideOnly {
   display: none;
 }
+.compare {
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
 .track {
   height: 0.375rem;
   border-radius: 3px;
@@ -182,6 +187,12 @@
   .track,
   .wideOnly {
     display: block;
+  }
+  .compare.wideOnly {
+    display: flex;
+  }
+  .narrowOnly {
+    display: none;
   }
   .split {
     display: flex;

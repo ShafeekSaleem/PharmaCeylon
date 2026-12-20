@@ -94,12 +94,17 @@ export function MoneyTodayCard({
             <>
               <span className={money.headline}>
                 <strong className={money.value}>{formatMoney(sales.today)}</strong>
-                <span className={money.change}>
+                <span className={`${money.change} ${money.narrowOnly}`}>
                   <DayChange today={sales.today} yesterday={sales.yesterday} label="" />
                 </span>
               </span>
-              <span className={`${money.line} ${money.wideOnly}`}>
-                {whole(sales.yesterday)} by now yesterday
+              {/* On a wide card the change sits on the yesterday line, so a long total and its
+                  change never wrap onto two lines (Dec 20 check on the live site). */}
+              <span className={`${money.compare} ${money.wideOnly}`}>
+                <span className={money.change}>
+                  <DayChange today={sales.today} yesterday={sales.yesterday} label="" />
+                </span>
+                <span className={money.line}>{whole(sales.yesterday)} by now yesterday</span>
               </span>
               <span
                 className={money.track}
