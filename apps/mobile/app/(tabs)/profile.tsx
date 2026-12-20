@@ -39,6 +39,8 @@ import { pushDevice } from "../../src/push";
 import { ALL_BRANCHES, useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 import { themeChoice, useThemeChoice } from "../../src/theme-choice";
+import { LANGUAGE_NAMES, LANGUAGES, languageChoice, t, useLanguage } from "../../src/i18n";
+import { appWords } from "../../src/i18n/app.words";
 import { BottomSheet } from "../../src/ui/BottomSheet";
 import { Button } from "../../src/ui/Button";
 import { useCardStyle, useNow, useWebUrl } from "../../src/ui/bits";
@@ -60,6 +62,7 @@ export default function ProfileScreen() {
   const queryClient = useQueryClient();
   const { me, branches, label, options, scope, setScope, ready } = useScope();
   const choice = useThemeChoice();
+  const language = useLanguage();
   const security = useSecuritySettings();
   const [showScope, setShowScope] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
@@ -161,6 +164,31 @@ export default function ProfileScreen() {
           {choice === "system" ? (
             <Text style={styles.note}>Follows your phone&apos;s light or dark setting.</Text>
           ) : null}
+        </Section>
+
+        {/* Phase 4 item 1: English, Sinhala or Tamil. Each is named in itself. */}
+        <Section title={t(appWords.languageSection)}>
+          <View style={styles.segments} accessibilityRole="radiogroup">
+            {LANGUAGES.map((option) => {
+              const on = option === language;
+              return (
+                <Pressable
+                  key={option}
+                  style={[styles.segment, on && styles.segmentOn]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={LANGUAGE_NAMES[option]}
+                  testID={`language-${option}`}
+                  onPress={() => void languageChoice.pick(option)}
+                >
+                  <Text style={[styles.segmentText, on && styles.segmentTextOn]}>
+                    {LANGUAGE_NAMES[option]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {language !== "en" ? <Text style={styles.note}>{t(appWords.languageNote)}</Text> : null}
         </Section>
 
         <Section title="Alerts">

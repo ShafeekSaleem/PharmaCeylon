@@ -7,6 +7,8 @@ import { api, myPermissionsQuery } from "../../src/api";
 import { useAuth } from "../../src/auth";
 import { dailyWorkQuery } from "../../src/api/dashboard";
 import { decisionsWaiting, homeOpening, homeScreen, shortcutsFor } from "../../src/home";
+import { t, takeReopenProfile } from "../../src/i18n";
+import { appWords } from "../../src/i18n/app.words";
 import {
   changeAlert,
   notificationKeys,
@@ -67,6 +69,12 @@ function AppTabs() {
   const unlocked = useAuth().status === "unlocked";
   usePushAlerts(ready, unlocked);
   useHomeOpening(ready, unlocked, tabs);
+  // Phase 4 item 1: after a language is picked the screens start again; go back to the profile.
+  useEffect(() => {
+    if (!takeReopenProfile()) return;
+    const timer = setTimeout(() => router.navigate("/profile"), 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Phase 4 item 4: the home screen widget shows how many decisions wait (a count only, D5) as
   // last read here, and the long-press shortcuts follow the tabs this person can open.
@@ -106,12 +114,12 @@ function AppTabs() {
     >
       <Tabs.Screen
         name="index"
-        options={{ title: "Today", tabBarIcon: tabIcon("grid"), tabBarButtonTestID: "tab-today" }}
+        options={{ title: t(appWords.tabToday), tabBarIcon: tabIcon("grid"), tabBarButtonTestID: "tab-today" }}
       />
       <Tabs.Screen
         name="daily-work"
         options={{
-          title: "Work",
+          title: t(appWords.tabWork),
           tabBarButtonTestID: "tab-work",
           tabBarIcon: tabIcon("check-square"),
           tabBarBadge: workBadge > 0 ? (workBadge > 99 ? "99+" : workBadge) : undefined,
@@ -121,7 +129,7 @@ function AppTabs() {
       <Tabs.Screen
         name="stock"
         options={{
-          title: "Stock",
+          title: t(appWords.tabStock),
           tabBarButtonTestID: "tab-stock",
           tabBarIcon: tabIcon("package"),
           href: tabs.includes("stock") ? undefined : null,
@@ -130,7 +138,7 @@ function AppTabs() {
       <Tabs.Screen
         name="alerts"
         options={{
-          title: "Alerts",
+          title: t(appWords.tabAlerts),
           tabBarButtonTestID: "tab-alerts",
           tabBarIcon: tabIcon("bell"),
           tabBarBadge: unread > 0 ? (unread > 99 ? "99+" : unread) : undefined,

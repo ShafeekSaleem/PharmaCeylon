@@ -63,6 +63,9 @@ src/home/          home screen shortcuts and the count-only widget (phone plan P
 modules/home-screen/  the local Expo module (Kotlin) behind src/home: the widget provider,
                    its layout and the dynamic shortcuts; autolinked from `modules/`
 app/+native-intent.tsx  turns a shortcut or widget link into a target in src/home
+src/i18n/          English, Sinhala and Tamil (phone plan Phase 4 item 1): words.ts (`t`, phrases,
+                   checks), language.ts (the profile page's choice), dates.ts (month and day
+                   names), registry.ts (every word list, one slot per area), *.words.ts lists
 src/theme.ts       the web back office's colour tokens and the mockups' extra ones
 assets/            launcher icon, adaptive icon foreground, notification icon (white on clear)
 ```
@@ -318,6 +321,16 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   sends the app to its start, so the lock is never skipped, and `useHomeOpening` opens it after
   unlock, like a tapped push. `src/home` never throws when the module is missing (Expo Go, jest,
   iPhone for now).
+- Languages (Phase 4 item 1, owner's choice 20 Dec 2026: Sinhala and Tamil, the web stays
+  English): every word the app shows goes through `t(phrase)` from `src/i18n`, with the phrase in
+  an area's `*.words.ts` list holding `en`, `si` and `ta` side by side (counted phrases give `one`
+  and `other`; placeholders are `{name}`). Add each new list to `registry.ts`; `words.test.ts`
+  fails while any phrase lacks Sinhala or Tamil or their placeholders differ from the English.
+  The Sinhala and Tamil are drafts until a reader of each has checked them. `t` reads the
+  language when a screen draws, so picking one on the profile page draws the stack again
+  (`key={language}` in the root layout) and reopens the profile page. Dates from
+  `@pharmaceylon/shared` go through `localDateWords`; amounts and digits stay as they are.
+  Words the API sends (error messages, alert headlines, push text, names) stay English.
 - Anything new the app sends off the phone also changes the privacy policy page
   (`apps/web/src/app/privacy/phone-app/page.tsx`) and the data safety answers in the release doc.
 - Decisions (approve, reject, send back) are never retried automatically; reads retry only on no
