@@ -95,14 +95,36 @@ function ActionLink({ insight, className }: { insight: WidgetInsight; className:
  * time, most urgent first, with "1 of 3" to step through the rest and a menu for Show all,
  * Hide for today and Why am I seeing this. Nothing to act on means no strip at all.
  */
-export function InsightStrip({ widget }: { widget: WidgetInsightWidget }) {
+/** The notes a person will actually see: loaded, and not hidden for today. */
+export function useVisibleWidgetInsights(widget: WidgetInsightWidget): WidgetInsight[] {
+  const all = useWidgetInsights(widget);
+  const { hidden } = useHiddenInsights();
+  return useMemo(() => all.filter((item) => !hidden.includes(item.id)), [all, hidden]);
+}
+
+export function InsightStrip({
+  widget,
+  box = false,
+}: {
+  widget: WidgetInsightWidget;
+  /** In a card with its own padding: a tinted box under the content, not a bar on the edge. */
+  box?: boolean;
+}) {
   const all = useWidgetInsights(widget);
   // Nothing loaded (or no provider above): no strip, and no work for the cards around it.
   if (all.length === 0) return null;
-  return <InsightStripBody widget={widget} all={all} />;
+  return <InsightStripBody widget={widget} all={all} box={box} />;
 }
 
-function InsightStripBody({ widget, all }: { widget: WidgetInsightWidget; all: WidgetInsight[] }) {
+function InsightStripBody({
+  widget,
+  all,
+  box,
+}: {
+  widget: WidgetInsightWidget;
+  all: WidgetInsight[];
+  box: boolean;
+}) {
   const { hidden, hide } = useHiddenInsights();
   const insights = useMemo(() => all.filter((item) => !hidden.includes(item.id)), [all, hidden]);
   const [index, setIndex] = useState(0);
@@ -135,14 +157,14 @@ function InsightStripBody({ widget, all }: { widget: WidgetInsightWidget; all: W
   };
 
   return (
-    <aside className={`${css.strip} ${css[current.tone]}`} aria-label={`Insight: ${TONE_LABEL[current.tone]}`} data-widget-insight={widget}>
+    <aside className={`${css.strip}${box ? ` ${css.box}` : ""} ${css[current.tone]}`} aria-label={`Insight: ${TONE_LABEL[current.tone]}`} data-widget-insight={widget}>
       <div className={css.main}>
         <span className={css.icon}>
           <Icon />
         </span>
-        <p className={css.text} aria-live="polite">
+        {/* The fact only, so the strip stays one line on a wide card; the detail is in "Why". */}
+        <p className={css.text} aria-live="polite" title={current.detail || undefined}>
           <strong>{current.headline}</strong>
-          {current.detail ? ` ${current.detail}` : ""}
         </p>
       </div>
       <div className={css.controls}>
@@ -205,6 +227,7 @@ function InsightStripBody({ widget, all }: { widget: WidgetInsightWidget; all: W
       </div>
       {panel === "why" ? (
         <p className={css.why}>
+          {current.detail ? `${current.detail} ` : ""}
           {current.why}{" "}
           <button type="button" className={css.textButton} onClick={() => setPanel("none")}>
             Close

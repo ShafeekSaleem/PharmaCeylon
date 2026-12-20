@@ -77,7 +77,7 @@ export function DashboardPanel({
         </div>
       </header>
       <div className={css.panelBody}>{children}</div>
-      {insight ? <InsightStrip widget={insight} /> : null}
+      {insight ? <InsightStrip widget={insight} box /> : null}
       {footerMeta ? (
         <footer className={css.panelFooter}>
           <span className={css.panelFooterMeta}>{footerMeta}</span>

@@ -590,7 +590,7 @@ export function SalesTrendCard({
           </div>
         </>
       )}
-      <InsightStrip widget="salesTrend" />
+      <InsightStrip widget="salesTrend" box />
     </section>
   );
 }
