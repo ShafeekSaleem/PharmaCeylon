@@ -82,6 +82,11 @@
 .wideOnly {
   display: none;
 }
+.compare {
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
 .track {
   height: 0.375rem;
   border-radius: 3px;
@@ -93,7 +98,7 @@
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: var(--pc-primary);
+  background: color-mix(in srgb, var(--tone) 55%, var(--pc-card-bg));
 }
 .split {
   gap: 2px;
@@ -105,17 +110,40 @@
 .split i {
   flex-basis: 0;
 }
+/* Light, theme-aligned tints (Dec 20): each tile has its own soft tone, and its bar runs from a
+   pale tint of that tone for money that's fine to a soft rose for money that's late. */
 .fresh {
-  background: var(--pc-primary);
+  background: color-mix(in srgb, var(--tone) 32%, var(--pc-card-bg));
 }
 .ageing {
-  background: var(--pc-alert-warning-icon);
+  background: color-mix(in srgb, var(--pc-tone-amber) 45%, var(--pc-card-bg));
 }
 .old {
-  background: var(--pc-alert-error-icon);
+  background: color-mix(in srgb, var(--pc-tone-rose) 45%, var(--pc-card-bg));
 }
 .later {
-  background: var(--ui-line-strong, var(--pc-border));
+  background: color-mix(in srgb, var(--tone) 22%, var(--pc-card-bg));
+}
+.tile:nth-child(1) {
+  --tone: var(--pc-tone-blue);
+}
+.tile:nth-child(2) {
+  --tone: var(--pc-tone-violet);
+}
+.tile:nth-child(3) {
+  --tone: var(--pc-tone-indigo);
+}
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.label::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tone) 50%, var(--pc-card-bg));
 }
 .pay {
   display: grid;
@@ -172,8 +200,9 @@
   .tile:first-child {
     grid-column: auto;
     padding: 0.6rem 0.85rem;
-    border: 1px solid var(--dash-line, var(--pc-border));
+    border: 1px solid color-mix(in srgb, var(--tone) 16%, var(--pc-card-bg));
     border-radius: 10px;
+    background: color-mix(in srgb, var(--tone) 6%, var(--pc-card-bg));
   }
   .tile:not(:first-child) .value {
     font-size: var(--dash-signal-size, 1.25rem);
@@ -182,6 +211,12 @@
   .track,
   .wideOnly {
     display: block;
+  }
+  .compare.wideOnly {
+    display: flex;
+  }
+  .narrowOnly {
+    display: none;
   }
   .split {
     display: flex;

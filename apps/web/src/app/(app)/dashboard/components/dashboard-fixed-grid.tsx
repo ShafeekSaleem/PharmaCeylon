@@ -245,7 +245,6 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
     <PrioritiesPanel
       branchId={data.branchId}
       refreshKey={refreshKey}
-      fallbackSubtitle={`Work that needs attention at ${data.branchName ?? "this branch"}`}
       openHref="/dashboard?work=branch"
       unavailable={failed}
       onRetryUnavailable={() => void data.reload()}

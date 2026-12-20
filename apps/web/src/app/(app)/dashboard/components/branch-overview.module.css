@@ -842,30 +842,30 @@ a.figure:is(:hover, :focus-visible) {
   border-top: 1px solid var(--dash-line, var(--pc-border));
 }
 
-/* Today's priorities header (Dec 19): title and link on the first line, counts and tabs on the
-   second, so the tabs don't take a row of their own. */
+/* Today's priorities header (Dec 20): the title and Open Daily work on the first line, with the
+   link at the top right like every other card, and the filter pills with their counts under the
+   title in place of a line of counts. */
 .prioritiesHeader {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 1rem;
-  row-gap: 0.35rem;
+  row-gap: 0.5rem;
 }
-.prioritiesHeader > p {
-  margin: 0;
+.prioritiesHeader > a {
+  justify-self: end;
 }
 .prioritiesPanel .prioritiesHeader .tabs {
-  justify-content: flex-end;
+  grid-column: 1;
+  justify-content: flex-start;
   padding: 0;
 }
-@media (max-width: 1280px) {
-  .prioritiesHeader > p,
-  .prioritiesPanel .prioritiesHeader .tabs {
-    grid-column: 1 / -1;
-  }
-  .prioritiesPanel .prioritiesHeader .tabs {
-    justify-content: flex-start;
-  }
+.prioritiesNote {
+  grid-column: 2;
+  justify-self: end;
+  margin: 0;
+  color: var(--pc-alert-warning-text);
+  font-size: var(--dash-meta-size, 0.75rem);
 }
 .prioritiesPanel .tasks li {
   min-height: 2.75rem;
