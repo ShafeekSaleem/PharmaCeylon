@@ -10,7 +10,7 @@ import {
   stockInsights,
   type WorkRow,
 } from "./widget-insight-rules";
-import { mergeDays, monthElapsed } from "./widget-insights.service";
+import { WidgetInsightsService, mergeDays, monthElapsed } from "./widget-insights.service";
 
 const NOW = new Date("2026-12-20T10:00:00Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
@@ -301,5 +301,38 @@ describe("helpers", () => {
   it("measures the month in the business's time zone", () => {
     // 20 Dec, 15:30 in Colombo: 19 days and 15 hours of 31.
     expect(monthElapsed("Asia/Colombo", NOW)).toBeCloseTo((19 + 15 / 24) / 31, 3);
+  });
+});
+
+describe("overdue trend history", () => {
+  it("keeps each person's count apart, so one viewer never overwrites another's", async () => {
+    const upsert = jest.fn().mockResolvedValue(undefined);
+    const findMany = jest.fn().mockResolvedValue([{ day: new Date("2026-12-13T00:00:00Z"), overdue: 6 }]);
+    const db = { dailyWorkOverdueCount: { upsert, findMany } };
+    const service = new WidgetInsightsService(
+      db as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const branches = [{ id: "b1", name: "Colombo", timezone: "Asia/Colombo" }];
+    const before = await (
+      service as unknown as {
+        overdueTrend: (t: string, u: string, b: typeof branches, r: WorkRow[], n: Date) => Promise<number | null>;
+      }
+    ).overdueTrend("t1", "user-1", branches, [row(), row({ overdue: false })], NOW);
+    expect(before).toBe(6);
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { tenantId_branchId_userId_day: expect.objectContaining({ tenantId: "t1", branchId: "b1", userId: "user-1" }) },
+        create: expect.objectContaining({ userId: "user-1", overdue: 1 }),
+        update: { overdue: 1 },
+      }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: "user-1", branchId: "b1" }) }),
+    );
   });
 });

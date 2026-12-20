@@ -161,7 +161,7 @@
     {
       "path": "src/terminals/terminal-enrollment.service.ts",
       "mode": "tenant-filtered-aggregate",
-      "reason": "W6 #68 Settings \u2192 Counters: read-only max(grant expiresAt) per enrollment over offline_authority_issuance, filtered by bound tenant_id, branch_id and the branch's own enrollment ids, after resolveLive and tenant.management."
+      "reason": "W6 #68 Settings → Counters: read-only max(grant expiresAt) per enrollment over offline_authority_issuance, filtered by bound tenant_id, branch_id and the branch's own enrollment ids, after resolveLive and tenant.management."
     },
     {
       "path": "src/terminal-commands/counter-work.service.ts",

@@ -119,7 +119,7 @@ export class WidgetInsightsService {
     await Promise.all([
       run("priorities", async () => {
         if (!workRows) return [];
-        const overdueWeekAgo = await this.overdueTrend(tenantId, branches, workRows, now);
+        const overdueWeekAgo = await this.overdueTrend(tenantId, user.userId, branches, workRows, now);
         return prioritiesInsights({ scope, rows: workRows, now, overdueWeekAgo });
       }),
       run("approvals", async () =>
@@ -191,11 +191,14 @@ export class WidgetInsightsService {
   }
 
   /**
-   * Writes today's overdue count per branch, and returns the scope's count from about a week ago
-   * (6 to 8 days back, nearest to 7), or null while there is no such day yet for every branch.
+   * Writes today's overdue count per branch for this person, and returns their own count for the
+   * scope from about a week ago (6 to 8 days back, nearest to 7), or null while there is no such
+   * day yet for every branch. Per person: the rows are the tasks this person may see, so their
+   * count is only ever compared with their own (PR 518 review).
    */
   private async overdueTrend(
     tenantId: string,
+    userId: string,
     branches: Branch[],
     rows: WorkRow[],
     now: Date,
@@ -204,8 +207,8 @@ export class WidgetInsightsService {
       const day = businessToday(safeTimeZone(branch.timezone), now);
       const overdue = rows.filter((row) => row.branchId === branch.id && row.overdue).length;
       await this.db.dailyWorkOverdueCount.upsert({
-        where: { tenantId_branchId_day: { tenantId, branchId: branch.id, day } },
-        create: { tenantId, branchId: branch.id, day, overdue },
+        where: { tenantId_branchId_userId_day: { tenantId, branchId: branch.id, userId, day } },
+        create: { tenantId, branchId: branch.id, userId, day, overdue },
         update: { overdue },
       });
     });
@@ -216,6 +219,7 @@ export class WidgetInsightsService {
         where: {
           tenantId,
           branchId: branch.id,
+          userId,
           day: { gte: addDays(today, -8), lte: addDays(today, -6) },
         },
         select: { day: true, overdue: true },
