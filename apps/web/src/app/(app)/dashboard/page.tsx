@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AllBranchesOverview } from "./components/all-branches-overview";
 import { isDailyWorkBranchesOverviewEligible } from "./lib/daily-work-eligibility";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/alert";
 import { IconUserPlus } from "@/components/icons";
 import { StatusStrip } from "@/components/ui";
@@ -18,6 +18,7 @@ import { AddWidgetDrawer } from "./components/add-widget-drawer";
 import { DashboardHeader } from "./components/dashboard-header";
 import { useDashboardData } from "./hooks/use-dashboard-data";
 import { useDashboardLayout } from "./hooks/use-dashboard-layout";
+import { FillStepsContext, useFillSteps } from "./hooks/use-fill-steps";
 import { resolvePrimaryDashboardRole } from "./lib/dashboard-role";
 import { shortcutsForRole } from "./lib/dashboard-shortcuts";
 import {
@@ -65,6 +66,8 @@ function DashboardWorkspace() {
   const catalog = useMemo(() => catalogForRole(viewRole), [viewRole]);
   const layout = useDashboardLayout(viewRole, catalog);
   const [addWidgetOpen, setAddWidgetOpen] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const fillSteps = useFillSteps(pageRef, true);
   const [setupComplete, setSetupComplete] = useState(false);
   const [invitationAccepted, setInvitationAccepted] = useState(false);
   useEffect(() => {
@@ -102,7 +105,8 @@ function DashboardWorkspace() {
     data,
   );
   return (
-    <div className={css.page}>
+    <FillStepsContext.Provider value={fillSteps}>
+    <div className={css.page} ref={pageRef}>
       <DashboardHeader
         role={viewRole}
         branchLabel={data.branchName}
@@ -265,5 +269,6 @@ function DashboardWorkspace() {
         }}
       />
     </div>
+    </FillStepsContext.Provider>
   );
 }

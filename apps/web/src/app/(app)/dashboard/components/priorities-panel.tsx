@@ -20,27 +20,10 @@ export type PriorityTab = (typeof TABS)[number][0];
 
 /** Today's priorities shows four rows a page on a typical screen (Dec 19). */
 export const PRIORITIES_PAGE_SIZE = 4;
-
-/** Rows a page for a window this tall, so the default dashboard fits without scrolling: three
- * on a short laptop screen, five on a tall monitor (Dec 19). */
-export function prioritiesRowsFor(height: number): number {
-  if (height >= 1000) return 5;
-  if (height >= 930) return PRIORITIES_PAGE_SIZE;
-  return 3;
-}
-
-function useRowsForWindow(): number {
-  const [rows, setRows] = useState(() =>
-    typeof window === "undefined" ? PRIORITIES_PAGE_SIZE : prioritiesRowsFor(window.innerHeight),
-  );
-  useEffect(() => {
-    const update = () => setRows(prioritiesRowsFor(window.innerHeight));
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
-  return rows;
-}
+/** Rows on the shortest screen; a taller screen adds fill rows on top (Dec 20). */
+export const PRIORITIES_BASE_ROWS = 3;
+/** One row's height, the same as a fill step, so the list grows by exactly the space it fills. */
+const ROW_PX = 48;
 
 type Props = {
   /** The branch the request goes through (the top-bar branch). */
@@ -60,6 +43,8 @@ type Props = {
   subtitleNote?: (response: DailyWorkResponse) => string;
   /** Hands the loaded page up, so All branches can read each branch's overdue count from it. */
   onData?: (response: DailyWorkResponse | null) => void;
+  /** Extra rows that fill the empty space below the dashboard on a tall screen (Dec 20). */
+  extraRows?: number;
 };
 
 /**
@@ -78,9 +63,13 @@ export function PrioritiesPanel({
   onOpenItem,
   subtitleNote,
   onData,
+  extraRows = 0,
 }: Props) {
   const [tab, setTab] = useState<PriorityTab>("due");
-  const pageSize = useRowsForWindow();
+  const pageSize = PRIORITIES_BASE_ROWS + extraRows;
+  // The list keeps the height of a full page, so the card doesn't jump between tabs or pages and
+  // the dashboard below it stays put (Dec 20).
+  const bodyStyle = { minHeight: `${pageSize * ROW_PX}px` };
   const work = useDailyWork(branchId, refreshKey, "all", pageSize, {
     scope,
     deadline: tab === "due" ? "due" : undefined,
@@ -134,7 +123,7 @@ export function PrioritiesPanel({
         </div>
       </header>
       {work.error || unavailable ? (
-        <div className={css.message} role="alert">
+        <div className={css.message} role="alert" style={bodyStyle}>
           Couldn’t load priorities.{" "}
           <button
             type="button"
@@ -144,11 +133,11 @@ export function PrioritiesPanel({
           </button>
         </div>
       ) : !response && work.loading ? (
-        <p className={css.message} role="status">
+        <p className={css.message} role="status" style={bodyStyle}>
           Loading priorities…
         </p>
       ) : response?.items.length ? (
-        <ul className={css.tasks}>
+        <ul className={css.tasks} style={bodyStyle}>
           {response.items.map((item) => {
             const timing = item.blocked
               ? { text: "Another approver needed", tone: "soon" }
@@ -195,7 +184,7 @@ export function PrioritiesPanel({
           })}
         </ul>
       ) : (
-        <p className={css.message}>
+        <p className={css.message} style={bodyStyle}>
           {tab === "due"
             ? "No overdue work or deadlines today."
             : "No work matches this view."}

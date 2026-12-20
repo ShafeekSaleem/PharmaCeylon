@@ -27,10 +27,11 @@ const MODULE_FILTER_LABELS = {
 
 /** Dec 19: prints how tall the page and each default card are at a laptop size (1440 × 900), so a
  * reviewer can check from the job log that the default dashboard fits one screen. */
-async function reportFit(page, label) {
+async function reportFit(page, label, size = { width: 1440, height: 900 }) {
   const previous = page.viewportSize();
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForTimeout(400);
+  await page.setViewportSize(size);
+  // The fill rows settle a moment after the layout does (Dec 20).
+  await page.waitForTimeout(900);
   const report = await page.evaluate(() => {
     const box = (el) => {
       const r = el.getBoundingClientRect();
@@ -44,7 +45,7 @@ async function reportFit(page, label) {
       cards,
     };
   });
-  console.log(`[fit] ${label}: page ${report.page}px in a ${report.viewport}px window`);
+  console.log(`[fit] ${label} at ${size.width}: page ${report.page}px in a ${report.viewport}px window`);
   for (const card of report.cards) console.log(`[fit]   ${card}`);
   if (previous) await page.setViewportSize(previous);
 }
@@ -702,6 +703,7 @@ try {
         0,
       );
       await reportFit(page, `${role} Current branch`);
+      await reportFit(page, `${role} Current branch`, { width: 1920, height: 960 });
       await page.screenshot({
         path: resolve(out, role + "-overview-light.png"),
         fullPage: true,
@@ -1097,6 +1099,7 @@ try {
         0,
       );
       await reportFit(page, `${role} ${branchesLabel}`);
+      await reportFit(page, `${role} ${branchesLabel}`, { width: 1920, height: 960 });
       // Owners get the business-wide Money card; managers get Expiring soon in its place.
       await page
         .getByRole("heading", {

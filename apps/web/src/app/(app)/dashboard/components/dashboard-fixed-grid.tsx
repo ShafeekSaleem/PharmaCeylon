@@ -31,6 +31,7 @@ import type { WidgetDef } from "../widgets/types";
 import type { UseDashboardLayoutResult } from "../hooks/use-dashboard-layout";
 import { DailyWorkQueue } from "./daily-work-queue";
 import { SalesTrendCard } from "./sales-trend-card";
+import { FILL_STEP_PX, useFillStepsContext } from "../hooks/use-fill-steps";
 import { TodaysPriorities } from "./todays-priorities";
 import {
   CustomiseBanner,
@@ -219,6 +220,9 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
     figureOptions.map(({ id }) => id),
   );
   const editing = Boolean(layout?.isEditing && layout.preferences);
+  // On a tall screen the default view fills the window instead of ending in empty page (Dec 20).
+  const fillSteps = useFillStepsContext();
+  const fill = layout?.isEditing ? 0 : fillSteps;
   const figures = editing && layout ? (
     <FigureSlots
       options={figureOptions}
@@ -244,6 +248,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       openHref="/dashboard?work=branch"
       unavailable={failed}
       onRetryUnavailable={() => void data.reload()}
+      extraRows={fill}
     />
   );
   const salesTrend = (
@@ -252,6 +257,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       analyticsBranchId={data.analyticsBranchId}
       fallback={data.salesTrend7d}
       compact
+      extraHeight={fill * FILL_STEP_PX}
     />
   );
   const financialSnapshot = data.canViewReports ? (

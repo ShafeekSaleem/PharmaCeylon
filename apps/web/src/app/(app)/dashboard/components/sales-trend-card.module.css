@@ -345,7 +345,7 @@
   margin-top: 0.5rem;
 }
 .compact .chart {
-  --plot: 6rem;
+  --plot: calc(6rem + var(--plot-extra, 0px));
 }
 
 /* Dec 19: title and chart controls share the first line, the subtitle (or, on All branches, the
