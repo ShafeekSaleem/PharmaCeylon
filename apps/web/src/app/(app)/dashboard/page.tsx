@@ -272,7 +272,10 @@ function DashboardWorkspace() {
       <AddWidgetDrawer
         open={addWidgetOpen}
         onClose={() => setAddWidgetOpen(false)}
-        catalog={catalog.filter(({ key }) => {
+        catalog={catalog.filter(({ key, category }) => {
+          // Dec 20: insights will sit inside each owner and manager widget, so the gallery
+          // doesn't offer a separate AI Insights card to them.
+          if (category === "Insights" && isV6DashboardRole(viewRole)) return false;
           if (key === "owner.loyalty") {
             return permissionKeys.includes("reports.view") || permissionKeys.includes("loyalty.configure");
           }
