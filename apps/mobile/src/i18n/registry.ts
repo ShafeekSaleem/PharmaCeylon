@@ -1,10 +1,9 @@
 import { appWords } from "./app.words";
-import { shellWords } from "./shell.words";
 import type { WordList } from "./words";
 
 // One import slot per area, kept apart by a blank line like the list below.
 
-// shell (import)
+import { shellWords } from "./shell.words";
 
 // today (import)
 
