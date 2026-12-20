@@ -721,6 +721,17 @@ try {
         await page
           .getByRole("button", { name: "Add a widget", exact: true })
           .click();
+        // Dec 20: the gallery groups widgets and says what the selected one shows.
+        const gallery = page.getByRole("complementary", { name: "Widget details" });
+        await gallery.getByRole("heading", { level: 3 }).waitFor();
+        assert.equal(
+          await page.getByRole("navigation", { name: "Widget groups" }).getByRole("button", { name: /^Insights/ }).count(),
+          0,
+        );
+        await page.screenshot({
+          path: resolve(out, "owner-add-widget-gallery.png"),
+          animations: "disabled",
+        });
         await page
           .getByRole("button", { name: "Add Payment mix", exact: true })
           .click();

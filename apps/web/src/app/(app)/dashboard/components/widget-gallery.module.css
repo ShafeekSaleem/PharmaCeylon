@@ -1,0 +1,342 @@
+/* Add a widget gallery (Dec 20): groups, a grid of cards and a detail panel, text only. */
+.allOn {
+  margin: 0 0 0.75rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  color: var(--ui-text-muted);
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: 11.5rem minmax(0, 1fr) 17rem;
+  gap: 1rem;
+  height: min(68vh, 40rem);
+  min-height: 22rem;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  overflow-y: auto;
+  padding-right: 0.75rem;
+  border-right: 1px solid var(--pc-border);
+}
+
+.group {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0 0.65rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.group:hover {
+  background: color-mix(in srgb, var(--pc-primary) 6%, var(--pc-card-bg));
+}
+
+.group[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--pc-primary) 12%, var(--pc-card-bg));
+  color: var(--pc-primary);
+  font-weight: 650;
+}
+
+.groupCount {
+  font-size: var(--dash-meta-size, 0.75rem);
+  color: var(--ui-text-muted);
+  font-weight: 500;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  min-width: 0;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+  height: 2.5rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--pc-border);
+  border-radius: 10px;
+  background: var(--pc-card-bg);
+  color: var(--ui-text-muted);
+}
+
+.search:focus-within {
+  border-color: var(--pc-primary);
+}
+
+.search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: var(--dash-sub-size, 0.8125rem);
+}
+
+.empty {
+  margin: 0;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  color: var(--ui-text-muted);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pc-muted-fg);
+}
+
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.6rem;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--pc-border);
+  border-radius: 12px;
+  background: var(--pc-card-bg);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.card:hover {
+  border-color: color-mix(in srgb, var(--pc-primary) 35%, var(--pc-border));
+}
+
+.card[data-selected="true"] {
+  border-color: var(--pc-primary);
+  box-shadow: 0 0 0 1px var(--pc-primary);
+}
+
+.cardBody {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pc-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
+}
+
+.cardHead strong {
+  font-weight: 650;
+}
+
+.size {
+  flex: 0 0 auto;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-2);
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-weight: 500;
+}
+
+.summary {
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: 1.45;
+  color: var(--ui-text-muted);
+}
+
+.add,
+.onPage {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-weight: 600;
+}
+
+.add {
+  appearance: none;
+  border: 0;
+  background: color-mix(in srgb, var(--pc-primary) 12%, var(--pc-card-bg));
+  color: var(--pc-primary);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.add:hover {
+  background: var(--pc-primary);
+  color: var(--pc-btn-primary-text);
+}
+
+.onPage {
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-2);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  overflow-y: auto;
+  padding-left: 1rem;
+  border-left: 1px solid var(--pc-border);
+}
+
+.detailMeta {
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-weight: 600;
+  color: var(--pc-muted-fg);
+}
+
+.detailTitle {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--pc-foreground);
+}
+
+.detailSummary {
+  margin: 0;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: 1.5;
+  color: var(--pc-foreground);
+}
+
+.detailLabel {
+  margin: 0.4rem 0 0;
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pc-muted-fg);
+}
+
+.points {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  line-height: 1.45;
+  color: var(--pc-foreground);
+}
+
+.points li::marker {
+  color: var(--pc-primary);
+}
+
+.detailNote {
+  margin: 0.4rem 0 0;
+  padding: 0.6rem 0.7rem;
+  border-radius: 10px;
+  background: var(--ui-surface-sunken);
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: 1.45;
+  color: var(--ui-text-2);
+}
+
+.detailAdd,
+.detailOn {
+  margin-top: auto;
+  min-height: 2.75rem;
+  border-radius: 10px;
+  font-size: var(--dash-sub-size, 0.8125rem);
+  font-weight: 600;
+}
+
+.detailAdd {
+  appearance: none;
+  border: 0;
+  background: var(--pc-primary);
+  color: var(--pc-btn-primary-text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.detailAdd:hover {
+  background: color-mix(in srgb, var(--pc-primary) 88%, var(--pc-foreground));
+}
+
+.detailOn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0;
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-2);
+}
+
+@media (max-width: 900px) {
+  .gallery {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .groups {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 0 0 0.75rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--pc-border);
+  }
+
+  .main,
+  .detail {
+    overflow: visible;
+  }
+
+  .detail {
+    padding: 0.75rem 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--pc-border);
+  }
+}
