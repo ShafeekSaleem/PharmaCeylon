@@ -1,6 +1,8 @@
 import type { Href } from "expo-router";
 import type { Feather } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
+import { type Phrase, t } from "../i18n/words";
+import { ownerWords } from "./owner.words";
 
 /**
  * Phone app plan, Phase 3 (Dec 19): the owner features reached from the "For owners" card at the
@@ -24,7 +26,12 @@ export type OwnerTool = {
   route: Href;
 };
 
-type ToolEntry = OwnerTool & { show: (input: OwnerToolInput) => boolean };
+/** A tool's title and details are phrases, put in the chosen language when the card is drawn. */
+type ToolEntry = Omit<OwnerTool, "title" | "details"> & {
+  title: Phrase;
+  details: Phrase;
+  show: (input: OwnerToolInput) => boolean;
+};
 
 /** Owners and managers run the phone app; some tools are for owners only. */
 export function isOwner(input: OwnerToolInput): boolean {
@@ -39,8 +46,8 @@ export function isOwnerOrManager(input: OwnerToolInput): boolean {
 export const OWNER_TOOLS: readonly ToolEntry[] = [
   {
     id: "digest",
-    title: "Daily summary",
-    details: "Yesterday against last week, cash at close and what needs you",
+    title: ownerWords.toolDigestTitle,
+    details: ownerWords.toolDigestDetails,
     icon: "sunrise",
     route: "/digest",
     show: isOwnerOrManager,
@@ -48,8 +55,8 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 
   {
     id: "payments",
-    title: "Payments due",
-    details: "What you owe each supplier this week, and what is overdue",
+    title: ownerWords.toolPaymentsTitle,
+    details: ownerWords.toolPaymentsDetails,
     icon: "credit-card",
     route: "/payments",
     show: (input) => isOwner(input),
@@ -57,8 +64,8 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 
   {
     id: "cash",
-    title: "Cash by counter",
-    details: "Each counter's cash by shift, and any difference at close",
+    title: ownerWords.toolCashTitle,
+    details: ownerWords.toolCashDetails,
     icon: "dollar-sign",
     route: "/cash",
     show: (input) => input.keys.includes("tenant.management"),
@@ -66,8 +73,8 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 
   {
     id: "team",
-    title: "Team on shift",
-    details: "Who is signed in at each counter, and sign someone out",
+    title: ownerWords.toolTeamTitle,
+    details: ownerWords.toolTeamDetails,
     icon: "users",
     route: "/team",
     show: (input) => input.keys.includes("users.view"),
@@ -75,8 +82,8 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 
   {
     id: "sales",
-    title: "Sales lookup",
-    details: "Find a sale by invoice number or customer phone",
+    title: ownerWords.toolSalesTitle,
+    details: ownerWords.toolSalesDetails,
     icon: "search",
     route: "/sales-lookup",
     show: (input) => input.keys.includes("sales.view"),
@@ -84,8 +91,8 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 
   {
     id: "loyalty",
-    title: "Loyalty lookup",
-    details: "A member's points, tier and recent points by phone or name",
+    title: ownerWords.toolLoyaltyTitle,
+    details: ownerWords.toolLoyaltyDetails,
     icon: "award",
     route: "/loyalty",
     show: (input) => input.keys.includes("loyalty.view") && input.keys.includes("customers.view"),
@@ -93,8 +100,8 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 
   {
     id: "targets",
-    title: "Monthly targets",
-    details: "Each branch against this month's target, and next month's",
+    title: ownerWords.toolTargetsTitle,
+    details: ownerWords.toolTargetsDetails,
     icon: "target",
     route: "/targets",
     show: (input) => input.keys.includes("sales.view"),
@@ -102,8 +109,8 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 
   {
     id: "weekly",
-    title: "Weekly report",
-    details: "Top sellers, slow movers and margin by branch",
+    title: ownerWords.toolWeeklyTitle,
+    details: ownerWords.toolWeeklyDetails,
     icon: "bar-chart-2",
     route: "/weekly",
     show: (input) => input.keys.includes("reports.view"),
@@ -111,8 +118,8 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 
   {
     id: "expiry",
-    title: "Expiry money at risk",
-    details: "Stock value expiring in the next 90 days",
+    title: ownerWords.toolExpiryTitle,
+    details: ownerWords.toolExpiryDetails,
     icon: "clock",
     route: "/expiry-risk",
     show: (input) => input.keys.includes("inventory.view"),
@@ -120,8 +127,8 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 
   {
     id: "cover",
-    title: "Approval cover",
-    details: "Hand your approvals to a manager while you are away",
+    title: ownerWords.toolCoverTitle,
+    details: ownerWords.toolCoverDetails,
     icon: "user-check",
     route: "/cover",
     show: (input) => isOwner(input),
@@ -132,5 +139,9 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
 /** What the "For owners" card lists for this person. */
 export function ownerTools(input: OwnerToolInput): OwnerTool[] {
   if (!isOwnerOrManager(input)) return [];
-  return OWNER_TOOLS.filter((tool) => tool.show(input)).map(({ show: _show, ...tool }) => tool);
+  return OWNER_TOOLS.filter((tool) => tool.show(input)).map(({ show: _show, ...tool }) => ({
+    ...tool,
+    title: t(tool.title),
+    details: t(tool.details),
+  }));
 }

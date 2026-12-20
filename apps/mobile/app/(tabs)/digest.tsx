@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { api } from "../../src/api";
 import { ownerDigestQuery } from "../../src/api/digest";
+import { t } from "../../src/i18n";
 import {
   branchShown,
   cashLine,
@@ -17,6 +18,7 @@ import {
   salesLine,
 } from "../../src/owner/digest";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
 import { makeStyles, useTheme } from "../../src/theme";
 import { LoadProblem, useCardStyle } from "../../src/ui/bits";
 import { PressableRow } from "../../src/ui/motion";
@@ -48,7 +50,7 @@ export default function DigestScreen() {
 
   return (
     <OwnerFrame
-      title="Daily summary"
+      title={t(ownerWords.toolDigestTitle)}
       reference={digest.data ? digestHeading(digest.data) : null}
       refreshing={digest.isRefetching}
       onRefresh={() => void digest.refetch()}
@@ -65,7 +67,7 @@ export default function DigestScreen() {
               accessibilityState={{ selected: on }}
               onPress={() => setKind(tab.kind)}
             >
-              <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{tab.label}</Text>
+              <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{t(tab.label)}</Text>
             </Pressable>
           );
         })}
@@ -78,7 +80,7 @@ export default function DigestScreen() {
           message={
             digest.error instanceof Error && digest.error.message
               ? digest.error.message
-              : "Couldn't load the summary."
+              : t(ownerWords.digestLoadProblem)
           }
           onRetry={() => void digest.refetch()}
         />
@@ -86,7 +88,7 @@ export default function DigestScreen() {
         <>
           <NeedsYouCard needsYou={digest.data.needsYou} />
           {shown.length === 0 ? (
-            <Text style={styles.muted}>There are no figures here you can see.</Text>
+            <Text style={styles.muted}>{t(ownerWords.digestNoFigures)}</Text>
           ) : (
             shown.map((branch) => (
               <BranchSummary
@@ -97,10 +99,7 @@ export default function DigestScreen() {
               />
             ))
           )}
-          <Text style={styles.muted}>
-            Sales are after refunds, as Today counts them. Cash differences are counted cash
-            against what the counter expected at each shift close.
-          </Text>
+          <Text style={styles.muted}>{t(ownerWords.digestFootnote)}</Text>
         </>
       )}
     </OwnerFrame>
@@ -115,14 +114,14 @@ function NeedsYouCard({ needsYou }: { needsYou: { decisions: number; alerts: num
   return (
     <PressableRow
       accessibilityRole="button"
-      accessibilityLabel={`What needs you. ${needsYouLine(needsYou)}`}
+      accessibilityLabel={t(ownerWords.digestNeedsYouLabel, { line: needsYouLine(needsYou) })}
       disabled={nothing}
       onPress={() => router.navigate(needsYou.decisions > 0 ? "/daily-work" : "/alerts")}
       style={[card, styles.needsYou]}
     >
       <Feather name="inbox" size={18} color={colors.accent} />
       <View style={styles.grow}>
-        <Text style={styles.label}>What needs you now</Text>
+        <Text style={styles.label}>{t(ownerWords.digestNeedsYouNow)}</Text>
         <Text style={styles.strong}>{needsYouLine(needsYou)}</Text>
       </View>
       {nothing ? null : <Feather name="chevron-right" size={18} color={colors.textMuted} />}

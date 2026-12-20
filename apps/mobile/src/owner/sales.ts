@@ -1,5 +1,8 @@
 import type { SaleDetail, SaleHit, SaleSearch } from "../api/sales-lookup";
+import { localDateWords } from "../i18n/dates";
+import { type Phrase, t } from "../i18n/words";
 import { formatMoney } from "../ui/format";
+import { ownerLookupWords } from "./ownerLookup.words";
 
 /** Phone plan Phase 3 item 4: how "Sales lookup" reads and what a search looks for. */
 
@@ -18,9 +21,9 @@ export function saleSearchOf(typed: string): SaleSearch | null {
 }
 
 export function searchHint(search: SaleSearch | null, typed: string): string | null {
-  if (!typed.trim()) return "Type an invoice number, or a customer's phone number.";
-  if (!search) return "Type at least 3 characters of the invoice number.";
-  return search.by === "phone" ? "Looking for this customer's sales." : null;
+  if (!typed.trim()) return t(ownerLookupWords.salesHintEmpty);
+  if (!search) return t(ownerLookupWords.salesHintShort);
+  return search.by === "phone" ? t(ownerLookupWords.salesHintPhone) : null;
 }
 
 function money(value: string): string {
@@ -29,12 +32,14 @@ function money(value: string): string {
 
 /** "18 Dec, 14:05 · Kandy · Nimal". */
 export function hitLine(hit: SaleHit): string {
-  const when = new Date(hit.soldAt).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const when = localDateWords(
+    new Date(hit.soldAt).toLocaleString("en-GB", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  );
   return [when, hit.branch.name, hit.sellerName].join(" · ");
 }
 
@@ -42,15 +47,16 @@ export function hitAmount(hit: SaleHit): string {
   return money(hit.grandTotal);
 }
 
-const STATUS_WORDS: Record<string, string> = {
-  posted: "Paid",
-  partially_refunded: "Part refunded",
-  refunded: "Refunded",
-  voided: "Voided",
+const STATUS_WORDS: Record<string, Phrase> = {
+  posted: ownerLookupWords.salesStatusPaid,
+  partially_refunded: ownerLookupWords.salesStatusPartRefunded,
+  refunded: ownerLookupWords.salesStatusRefunded,
+  voided: ownerLookupWords.salesStatusVoided,
 };
 
 export function statusWord(status: string): string {
-  return STATUS_WORDS[status] ?? status;
+  const phrase = STATUS_WORDS[status];
+  return phrase ? t(phrase) : status;
 }
 
 /** "Panadol × 2 · LKR 120.00". */
@@ -58,19 +64,20 @@ export function itemLine(item: SaleDetail["items"][number]): string {
   return `${item.product.name} × ${item.qty} · ${money(item.lineTotal)}`;
 }
 
-const METHOD_WORDS: Record<string, string> = {
-  cash: "Cash",
-  card: "Card",
-  mobile_wallet: "Mobile wallet",
-  credit: "On account",
-  loyalty_points: "Points",
+const METHOD_WORDS: Record<string, Phrase> = {
+  cash: ownerLookupWords.salesMethodCash,
+  card: ownerLookupWords.salesMethodCard,
+  mobile_wallet: ownerLookupWords.salesMethodMobileWallet,
+  credit: ownerLookupWords.salesMethodOnAccount,
+  loyalty_points: ownerLookupWords.salesMethodPoints,
 };
 
 /** "Cash LKR 500.00", refunds shown as money back. */
 export function paymentLine(payment: SaleDetail["payments"][number]): string {
   const amount = Number(payment.amount);
-  const method = METHOD_WORDS[payment.method] ?? payment.method;
+  const phrase = METHOD_WORDS[payment.method];
+  const method = phrase ? t(phrase) : payment.method;
   return amount < 0
-    ? `${method} refunded ${formatMoney(-amount)}`
+    ? t(ownerLookupWords.salesMethodRefunded, { method, amount: formatMoney(-amount) })
     : `${method} ${formatMoney(amount)}`;
 }

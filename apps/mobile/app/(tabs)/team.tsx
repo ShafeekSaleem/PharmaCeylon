@@ -5,7 +5,9 @@ import { useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { api, connection, useConnection } from "../../src/api";
 import { signOutEverywhere, teamQuery } from "../../src/api/team";
+import { t } from "../../src/i18n";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
 import { counterLine, invitationLine, memberLine, signOutQuestion } from "../../src/owner/team";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
@@ -36,14 +38,14 @@ export default function TeamScreen() {
     onSuccess: (_result, target) => {
       buzz("approved");
       setPicked(null);
-      setDone(`${target.member.name} is signed out of every device.`);
+      setDone(t(ownerWords.teamSignedOut, { name: target.member.name }));
       void queryClient.invalidateQueries({ queryKey: ["owner", "team"] });
     },
   });
 
   return (
     <OwnerFrame
-      title="Team on shift"
+      title={t(ownerWords.toolTeamTitle)}
       reference={label}
       refreshing={team.isRefetching}
       onRefresh={() => void team.refetch()}
@@ -57,12 +59,12 @@ export default function TeamScreen() {
           message={
             team.error instanceof Error && team.error.message
               ? team.error.message
-              : "Couldn't load the team."
+              : t(ownerWords.teamLoadProblem)
           }
           onRetry={() => void team.refetch()}
         />
       ) : team.data.branches.length === 0 ? (
-        <Text style={styles.muted}>You can&apos;t see the team at this branch.</Text>
+        <Text style={styles.muted}>{t(ownerWords.teamCantSee)}</Text>
       ) : (
         <>
           {team.data.branches.map((branch) => (
@@ -77,7 +79,7 @@ export default function TeamScreen() {
               }}
             />
           ))}
-          <WebLink path="/users" label="Invite people or change roles on the web" />
+          <WebLink path="/users" label={t(ownerWords.teamWebLink)} />
         </>
       )}
 
@@ -89,16 +91,16 @@ export default function TeamScreen() {
               <Text style={styles.problem}>
                 {signOut.error instanceof Error && signOut.error.message
                   ? signOut.error.message
-                  : "Couldn't sign them out. Try again."}
+                  : t(ownerWords.teamSignOutProblem)}
               </Text>
             ) : null}
             <Button
-              label="Yes, sign out"
+              label={t(ownerWords.teamYesSignOut)}
               busy={signOut.isPending}
               disabled={offline}
               onPress={() => signOut.mutate(picked)}
             />
-            <Button label="Cancel" variant="outline" onPress={() => setPicked(null)} />
+            <Button label={t(ownerWords.cancel)} variant="outline" onPress={() => setPicked(null)} />
           </View>
         ) : null}
       </BottomSheet>
@@ -154,7 +156,7 @@ function BranchTeam({
             </View>
             {member.canSignOut && (member.devices > 0 || member.atCounter) ? (
               <Button
-                label="Sign out"
+                label={t(ownerWords.teamSignOut)}
                 variant="text"
                 testID={`team-sign-out-${member.userId}`}
                 onPress={() => onSignOut(member)}
@@ -165,7 +167,7 @@ function BranchTeam({
       </View>
       {branch.invitations.length > 0 ? (
         <View style={[card, styles.list]}>
-          <Text style={[styles.details, styles.listTitle]}>Invited, not joined yet</Text>
+          <Text style={[styles.details, styles.listTitle]}>{t(ownerWords.teamInvitedNotJoined)}</Text>
           {branch.invitations.map((invite) => (
             <View key={invite.id} style={[styles.row, styles.divider]}>
               <Feather name="mail" size={18} color={colors.textMuted} />

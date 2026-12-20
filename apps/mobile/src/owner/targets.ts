@@ -1,5 +1,8 @@
 import type { OwnerTargetBranch } from "@pharmaceylon/shared";
-import { formatMoney, plural } from "../ui/format";
+import { t } from "../i18n/words";
+import { formatMoney } from "../ui/format";
+import { ownerDateWords } from "./dates";
+import { ownerPlansWords } from "./ownerPlans.words";
 
 /** Phone plan Phase 3 item 5: how "Monthly targets" reads. Kept apart from the screen. */
 
@@ -7,11 +10,13 @@ import { formatMoney, plural } from "../ui/format";
 export function monthName(yearMonth: string, sameYearAs?: string): string {
   const date = new Date(`${yearMonth}-01T00:00:00Z`);
   const showYear = sameYearAs !== undefined && sameYearAs.slice(0, 4) !== yearMonth.slice(0, 4);
-  return date.toLocaleDateString("en-GB", {
-    month: "long",
-    ...(showYear ? { year: "numeric" } : {}),
-    timeZone: "UTC",
-  });
+  return ownerDateWords(
+    date.toLocaleDateString("en-GB", {
+      month: "long",
+      ...(showYear ? { year: "numeric" } : {}),
+      timeZone: "UTC",
+    }),
+  );
 }
 
 /** Share of the target reached, 0 to 100 and beyond, or null with no target. */
@@ -24,16 +29,20 @@ export function percentOf(sales: number, target: number | null): number | null {
 export function progressLine(sales: number, target: number | null): string {
   const percent = percentOf(sales, target);
   return percent === null
-    ? `${formatMoney(sales)} · no target set`
-    : `${formatMoney(sales)} of ${formatMoney(target!)} · ${percent}%`;
+    ? t(ownerPlansWords.targetsNoTargetSet, { amount: formatMoney(sales) })
+    : t(ownerPlansWords.targetsProgress, {
+        sales: formatMoney(sales),
+        target: formatMoney(target!),
+        percent,
+      });
 }
 
 /** What the rest of the month needs: "LKR 30,000.00 a day for 13 days" or "Target reached". */
 export function paceLine(branch: OwnerTargetBranch): string | null {
   const { target, sales, daysLeft, perDayNeeded } = branch.thisMonth;
   if (target === null || perDayNeeded === null) return null;
-  if (sales >= target) return "Target reached";
-  return `${formatMoney(perDayNeeded)} a day for the last ${plural(daysLeft, "day")} to reach it`;
+  if (sales >= target) return t(ownerPlansWords.targetsReached);
+  return t(ownerPlansWords.targetsPace, { amount: formatMoney(perDayNeeded), count: daysLeft });
 }
 
 /**

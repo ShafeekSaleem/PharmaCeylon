@@ -4,7 +4,10 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { api } from "../../src/api";
 import { saleDetailQuery, saleSearchQuery, type SaleHit } from "../../src/api/sales-lookup";
+import { t } from "../../src/i18n";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
+import { ownerLookupWords } from "../../src/owner/ownerLookup.words";
 import {
   hitAmount,
   hitLine,
@@ -41,15 +44,15 @@ export default function SalesLookupScreen() {
   const hint = searchHint(saleSearchOf(typed), typed);
 
   return (
-    <OwnerFrame title="Sales lookup" reference={label} testID="owner-sales">
+    <OwnerFrame title={t(ownerWords.toolSalesTitle)} reference={label} testID="owner-sales">
       <View style={styles.search}>
         <Feather name="search" size={18} color={colors.textMuted} />
         <TextInput
           value={typed}
           onChangeText={setTyped}
-          placeholder="Invoice number or customer phone"
+          placeholder={t(ownerLookupWords.salesSearchPlaceholder)}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Invoice number or customer phone"
+          accessibilityLabel={t(ownerLookupWords.salesSearchPlaceholder)}
           autoCorrect={false}
           autoCapitalize="characters"
           returnKeyType="search"
@@ -62,7 +65,7 @@ export default function SalesLookupScreen() {
         {typed ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Clear the search"
+            accessibilityLabel={t(ownerWords.clearSearch)}
             hitSlop={8}
             onPress={() => {
               setTyped("");
@@ -82,21 +85,26 @@ export default function SalesLookupScreen() {
           message={
             hits.error instanceof Error && hits.error.message
               ? hits.error.message
-              : "Couldn't search the sales."
+              : t(ownerLookupWords.salesLoadProblem)
           }
           onRetry={() => void hits.refetch()}
         />
       ) : hits.data.items.length === 0 ? (
         <Text style={styles.muted}>
-          {search.by === "phone"
-            ? "No sales to a customer with that phone number."
-            : "No sale with that invoice number."}
+          {t(
+            search.by === "phone"
+              ? ownerLookupWords.salesNoPhoneHits
+              : ownerLookupWords.salesNoInvoiceHits,
+          )}
         </Text>
       ) : (
         <>
           {hits.data.total > hits.data.items.length ? (
             <Text style={styles.muted}>
-              {`Showing the newest ${hits.data.items.length} of ${hits.data.total}.`}
+              {t(ownerLookupWords.salesShowingNewest, {
+                shown: hits.data.items.length,
+                total: hits.data.total,
+              })}
             </Text>
           ) : null}
           <View style={[card, styles.list]}>
@@ -171,7 +179,10 @@ function SaleDetails({ id }: { id: string }) {
   if (detail.error) {
     return (
       <View style={styles.pad}>
-        <LoadProblem message="Couldn't load this sale." onRetry={() => void detail.refetch()} />
+        <LoadProblem
+          message={t(ownerLookupWords.salesLoadSaleProblem)}
+          onRetry={() => void detail.refetch()}
+        />
       </View>
     );
   }
@@ -183,7 +194,7 @@ function SaleDetails({ id }: { id: string }) {
           {itemLine(item)}
         </Text>
       ))}
-      <Text style={[styles.line, styles.total]}>{`Total ${formatMoney(Number(sale.grandTotal))}`}</Text>
+      <Text style={[styles.line, styles.total]}>{t(ownerLookupWords.salesTotal, { amount: formatMoney(Number(sale.grandTotal)) })}</Text>
       {sale.payments.map((payment) => (
         <Text key={payment.id} style={styles.line}>
           {paymentLine(payment)}
@@ -191,16 +202,19 @@ function SaleDetails({ id }: { id: string }) {
       ))}
       {sale.refunds.map((refund) => (
         <Text key={refund.id} style={styles.line}>
-          {`Refund ${refund.returnNumber} · ${formatMoney(Number(refund.amount))}`}
+          {t(ownerLookupWords.salesRefund, {
+            number: refund.returnNumber,
+            amount: formatMoney(Number(refund.amount)),
+          })}
         </Text>
       ))}
       <Text style={styles.line}>
         {[
-          `Sold by ${sale.seller.fullName}`,
+          t(ownerLookupWords.salesSoldBy, { name: sale.seller.fullName }),
           sale.dispenser && sale.dispenser.id !== sale.seller.id
-            ? `dispensed by ${sale.dispenser.fullName}`
+            ? t(ownerLookupWords.salesDispensedBy, { name: sale.dispenser.fullName })
             : null,
-          sale.prescription ? "with a prescription" : null,
+          sale.prescription ? t(ownerLookupWords.salesWithPrescription) : null,
         ]
           .filter(Boolean)
           .join(", ")}
@@ -210,7 +224,7 @@ function SaleDetails({ id }: { id: string }) {
           {[sale.customer.fullName, sale.customer.phone].filter(Boolean).join(" · ")}
         </Text>
       ) : null}
-      <WebLink path={`/sales/${encodeURIComponent(sale.id)}`} label="Open on the web" />
+      <WebLink path={`/sales/${encodeURIComponent(sale.id)}`} label={t(ownerWords.openOnWeb)} />
     </View>
   );
 }

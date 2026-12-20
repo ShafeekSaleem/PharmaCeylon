@@ -13,7 +13,9 @@ import { decideWords } from "../approvals/decide.words";
 
 import { stockWords } from "../stock/stock.words";
 
-// owner (import)
+import { ownerWords } from "../owner/owner.words";
+import { ownerLookupWords } from "../owner/ownerLookup.words";
+import { ownerPlansWords } from "../owner/ownerPlans.words";
 
 /**
  * Every word list in the app, checked together by `words.test.ts` (each phrase has its Sinhala
@@ -33,6 +35,8 @@ export const WORD_LISTS: Record<string, WordList> = {
 
   stock: stockWords,
 
-  // owner
+  owner: ownerWords,
+  ownerLookup: ownerLookupWords,
+  ownerPlans: ownerPlansWords,
 
 };

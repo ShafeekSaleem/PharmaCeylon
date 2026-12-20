@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { api, connection, useConnection } from "../../src/api";
 import { approvalCoverQuery, endCover, giveCover } from "../../src/api/cover";
+import { t } from "../../src/i18n";
 import {
   coverTitle,
   dayWords,
@@ -15,6 +16,8 @@ import {
   stepRange,
 } from "../../src/owner/cover";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
+import { ownerPlansWords } from "../../src/owner/ownerPlans.words";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 import { BottomSheet } from "../../src/ui/BottomSheet";
@@ -47,7 +50,7 @@ export default function ApprovalCoverScreen() {
 
   return (
     <OwnerFrame
-      title="Approval cover"
+      title={t(ownerWords.toolCoverTitle)}
       refreshing={covers.isRefetching}
       onRefresh={() => void covers.refetch()}
       testID="owner-cover"
@@ -59,7 +62,7 @@ export default function ApprovalCoverScreen() {
           message={
             covers.error instanceof Error && covers.error.message
               ? covers.error.message
-              : "Couldn't load approval cover."
+              : t(ownerPlansWords.coverLoadProblem)
           }
           onRetry={() => void covers.refetch()}
         />
@@ -83,13 +86,11 @@ export default function ApprovalCoverScreen() {
           {covers.data.candidates.length > 0 ? (
             <HandOver list={covers.data} offline={offline} />
           ) : current.length === 0 ? (
-            <Text style={styles.muted}>
-              Only owners can hand over approvals, to a manager of each branch.
-            </Text>
+            <Text style={styles.muted}>{t(ownerPlansWords.coverOwnersOnly)}</Text>
           ) : null}
           {past.length > 0 ? (
             <>
-              <SectionTitle>Earlier</SectionTitle>
+              <SectionTitle>{t(ownerPlansWords.coverEarlier)}</SectionTitle>
               {past.map((cover) => (
                 <CoverCard key={cover.id} cover={cover} viewerId={me?.id ?? null} />
               ))}
@@ -102,22 +103,22 @@ export default function ApprovalCoverScreen() {
         {ending ? (
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>
-              {`End ${ending.cover.name}'s cover now? Your approvals come back to you at once.`}
+              {t(ownerPlansWords.coverEndQuestion, { name: ending.cover.name })}
             </Text>
             {end.error ? (
               <Text style={styles.problem}>
                 {end.error instanceof Error && end.error.message
                   ? end.error.message
-                  : "Couldn't end the cover. Try again."}
+                  : t(ownerPlansWords.coverEndProblem)}
               </Text>
             ) : null}
             <Button
-              label="Yes, end cover"
+              label={t(ownerPlansWords.coverYesEnd)}
               busy={end.isPending}
               disabled={offline}
               onPress={() => end.mutate(ending.id)}
             />
-            <Button label="Cancel" variant="outline" onPress={() => setEnding(null)} />
+            <Button label={t(ownerWords.cancel)} variant="outline" onPress={() => setEnding(null)} />
           </View>
         ) : null}
       </BottomSheet>
@@ -151,7 +152,7 @@ function CoverCard({
       <Text style={styles.line}>{cover.branches.map((branch) => branch.name).join(", ")}</Text>
       {cover.reason ? <Text style={styles.muted}>{cover.reason}</Text> : null}
       <Text style={styles.state}>{stateWords(cover)}</Text>
-      {onEnd ? <Button label="End cover now" variant="outline" onPress={onEnd} /> : null}
+      {onEnd ? <Button label={t(ownerPlansWords.coverEndNow)} variant="outline" onPress={onEnd} /> : null}
     </View>
   );
 }
@@ -189,11 +190,8 @@ function HandOver({ list, offline }: { list: ApprovalCoverList; offline: boolean
 
   return (
     <View style={[card, styles.form]}>
-      <Text style={styles.formTitle}>Hand over your approvals</Text>
-      <Text style={styles.muted}>
-        Pick a manager. They can approve at the branches they manage, including requests they
-        raised themselves, until the last day.
-      </Text>
+      <Text style={styles.formTitle}>{t(ownerPlansWords.coverHandOverTitle)}</Text>
+      <Text style={styles.muted}>{t(ownerPlansWords.coverHandOverNote)}</Text>
       <View style={styles.chips}>
         {list.candidates.map((candidate) => (
           <FilterChip
@@ -214,7 +212,7 @@ function HandOver({ list, offline }: { list: ApprovalCoverList; offline: boolean
             <View key={branch.id} style={styles.switchRow}>
               <Text style={styles.line}>{branch.name}</Text>
               <Switch
-                accessibilityLabel={`Cover at ${branch.name}`}
+                accessibilityLabel={t(ownerPlansWords.coverAtBranch, { branch: branch.name })}
                 value={!off.includes(branch.id)}
                 onValueChange={(on) =>
                   setOff(on ? off.filter((id) => id !== branch.id) : [...off, branch.id])
@@ -224,12 +222,12 @@ function HandOver({ list, offline }: { list: ApprovalCoverList; offline: boolean
             </View>
           ))}
           <DayStepper
-            label="First day"
+            label={t(ownerPlansWords.coverFirstDay)}
             day={range.startsOn}
             onStep={(by) => setRange(stepRange(range, "start", by, list.todayKey))}
           />
           <DayStepper
-            label="Last day"
+            label={t(ownerPlansWords.coverLastDay)}
             day={range.endsOn}
             onStep={(by) => setRange(stepRange(range, "end", by, list.todayKey))}
           />
@@ -237,9 +235,9 @@ function HandOver({ list, offline }: { list: ApprovalCoverList; offline: boolean
             value={reason}
             onChangeText={setReason}
             maxLength={200}
-            placeholder="Why (optional), like Travelling to Colombo"
+            placeholder={t(ownerPlansWords.coverReasonPlaceholder)}
             placeholderTextColor={colors.textMuted}
-            accessibilityLabel="Why, optional"
+            accessibilityLabel={t(ownerPlansWords.coverReasonLabel)}
             style={styles.input}
           />
           {picked.length > 0 ? (
@@ -252,17 +250,17 @@ function HandOver({ list, offline }: { list: ApprovalCoverList; offline: boolean
               )}
             </Text>
           ) : (
-            <Text style={styles.problem}>Pick at least one branch.</Text>
+            <Text style={styles.problem}>{t(ownerPlansWords.coverPickBranch)}</Text>
           )}
           {give.error ? (
             <Text style={styles.problem}>
               {give.error instanceof Error && give.error.message
                 ? give.error.message
-                : "Couldn't hand over your approvals. Try again."}
+                : t(ownerPlansWords.coverHandOverProblem)}
             </Text>
           ) : null}
           <Button
-            label={`Hand over to ${person.name}`}
+            label={t(ownerPlansWords.coverHandOverTo, { name: person.name })}
             busy={give.isPending}
             disabled={offline || picked.length === 0}
             onPress={() => give.mutate()}
@@ -289,7 +287,7 @@ function DayStepper({
       <Text style={styles.stepLabel}>{label}</Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label} one day earlier`}
+        accessibilityLabel={t(ownerPlansWords.coverDayEarlier, { label })}
         onPress={() => onStep(-1)}
         style={styles.stepButton}
       >
@@ -300,7 +298,7 @@ function DayStepper({
       </Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label} one day later`}
+        accessibilityLabel={t(ownerPlansWords.coverDayLater, { label })}
         onPress={() => onStep(1)}
         style={styles.stepButton}
       >

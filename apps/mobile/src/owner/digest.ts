@@ -6,32 +6,39 @@ import type {
   OwnerDigestSales,
 } from "@pharmaceylon/shared";
 import { OWNER_DIGEST_CLOSE_TIMES } from "@pharmaceylon/shared";
-import { formatMoney, plural } from "../ui/format";
+import { type Phrase, t } from "../i18n/words";
+import { formatMoney } from "../ui/format";
+import { ownerDateWords } from "./dates";
+import { ownerWords } from "./owner.words";
 
 /**
  * Phone plan Phase 3 item 1: how the morning and day-close summaries read. Kept apart from the
  * screen so it can be tested.
  */
 
-export const DIGEST_TABS: readonly { kind: OwnerDigestKind; label: string }[] = [
-  { kind: "morning", label: "Morning" },
-  { kind: "close", label: "Day close" },
+/** Each tab's label is a phrase, put in the chosen language when the screen draws it. */
+export const DIGEST_TABS: readonly { kind: OwnerDigestKind; label: Phrase }[] = [
+  { kind: "morning", label: ownerWords.digestMorning },
+  { kind: "close", label: ownerWords.digestClose },
 ];
 
 /** "Friday 18 December": the day a summary covers. */
 export function digestDayLabel(dateKey: string): string {
-  return new Date(`${dateKey}T00:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  });
+  return ownerDateWords(
+    new Date(`${dateKey}T00:00:00Z`).toLocaleDateString("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    }),
+  );
 }
 
 export function digestHeading(digest: Pick<OwnerDigest, "kind" | "dateKey">): string {
-  return digest.kind === "morning"
-    ? `Yesterday, ${digestDayLabel(digest.dateKey)}`
-    : `Today so far, ${digestDayLabel(digest.dateKey)}`;
+  const day = digestDayLabel(digest.dateKey);
+  return t(digest.kind === "morning" ? ownerWords.digestYesterday : ownerWords.digestTodaySoFar, {
+    day,
+  });
 }
 
 /** Percent change on last week, or null when last week had no sales to compare with. */
@@ -51,33 +58,47 @@ export function lastWeekText(
   running: boolean,
 ): string | null {
   if (!sales || !lastWeek) return null;
-  const day = new Date(`${lastWeekKey}T00:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "long",
-    timeZone: "UTC",
-  });
-  const by = running ? " by this time" : "";
+  const day = ownerDateWords(
+    new Date(`${lastWeekKey}T00:00:00Z`).toLocaleDateString("en-GB", {
+      weekday: "long",
+      timeZone: "UTC",
+    }),
+  );
   const change = changeOnLastWeek(sales, lastWeek);
   if (change === null) {
-    return lastWeek.total <= 0 ? `No sales last ${day}${by}` : null;
+    if (lastWeek.total > 0) return null;
+    return t(running ? ownerWords.digestNoSalesLastByNow : ownerWords.digestNoSalesLast, { day });
   }
-  if (change === 0) return `Same as last ${day}${by}`;
-  return `${change > 0 ? "Up" : "Down"} ${Math.abs(change)}% on last ${day}${by}`;
+  if (change === 0) {
+    return t(running ? ownerWords.digestSameAsLastByNow : ownerWords.digestSameAsLast, { day });
+  }
+  const phrase =
+    change > 0
+      ? running
+        ? ownerWords.digestUpOnLastByNow
+        : ownerWords.digestUpOnLast
+      : running
+        ? ownerWords.digestDownOnLastByNow
+        : ownerWords.digestDownOnLast;
+  return t(phrase, { percent: Math.abs(change), day });
 }
 
 /** "LKR 48,200.00 from 63 sales". */
 export function salesLine(sales: OwnerDigestSales): string {
-  return `${formatMoney(sales.total)} from ${plural(sales.count, "sale")}`;
+  return t(ownerWords.digestSalesLine, { amount: formatMoney(sales.total), count: sales.count });
 }
 
 /** One line for the cash at a branch: closed shifts and what was short or over. */
 export function cashLine(cash: OwnerDigestCash): string {
   const parts: string[] = [];
-  if (cash.closedShifts === 0) parts.push("No shifts closed");
-  else parts.push(`${plural(cash.closedShifts, "shift")} closed`);
-  if (cash.openShifts > 0) parts.push(`${cash.openShifts} still open`);
-  if (cash.short > 0) parts.push(`${formatMoney(cash.short)} short`);
-  if (cash.over > 0) parts.push(`${formatMoney(cash.over)} over`);
-  if (cash.closedShifts > 0 && cash.short === 0 && cash.over === 0) parts.push("cash matched");
+  if (cash.closedShifts === 0) parts.push(t(ownerWords.digestNoShiftsClosed));
+  else parts.push(t(ownerWords.digestShiftsClosed, { count: cash.closedShifts }));
+  if (cash.openShifts > 0) parts.push(t(ownerWords.digestStillOpen, { count: cash.openShifts }));
+  if (cash.short > 0) parts.push(t(ownerWords.amountShort, { amount: formatMoney(cash.short) }));
+  if (cash.over > 0) parts.push(t(ownerWords.amountOver, { amount: formatMoney(cash.over) }));
+  if (cash.closedShifts > 0 && cash.short === 0 && cash.over === 0) {
+    parts.push(t(ownerWords.digestCashMatched));
+  }
   return parts.join(" · ");
 }
 
@@ -85,9 +106,11 @@ export function cashLine(cash: OwnerDigestCash): string {
 export function differenceLine(difference: OwnerDigestCash["differences"][number]): string {
   const amount =
     difference.difference < 0
-      ? `${formatMoney(-difference.difference)} short`
-      : `${formatMoney(difference.difference)} over`;
-  return [difference.counterName ?? `Shift ${difference.shiftNumber}`, difference.staffName, amount]
+      ? t(ownerWords.amountShort, { amount: formatMoney(-difference.difference) })
+      : t(ownerWords.amountOver, { amount: formatMoney(difference.difference) });
+  const counter =
+    difference.counterName ?? t(ownerWords.shiftNumber, { number: difference.shiftNumber });
+  return [counter, difference.staffName, amount]
     .filter(Boolean)
     .join(" · ");
 }
@@ -99,13 +122,13 @@ export function branchShown(branch: OwnerDigestBranch): boolean {
 
 /** "3 decisions are waiting" or "Nothing is waiting on you". */
 export function needsYouLine(needsYou: OwnerDigest["needsYou"]): string {
-  if (needsYou.decisions === 0 && needsYou.alerts === 0) return "Nothing is waiting on you";
+  if (needsYou.decisions === 0 && needsYou.alerts === 0) return t(ownerWords.digestNothingWaiting);
   const parts: string[] = [];
   if (needsYou.decisions > 0) {
-    parts.push(`${plural(needsYou.decisions, "decision")} waiting`);
+    parts.push(t(ownerWords.digestDecisionsWaiting, { count: needsYou.decisions }));
   }
   if (needsYou.alerts > 0) {
-    parts.push(`${plural(needsYou.alerts, "unread alert")}`);
+    parts.push(t(ownerWords.digestUnreadAlerts, { count: needsYou.alerts }));
   }
   return parts.join(" · ");
 }
@@ -113,7 +136,7 @@ export function needsYouLine(needsYou: OwnerDigest["needsYou"]): string {
 /** "8 PM": the close time choices on the profile page. */
 export function closeTimeLabel(time: string): string {
   const hour = Number(time.slice(0, 2));
-  return `${hour > 12 ? hour - 12 : hour} PM`;
+  return t(ownerWords.digestCloseTime, { hour: hour > 12 ? hour - 12 : hour });
 }
 
 export const CLOSE_TIME_CHOICES = OWNER_DIGEST_CLOSE_TIMES;

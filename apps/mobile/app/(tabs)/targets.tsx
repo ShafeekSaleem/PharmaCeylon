@@ -4,7 +4,10 @@ import { useState } from "react";
 import { ActivityIndicator, Text, TextInput, View } from "react-native";
 import { api, connection, useConnection } from "../../src/api";
 import { setMonthlyTarget, targetsQuery } from "../../src/api/targets";
+import { t } from "../../src/i18n";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
+import { ownerPlansWords } from "../../src/owner/ownerPlans.words";
 import {
   monthName,
   paceLine,
@@ -31,7 +34,7 @@ export default function TargetsScreen() {
 
   return (
     <OwnerFrame
-      title="Monthly targets"
+      title={t(ownerWords.toolTargetsTitle)}
       reference={label}
       refreshing={targets.isRefetching}
       onRefresh={() => void targets.refetch()}
@@ -44,18 +47,18 @@ export default function TargetsScreen() {
           message={
             targets.error instanceof Error && targets.error.message
               ? targets.error.message
-              : "Couldn't load the targets."
+              : t(ownerPlansWords.targetsLoadProblem)
           }
           onRetry={() => void targets.refetch()}
         />
       ) : targets.data.branches.length === 0 ? (
-        <Text style={styles.muted}>You can&apos;t see sales at this branch.</Text>
+        <Text style={styles.muted}>{t(ownerPlansWords.targetsCantSee)}</Text>
       ) : (
         <>
           {targets.data.branches.map((branch) => (
             <BranchTarget key={branch.branchId} branch={branch} />
           ))}
-          <Text style={styles.muted}>Sales are after refunds, as Today counts them.</Text>
+          <Text style={styles.muted}>{t(ownerWords.salesAfterRefunds)}</Text>
         </>
       )}
     </OwnerFrame>
@@ -86,7 +89,9 @@ function BranchTarget({ branch }: { branch: OwnerTargetBranch }) {
   return (
     <View style={[card, styles.branch]}>
       <Text style={styles.branchName}>{branch.name}</Text>
-      <Text style={styles.label}>{monthName(thisMonth.yearMonth)} so far</Text>
+      <Text style={styles.label}>
+        {t(ownerPlansWords.targetsSoFar, { month: monthName(thisMonth.yearMonth) })}
+      </Text>
       <Text style={styles.strong}>{progressLine(thisMonth.sales, thisMonth.target)}</Text>
       {percent !== null ? (
         <View
@@ -109,12 +114,17 @@ function BranchTarget({ branch }: { branch: OwnerTargetBranch }) {
 
       <Text style={[styles.label, styles.gap]}>{next}</Text>
       <Text style={styles.line}>
-        {nextMonth.target === null ? "No target yet" : `Target ${formatMoney(nextMonth.target)}`}
+        {nextMonth.target === null
+          ? t(ownerPlansWords.targetsNoTargetYet)
+          : t(ownerPlansWords.targetsTarget, { amount: formatMoney(nextMonth.target) })}
       </Text>
       {branch.maySet ? (
         typed === null ? (
           <Button
-            label={nextMonth.target === null ? `Set ${next} target` : `Change ${next} target`}
+            label={t(
+              nextMonth.target === null ? ownerPlansWords.targetsSet : ownerPlansWords.targetsChange,
+              { month: next },
+            )}
             variant="outline"
             onPress={() => {
               save.reset();
@@ -127,28 +137,32 @@ function BranchTarget({ branch }: { branch: OwnerTargetBranch }) {
               value={typed}
               onChangeText={setTyped}
               keyboardType="decimal-pad"
-              placeholder="Amount in LKR"
+              placeholder={t(ownerPlansWords.targetsAmountPlaceholder)}
               placeholderTextColor={colors.textMuted}
-              accessibilityLabel={`${next} sales target in LKR`}
+              accessibilityLabel={t(ownerPlansWords.targetsAmountLabel, { month: next })}
               style={styles.input}
             />
             {typed && amount === null ? (
-              <Text style={styles.problem}>Type an amount, like 1,200,000.</Text>
+              <Text style={styles.problem}>{t(ownerPlansWords.targetsTypeAmount)}</Text>
             ) : null}
             {save.error ? (
               <Text style={styles.problem}>
                 {save.error instanceof Error && save.error.message
                   ? save.error.message
-                  : "Couldn't save the target. Try again."}
+                  : t(ownerPlansWords.targetsSaveProblem)}
               </Text>
             ) : null}
             <Button
-              label={amount !== null ? `Save ${formatMoney(amount)}` : "Save"}
+              label={
+                amount !== null
+                  ? t(ownerPlansWords.targetsSaveAmount, { amount: formatMoney(amount) })
+                  : t(ownerPlansWords.targetsSave)
+              }
               busy={save.isPending}
               disabled={amount === null || offline}
               onPress={() => amount !== null && save.mutate(amount)}
             />
-            <Button label="Cancel" variant="text" onPress={() => setTyped(null)} />
+            <Button label={t(ownerWords.cancel)} variant="text" onPress={() => setTyped(null)} />
           </View>
         )
       ) : null}
