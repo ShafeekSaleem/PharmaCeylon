@@ -10,6 +10,7 @@ import { useDailyWork } from "../hooks/use-daily-work";
 import { dashboardHref } from "../lib/pos-links";
 import { workLateness } from "../lib/work-groups";
 import css from "./branch-overview.module.css";
+import { InsightStrip } from "./insight-strip";
 
 const TABS = [
   ["due", "Due now"],
@@ -205,6 +206,7 @@ export function PrioritiesPanel({
           Showing {response.items.length} of {response.total} {noun}
         </footer>
       ) : null}
+      <InsightStrip widget="priorities" />
     </section>
   );
 }

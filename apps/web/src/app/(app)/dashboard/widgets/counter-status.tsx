@@ -47,6 +47,7 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
       compact
       footerHref="/settings/counters"
       footerLabel="Manage counters"
+      insight="counters"
     >
       {live?.state === "fallback" && live.fallback ? (
         <p className={css.muted} role="status" data-testid="fallback-active">

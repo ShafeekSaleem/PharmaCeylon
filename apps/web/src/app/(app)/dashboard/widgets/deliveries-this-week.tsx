@@ -89,6 +89,7 @@ export function DeliveriesCard({
       footerHref="/purchasing"
       footerLabel="Purchasing"
       compact
+      insight="deliveries"
     >
       {unavailable ? (
         <p className={list.empty}>Purchase orders unavailable.</p>

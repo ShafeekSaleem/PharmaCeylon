@@ -8,6 +8,7 @@ import { DayChange } from "./dashboard-figure";
 import { DashboardWidgetLink } from "./dashboard-panel";
 import css from "./branch-overview.module.css";
 import money from "./money-today.module.css";
+import { InsightStrip } from "./insight-strip";
 
 export type MoneyPayShare = { label: string; pct: number; value: number; color: string };
 
@@ -227,6 +228,7 @@ export function MoneyTodayCard({
           </dd>
         )}
       </dl>
+      <InsightStrip widget="moneyToday" />
     </section>
   );
 }

@@ -584,6 +584,7 @@ model Tenant {
   pushDevices             PushDevice[]
   pushTickets             PushTicket[]
   approvalCovers          ApprovalCover[]
+  dailyWorkOverdueCounts  DailyWorkOverdueCount[]
   notificationRefreshes   NotificationRefresh[]
   notificationDigests     NotificationDigest[]
   emailOutbox             EmailOutbox[]
@@ -5074,4 +5075,21 @@ model DataImport {
 
   @@index([tenantId, kind, createdAt(sort: Desc)])
   @@map("data_import")
+}
+
+/// Widget insights (Dec 20, 2026): how many Daily work tasks were overdue at a branch on a day,
+/// written when the dashboard's insights are read, so a week's change can be told. Daily work is
+/// worked out from the documents each time and keeps no history of its own.
+model DailyWorkOverdueCount {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  /// The branch's own business date.
+  day       DateTime @db.Date
+  overdue   Int
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, branchId, day])
+  @@map("daily_work_overdue_count")
 }

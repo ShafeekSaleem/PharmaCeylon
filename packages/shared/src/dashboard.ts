@@ -562,3 +562,45 @@ export type ManagementResult<K extends ManagementWidget> = {
   branches: number;
   data: ManagementInsights[K];
 };
+
+/**
+ * Widget insights (Dec 20, 2026): a short, rule-based note at the bottom of a dashboard widget,
+ * worked out on the server from that widget's own figures, so it always matches the numbers and
+ * the widget's scope (one branch, or every branch the viewer can see). Not written by AI.
+ */
+export const WIDGET_INSIGHT_WIDGETS = [
+  "priorities",
+  "salesTrend",
+  "stockHealth",
+  "moneyToday",
+  "branchPerformance",
+  "counters",
+  "deliveries",
+  "approvals",
+] as const;
+export type WidgetInsightWidget = (typeof WIDGET_INSIGHT_WIDGETS)[number];
+
+/** risk: act now · attention: needs looking at · info: worth knowing · good: good news. */
+export type WidgetInsightTone = "risk" | "attention" | "info" | "good";
+
+export type WidgetInsight = {
+  /** Stable per rule and scope, so "Hide for today" keeps hiding it after a refresh. */
+  id: string;
+  tone: WidgetInsightTone;
+  /** The fact, shown in bold: "9 low-stock items have no open order." */
+  headline: string;
+  /** Why it matters, or its size, after the headline. May be empty. */
+  detail: string;
+  /** The one button: a web path with the right filter on. */
+  action: { label: string; href: string };
+  /** "Why am I seeing this": the rule and the numbers behind it. */
+  why: string;
+};
+
+export type WidgetInsightsResponse = {
+  asOf: string;
+  scope: "branch" | "branches";
+  branches: number;
+  /** Most urgent first. A widget the viewer can't see, or with nothing to act on, is left out. */
+  widgets: Partial<Record<WidgetInsightWidget, WidgetInsight[]>>;
+};

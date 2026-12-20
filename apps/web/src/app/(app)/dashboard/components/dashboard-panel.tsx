@@ -1,9 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
+import type { WidgetInsightWidget } from "@pharmaceylon/shared";
 import Link from "next/link";
 import { dashboardHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
+import { InsightStrip } from "./insight-strip";
 
 /** Use one affordance for the primary destination of dashboard widgets. */
 export function DashboardWidgetLink({
@@ -32,6 +34,8 @@ type Props = {
   className?: string;
   children: ReactNode;
   compact?: boolean;
+  /** Widget insights (Dec 20): which widget's notes to show under the body, if any. */
+  insight?: WidgetInsightWidget;
 };
 
 export function DashboardPanel({
@@ -46,6 +50,7 @@ export function DashboardPanel({
   className,
   children,
   compact,
+  insight,
 }: Props) {
   const footerHref = dashboardHref(requestedFooterHref);
 
@@ -72,6 +77,7 @@ export function DashboardPanel({
         </div>
       </header>
       <div className={css.panelBody}>{children}</div>
+      {insight ? <InsightStrip widget={insight} /> : null}
       {footerMeta ? (
         <footer className={css.panelFooter}>
           <span className={css.panelFooterMeta}>{footerMeta}</span>

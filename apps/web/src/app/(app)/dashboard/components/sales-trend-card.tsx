@@ -13,6 +13,7 @@ import { DashboardWidgetLink } from "./dashboard-panel";
 import { SelectField } from "@/components/ui/select-field";
 import board from "./management.module.css";
 import css from "./sales-trend-card.module.css";
+import { InsightStrip } from "./insight-strip";
 
 export type TrendDays = 7 | 14 | 30;
 export type DailySales = {
@@ -589,6 +590,7 @@ export function SalesTrendCard({
           </div>
         </>
       )}
+      <InsightStrip widget="salesTrend" />
     </section>
   );
 }

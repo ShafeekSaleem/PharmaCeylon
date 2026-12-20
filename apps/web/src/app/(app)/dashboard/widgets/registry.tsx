@@ -11,13 +11,11 @@ import { OwnerLoyaltyWidget } from "./owner-loyalty";
 import { OwnerBranchRevenueContributionWidget } from "./owner-branch-revenue-contribution";
 import { OwnerPaymentMixWidget } from "./owner-payment-mix";
 import { InventoryHealthWidget } from "./inventory-health";
-import { OwnerAiInsightsWidget } from "./owner-ai-insights";
 import { ManagerBranchSalesVsTargetWidget } from "./manager-branch-sales-vs-target";
 import { ManagerStaffProductivityWidget } from "./manager-staff-productivity";
 import { ManagerTransferPoPipelineWidget } from "./manager-transfer-po-pipeline";
 import { ManagerTopProductsTodayWidget } from "./manager-top-products-today";
 import { ManagerPendingApprovalsWidget } from "./manager-pending-approvals";
-import { ManagerAiInsightsWidget } from "./manager-ai-insights";
 import { PharmacistPrescriptionQueueWidget } from "./pharmacist-prescription-queue";
 import { PharmacistDrugInteractionWidget } from "./pharmacist-drug-interaction";
 import { PharmacistDispensingThroughputWidget } from "./pharmacist-dispensing-throughput";
@@ -203,15 +201,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     rows: 12,
     component: OwnerPaymentMixWidget,
   },
-  {
-    key: "owner.ai-insights",
-    title: "AI Insights",
-    roles: ["owner"],
-    category: "Insights",
-    width: "narrow",
-    rows: 18,
-    component: OwnerAiInsightsWidget,
-  },
+  // Owners and managers: the AI Insights card made way for insights inside each widget (Dec 20).
   // ── Manager ──
   {
     key: "manager.business-overview",
@@ -292,15 +282,6 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     width: "narrow",
     rows: 18,
     component: ({ data }) => <FootfallPanel branchId={data.branchId} />,
-  },
-  {
-    key: "manager.ai-insights",
-    title: "AI Insights",
-    roles: ["manager"],
-    category: "Insights",
-    width: "narrow",
-    rows: 18,
-    component: ManagerAiInsightsWidget,
   },
   {
     key: "manager.pending-approvals",

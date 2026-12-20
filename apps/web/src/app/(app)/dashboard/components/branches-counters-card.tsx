@@ -14,6 +14,7 @@ import { DashboardWidgetLink } from "./dashboard-panel";
 import { PaginationControls } from "./pagination-controls";
 import panel from "./branch-overview.module.css";
 import css from "./branches-counters.module.css";
+import { InsightStrip } from "./insight-strip";
 
 /** Branch rows a page. */
 const PAGE_SIZE = 4;
@@ -158,6 +159,7 @@ export function BranchesCountersCard({
           />
         </div>
       ) : null}
+      <InsightStrip widget="counters" />
     </section>
   );
 }

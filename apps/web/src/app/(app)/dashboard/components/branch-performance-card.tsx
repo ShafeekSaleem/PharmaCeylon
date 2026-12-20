@@ -17,6 +17,7 @@ import { PaginationControls } from "./pagination-controls";
 import { ProgressBar } from "./progress-bar";
 import panel from "./branch-overview.module.css";
 import css from "./branch-performance.module.css";
+import { InsightStrip } from "./insight-strip";
 
 /** Branch rows a page, so the default All branches view fits one screen (Dec 19). */
 export const BRANCH_PERFORMANCE_PAGE_SIZE = 4;
@@ -263,6 +264,7 @@ export function BranchPerformanceCard({
           />
         </div>
       ) : null}
+      <InsightStrip widget="branchPerformance" />
     </section>
   );
 }
