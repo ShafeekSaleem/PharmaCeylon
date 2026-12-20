@@ -15,6 +15,8 @@ export type MoneyPayShare = { label: string; pct: number; value: number; color: 
 const whole = (value: number) =>
   value.toLocaleString(DISPLAY_LOCALE, { maximumFractionDigits: 0 });
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** The payment colours, lightened to match the card's soft tones (Dec 20). */
+const soft = (color: string) => `color-mix(in srgb, ${color} 55%, var(--pc-card-bg))`;
 const pct = (part: number, total: number) => (total > 0 ? (part / total) * 100 : 0);
 
 type Props = {
@@ -214,13 +216,13 @@ export function MoneyTodayCard({
           <dd>
             <span className={money.payBar} role="img" aria-label={payDescription}>
               {payShares.map((p) => (
-                <i key={p.label} style={{ flexGrow: p.pct, background: p.color }} />
+                <i key={p.label} style={{ flexGrow: p.pct, background: soft(p.color) }} />
               ))}
             </span>
             <span className={money.payLegend}>
               {payShares.map((p) => (
                 <span key={p.label} title={`${p.label} · ${formatMoney(p.value)}`}>
-                  <i style={{ background: p.color }} aria-hidden />
+                  <i style={{ background: soft(p.color) }} aria-hidden />
                   {p.label} {p.pct.toFixed(0)}%
                 </span>
               ))}

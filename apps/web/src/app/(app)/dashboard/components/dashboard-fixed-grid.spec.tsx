@@ -144,7 +144,9 @@ describe("DashboardFixedGrid overview slot", () => {
     expect(screen.queryByRole("list", { name: "Branch signals" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Low stock/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Counters/ })).not.toBeInTheDocument();
-    expect(screen.getByText("2 overdue · 3 waiting for your decision")).toBeInTheDocument();
+    // The counts sit on the filter pills, not in a line under the title (Dec 20).
+    expect(screen.queryByText(/waiting for your decision/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Needs my decision · 3$/ })).toBeInTheDocument();
   });
 
   it("explains how the widgets lay themselves out while the view is customised", () => {

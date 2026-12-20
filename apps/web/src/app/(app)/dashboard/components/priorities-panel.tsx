@@ -31,15 +31,13 @@ type Props = {
   refreshKey: string | null;
   /** All branches / My branches: one list across every branch the person runs. */
   scope?: "branches";
-  /** Shown under the title until the counts load. */
-  fallbackSubtitle: string;
   openHref: string;
   /** The dashboard's own data could not load, so the list can't either. */
   unavailable?: boolean;
   onRetryUnavailable?: () => void;
   /** Called before a row's link opens, so the top bar can switch to that row's branch. */
   onOpenItem?: (item: DailyWorkItem) => void;
-  /** Extra text after the counts, such as a note that some branches are missing. */
+  /** A note beside the filter pills, such as "Some branches missing"; empty for none. */
   subtitleNote?: (response: DailyWorkResponse) => string;
   /** Hands the loaded page up, so All branches can read each branch's overdue count from it. */
   onData?: (response: DailyWorkResponse | null) => void;
@@ -56,7 +54,6 @@ export function PrioritiesPanel({
   branchId,
   refreshKey,
   scope,
-  fallbackSubtitle,
   openHref,
   unavailable = false,
   onRetryUnavailable,
@@ -92,6 +89,8 @@ export function PrioritiesPanel({
     all: response?.counts.all,
   };
   const noun = tab === "due" ? "due items" : "tasks";
+  // The counts live on the pills (Dec 20); a note only says when some branches couldn't be read.
+  const note = ready ? subtitleNote?.(response) ?? "" : "";
   const titleId = scope ? "branches-priorities" : "branch-priorities-title";
 
   return (
@@ -103,11 +102,6 @@ export function PrioritiesPanel({
       <header className={`${css.header} ${css.prioritiesHeader}`}>
         <h2 id={titleId}>Today’s priorities</h2>
         <DashboardWidgetLink href={openHref}>Open Daily work</DashboardWidgetLink>
-        <p>
-          {ready
-            ? `${overdue} overdue · ${response.counts.approvals ?? 0} waiting for your decision${subtitleNote?.(response) ?? ""}`
-            : fallbackSubtitle}
-        </p>
         <div role="group" aria-label="Filter priorities" className={css.tabs}>
           {TABS.map(([key, label]) => (
             <button
@@ -115,12 +109,18 @@ export function PrioritiesPanel({
               type="button"
               aria-pressed={tab === key}
               onClick={() => selectTab(key)}
+              title={
+                key === "due" && ready
+                  ? `${overdue} overdue and ${response.dueToday ?? 0} due later today`
+                  : undefined
+              }
             >
               {label}
               {ready ? ` · ${countByTab[key] ?? 0}` : ""}
             </button>
           ))}
         </div>
+        {note ? <p className={css.prioritiesNote}>{note}</p> : null}
       </header>
       {work.error || unavailable ? (
         <div className={css.message} role="alert" style={bodyStyle}>

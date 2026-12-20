@@ -859,10 +859,9 @@ export function AllBranchesOverview() {
             branchId={branchId}
             refreshKey={String(refresh)}
             scope="branches"
-            fallbackSubtitle={rows.length ? branchesText(rows.length) : "Across your branches"}
             openHref="/dashboard?work=branches"
             onOpenItem={(item) => switchTo(item.branchId)}
-            subtitleNote={(response) => (covered(response) ? "" : " · some branches missing")}
+            subtitleNote={(response) => (covered(response) ? "" : "Some branches missing")}
             onData={onWorkData}
             extraRows={fill}
           />
