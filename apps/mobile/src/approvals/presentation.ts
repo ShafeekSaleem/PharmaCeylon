@@ -1,7 +1,9 @@
 import { ApiError, type DailyWorkItem } from "@pharmaceylon/shared";
 import { isNetworkError, isTimeoutError } from "../api/client";
 import { itemBranchId, type WorkSource } from "../api/dashboard";
-import { durationText, formatMoney, plural } from "../ui/format";
+import { type Phrase, t } from "../i18n/words";
+import { durationText, formatMoney } from "../ui/format";
+import { decideWords as words } from "./decide.words";
 import {
   DECISION_KINDS,
   type DecisionKind,
@@ -15,9 +17,19 @@ import {
 /** The chips on the Approvals tab: everything, or one kind. */
 export type ApprovalChip = "all" | DecisionKind;
 
-export const APPROVAL_CHIPS: { chip: ApprovalChip; label: string }[] = [
-  { chip: "all", label: "All" },
-  ...DECISION_KINDS.map((kind) => ({ chip: kind, label: KIND_WORDS[kind].chip })),
+export const APPROVAL_CHIPS: { chip: ApprovalChip; readonly label: string }[] = [
+  {
+    chip: "all",
+    get label() {
+      return t(words.chipAll);
+    },
+  },
+  ...DECISION_KINDS.map((kind) => ({
+    chip: kind,
+    get label() {
+      return KIND_WORDS[kind].chip;
+    },
+  })),
 ];
 
 /** A task waiting longer than this shows its wait in amber. */
@@ -75,14 +87,17 @@ export function waitingText(
   now: number = Date.now(),
 ): { text: string; long: boolean } {
   const waited = now - new Date(createdAt).getTime();
-  return { text: `Waiting ${durationText(waited)}`, long: waited >= LONG_WAIT_MS };
+  return {
+    text: t(words.waiting, { duration: durationText(waited) }),
+    long: waited >= LONG_WAIT_MS,
+  };
 }
 
 /** "3 waiting · oldest 1 day", or "Nothing waiting". */
 export function waitingSummary(rows: ApprovalRow[], now: number = Date.now()): string {
-  if (!rows.length) return "Nothing waiting";
+  if (!rows.length) return t(words.nothingWaiting);
   const oldest = Math.min(...rows.map((row) => new Date(row.item.createdAt).getTime()));
-  return `${rows.length} waiting · oldest ${durationText(now - oldest)}`;
+  return t(words.waitingSummary, { count: rows.length, duration: durationText(now - oldest) });
 }
 
 /** How many of the rows have waited a day or more, for the amber pill at the top. */
@@ -107,7 +122,7 @@ export function approvalFigure(item: Pick<DailyWorkItem, "detail" | "kind">): st
   }
   if (item.kind === "held_adjustment.approve") {
     const units = UNITS_PART.exec(item.detail ?? "");
-    if (units) return plural(Number(units[1]), "unit");
+    if (units) return t(words.units, { count: Number(units[1]) });
   }
   return null;
 }
@@ -134,12 +149,28 @@ export function approvalWho(
 /** "2 more approvals are on the web." for kinds the phone doesn't decide. */
 export function webOnlyText(count: number): string | null {
   if (count <= 0) return null;
-  return `${plural(count, "more approval")} ${count === 1 ? "is" : "are"} on the web: counter reports are decided there.`;
+  return t(words.webOnly, { count });
 }
 
-/** The reasons offered on Reject, from the mockup. "Other" needs a note. */
+/**
+ * The reasons offered on Reject, from the mockup. "Other" needs a note. The chip shows in the
+ * phone's language (`rejectReasonLabel`); the reason sent stays in English, as the person who
+ * raised it reads it on the web, which is in English.
+ */
 export const REJECT_REASONS = ["Amount is wrong", "Not needed", "Call me first", "Other"] as const;
 export type RejectChoice = (typeof REJECT_REASONS)[number];
+
+const REJECT_REASON_WORDS: Record<RejectChoice, Phrase> = {
+  "Amount is wrong": words.reasonAmountWrong,
+  "Not needed": words.reasonNotNeeded,
+  "Call me first": words.reasonCallMe,
+  Other: words.reasonOther,
+};
+
+/** A reject reason's chip, in the phone's language. */
+export function rejectReasonLabel(choice: RejectChoice): string {
+  return t(REJECT_REASON_WORDS[choice]);
+}
 
 /** Longest reason the server takes (`REJECT_REASON_MAX`, and the write-off reason). */
 export const REJECT_REASON_MAX = 300;
@@ -165,25 +196,24 @@ export function mayApproveOwn(
   return canSelfApprove;
 }
 
-export const CHANGED_MESSAGE =
-  "This changed since you opened it. It has been read again: look it over before you decide.";
+/** In English; `decisionErrorMessage` gives it in the phone's language. */
+export const CHANGED_MESSAGE = words.changed.en;
 
-export const TIMED_OUT_MESSAGE =
-  "PharmaCeylon didn't answer in time, so this may not have gone through. It has been read again: check it before you try again.";
+/** In English; `decisionErrorMessage` gives it in the phone's language. */
+export const TIMED_OUT_MESSAGE = words.timedOut.en;
 
 /** What to say when a decision is refused or can't be sent. */
 export function decisionErrorMessage(error: unknown): string {
   if (error instanceof NoLongerWaitingError) return error.message;
   // The server may have taken a decision that timed out (Phase 0), so it is read again first.
-  if (isTimeoutError(error)) return TIMED_OUT_MESSAGE;
-  if (isNetworkError(error))
-    return "No connection, so nothing was decided. Try again when you're back online.";
+  if (isTimeoutError(error)) return t(words.timedOut);
+  if (isNetworkError(error)) return t(words.noConnectionDecided);
   if (error instanceof ApiError) {
-    if (error.status === 409) return CHANGED_MESSAGE;
+    if (error.status === 409) return t(words.changed);
     if (error.message) return error.message;
   }
   if (error instanceof Error && error.message) return error.message;
-  return "That didn't go through. Nothing was decided.";
+  return t(words.didntGoThrough);
 }
 
 /** A refusal that means the document moved on, so the screen should read it again. */

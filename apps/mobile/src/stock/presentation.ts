@@ -7,17 +7,23 @@ import type {
   StockListRow,
   StockProduct,
 } from "../api/stock";
+import { localDateWords } from "../i18n/dates";
+import { t } from "../i18n/words";
 import { formatMoney } from "../ui/format";
+import { stockWords as words } from "./stock.words";
 
 type FeatherName = React.ComponentProps<typeof Feather>["name"];
 
 export type StockTone = "danger" | "warn" | "ok";
 
-/** The words for a count of a product: "tablets", "1 bottle", "units" when it has no unit. */
+/**
+ * The words for a count of a product: "tablets", "1 bottle", "units" when it has no unit. A unit
+ * saved on the product stays as it was typed; "units" is in the phone's language.
+ */
 export function unitWord(unit: string | null | undefined, count: number): string {
   const word = (unit ?? "").trim().toLowerCase();
   if (!word || word === "each" || word === "unit" || word === "units") {
-    return count === 1 ? "unit" : "units";
+    return t(words.unit, { count });
   }
   if (count === 1 || /s$|^(ml|l|g|mg|mcg|kg)$/.test(word)) return word;
   return `${word}s`;
@@ -51,17 +57,22 @@ export function stockTag(
   },
   timeZone?: string,
 ): { tone: StockTone; text: string } {
-  if (row.stockStatus === "out") return { tone: "danger", text: "Out of stock" };
+  if (row.stockStatus === "out") return { tone: "danger", text: t(words.outOfStock) };
   if (row.stockStatus === "low") {
     return {
       tone: "warn",
-      text: `Low · reorder at ${formatAmountWhole(row.product.reorderLevel)}`,
+      text: t(words.lowReorderAt, { level: formatAmountWhole(row.product.reorderLevel) }),
     };
   }
   if (row.nearExpiryBatchCount > 0 && row.nextExpiry) {
-    return { tone: "warn", text: `Expires ${formatDayMonth(row.nextExpiry, { timeZone })}` };
+    return {
+      tone: "warn",
+      text: t(words.expiresDate, {
+        date: localDateWords(formatDayMonth(row.nextExpiry, { timeZone })),
+      }),
+    };
   }
-  return { tone: "ok", text: "In stock" };
+  return { tone: "ok", text: t(words.inStock) };
 }
 
 function formatAmountWhole(value: number): string {
@@ -72,9 +83,11 @@ function formatAmountWhole(value: number): string {
 export function elsewhereText(others: StockListRow["otherBranches"]): string | null {
   const withStock = others.filter((branch) => branch.available > 0).slice(0, 2);
   if (!withStock.length) return null;
-  return `Also at ${withStock
-    .map((branch) => `${branch.name} ${formatAmountWhole(branch.available)}`)
-    .join(" · ")}`;
+  return t(words.alsoAt, {
+    branches: withStock
+      .map((branch) => `${branch.name} ${formatAmountWhole(branch.available)}`)
+      .join(" · "),
+  });
 }
 
 /** The number on the right of a row: what can be sold now. */
@@ -85,16 +98,16 @@ export function quantityText(available: number): string {
 /** "No products match “amox”." or the chip's own empty message. */
 export function emptyStockText(chip: StockChip, q: string): string {
   const text = q.trim();
-  if (text) return `No products match “${text}”.`;
+  if (text) return t(words.noMatch, { text });
   switch (chip) {
     case "low":
-      return "Nothing is below its reorder level.";
+      return t(words.emptyLow);
     case "out":
-      return "Nothing is out of stock.";
+      return t(words.emptyOut);
     case "expiring":
-      return "No batches are close to expiry.";
+      return t(words.emptyExpiring);
     default:
-      return "No products here yet.";
+      return t(words.emptyAll);
   }
 }
 
@@ -104,10 +117,10 @@ export function emptyStockText(chip: StockChip, q: string): string {
  */
 export function pageRangeText(skip: number, shown: number, total: number): string | null {
   if (total <= shown && skip === 0) return null;
-  if (shown === 0) return `0 of ${formatAmountWhole(total)}`;
+  if (shown === 0) return t(words.rangeNone, { total: formatAmountWhole(total) });
   const first = formatAmountWhole(skip + 1);
   const last = formatAmountWhole(skip + shown);
-  return `${first}–${last} of ${formatAmountWhole(total)}`;
+  return t(words.range, { first, last, total: formatAmountWhole(total) });
 }
 
 /** The detail sheet's subtitle: "Tablet · 500 mg · 10 x 10 · Prescription". */
@@ -115,7 +128,11 @@ export function sheetSubtitle(product: StockProduct): string {
   return [
     productLine(product),
     product.genericName && product.genericName !== product.name ? product.genericName : null,
-    product.isControlled ? "Controlled" : product.requiresPrescription ? "Prescription" : null,
+    product.isControlled
+      ? t(words.controlled)
+      : product.requiresPrescription
+        ? t(words.prescription)
+        : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -141,27 +158,33 @@ export function stockNote(
     .sort((a, b) => b.available - a.available)[0];
   const unit = (count: number) => unitWord(data.product.unit, count);
   if (data.stockStatus === "out") {
-    const elsewhere = best
-      ? ` ${best.name} has ${formatAmountWhole(best.available)}.`
-      : " No other branch you can see has any.";
-    return { tone: "danger", text: `None left to sell here.${elsewhere}` };
+    return {
+      tone: "danger",
+      text: best
+        ? t(words.noneLeftThere, { branch: best.name, count: formatAmountWhole(best.available) })
+        : t(words.noneLeftAnywhere),
+    };
   }
   if (data.stockStatus === "low") {
     const gap = Math.max(0, data.product.reorderLevel - data.totals.available);
     return {
       tone: "warn",
-      text: `${formatAmountWhole(gap)} under the reorder level of ${formatAmountWhole(
-        data.product.reorderLevel,
-      )}.`,
+      text: t(words.underReorder, {
+        gap: formatAmountWhole(gap),
+        level: formatAmountWhole(data.product.reorderLevel),
+      }),
     };
   }
   const soon = data.batches.find((batch) => batch.nearExpiry && batch.availableQty > 0);
   if (soon) {
     return {
       tone: "warn",
-      text: `${formatAmountWhole(soon.availableQty)} ${unit(soon.availableQty)} in batch ${
-        soon.batchNo
-      } expire on ${formatDisplayDate(soon.expiryDate, { timeZone })}. Sell them first.`,
+      text: t(words.sellFirst, {
+        count: formatAmountWhole(soon.availableQty),
+        unit: unit(soon.availableQty),
+        batch: soon.batchNo,
+        date: localDateWords(formatDisplayDate(soon.expiryDate, { timeZone })),
+      }),
     };
   }
   return null;
@@ -171,15 +194,15 @@ export function stockNote(
 export function batchRow(batch: StockBatch, timeZone?: string) {
   const price = Number(batch.sellingPrice);
   const status = batch.expired
-    ? "Expired"
+    ? t(words.batchExpired)
     : batch.isQuarantined
-      ? "Held"
+      ? t(words.batchHeld)
       : batch.needsExpiryReview
-        ? "Check expiry"
+        ? t(words.batchCheckExpiry)
         : null;
   return {
     no: batch.batchNo,
-    expiry: formatDisplayDate(batch.expiryDate, { timeZone }),
+    expiry: localDateWords(formatDisplayDate(batch.expiryDate, { timeZone })),
     soon: batch.nearExpiry || batch.expired,
     qty: formatAmountWhole(batch.qtyOnHand),
     price: Number.isFinite(price) ? formatMoney(price) : null,
@@ -189,7 +212,8 @@ export function batchRow(batch: StockBatch, timeZone?: string) {
 
 /** "Galle Fort · 140", or "Kandy · none". */
 export function otherBranchLabel(branch: { name: string; available: number }): string {
-  return `${branch.name} · ${branch.available > 0 ? formatAmountWhole(branch.available) : "none"}`;
+  const count = branch.available > 0 ? formatAmountWhole(branch.available) : t(words.branchNone);
+  return `${branch.name} · ${count}`;
 }
 
 /** The order other branches show in: most to sell first, then by name. */

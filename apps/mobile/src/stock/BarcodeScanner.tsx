@@ -3,9 +3,11 @@ import { type BarcodeScanningResult, CameraView, useCameraPermissions } from "ex
 import { useRef } from "react";
 import { Linking, Modal, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
 import { buzz } from "../ui/haptics";
 import { barcodeSearchText, SCANNED_BARCODE_TYPES } from "./scan";
+import { stockWords as words } from "./stock.words";
 
 type Props = {
   visible: boolean;
@@ -58,18 +60,15 @@ export function BarcodeScanner({ visible, onClose, onScanned }: Props) {
         ) : (
           <View style={[styles.ask, { paddingTop: insets.top + 72 }]}>
             <Feather name="camera" size={36} color={colors.textMuted} />
-            <Text style={styles.askTitle}>Scan a barcode</Text>
-            <Text style={styles.askText}>
-              PharmaCeylon uses the camera only to read the barcode on a pack. No picture is saved
-              or sent.
-            </Text>
+            <Text style={styles.askTitle}>{t(words.scanBarcode)}</Text>
+            <Text style={styles.askText}>{t(words.cameraNote)}</Text>
             {permission && !permission.granted && !permission.canAskAgain ? (
               <Pressable
                 accessibilityRole="button"
                 style={styles.askButton}
                 onPress={() => void Linking.openSettings()}
               >
-                <Text style={styles.askButtonText}>Allow the camera in Settings</Text>
+                <Text style={styles.askButtonText}>{t(words.allowCamera)}</Text>
               </Pressable>
             ) : (
               <Pressable
@@ -77,7 +76,7 @@ export function BarcodeScanner({ visible, onClose, onScanned }: Props) {
                 style={styles.askButton}
                 onPress={() => void requestPermission()}
               >
-                <Text style={styles.askButtonText}>Use the camera</Text>
+                <Text style={styles.askButtonText}>{t(words.useCamera)}</Text>
               </Pressable>
             )}
           </View>
@@ -85,12 +84,12 @@ export function BarcodeScanner({ visible, onClose, onScanned }: Props) {
         {permission?.granted ? (
           <View pointerEvents="none" style={styles.frameWrap}>
             <View style={styles.frame} />
-            <Text style={styles.hint}>Hold the barcode inside the box</Text>
+            <Text style={styles.hint}>{t(words.holdInBox)}</Text>
           </View>
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close the scanner"
+          accessibilityLabel={t(words.closeScanner)}
           hitSlop={12}
           onPress={onClose}
           style={[styles.close, { top: insets.top + 16 }]}

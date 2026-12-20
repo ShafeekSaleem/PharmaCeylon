@@ -7,7 +7,9 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, myPermissionsQuery } from "../../src/api";
 import { expiryPlanQuery } from "../../src/api/work-create";
+import { localDateWords, t } from "../../src/i18n";
 import { useScope } from "../../src/scope";
+import { stockWords as words } from "../../src/stock/stock.words";
 import { makeStyles, useTheme } from "../../src/theme";
 import { Button } from "../../src/ui/Button";
 import { LoadProblem, useCardStyle, WebLink } from "../../src/ui/bits";
@@ -43,21 +45,18 @@ export default function ExpiryPlanScreen() {
   const maySend = permissions.data?.keys.includes("transfers.manage") ?? false;
 
   return (
-    <Frame title="Expiry plan" reference={branch?.name ?? null}>
+    <Frame title={t(words.expiryPlan)} reference={branch?.name ?? null}>
       {!branch ? (
-        <LoadProblem message="This link is incomplete." onRetry={goBack} />
+        <LoadProblem message={t(words.linkIncomplete)} onRetry={goBack} />
       ) : plan.isPending ? (
         <ActivityIndicator color={colors.accent} />
       ) : plan.error ? (
-        <LoadProblem message="Couldn't load the expiry plan." onRetry={() => void plan.refetch()} />
+        <LoadProblem message={t(words.planFailed)} onRetry={() => void plan.refetch()} />
       ) : plan.data.batches.length === 0 ? (
-        <Text style={styles.muted}>Nothing here needs a plan right now.</Text>
+        <Text style={styles.muted}>{t(words.nothingToPlan)}</Text>
       ) : (
         <>
-          <Text style={styles.muted}>
-            These batches expire in the next 90 days and may not all sell here in time. The counter
-            already sells the batch that expires first.
-          </Text>
+          <Text style={styles.muted}>{t(words.planIntro)}</Text>
           {plan.data.batches.map((batch) => (
             <BatchCard key={batch.batchId} batch={batch} branchId={branch.id} maySend={maySend} />
           ))}
@@ -78,30 +77,37 @@ function BatchCard({
 }) {
   const styles = useStyles();
   const card = useCardStyle();
-  const expires = formatDayMonth(`${batch.expiryDate}T00:00:00Z`, { timeZone: "UTC" });
+  const expires = localDateWords(
+    formatDayMonth(`${batch.expiryDate}T00:00:00Z`, { timeZone: "UTC" }),
+  );
   const value = batch.value !== null ? ` · ${formatMoney(batch.value)}` : "";
   return (
     <View style={[card, styles.card]}>
       <Text style={styles.name}>{batch.productName}</Text>
-      <Text style={styles.line}>{`Batch ${batch.batchNo} · expires ${expires}`}</Text>
+      <Text style={styles.line}>
+        {t(words.batchExpires, { batch: batch.batchNo, date: expires })}
+      </Text>
       <Text style={styles.strong}>{`${expiringText(batch)}${value}`}</Text>
       <Text style={styles.line}>{sellingPaceText(batch.soldLast90Days)}</Text>
       {batch.busierBranch ? (
         <Text style={styles.line}>
-          {`${batch.busierBranch.name} sold ${batch.busierBranch.soldLast90Days} in 90 days`}
+          {t(words.busierSold, {
+            branch: batch.busierBranch.name,
+            count: batch.busierBranch.soldLast90Days,
+          })}
         </Text>
       ) : null}
       <View style={styles.actions}>
         {batch.busierBranch && maySend ? (
           <Button
-            label={`Send to ${batch.busierBranch.name}`}
+            label={t(words.sendTo, { branch: batch.busierBranch.name })}
             onPress={() => router.push(sendExpiringRoute(batch, branchId))}
           />
         ) : null}
         {batch.supplier ? (
           <WebLink
             path={`/returns?new=1&supplier=${encodeURIComponent(batch.supplier.id)}`}
-            label={`Return to ${batch.supplier.name} on the web`}
+            label={t(words.returnOnWeb, { supplier: batch.supplier.name })}
           />
         ) : null}
       </View>
@@ -126,7 +132,7 @@ function Frame({
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t(words.back)}
           onPress={goBack}
           style={styles.back}
         >

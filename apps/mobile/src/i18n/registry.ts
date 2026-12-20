@@ -9,9 +9,9 @@ import { shellWords } from "./shell.words";
 
 // work (import)
 
-// decide (import)
+import { decideWords } from "../approvals/decide.words";
 
-// stock (import)
+import { stockWords } from "../stock/stock.words";
 
 // owner (import)
 
@@ -29,9 +29,9 @@ export const WORD_LISTS: Record<string, WordList> = {
 
   // work
 
-  // decide
+  decide: decideWords,
 
-  // stock
+  stock: stockWords,
 
   // owner
 

@@ -1,5 +1,8 @@
 import { formatDisplayDate } from "@pharmaceylon/shared";
+import { localDateWords } from "../i18n/dates";
+import { t } from "../i18n/words";
 import { formatMoney } from "../ui/format";
+import { decideWords as words } from "./decide.words";
 import {
   type DecisionDeps,
   type DecisionTarget,
@@ -40,7 +43,11 @@ function batchLine(
   batchNo: string | null | undefined,
   extra: (string | null)[] = [],
 ): string {
-  return [qty ? `${name} × ${qty}` : name, batchNo ? `batch ${batchNo}` : null, ...extra]
+  return [
+    qty ? `${name} × ${qty}` : name,
+    batchNo ? t(words.batchNo, { batch: batchNo }) : null,
+    ...extra,
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -91,8 +98,10 @@ export async function loadGoodsReturnDecision(
     entityId: id,
     branchId,
     reference: row.returnNumber,
-    subject: supplier ? `Return to ${supplier}` : `Supplier return ${row.returnNumber}`,
-    amount: value ? { label: "Return value", value } : null,
+    subject: supplier
+      ? t(words.returnTo, { supplier })
+      : t(words.returnNumbered, { number: row.returnNumber }),
+    amount: value ? { label: t(words.returnValue), value } : null,
     raisedBy: {
       id: row.requester?.id ?? row.requestedBy ?? null,
       name: row.requester?.fullName ?? null,
@@ -101,21 +110,21 @@ export async function loadGoodsReturnDecision(
     changedAt: row.updatedAt ?? null,
     reason: (row.reason ?? row.notes)?.trim() || null,
     lines: (row.items ?? []).map((item) =>
-      batchLine(item.product?.name ?? "Item", item.qty, item.batch?.batchNo),
+      batchLine(item.product?.name ?? t(words.item), item.qty, item.batch?.batchNo),
     ),
     facts: facts([
-      ["Supplier", supplier],
-      ["Purchase order", row.purchaseOrder?.poNumber],
-      ["Delivery", row.goodsReceipt?.grnNumber],
+      [t(words.factSupplier), supplier],
+      [t(words.factPurchaseOrder), row.purchaseOrder?.poNumber],
+      [t(words.factDelivery), row.goodsReceipt?.grnNumber],
     ]),
-    next: "If you approve, the counter can send the goods back. Stock and the supplier's debit note change only then.",
+    next: t(words.returnNext),
     rejectNeedsReason: false,
     canReject: true,
     // The module's reject takes no reason: the return is simply closed.
     rejectConfirm: {
-      title: "Reject this return?",
-      body: "Nothing goes back to the supplier. Whoever raised it can raise a new one.",
-      action: "Reject return",
+      title: t(words.returnRejectTitle),
+      body: t(words.returnRejectBody),
+      action: t(words.returnRejectAction),
     },
     href: `/returns?return=${enc}`,
     approve: async () => {
@@ -124,11 +133,11 @@ export async function loadGoodsReturnDecision(
         { approvalId: approvalIdFor(id, review), ...review },
         { branchId },
       );
-      return `${label} approved. The counter can now send the goods back.`;
+      return t(words.returnApproved, { label });
     },
     reject: async () => {
       await client.post<unknown>(`/returns/${enc}/reject`, undefined, { branchId });
-      return `${label} rejected. Nothing goes back to the supplier.`;
+      return t(words.returnRejected, { label });
     },
   };
 }
@@ -182,12 +191,12 @@ export function preparedLineUnits(
 
 /** The exception choices the approval also confirms, in the web's words. */
 export function preparedExceptions(delivery: PreparedReceipt["delivery"]): string | null {
-  const words = [
-    delivery?.acceptOverDelivery ? "More than ordered" : null,
-    delivery?.acceptPriceVariance ? "A higher price" : null,
-    delivery?.updateSupplierPrice ? "Updates the supplier's agreed prices" : null,
+  const chosen = [
+    delivery?.acceptOverDelivery ? t(words.exceptionOver) : null,
+    delivery?.acceptPriceVariance ? t(words.exceptionPrice) : null,
+    delivery?.updateSupplierPrice ? t(words.exceptionUpdatesPrices) : null,
   ].filter(Boolean);
-  return words.length ? words.join(" · ") : null;
+  return chosen.length ? chosen.join(" · ") : null;
 }
 
 /**
@@ -231,32 +240,34 @@ export async function loadPreparedReceiptDecision(
     entityId: id,
     branchId,
     reference: poNumber,
-    subject: poNumber ? `Prepared delivery for ${poNumber}` : "Prepared delivery",
+    subject: poNumber ? t(words.preparedFor, { po: poNumber }) : t(words.preparedLabel),
     amount: null,
     raisedBy: { id: row.preparedBy?.id ?? null, name: who },
     raisedAt: row.preparedAt ?? null,
     changedAt: null,
     reason: row.notes?.trim() || null,
     lines: lines.map((line) =>
-      batchLine(names.get(line.productId) ?? "Item", preparedLineUnits(line), line.batchNo, [
-        line.freeQty ? `${line.freeQty} free` : null,
-        line.rejectedQty ? `${line.rejectedQty} damaged` : null,
-        line.expiryDate ? `expires ${formatDisplayDate(line.expiryDate.slice(0, 10))}` : null,
+      batchLine(names.get(line.productId) ?? t(words.item), preparedLineUnits(line), line.batchNo, [
+        line.freeQty ? t(words.freeQty, { count: line.freeQty }) : null,
+        line.rejectedQty ? t(words.damagedQty, { count: line.rejectedQty }) : null,
+        line.expiryDate
+          ? t(words.expiresOn, {
+              date: localDateWords(formatDisplayDate(line.expiryDate.slice(0, 10))),
+            })
+          : null,
       ]),
     ),
     facts: facts([
-      ["Supplier", po?.supplier?.name],
-      ["Delivery note", delivery?.supplierDeliveryNote?.trim() || null],
-      ["Also accepts", preparedExceptions(delivery)],
+      [t(words.factSupplier), po?.supplier?.name],
+      [t(words.factDeliveryNote), delivery?.supplierDeliveryNote?.trim() || null],
+      [t(words.factAlsoAccepts), preparedExceptions(delivery)],
     ]),
-    next: "If you approve, the counter receives it when the goods arrive. Stock and the supplier balance change only then.",
+    next: t(words.preparedNext),
     rejectNeedsReason: true,
     canReject: true,
     selfBlocked: row.selfApprovalBlocked === true,
     // The order was closed for receiving after this was prepared: it can only be cancelled now.
-    waitsOnWeb: review
-      ? undefined
-      : "The order is no longer open for receiving, so this can only be cancelled.",
+    waitsOnWeb: review ? undefined : t(words.preparedClosed),
     href: `/purchasing?po=${encodeURIComponent(poId)}`,
     approve: async () => {
       if (!review) throw new NoLongerWaitingError();
@@ -265,9 +276,7 @@ export async function loadPreparedReceiptDecision(
         { approvalId: approvalIdFor(id, review), ...review },
         { branchId },
       );
-      return poNumber
-        ? `Delivery for ${poNumber} approved. The counter receives it when the goods arrive.`
-        : "Delivery approved. The counter receives it when the goods arrive.";
+      return poNumber ? t(words.preparedApprovedFor, { po: poNumber }) : t(words.preparedApproved);
     },
     reject: async (reason) => {
       // Cancelling needs a reason (`CancelPreparedReceiptDto`); the sheet always sends one.
@@ -276,7 +285,7 @@ export async function loadPreparedReceiptDecision(
         { reason: reason ?? "" },
         { branchId },
       );
-      return "Prepared delivery cancelled. Nothing was received.";
+      return t(words.preparedCancelled);
     },
   };
 }

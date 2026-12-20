@@ -1,5 +1,8 @@
 import { formatDayMonth, STOCK_REQUEST_MAX_QTY, type StockRequestView } from "@pharmaceylon/shared";
+import { localDateWords } from "../i18n/dates";
+import { t } from "../i18n/words";
 import { sortOtherBranches, unitWord } from "./presentation";
+import { stockWords as words } from "./stock.words";
 
 /** The branches worth asking: those with units to sell, most first. */
 export function askableBranches<T extends { name: string; available: number }>(
@@ -20,8 +23,8 @@ export function suggestedAskQty(reorderGap: number, branchAvailable: number): nu
 /** Why the typed number can't be sent, or null when it can. */
 export function askQtyProblem(text: string): string | null {
   const n = Number(text);
-  if (!text.trim() || !Number.isInteger(n) || n < 1) return "Enter a whole number of units.";
-  if (n > STOCK_REQUEST_MAX_QTY) return "That's more than one request can ask for.";
+  if (!text.trim() || !Number.isInteger(n) || n < 1) return t(words.enterWholeNumber);
+  if (n > STOCK_REQUEST_MAX_QTY) return t(words.tooMany);
   return null;
 }
 
@@ -38,7 +41,12 @@ export function openAskFor(
 
 /** "You asked Kandy for 20 tablets on 16 Dec. Waiting for them to send it." */
 export function askedText(request: StockRequestView, unit: string | null): string {
-  return `You asked ${request.fromBranch.name} for ${request.qty} ${unitWord(unit, request.qty)} on ${formatDayMonth(request.requestedAt)}. Waiting for them to send it.`;
+  return t(words.asked, {
+    branch: request.fromBranch.name,
+    qty: request.qty,
+    unit: unitWord(unit, request.qty),
+    date: localDateWords(formatDayMonth(request.requestedAt)),
+  });
 }
 
 /** The line under the units box: what the branch can spare, or a gentle warning past it. */
@@ -48,11 +56,15 @@ export function askQtyHint(
   unit: string | null,
 ): string {
   return qty > branch.available
-    ? `${branch.name} has ${branch.available} to sell, so they may send fewer.`
-    : `${branch.name} has ${branch.available} ${unitWord(unit, branch.available)} to sell.`;
+    ? t(words.hasMayFewer, { branch: branch.name, count: branch.available })
+    : t(words.hasToSell, {
+        branch: branch.name,
+        count: branch.available,
+        unit: unitWord(unit, branch.available),
+      });
 }
 
 /** What the sheet says once the request went through. */
 export function askSentText(request: StockRequestView): string {
-  return `Asked ${request.fromBranch.name} for ${request.qty}. They'll send it or tell you why not.`;
+  return t(words.askSent, { branch: request.fromBranch.name, qty: request.qty });
 }

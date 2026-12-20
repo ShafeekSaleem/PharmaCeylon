@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
-import type { DecisionKind } from "./decisions";
+import { t } from "../i18n/words";
+import { decideWords as words } from "./decide.words";
+import { type DecisionKind, KIND_WORDS } from "./decisions";
 
 /**
  * What this phone decided in the last few minutes, for the "Decided just now" part of the
@@ -14,6 +16,18 @@ export type DecidedEntry = {
   outcome: "approved" | "rejected" | "sent back";
   at: number;
 };
+
+/** A row's title in "Decided just now": "Refund approved", in the phone's language. */
+export function decidedTitle(entry: Pick<DecidedEntry, "kind" | "outcome">): string {
+  const label = KIND_WORDS[entry.kind].label;
+  const phrase =
+    entry.outcome === "approved"
+      ? words.decidedApproved
+      : entry.outcome === "rejected"
+        ? words.decidedRejected
+        : words.decidedSentBack;
+  return t(phrase, { label });
+}
 
 /** How long a decision stays in "Decided just now". */
 export const DECIDED_KEEP_MS = 10 * 60 * 1000;
