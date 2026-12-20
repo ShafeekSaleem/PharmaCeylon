@@ -28,6 +28,7 @@ import {
   workDoneQuery,
 } from "../../src/api/dashboard";
 import { markWorkDone, undoWorkDone } from "../../src/api/work-todos";
+import { t } from "../../src/i18n";
 import { canDecide } from "../../src/navigation/tabs";
 import { useBlockScreenshots } from "../../src/privacy/screen-capture";
 import { useScope } from "../../src/scope";
@@ -57,6 +58,7 @@ import {
 } from "../../src/work/presentation";
 import { NewWorkMenu } from "../../src/work/NewWorkMenu";
 import { type Assigned, WorkItemSheet } from "../../src/work/WorkItemSheet";
+import { workWords as words } from "../../src/work/work.words";
 
 /** How long "Assigned to Nimal · Undo" stays at the bottom of Work. */
 const UNDO_MS = 5_000;
@@ -125,12 +127,12 @@ export default function DailyWorkScreen() {
     setUndoing(true);
     try {
       await assignWork(api, at, after, back.assigneeId, { note: back.note, dueAt: back.dueAt });
-      setUndoNote("Put back as it was");
+      setUndoNote(t(words.putBack));
     } catch (failure) {
       setUndoNote(
         isConflict(failure)
-          ? "Someone changed this task just now, so it wasn't put back."
-          : "Couldn't undo. Try assigning again.",
+          ? t(words.undoConflict)
+          : t(words.undoAssignFailed),
       );
     } finally {
       setUndo(null);
@@ -165,7 +167,7 @@ export default function DailyWorkScreen() {
     if (!asked) setOnlyBranch(null);
   }
   const onlyBranchName = onlyBranch
-    ? (branches.find((branch) => branch.id === onlyBranch)?.name ?? "One branch")
+    ? (branches.find((branch) => branch.id === onlyBranch)?.name ?? t(words.oneBranch))
     : null;
 
   // "Needs my decision" shows only to someone who may decide something (it was the Approvals tab).
@@ -269,13 +271,13 @@ export default function DailyWorkScreen() {
       setDoneUndo({ itemId: item.id, branchId: at });
     } catch (failure) {
       if (isConflict(failure)) {
-        setUndoNote("Someone marked this done just now.");
+        setUndoNote(t(words.doneConflict));
       } else {
         showAgain(item.id);
         setUndoNote(
           isNetworkError(failure)
-            ? "No connection, so it wasn't marked done."
-            : "Couldn't mark it done. Try again.",
+            ? t(words.doneOffline)
+            : t(words.doneFailed),
         );
       }
     } finally {
@@ -290,9 +292,9 @@ export default function DailyWorkScreen() {
     try {
       await undoWorkDone(api, at, itemId);
       showAgain(itemId);
-      setUndoNote("Put back on the list");
+      setUndoNote(t(words.backOnList));
     } catch {
-      setUndoNote("Couldn't undo. It stays done.");
+      setUndoNote(t(words.undoDoneFailed));
     } finally {
       setDoneUndo(null);
       setUndoing(false);
@@ -308,12 +310,12 @@ export default function DailyWorkScreen() {
           <PressableRow
             feel="button"
             accessibilityRole="button"
-            accessibilityLabel="New"
+            accessibilityLabel={t(words.newButton)}
             onPress={() => setNewOpen(true)}
             style={styles.newButton}
           >
             <Feather name="plus" size={18} color={colors.accentInk} />
-            <Text style={styles.newButtonText}>New</Text>
+            <Text style={styles.newButtonText}>{t(words.newButton)}</Text>
           </PressableRow>
         ) : null}
       </View>
@@ -336,16 +338,16 @@ export default function DailyWorkScreen() {
         <View style={styles.onlyBranch}>
           <Feather name="home" size={15} color={colors.textMuted} />
           <Text style={styles.onlyBranchText} numberOfLines={1}>
-            Only {onlyBranchName}
+            {t(words.onlyBranch, { branch: onlyBranchName })}
           </Text>
           <PressableRow
             feel="button"
             accessibilityRole="button"
-            accessibilityLabel="Show every branch"
+            accessibilityLabel={t(words.showEveryBranch)}
             onPress={() => setOnlyBranch(null)}
             style={styles.onlyBranchClear}
           >
-            <Text style={styles.onlyBranchClearText}>Show all</Text>
+            <Text style={styles.onlyBranchClearText}>{t(words.showAll)}</Text>
           </PressableRow>
         </View>
       ) : null}
@@ -355,7 +357,10 @@ export default function DailyWorkScreen() {
 
   return (
     <View style={styles.root}>
-      <ScreenHeader title="Work" status={data ? <UpdatedLabel at={work.dataUpdatedAt} /> : null} />
+      <ScreenHeader
+        title={t(words.screenTitle)}
+        status={data ? <UpdatedLabel at={work.dataUpdatedAt} /> : null}
+      />
       {!ready || (work.isPending && !work.error) ? (
         <>
           {header}
@@ -368,7 +373,7 @@ export default function DailyWorkScreen() {
             message={
               work.error instanceof Error && work.error.message
                 ? work.error.message
-                : "Couldn't load your work."
+                : t(words.loadFailed)
             }
             onRetry={() => void refresh()}
           />
@@ -405,7 +410,7 @@ export default function DailyWorkScreen() {
               />
             </EnterRow>
           )}
-          ListEmptyComponent={<Text style={styles.empty}>Nothing here right now.</Text>}
+          ListEmptyComponent={<Text style={styles.empty}>{t(words.emptyList)}</Text>}
           ListFooterComponent={
             <View style={styles.footer}>
               <DoneToday
@@ -452,13 +457,13 @@ export default function DailyWorkScreen() {
       {undo || doneUndo || undoNote ? (
         <View style={styles.toast} accessibilityLiveRegion="polite">
           <Text style={styles.toastText} numberOfLines={2}>
-            {undo ? undo.text : doneUndo ? "Marked done" : undoNote}
+            {undo ? undo.text : doneUndo ? t(words.markedDone) : undoNote}
           </Text>
           {undo || doneUndo ? (
             <PressableRow
               feel="button"
               accessibilityRole="button"
-              accessibilityLabel="Undo"
+              accessibilityLabel={t(words.undo)}
               disabled={undoing}
               onPress={() => void (undo ? runUndo() : runDoneUndo())}
               style={styles.toastButton}
@@ -466,7 +471,7 @@ export default function DailyWorkScreen() {
               {undoing ? (
                 <ActivityIndicator color={colors.accent} />
               ) : (
-                <Text style={styles.toastButtonText}>Undo</Text>
+                <Text style={styles.toastButtonText}>{t(words.undo)}</Text>
               )}
             </PressableRow>
           ) : null}
@@ -479,11 +484,11 @@ export default function DailyWorkScreen() {
 /** "3 to do now · 5 today · 7 done today", leaving out the parts that are zero. */
 function summaryText(counts: { now: number; today: number; done: number }): string {
   const parts = [
-    counts.now ? `${counts.now} to do now` : "",
-    counts.today ? `${counts.today} today` : "",
-    counts.done ? `${counts.done} done today` : "",
+    counts.now ? t(words.summaryNow, { count: counts.now }) : "",
+    counts.today ? t(words.summaryToday, { count: counts.today }) : "",
+    counts.done ? t(words.summaryDone, { count: counts.done }) : "",
   ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "Nothing needs you right now";
+  return parts.length ? parts.join(" · ") : t(words.summaryNothing);
 }
 
 /** This phone's own decisions and the API's record, newest first, without repeats. */
@@ -629,11 +634,11 @@ function DoneToday({
       <PressableRow
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`Done today, ${count}. ${open ? "Hide" : "Show"}`}
+        accessibilityLabel={t(open ? words.doneTodayHide : words.doneTodayShow, { count })}
         onPress={onToggle}
         style={styles.doneHeader}
       >
-        <SectionTitle>{`Done today · ${count}`}</SectionTitle>
+        <SectionTitle>{t(words.doneToday, { count })}</SectionTitle>
         <Feather name={open ? "chevron-up" : "chevron-down"} size={18} color={colors.textMuted} />
       </PressableRow>
       {open
@@ -664,8 +669,8 @@ function ListFooter({ data }: { data: DailyWorkResponse }) {
     <Footnote
       text={
         more
-          ? `Showing ${data.items.length} of ${data.total} tasks. The rest are in Daily work on the web.`
-          : "Decisions can be made here. Other tasks are done on the web or at the counter; you can assign them here."
+          ? t(words.footShowing, { shown: data.items.length, total: data.total })
+          : t(words.footNote)
       }
       path="/dashboard"
     />

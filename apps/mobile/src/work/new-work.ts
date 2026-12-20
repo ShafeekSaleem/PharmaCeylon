@@ -3,14 +3,20 @@ import type { ComponentProps } from "react";
 import {
   type FillCandidate,
   formatDayMonth,
+  type PoPurpose,
   spareQty,
   STOCK_REQUEST_MAX_QTY,
+  type StocktakeChoice,
   stockLineText,
   type StockRequestView,
+  type TransferReason,
 } from "@pharmaceylon/shared";
 import type { StockListRow } from "../api/stock";
 import type { ReorderItem } from "../api/work-create";
+import { localDateWords } from "../i18n/dates";
+import { type Phrase, t } from "../i18n/words";
 import { suggestedAskQty } from "../stock/ask";
+import { workWords as words } from "./work.words";
 
 /**
  * Phone Work phase 3, "+ New" (Daily work plan, 17 Dec 2026): the menu, and the line list every
@@ -34,38 +40,58 @@ export type NewMenuEntry = {
 export const NEW_MENU: readonly NewMenuEntry[] = [
   {
     kind: "po",
-    label: "Purchase order",
-    detail: "Filled from what is low at this supplier",
+    get label() {
+      return t(words.menuPo);
+    },
+    get detail() {
+      return t(words.menuPoDetail);
+    },
     icon: "shopping-cart",
     // Raising an order sets what the pharmacy pays, so the API also asks for costs.view.
     needs: ["purchasing.manage", "costs.view"],
   },
   {
     kind: "send",
-    label: "Send stock to a branch",
-    detail: "Filled from what they are short of",
+    get label() {
+      return t(words.menuSend);
+    },
+    get detail() {
+      return t(words.menuSendDetail);
+    },
     icon: "truck",
     needs: ["transfers.manage"],
   },
   {
     kind: "ask",
-    label: "Ask another branch for stock",
-    detail: "Filled from what is low here",
+    get label() {
+      return t(words.menuAsk);
+    },
+    get detail() {
+      return t(words.menuAskDetail);
+    },
     icon: "inbox",
     needs: ["transfers.manage"],
   },
   {
     kind: "stocktake",
-    label: "Stocktake",
-    detail: "Counted on the desktop",
+    get label() {
+      return t(words.menuStocktake);
+    },
+    get detail() {
+      return t(words.menuStocktakeDetail);
+    },
     icon: "clipboard",
     needs: ["stocktakes.use"],
   },
   {
     // Phase 4: a free task, for yourself or (managers) someone at the branch, once or on repeat.
     kind: "todo",
-    label: "To-do",
-    detail: "Once, or every week or month",
+    get label() {
+      return t(words.menuTodo);
+    },
+    get detail() {
+      return t(words.menuTodoDetail);
+    },
     icon: "check-square",
     needs: ["products.view"],
   },
@@ -82,11 +108,21 @@ export function isNewKind(value: string): value is NewKind {
 }
 
 export const NEW_TITLES: Readonly<Record<NewKind, string>> = {
-  po: "New purchase order",
-  send: "Send stock",
-  ask: "Ask for stock",
-  stocktake: "New stocktake",
-  todo: "New to-do",
+  get po() {
+    return t(words.titlePo);
+  },
+  get send() {
+    return t(words.titleSend);
+  },
+  get ask() {
+    return t(words.titleAsk);
+  },
+  get stocktake() {
+    return t(words.titleStocktake);
+  },
+  get todo() {
+    return t(words.titleTodo);
+  },
 };
 
 /** A line on a form. `hint` is the stock line under the name ("3 left · reorder at 20"). */
@@ -126,7 +162,10 @@ export function askCandidates(rows: readonly StockListRow[], fromBranchId: strin
         available: row.availableQty,
         reorderLevel: row.product.reorderLevel,
         qty: suggestedAskQty(row.reorderGap, there),
-        hint: `${stockLineText(row.availableQty, row.product.reorderLevel)} · they have ${there}`,
+        hint: t(words.theyHave, {
+          stock: stockLineText(row.availableQty, row.product.reorderLevel),
+          count: there,
+        }),
       },
     ];
   });
@@ -146,7 +185,10 @@ export function sendCandidates(
     const here = availableAt(row, hereBranchId);
     const qty = spareQty(here, row.product.reorderLevel, row.reorderGap);
     if (qty < 1) return [];
-    const left = row.availableQty <= 0 ? "none left" : `${row.availableQty} left`;
+    const left =
+      row.availableQty <= 0
+        ? t(words.noneLeftLower)
+        : t(words.countLeft, { count: row.availableQty });
     return [
       {
         productId: row.productId,
@@ -155,7 +197,7 @@ export function sendCandidates(
         available: row.availableQty,
         reorderLevel: row.product.reorderLevel,
         qty,
-        hint: `${thereName}: ${left} · ${hereName} has ${here}`,
+        hint: t(words.sendHint, { there: thereName, left, here: hereName, count: here }),
       },
     ];
   });
@@ -209,14 +251,14 @@ export function addLines(lines: readonly FormLine[], more: readonly FormLine[]):
 
 /** "Removed Panadol 500 mg" for the Undo bar. */
 export function removedText(removed: RemovedLine): string {
-  return `Removed ${removed.line.name}`;
+  return t(words.removed, { name: removed.line.name });
 }
 
 /** What the screen says once the work exists. */
 export function poCreatedText(poNumber: string, status: string): string {
   return status === "pending_approval"
-    ? `${poNumber} is waiting for approval.`
-    : `${poNumber} is saved as a draft.`;
+    ? t(words.poWaiting, { number: poNumber })
+    : t(words.poDraft, { number: poNumber });
 }
 
 export function askResultText(
@@ -224,17 +266,26 @@ export function askResultText(
   sent: number,
   failed: readonly { name: string; message: string }[],
 ): string {
-  const asked =
-    sent > 0 ? `Asked ${branchName} for ${sent} ${sent === 1 ? "product" : "products"}.` : "";
+  const asked = sent > 0 ? t(words.askedFor, { branch: branchName, count: sent }) : "";
   if (failed.length === 0) return asked;
   const first = failed[0]!;
-  const rest = failed.length > 1 ? ` and ${failed.length - 1} more` : "";
-  return [asked, `${first.name}${rest} didn't go: ${first.message}`].filter(Boolean).join(" ");
+  // The message is the API's own words.
+  const went =
+    failed.length > 1
+      ? t(words.askMoreFailed, {
+          name: first.name,
+          count: failed.length - 1,
+          message: first.message,
+        })
+      : t(words.askOneFailed, { name: first.name, message: first.message });
+  return [asked, went].filter(Boolean).join(" ");
 }
 
 /** "Panadol 500 mg: only 4 to send here." when the batches can't cover a line. */
 export function shortBatchText(name: string, available: number): string {
-  return available > 0 ? `${name}: only ${available} to send here.` : `${name}: none to send here.`;
+  return available > 0
+    ? t(words.shortBatch, { name, count: available })
+    : t(words.noBatch, { name });
 }
 
 /**
@@ -242,16 +293,22 @@ export function shortBatchText(name: string, available: number): string {
  * needed by 19 Dec"). The amount can still be changed before sending.
  */
 export function requestLine(request: StockRequestView): FormLine {
-  const needed = request.neededBy
-    ? ` · needed by ${formatDayMonth(`${request.neededBy}T00:00:00Z`, { timeZone: "UTC" })}`
-    : "";
+  const hint = request.neededBy
+    ? t(words.requestHintBy, {
+        branch: request.toBranch.name,
+        count: request.qty,
+        date: localDateWords(
+          formatDayMonth(`${request.neededBy}T00:00:00Z`, { timeZone: "UTC" }),
+        ),
+      })
+    : t(words.requestHint, { branch: request.toBranch.name, count: request.qty });
   return {
     productId: request.product.id,
     name: request.product.name,
     available: 0,
     reorderLevel: 0,
     qty: Math.max(1, Math.min(LINE_MAX_QTY, request.qty)),
-    hint: `${request.toBranch.name} asked for ${request.qty}${needed}`,
+    hint,
   };
 }
 
@@ -263,7 +320,7 @@ export function expiringLine(productId: string, name: string, qty: number): Form
     available: 0,
     reorderLevel: 0,
     qty: Math.max(1, Math.min(LINE_MAX_QTY, Math.floor(qty) || 1)),
-    hint: "May not sell here before it expires",
+    hint: t(words.expiringHint),
   };
 }
 
@@ -285,9 +342,24 @@ export function managesBranch(
 export type RepeatChoice = "once" | "weekly" | "monthly";
 
 export const REPEAT_OPTIONS: readonly { value: RepeatChoice; label: string }[] = [
-  { value: "once", label: "Doesn't repeat" },
-  { value: "weekly", label: "Weekly" },
-  { value: "monthly", label: "Monthly" },
+  {
+    value: "once",
+    get label() {
+      return t(words.repeatOnce);
+    },
+  },
+  {
+    value: "weekly",
+    get label() {
+      return t(words.repeatWeekly);
+    },
+  },
+  {
+    value: "monthly",
+    get label() {
+      return t(words.repeatMonthly);
+    },
+  },
 ];
 
 /** Monthly routines run on day 1 to 28, so every month has the day. */
@@ -303,15 +375,91 @@ export function todoProblem(
   weekdays: readonly number[],
   monthDay: string,
 ): string | null {
-  if (!title.trim()) return "Say what needs doing.";
-  if (repeat === "weekly" && weekdays.length === 0) return "Pick the days it repeats on.";
-  if (repeat === "monthly" && !monthDay) return "Pick the day of the month.";
+  if (!title.trim()) return t(words.sayWhatNeedsDoing);
+  if (repeat === "weekly" && weekdays.length === 0) return t(words.pickDays);
+  if (repeat === "monthly" && !monthDay) return t(words.pickMonthDay);
   return null;
 }
 
 /** The note after a to-do or routine is added. `firstRun` is a routine's first date. */
 export function todoAddedText(firstRun: string | null, today: string): string {
-  if (!firstRun) return "Added to Work.";
-  if (firstRun <= today) return "Added to Work. The first one is today.";
-  return `Added. The first one shows on ${formatDayMonth(`${firstRun}T00:00:00Z`, { timeZone: "UTC" })}.`;
+  if (!firstRun) return t(words.todoAdded);
+  if (firstRun <= today) return t(words.todoAddedToday);
+  return t(words.todoAddedOn, {
+    date: localDateWords(formatDayMonth(`${firstRun}T00:00:00Z`, { timeZone: "UTC" })),
+  });
+}
+
+/**
+ * The forms' chips in the phone's words. The values (and the English saved with the work, such
+ * as a transfer's "Reason: Low stock there.") come from `@pharmaceylon/shared`; only what the
+ * chip shows is translated here.
+ */
+const PO_PURPOSE_WORDS: Readonly<Record<PoPurpose, Phrase>> = {
+  restock_low_stock: words.purposeRestock,
+  customer_order: words.purposeCustomer,
+  replace_expired_damaged: words.purposeReplace,
+  new_product: words.purposeNewProduct,
+  seasonal_demand: words.purposeSeasonal,
+  other: words.purposeOther,
+};
+
+export function poPurposeLabel(purpose: PoPurpose): string {
+  return t(PO_PURPOSE_WORDS[purpose]);
+}
+
+const TRANSFER_REASON_WORDS: Readonly<Record<TransferReason, Phrase>> = {
+  low_there: words.reasonLowThere,
+  expiring_here: words.reasonExpiringHere,
+  customer_waiting: words.reasonCustomerWaiting,
+  other: words.reasonOther,
+};
+
+export function transferReasonLabel(reason: TransferReason): string {
+  return t(TRANSFER_REASON_WORDS[reason]);
+}
+
+const STOCKTAKE_CHOICE_WORDS: Readonly<Record<StocktakeChoice, Phrase>> = {
+  full: words.countWhole,
+  area: words.countArea,
+  near_expiry: words.countExpiring,
+  zero_stock: words.countZero,
+  products: words.countProducts,
+};
+
+export function stocktakeChoiceLabel(choice: StocktakeChoice): string {
+  return t(STOCKTAKE_CHOICE_WORDS[choice]);
+}
+
+/** Monday first, as `WORK_WEEKDAY_SHORT` and the routines' day numbers (1 is Monday). */
+const WEEKDAY_WORDS: readonly Phrase[] = [
+  words.weekdayMon,
+  words.weekdayTue,
+  words.weekdayWed,
+  words.weekdayThu,
+  words.weekdayFri,
+  words.weekdaySat,
+  words.weekdaySun,
+];
+
+/** The short name of a routine's day, `day` 1 (Monday) to 7 (Sunday). */
+export function weekdayLabel(day: number, fallback: string): string {
+  const phrase = WEEKDAY_WORDS[day - 1];
+  return phrase ? t(phrase) : fallback;
+}
+
+const DATE_CHIP_WORDS: Readonly<Record<string, Phrase>> = {
+  Today: words.today,
+  Tomorrow: words.tomorrow,
+  "Today 5 PM": words.today5pm,
+  "Tomorrow 5 PM": words.tomorrow5pm,
+};
+
+/**
+ * A date chip from `@pharmaceylon/shared`'s choices ("Today", "Tomorrow", "Tomorrow 5 PM",
+ * "Mon 22 Dec") in the phone's words; the day and month names go through `localDateWords`.
+ */
+export function dateChipLabel(label: string): string {
+  const phrase = DATE_CHIP_WORDS[label];
+  return phrase ? t(phrase) : localDateWords(label);
 }

@@ -1,7 +1,6 @@
 import {
   expectedOnChoices,
   orderSupplierPicks,
-  PO_PURPOSE_LABELS,
   PO_PURPOSE_NOTE_MAX,
   PO_PURPOSES,
   type PoPurpose,
@@ -19,11 +18,19 @@ import {
   supplierPicksQuery,
   supplierPricesQuery,
 } from "../../api/work-create";
+import { t } from "../../i18n";
 import { useTheme } from "../../theme";
 import { Button } from "../../ui/Button";
 import { formatMoney } from "../../ui/format";
-import { lineFromSearch, NEW_TITLES, poCandidates, poCreatedText } from "../new-work";
+import {
+  lineFromSearch,
+  NEW_TITLES,
+  poCandidates,
+  poCreatedText,
+  poPurposeLabel,
+} from "../new-work";
 import { ChipRow, Field, FormInput, LineList, ProductSearch, useFormLines } from "../NewWorkParts";
+import { workWords as words } from "../work.words";
 import {
   dateOptions,
   type Done,
@@ -34,13 +41,31 @@ import {
 } from "./common";
 
 const PRIORITIES = [
-  { value: "normal", label: "Normal" },
-  { value: "high", label: "High" },
-  { value: "urgent", label: "Urgent" },
+  {
+    value: "normal",
+    get label() {
+      return t(words.priorityNormal);
+    },
+  },
+  {
+    value: "high",
+    get label() {
+      return t(words.priorityHigh);
+    },
+  },
+  {
+    value: "urgent",
+    get label() {
+      return t(words.priorityUrgent);
+    },
+  },
 ] as const;
 type Priority = (typeof PRIORITIES)[number]["value"];
 
-const PURPOSE_OPTIONS = PO_PURPOSES.map((value) => ({ value, label: PO_PURPOSE_LABELS[value] }));
+/** The purpose chips in the phone's words (the values and the web's words are shared). */
+function purposeOptions() {
+  return PO_PURPOSES.map((value) => ({ value, label: poPurposeLabel(value) }));
+}
 
 export function PurchaseOrderForm({
   branch,
@@ -104,9 +129,9 @@ export function PurchaseOrderForm({
   const purposeProblem = poPurposeProblem(purpose, purposeNote);
   const blocked =
     supplier === null
-      ? "Pick a supplier."
+      ? t(words.pickSupplier)
       : form.lines.length === 0
-        ? "Add at least one product."
+        ? t(words.addAtLeastOne)
         : purposeProblem;
 
   const create = useMutation({
@@ -140,7 +165,7 @@ export function PurchaseOrderForm({
           : null,
       });
     },
-    onError: (failure) => setProblem(errorText(failure, "The order wasn't saved. Try again.")),
+    onError: (failure) => setProblem(errorText(failure, t(words.orderNotSaved))),
   });
 
   function send(submit: boolean) {
@@ -156,9 +181,12 @@ export function PurchaseOrderForm({
   const totalText =
     form.lines.length === 0
       ? null
-      : `About ${formatMoney(total.total)} with tax${
-          total.unpriced > 0 ? `, ${total.unpriced} without a price` : ""
-        }`;
+      : total.unpriced > 0
+        ? t(words.totalWithTaxUnpriced, {
+            amount: formatMoney(total.total),
+            count: total.unpriced,
+          })
+        : t(words.totalWithTax, { amount: formatMoney(total.total) });
 
   return (
     <Frame
@@ -169,13 +197,13 @@ export function PurchaseOrderForm({
           {problem ? <Text style={styles.problem}>{problem}</Text> : null}
           {totalText ? <Text style={styles.total}>{totalText}</Text> : null}
           <Button
-            label="Send for approval"
+            label={t(words.sendForApproval)}
             busy={create.isPending && create.variables === true}
             disabled={create.isPending}
             onPress={() => send(true)}
           />
           <Button
-            label="Save as draft"
+            label={t(words.saveDraft)}
             variant="outline"
             busy={create.isPending && create.variables === false}
             disabled={create.isPending}
@@ -184,15 +212,15 @@ export function PurchaseOrderForm({
         </View>
       }
     >
-      <Field label="Supplier" hint={supplier ? leadText(supplier.leadTimeDays) : null}>
+      <Field label={t(words.supplier)} hint={supplier ? leadText(supplier.leadTimeDays) : null}>
         {suppliers.isPending ? (
           <ActivityIndicator color={colors.accent} />
         ) : suppliers.error ? (
           <Text style={styles.problem}>
-            {errorText(suppliers.error, "Couldn't load suppliers.")}
+            {errorText(suppliers.error, t(words.suppliersFailed))}
           </Text>
         ) : ordered.length === 0 ? (
-          <Text style={styles.muted}>There are no active suppliers yet.</Text>
+          <Text style={styles.muted}>{t(words.noSuppliers)}</Text>
         ) : (
           <ChipRow
             options={ordered.map((entry) => ({ value: entry.id, label: entry.name }))}
@@ -202,33 +230,33 @@ export function PurchaseOrderForm({
         )}
       </Field>
 
-      <Field label="What is it for?">
-        <ChipRow options={PURPOSE_OPTIONS} value={purpose} onChange={setPurpose} wrap />
+      <Field label={t(words.whatFor)}>
+        <ChipRow options={purposeOptions()} value={purpose} onChange={setPurpose} wrap />
         {purpose === "other" ? (
           <FormInput
             value={purposeNote}
             onChange={setPurposeNote}
-            placeholder="Say what it's for"
+            placeholder={t(words.sayWhatFor)}
             maxLength={PO_PURPOSE_NOTE_MAX}
-            label="What the order is for"
+            label={t(words.whatOrderFor)}
           />
         ) : null}
       </Field>
 
-      <Field label="Products">
+      <Field label={t(words.products)}>
         {loadingLines ? (
           <ActivityIndicator color={colors.accent} />
         ) : reorder.error || prices.error ? (
           <Text style={styles.problem}>
-            {errorText(reorder.error ?? prices.error, "Couldn't read what is low.")}
+            {errorText(reorder.error ?? prices.error, t(words.lowFailed))}
           </Text>
         ) : (
           <LineList
             form={form}
             emptyText={
               supplier
-                ? `Nothing from ${supplier.name} is low here. Add products below.`
-                : "Pick a supplier first."
+                ? t(words.nothingLowFrom, { supplier: supplier.name })
+                : t(words.pickSupplierFirst)
             }
           />
         )}
@@ -239,13 +267,13 @@ export function PurchaseOrderForm({
             pickProblem={(row) =>
               priceMap?.has(row.productId)
                 ? null
-                : `${supplier.name} has no price for ${row.product.name}. Add one on the desktop first.`
+                : t(words.noPrice, { supplier: supplier.name, product: row.product.name })
             }
           />
         ) : null}
       </Field>
 
-      <Field label="Expected on">
+      <Field label={t(words.expectedOn)}>
         <ChipRow
           options={dateOptions(dates.choices)}
           value={expectedOn}
@@ -253,18 +281,18 @@ export function PurchaseOrderForm({
         />
       </Field>
 
-      <Field label="Priority">
+      <Field label={t(words.priority)}>
         <ChipRow options={PRIORITIES} value={priority} onChange={setPriority} />
       </Field>
 
-      <Field label="Notes (optional)">
+      <Field label={t(words.notesOptional)}>
         <FormInput
           value={notes}
           onChange={setNotes}
-          placeholder="Anything the supplier or the team should know"
+          placeholder={t(words.poNotesPlaceholder)}
           maxLength={2000}
           multiline
-          label="Notes"
+          label={t(words.notesLabel)}
         />
       </Field>
     </Frame>
@@ -272,5 +300,5 @@ export function PurchaseOrderForm({
 }
 
 function leadText(days: number): string {
-  return days > 0 ? `Usually delivers in ${days} ${days === 1 ? "day" : "days"}` : "";
+  return days > 0 ? t(words.leadTime, { count: days }) : "";
 }

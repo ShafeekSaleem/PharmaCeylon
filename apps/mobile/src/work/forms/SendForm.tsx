@@ -11,6 +11,7 @@ import { ActivityIndicator, Text, View } from "react-native";
 import { api, myPermissionsQuery, type TenantBranch } from "../../api";
 import { askedOfBranchQuery } from "../../api/stock-requests";
 import { createTransfer, productBatches, shortStockQuery } from "../../api/work-create";
+import { t } from "../../i18n";
 import { useScope } from "../../scope";
 import { useTheme } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -23,8 +24,10 @@ import {
   requestLine,
   sendCandidates,
   shortBatchText,
+  transferReasonLabel,
 } from "../new-work";
 import { ChipRow, Field, FormInput, LineList, ProductSearch, useFormLines } from "../NewWorkParts";
+import { workWords as words } from "../work.words";
 import { type Done, errorText, Frame, type Prefill, useFormStyles } from "./common";
 
 function usableQty(
@@ -123,8 +126,8 @@ export function SendForm({
       onDone({
         text:
           transfer.status === "requested"
-            ? `${transfer.transferNumber} to ${to!.name} is waiting for approval.`
-            : `${transfer.transferNumber} to ${to!.name} is saved.`,
+            ? t(words.transferWaiting, { number: transfer.transferNumber, branch: to!.name })
+            : t(words.transferSaved, { number: transfer.transferNumber, branch: to!.name }),
         approve: mayApprove
           ? () =>
               router.replace({
@@ -134,7 +137,7 @@ export function SendForm({
           : null,
       });
     },
-    onError: (failure) => setProblem(errorText(failure, "The transfer wasn't saved. Try again.")),
+    onError: (failure) => setProblem(errorText(failure, t(words.transferNotSaved))),
   });
 
   if (prefill.request && asked.isPending) {
@@ -149,12 +152,12 @@ export function SendForm({
       <Frame title={NEW_TITLES.send} reference={branch.name}>
         {asked.error ? (
           <LoadProblem
-            message={errorText(asked.error, "Couldn't load the request.")}
+            message={errorText(asked.error, t(words.requestFailed))}
             onRetry={() => void asked.refetch()}
           />
         ) : (
           <Text style={styles.muted}>
-            {"This request has already been answered or withdrawn. Nothing to send."}
+            {t(words.requestGone)}
           </Text>
         )}
       </Frame>
@@ -163,7 +166,7 @@ export function SendForm({
   if (!to) {
     return (
       <Frame title={NEW_TITLES.send} reference={branch.name}>
-        <Text style={styles.muted}>{"There's no other branch to send stock to."}</Text>
+        <Text style={styles.muted}>{t(words.noBranchToSend)}</Text>
       </Frame>
     );
   }
@@ -176,24 +179,25 @@ export function SendForm({
         <View style={styles.actions}>
           {problem ? <Text style={styles.problem}>{problem}</Text> : null}
           <Button
-            label={`Send to ${to.name}`}
+            label={t(words.sendTo, { branch: to.name })}
             busy={create.isPending}
             onPress={() => {
               if (form.lines.length === 0) {
-                setProblem("Add at least one product.");
+                setProblem(t(words.addAtLeastOne));
                 return;
               }
               setProblem(null);
               create.mutate();
             }}
           />
-          <Text style={styles.muted}>
-            The batches that expire soonest go first. It waits for approval before it leaves.
-          </Text>
+          <Text style={styles.muted}>{t(words.sendFootnote)}</Text>
         </View>
       }
     >
-      <Field label="Send to" hint={request ? `Answers ${request.toBranch.name}'s request` : null}>
+      <Field
+        label={t(words.sendToField)}
+        hint={request ? t(words.answersRequest, { branch: request.toBranch.name }) : null}
+      >
         {request ? (
           <Text style={styles.muted}>{request.toBranch.name}</Text>
         ) : (
@@ -204,38 +208,48 @@ export function SendForm({
           />
         )}
       </Field>
-      <Field label="Why">
-        <ChipRow options={TRANSFER_REASONS} value={reason} onChange={setReason} wrap />
+      <Field label={t(words.why)}>
+        <ChipRow
+          options={TRANSFER_REASONS.map((entry) => ({
+            value: entry.value,
+            label: transferReasonLabel(entry.value),
+          }))}
+          value={reason}
+          onChange={setReason}
+          wrap
+        />
       </Field>
-      <Field label="Products">
+      <Field label={t(words.products)}>
         {!seeded && short.isPending ? (
           <ActivityIndicator color={colors.accent} />
         ) : !seeded && short.error ? (
           <Text style={styles.problem}>
-            {`Couldn't read what ${to.name} is short of. Add products below.`}
+            {t(words.shortFailed, { branch: to.name })}
           </Text>
         ) : (
           <LineList
             form={form}
-            emptyText={`${to.name} isn't short of anything ${branch.name} can spare. Add products below.`}
+            emptyText={t(words.nothingToSpare, { there: to.name, here: branch.name })}
           />
         )}
         <ProductSearch
           branchId={branch.id}
           onPick={(row) => form.add(lineFromSearch(row))}
           pickProblem={(row) =>
-            row.availableQty > 0 ? null : `${branch.name} has no ${row.product.name} to send.`
+            row.availableQty > 0
+              ? null
+              : t(words.noneToSend, { branch: branch.name, product: row.product.name })
           }
         />
       </Field>
-      <Field label="Note (optional)">
+      <Field label={t(words.noteOptional)}>
         <FormInput
           value={note}
           onChange={setNote}
-          placeholder={`For ${to.name}`}
+          placeholder={t(words.forBranch, { branch: to.name })}
           maxLength={500}
           multiline
-          label="Note"
+          label={t(words.noteLabel)}
         />
       </Field>
     </Frame>

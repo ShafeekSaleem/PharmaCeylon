@@ -5,8 +5,11 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isNetworkError } from "../../api";
 import { NETWORK_ERROR_MESSAGE } from "../../api/client";
+import { t } from "../../i18n";
 import { makeStyles, useTheme } from "../../theme";
 import { Button } from "../../ui/Button";
+import { dateChipLabel } from "../new-work";
+import { workWords as words } from "../work.words";
 
 /** What the "+ New" forms share: the screen frame, the done note, errors and styles. */
 
@@ -35,7 +38,7 @@ export type Prefill = {
 };
 
 export function dateOptions(choices: readonly { date: string; label: string }[]) {
-  return choices.map((choice) => ({ value: choice.date, label: choice.label }));
+  return choices.map((choice) => ({ value: choice.date, label: dateChipLabel(choice.label) }));
 }
 
 export const NO_DATE = "";
@@ -49,9 +52,9 @@ export function DoneNote({ done }: { done: Done }) {
         <Feather name="check-circle" size={20} color={palette.success} />
         <Text style={[styles.bannerText, { color: palette.success }]}>{done.text}</Text>
       </View>
-      {done.approve ? <Button label="Approve it now" onPress={done.approve} /> : null}
+      {done.approve ? <Button label={t(words.approveNow)} onPress={done.approve} /> : null}
       <Button
-        label="Back to Work"
+        label={t(words.backToWork)}
         variant={done.approve ? "outline" : "primary"}
         onPress={() => router.replace("/daily-work")}
       />
@@ -78,7 +81,7 @@ export function Frame({
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t(words.back)}
           onPress={goBack}
           style={styles.back}
         >

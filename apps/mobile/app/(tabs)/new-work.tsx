@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import type { TenantBranch } from "../../src/api";
+import { t } from "../../src/i18n";
 import { useScope } from "../../src/scope";
 import { LoadProblem } from "../../src/ui/bits";
 import { AskForm } from "../../src/work/forms/AskForm";
@@ -10,6 +11,7 @@ import { SendForm } from "../../src/work/forms/SendForm";
 import { StocktakeForm } from "../../src/work/forms/StocktakeForm";
 import { TodoForm } from "../../src/work/forms/TodoForm";
 import { isNewKind, NEW_TITLES, type NewKind } from "../../src/work/new-work";
+import { workWords as words } from "../../src/work/work.words";
 
 function param(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value) ?? "";
@@ -42,11 +44,11 @@ export default function NewWorkScreen() {
   const prefill: Prefill = {
     supplier: param(params.supplier) || null,
     request: param(params.request) || null,
-    to: toId ? { id: toId, name: param(params.toName) || "the other branch" } : null,
+    to: toId ? { id: toId, name: param(params.toName) || t(words.otherBranch) } : null,
     product: productId
       ? {
           id: productId,
-          name: param(params.name) || "Product",
+          name: param(params.name) || t(words.productFallback),
           qty: Number(param(params.qty)) || 1,
         }
       : null,
@@ -54,8 +56,8 @@ export default function NewWorkScreen() {
 
   if (!isNewKind(kind) || !branch) {
     return (
-      <Frame title="New">
-        <LoadProblem message="This link is incomplete." onRetry={goBack} />
+      <Frame title={t(words.menuTitle)}>
+        <LoadProblem message={t(words.linkIncomplete)} onRetry={goBack} />
       </Frame>
     );
   }

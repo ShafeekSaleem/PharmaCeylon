@@ -7,7 +7,6 @@ import {
   presentWorkItem,
   STOCK_REQUEST_TEXT_MAX,
   workDueChoices,
-  workStartLabel,
 } from "@pharmaceylon/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -26,11 +25,13 @@ import {
 import { declineStockRequest } from "../api/stock-requests";
 import { deleteTodo, stopRoutine } from "../api/work-todos";
 import { entityIdOf } from "../approvals/decisions";
+import { localDateWords, t } from "../i18n";
 import { makeStyles, useTheme } from "../theme";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
 import { WebLink } from "../ui/bits";
 import { clockText } from "../ui/format";
+import { dateChipLabel } from "./new-work";
 import {
   assignedText,
   canEscalate,
@@ -40,12 +41,15 @@ import {
   pickerRows,
   notNowUntil,
   putAwayText,
+  startLabel as startLabelOf,
   startSideAction,
 } from "./presentation";
+import { workWords as words } from "./work.words";
 
 type Mode = "details" | "assign" | "escalate" | "decline";
 
-const CONFLICT_MESSAGE = "Someone changed this task just now. The list has been refreshed.";
+/** Read when shown, so it is in the language picked then. */
+const conflictMessage = () => t(words.conflict);
 
 /** What the Work screen needs to offer Undo after a pick: the task before and after it. */
 export type Assigned = { before: DailyWorkItem; after: DailyWorkItem; text: string };
@@ -191,7 +195,7 @@ function Details({
   const { colors } = useTheme();
   const history = useQuery(workHistoryQuery(api, branchId, item.id));
   const urgentReason = item.priorityOverride?.level === 0 ? item.priorityOverride.reason : null;
-  const startLabel = onStart ? workStartLabel(item.kind) : null;
+  const startLabel = onStart ? startLabelOf(item.kind) : null;
   const side = startSideAction(item.kind);
   const changed = useWorkChanged(branchId, item.id);
   const [notNowProblem, setNotNowProblem] = useState<string | null>(null);
@@ -203,7 +207,7 @@ function Details({
     },
     onError: (failure) =>
       setNotNowProblem(
-        failure instanceof Error && failure.message ? failure.message : "Couldn't put this away.",
+        failure instanceof Error && failure.message ? failure.message : t(words.putAwayFailed),
       ),
   });
 
@@ -215,35 +219,45 @@ function Details({
       {item.branchName ? <Fact icon="map-pin" text={item.branchName} /> : null}
       <Fact
         icon="user"
-        text={item.assignee ? `Assigned to ${item.assignee.name}` : "Not assigned to anyone"}
+        text={
+          item.assignee
+            ? t(words.assignedTo, { name: item.assignee.name })
+            : t(words.notAssigned)
+        }
       />
       {item.assignmentNote ? (
-        <Fact icon="message-square" text={`Note: ${item.assignmentNote}`} />
+        <Fact icon="message-square" text={t(words.noteFact, { note: item.assignmentNote })} />
       ) : null}
       {item.assignmentDueAt ? (
         <Fact
           icon="clock"
-          text={`Due by ${new Date(item.assignmentDueAt).toLocaleString("en-GB", {
-            weekday: "short",
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-            ...(timeZone ? { timeZone } : {}),
-          })}`}
+          text={t(words.dueByFact, {
+            time: localDateWords(
+              new Date(item.assignmentDueAt).toLocaleString("en-GB", {
+                weekday: "short",
+                hour: "numeric",
+                minute: "2-digit",
+                hour12: true,
+                ...(timeZone ? { timeZone } : {}),
+              }),
+            ),
+          })}
         />
       ) : null}
-      {urgentReason ? <Fact icon="alert-triangle" text={`Urgent: ${urgentReason}`} /> : null}
+      {urgentReason ? (
+        <Fact icon="alert-triangle" text={t(words.urgentFact, { reason: urgentReason })} />
+      ) : null}
       {item.where === "counter" ? (
-        <Fact icon="monitor" text="Done at the counter, in PharmaCeylon POS." />
+        <Fact icon="monitor" text={t(words.counterFact)} />
       ) : null}
 
-      <Text style={styles.heading}>History</Text>
+      <Text style={styles.heading}>{t(words.history)}</Text>
       {history.isPending ? (
         <ActivityIndicator color={colors.accent} />
       ) : history.error ? (
-        <Text style={styles.muted}>History couldn&apos;t load.</Text>
+        <Text style={styles.muted}>{t(words.historyFailed)}</Text>
       ) : history.data.length === 0 ? (
-        <Text style={styles.muted}>No changes yet.</Text>
+        <Text style={styles.muted}>{t(words.noChanges)}</Text>
       ) : (
         history.data.map((entry) => (
           <Text key={`${entry.at}-${entry.eventName}`} style={styles.historyLine}>
@@ -254,11 +268,13 @@ function Details({
 
       {notNowProblem ? <Text style={styles.error}>{notNowProblem}</Text> : null}
       <View style={styles.actions}>
-        {todo && onMarkDone ? <Button label="Mark done" onPress={() => onMarkDone(item)} /> : null}
+        {todo && onMarkDone ? (
+          <Button label={t(words.buttonMarkDone)} onPress={() => onMarkDone(item)} />
+        ) : null}
         {startLabel && onStart ? <Button label={startLabel} onPress={() => onStart(item)} /> : null}
         {side === "not_now" ? (
           <Button
-            label="Not now"
+            label={t(words.notNow)}
             variant="outline"
             busy={notNow.isPending}
             onPress={() => {
@@ -267,23 +283,30 @@ function Details({
             }}
           />
         ) : side === "decline" ? (
-          <Button label="Decline" variant="outline" onPress={() => onMode("decline")} />
+          <Button label={t(words.decline)} variant="outline" onPress={() => onMode("decline")} />
         ) : null}
         {item.canAssign && item.where !== "counter" ? (
           <Button
-            label="Assign"
+            label={t(words.buttonAssign)}
             variant={startLabel || todo ? "outline" : undefined}
             onPress={() => onMode("assign")}
           />
         ) : null}
         {canEscalate(item) && !side ? (
-          <Button label="Escalate" variant="outline" onPress={() => onMode("escalate")} />
+          <Button label={t(words.escalate)} variant="outline" onPress={() => onMode("escalate")} />
         ) : null}
         {todo ? (
           <TodoRemove item={item} branchId={branchId} onGone={onGone} />
         ) : (
           <View style={styles.webLink}>
-            <WebLink path={item.href} label={`${item.action || "Open"} on the web`} />
+            <WebLink
+              path={item.href}
+              label={
+                item.action
+                  ? t(words.actionOnWeb, { action: item.action })
+                  : t(words.openOnWeb)
+              }
+            />
           </View>
         )}
       </View>
@@ -316,27 +339,27 @@ function TodoRemove({
         : deleteTodo(api, branchId, ref?.type === "todo" ? ref.todoId : ""),
     onSuccess: () => {
       changed();
-      onGone(ref?.type === "routine" ? "It won't come back." : "To-do deleted");
+      onGone(ref?.type === "routine" ? t(words.routineStopped) : t(words.todoDeleted));
     },
     onError: (failure) =>
       setProblem(
         isConflict(failure)
-          ? "This was marked done just now."
+          ? t(words.alreadyDone)
           : failure instanceof Error && failure.message
             ? failure.message
-            : "Couldn't do that. Try again.",
+            : t(words.removeFailed),
       ),
   });
   if (!ref) return null;
   const routine = ref.type === "routine";
   // Only a manager may stop a routine; a to-do's creator or a manager may delete it.
   if (routine ? !item.canAssign : !(item.mine || item.canAssign)) return null;
-  const label = routine ? "Stop repeating" : "Delete to-do";
+  const label = routine ? t(words.stopRepeating) : t(words.deleteTodo);
   return (
     <View style={styles.actions}>
       {problem ? <Text style={styles.error}>{problem}</Text> : null}
       <Button
-        label={sure ? (routine ? "Yes, stop repeating" : "Yes, delete it") : label}
+        label={sure ? (routine ? t(words.yesStopRepeating) : t(words.yesDelete)) : label}
         variant={sure ? "outline" : "text"}
         busy={remove.isPending}
         onPress={() => {
@@ -426,10 +449,10 @@ function AssignPicker({
     onError: (failure) => {
       if (isConflict(failure)) {
         changed();
-        onDone(CONFLICT_MESSAGE);
+        onDone(conflictMessage());
         return;
       }
-      setError(failure instanceof Error ? failure.message : "Couldn't assign this task.");
+      setError(failure instanceof Error ? failure.message : t(words.assignFailed));
     },
   });
   const shown = candidates.data
@@ -441,16 +464,16 @@ function AssignPicker({
   return (
     <View style={styles.section}>
       <Text style={styles.muted}>{why}</Text>
-      <Text style={styles.heading}>Assign to</Text>
+      <Text style={styles.heading}>{t(words.assignTo)}</Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {everyone ? (
         <TextInput
           value={search}
           onChangeText={setSearch}
-          placeholder="Search by name"
+          placeholder={t(words.searchByName)}
           placeholderTextColor={colors.textMuted}
           style={styles.search}
-          accessibilityLabel="Search by name"
+          accessibilityLabel={t(words.searchByName)}
           autoCorrect={false}
         />
       ) : null}
@@ -458,11 +481,13 @@ function AssignPicker({
         <ActivityIndicator color={colors.accent} />
       ) : candidates.error ? (
         <Text style={styles.error}>
-          {candidates.error instanceof Error ? candidates.error.message : "Couldn't load people."}
+          {candidates.error instanceof Error ? candidates.error.message : t(words.peopleFailed)}
         </Text>
       ) : (
         <>
-          {shown.rows.length === 0 ? <Text style={styles.muted}>Nobody matches.</Text> : null}
+          {shown.rows.length === 0 ? (
+            <Text style={styles.muted}>{t(words.nobodyMatches)}</Text>
+          ) : null}
           {shown.rows.map((person) => {
             const current = item.assignee?.id === person.id;
             return (
@@ -494,7 +519,7 @@ function AssignPicker({
           })}
           {!everyone && shown.more > 0 ? (
             <Button
-              label={`Show everyone (${candidates.data.length})`}
+              label={t(words.showEveryoneAll, { count: candidates.data.length })}
               variant="text"
               onPress={() => setEveryone(true)}
             />
@@ -502,7 +527,7 @@ function AssignPicker({
         </>
       )}
 
-      <Text style={styles.heading}>Due by</Text>
+      <Text style={styles.heading}>{t(words.dueBy)}</Text>
       <View style={styles.chipRow}>
         {dueChoices.map((choice) => {
           const selected = dueAt === choice.at;
@@ -514,7 +539,9 @@ function AssignPicker({
               onPress={() => setDueAt(selected ? null : choice.at)}
               style={[styles.chip, selected && styles.chipOn]}
             >
-              <Text style={[styles.chipText, selected && styles.chipTextOn]}>{choice.label}</Text>
+              <Text style={[styles.chipText, selected && styles.chipTextOn]}>
+                {dateChipLabel(choice.label)}
+              </Text>
             </Pressable>
           );
         })}
@@ -523,27 +550,27 @@ function AssignPicker({
         <TextInput
           value={note}
           onChangeText={setNote}
-          placeholder="A short note for them"
+          placeholder={t(words.noteForThemShort)}
           placeholderTextColor={colors.textMuted}
           maxLength={DAILY_WORK_ASSIGN_NOTE_MAX}
           multiline
           style={styles.noteInput}
-          accessibilityLabel="Note"
+          accessibilityLabel={t(words.noteLabel)}
         />
       ) : (
-        <Button label="Add a note" variant="text" onPress={() => setNoteOpen(true)} />
+        <Button label={t(words.addNote)} variant="text" onPress={() => setNoteOpen(true)} />
       )}
 
       <View style={styles.actions}>
         {item.assignee ? (
           <Button
-            label="Take off"
+            label={t(words.takeOff)}
             variant="outline"
             busy={assign.isPending}
             onPress={() => assign.mutate({ person: null })}
           />
         ) : null}
-        <Button label="Back" variant="text" onPress={onBack} />
+        <Button label={t(words.back)} variant="text" onPress={onBack} />
       </View>
     </View>
   );
@@ -569,38 +596,38 @@ function EscalateForm({
     mutationFn: () => escalateWork(api, branchId, item, reason),
     onSuccess: () => {
       changed();
-      onDone("Escalated. The branch's managers have been told.");
+      onDone(t(words.escalated));
     },
     onError: (failure) => {
       if (isConflict(failure)) {
         changed();
-        onDone(failure instanceof Error && failure.message ? failure.message : CONFLICT_MESSAGE);
+        onDone(
+          failure instanceof Error && failure.message ? failure.message : conflictMessage(),
+        );
         return;
       }
-      setError(failure instanceof Error ? failure.message : "Couldn't escalate this task.");
+      setError(failure instanceof Error ? failure.message : t(words.escalateFailed));
     },
   });
 
   return (
     <View style={styles.section}>
-      <Text style={styles.heading}>Escalate</Text>
-      <Text style={styles.muted}>
-        The task is marked urgent and the branch&apos;s managers get an alert with your reason.
-      </Text>
+      <Text style={styles.heading}>{t(words.escalate)}</Text>
+      <Text style={styles.muted}>{t(words.escalateNote)}</Text>
       <TextInput
         value={reason}
         onChangeText={setReason}
-        placeholder="Why does this need attention?"
+        placeholder={t(words.escalatePlaceholder)}
         placeholderTextColor={colors.textMuted}
         maxLength={ESCALATE_REASON_MAX}
         multiline
         style={styles.input}
-        accessibilityLabel="Reason"
+        accessibilityLabel={t(words.reason)}
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <View style={styles.actions}>
         <Button
-          label="Escalate"
+          label={t(words.escalate)}
           busy={escalate.isPending}
           disabled={reason.trim().length === 0}
           onPress={() => {
@@ -608,7 +635,7 @@ function EscalateForm({
             escalate.mutate();
           }}
         />
-        <Button label="Back" variant="text" onPress={onBack} />
+        <Button label={t(words.back)} variant="text" onPress={onBack} />
       </View>
     </View>
   );
@@ -640,30 +667,32 @@ function DeclineForm({
     onSuccess: (request) => {
       changed();
       void queryClient.invalidateQueries({ queryKey: ["stock-requests"] });
-      onDone(`Declined. ${request.toBranch.name} has been told why.`);
+      onDone(t(words.declined, { branch: request.toBranch.name }));
     },
     onError: (failure) =>
-      setError(failure instanceof Error && failure.message ? failure.message : "Couldn't decline."),
+      setError(
+        failure instanceof Error && failure.message ? failure.message : t(words.declineFailed),
+      ),
   });
 
   return (
     <View style={styles.section}>
-      <Text style={styles.heading}>Decline</Text>
-      <Text style={styles.muted}>The branch that asked reads your reason.</Text>
+      <Text style={styles.heading}>{t(words.decline)}</Text>
+      <Text style={styles.muted}>{t(words.declineNote)}</Text>
       <TextInput
         value={reason}
         onChangeText={setReason}
-        placeholder="Why can't you send it?"
+        placeholder={t(words.declinePlaceholder)}
         placeholderTextColor={colors.textMuted}
         maxLength={STOCK_REQUEST_TEXT_MAX}
         multiline
         style={styles.input}
-        accessibilityLabel="Reason"
+        accessibilityLabel={t(words.reason)}
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <View style={styles.actions}>
         <Button
-          label="Decline"
+          label={t(words.decline)}
           busy={decline.isPending}
           disabled={reason.trim().length === 0}
           onPress={() => {
@@ -671,7 +700,7 @@ function DeclineForm({
             decline.mutate();
           }}
         />
-        <Button label="Back" variant="text" onPress={onBack} />
+        <Button label={t(words.back)} variant="text" onPress={onBack} />
       </View>
     </View>
   );

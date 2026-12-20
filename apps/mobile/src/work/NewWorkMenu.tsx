@@ -4,10 +4,12 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { api, myPermissionsQuery, type TenantBranch } from "../api";
+import { t } from "../i18n";
 import { makeStyles, useTheme } from "../theme";
 import { BottomSheet } from "../ui/BottomSheet";
 import { ChipRow } from "./NewWorkParts";
 import { newMenuFor } from "./new-work";
+import { workWords as words } from "./work.words";
 
 /**
  * The "+ New" sheet on Work: what this person may start at the branch (a purchase order, stock
@@ -39,7 +41,7 @@ export function NewWorkMenu({
     <BottomSheet visible={visible} onClose={onClose}>
       <View style={styles.sheet}>
         <Text style={styles.title} accessibilityRole="header">
-          New
+          {t(words.menuTitle)}
         </Text>
         {branches.length > 1 && branch ? (
           <ChipRow
@@ -52,7 +54,7 @@ export function NewWorkMenu({
           <ActivityIndicator color={colors.accent} />
         ) : entries.length === 0 ? (
           <Text style={styles.muted}>
-            {`You can't start new work at ${branch?.name ?? "this branch"} from the phone.`}
+            {t(words.menuNone, { branch: branch?.name ?? t(words.thisBranch) })}
           </Text>
         ) : (
           entries.map((entry) => (

@@ -12,11 +12,13 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { api, type TenantBranch } from "../../api";
 import { createStocktake, peopleForKindQuery, productBatches } from "../../api/work-create";
+import { t } from "../../i18n";
 import { useTheme } from "../../theme";
 import { Button } from "../../ui/Button";
-import { type FormLine, lineFromSearch, NEW_TITLES } from "../new-work";
+import { type FormLine, lineFromSearch, NEW_TITLES, stocktakeChoiceLabel } from "../new-work";
 import { ChipRow, Field, FormInput, LineList, ProductSearch, useFormLines } from "../NewWorkParts";
 import { pickerLine, pickerName, pickerRows } from "../presentation";
+import { workWords as words } from "../work.words";
 import { dateOptions, type Done, errorText, Frame, NO_DATE, useFormStyles } from "./common";
 
 /** A custom stocktake takes 500 batches at most. */
@@ -38,7 +40,7 @@ export function StocktakeForm({
   const products = useFormLines("stocktake", noProducts);
   const [choicesAt] = useState(() => Date.now());
   const dueChoices = [
-    { value: NO_DATE, label: "No date" },
+    { value: NO_DATE, label: t(words.noDate) },
     ...dateOptions(dueDateChoices(choicesAt, branch.timezone)),
   ];
   const [due, setDue] = useState<string>(NO_DATE);
@@ -56,7 +58,7 @@ export function StocktakeForm({
           const stock = await productBatches(api, branch.id, line.productId);
           batchIds.push(...stock.batches.map((batch) => batch.id));
         }
-        if (batchIds.length === 0) throw new Error("These products have no batches here to count.");
+        if (batchIds.length === 0) throw new Error(t(words.noBatchesToCount));
         batchIds = batchIds.slice(0, STOCKTAKE_BATCH_MAX);
       }
       return createStocktake(api, branch.id, {
@@ -71,13 +73,13 @@ export function StocktakeForm({
     },
     onSuccess: (stocktake) => {
       void queryClient.invalidateQueries({ queryKey: ["daily-work"] });
-      const name = stocktake.stocktakeNumber ?? "The stocktake";
+      const name = stocktake.stocktakeNumber ?? t(words.theStocktake);
       onDone({
-        text: `${name} is set up. The counting is done on the desktop.`,
+        text: t(words.stocktakeSetUp, { name }),
         approve: null,
       });
     },
-    onError: (failure) => setProblem(errorText(failure, "The stocktake wasn't set up. Try again.")),
+    onError: (failure) => setProblem(errorText(failure, t(words.stocktakeFailed))),
   });
 
   return (
@@ -88,7 +90,7 @@ export function StocktakeForm({
         <View style={styles.actions}>
           {problem ? <Text style={styles.problem}>{problem}</Text> : null}
           <Button
-            label="Set up stocktake"
+            label={t(words.setUpStocktake)}
             busy={create.isPending}
             onPress={() => {
               const why = stocktakeProblem(choice, area, products.lines.length);
@@ -103,35 +105,42 @@ export function StocktakeForm({
         </View>
       }
     >
-      <Field label="What to count">
+      <Field label={t(words.whatToCount)}>
         <ChipRow
-          options={STOCKTAKE_CHOICES.map((entry) => ({ value: entry.value, label: entry.label }))}
+          options={STOCKTAKE_CHOICES.map((entry) => ({
+            value: entry.value,
+            label: stocktakeChoiceLabel(entry.value),
+          }))}
           value={choice}
           onChange={setChoice}
           wrap
         />
       </Field>
       {choice === "area" ? (
-        <Field label="Shelf area">
+        <Field label={t(words.shelfArea)}>
           <FormInput
             value={area}
             onChange={setArea}
-            placeholder="Shelf B"
+            placeholder={t(words.shelfPlaceholder)}
             maxLength={160}
-            label="Shelf area"
+            label={t(words.shelfArea)}
           />
         </Field>
       ) : null}
       {choice === "products" ? (
-        <Field label="Products">
-          <LineList form={products} showQty={false} emptyText="Add the products to count." />
+        <Field label={t(words.products)}>
+          <LineList
+            form={products}
+            showQty={false}
+            emptyText={t(words.addProductsToCount)}
+          />
           <ProductSearch branchId={branch.id} onPick={(row) => products.add(lineFromSearch(row))} />
         </Field>
       ) : null}
-      <Field label="Due">
+      <Field label={t(words.due)}>
         <ChipRow options={dueChoices} value={due} onChange={setDue} />
       </Field>
-      <Field label="Who counts (optional)">
+      <Field label={t(words.whoCounts)}>
         <CounterPicker
           branchId={branch.id}
           picked={counters}
@@ -145,14 +154,14 @@ export function StocktakeForm({
           }
         />
       </Field>
-      <Field label="Notes (optional)">
+      <Field label={t(words.notesOptional)}>
         <FormInput
           value={notes}
           onChange={setNotes}
-          placeholder="Anything the counters should know"
+          placeholder={t(words.countersPlaceholder)}
           maxLength={2000}
           multiline
-          label="Notes"
+          label={t(words.notesLabel)}
         />
       </Field>
     </Frame>
@@ -175,7 +184,9 @@ function CounterPicker({
   const [everyone, setEveryone] = useState(false);
   if (people.isPending) return <ActivityIndicator color={colors.accent} />;
   if (people.error) {
-    return <Text style={styles.problem}>{errorText(people.error, "Couldn't load people.")}</Text>;
+    return (
+      <Text style={styles.problem}>{errorText(people.error, t(words.peopleFailed))}</Text>
+    );
   }
   const shown = pickerRows(people.data ?? [], { everyone });
   return (
@@ -205,7 +216,7 @@ function CounterPicker({
       })}
       {!everyone && shown.more > 0 ? (
         <Pressable accessibilityRole="button" onPress={() => setEveryone(true)} style={styles.more}>
-          <Text style={styles.link}>{`Show everyone (${shown.more} more)`}</Text>
+          <Text style={styles.link}>{t(words.showEveryoneMore, { count: shown.more })}</Text>
         </Pressable>
       ) : null}
     </View>

@@ -13,10 +13,12 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { api, myPermissionsQuery, type TenantBranch } from "../../api";
 import { peopleForKindQuery } from "../../api/work-create";
 import { createRoutine, createTodo } from "../../api/work-todos";
+import { t } from "../../i18n";
 import { useScope } from "../../scope";
 import { useTheme } from "../../theme";
 import { Button } from "../../ui/Button";
 import {
+  dateChipLabel,
   managesBranch,
   MONTH_DAY_OPTIONS,
   NEW_TITLES,
@@ -24,9 +26,11 @@ import {
   type RepeatChoice,
   todoAddedText,
   todoProblem,
+  weekdayLabel,
 } from "../new-work";
 import { ChipRow, Field, FormInput } from "../NewWorkParts";
 import { pickerLine, pickerName, pickerRows } from "../presentation";
+import { workWords as words } from "../work.words";
 import { type Done, errorText, Frame, NO_DATE, useFormStyles } from "./common";
 
 const ME = "";
@@ -53,10 +57,10 @@ export function TodoForm({
   const [assignee, setAssignee] = useState<string>(ME);
   const [choicesAt] = useState(() => Date.now());
   const dueChoices = [
-    { value: NO_DATE, label: "No date" },
+    { value: NO_DATE, label: t(words.noDate) },
     ...workDueChoices(choicesAt, branch.timezone).map((choice) => ({
       value: choice.at,
-      label: choice.label,
+      label: dateChipLabel(choice.label),
     })),
   ];
   const [due, setDue] = useState<string>(NO_DATE);
@@ -87,7 +91,7 @@ export function TodoForm({
       void queryClient.invalidateQueries({ queryKey: ["daily-work"] });
       onDone({ text: todoAddedText(firstRun, dayKey(Date.now(), branch.timezone)), approve: null });
     },
-    onError: (failure) => setProblem(errorText(failure, "The to-do wasn't added. Try again.")),
+    onError: (failure) => setProblem(errorText(failure, t(words.todoFailed))),
   });
 
   return (
@@ -98,7 +102,7 @@ export function TodoForm({
         <View style={styles.actions}>
           {problem ? <Text style={styles.problem}>{problem}</Text> : null}
           <Button
-            label="Add to-do"
+            label={t(words.addTodo)}
             busy={create.isPending}
             onPress={() => {
               const why = todoProblem(title, repeating ? repeat : "once", [...weekdays], monthDay);
@@ -113,36 +117,37 @@ export function TodoForm({
         </View>
       }
     >
-      <Field label="What needs doing">
+      <Field label={t(words.whatNeedsDoing)}>
         <FormInput
           value={title}
           onChange={setTitle}
-          placeholder="Call Hemas about the short delivery"
+          placeholder={t(words.todoPlaceholder)}
           maxLength={WORK_TODO_TITLE_MAX}
-          label="What needs doing"
+          label={t(words.whatNeedsDoing)}
         />
       </Field>
       {manager ? (
-        <Field label="For">
+        <Field label={t(words.forPerson)}>
           <TodoPersonPicker branchId={branch.id} picked={assignee} onPick={setAssignee} />
         </Field>
       ) : null}
       {repeating ? null : (
-        <Field label="Due">
+        <Field label={t(words.due)}>
           <ChipRow options={dueChoices} value={due} onChange={setDue} />
         </Field>
       )}
       {manager ? (
-        <Field label="Repeat" hint={repeating ? "Each one is due by the end of its day." : null}>
+        <Field label={t(words.repeat)} hint={repeating ? t(words.repeatHint) : null}>
           <ChipRow options={REPEAT_OPTIONS} value={repeat} onChange={setRepeat} wrap />
           {repeat === "weekly" ? (
             <View style={styles.weekdays}>
-              {WORK_WEEKDAY_SHORT.map((label, index) => {
+              {WORK_WEEKDAY_SHORT.map((short, index) => {
                 const day = index + 1;
+                const label = weekdayLabel(day, short);
                 const on = weekdays.has(day);
                 return (
                   <Pressable
-                    key={label}
+                    key={short}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: on }}
                     accessibilityLabel={label}
@@ -167,14 +172,14 @@ export function TodoForm({
           ) : null}
         </Field>
       ) : null}
-      <Field label="Note (optional)">
+      <Field label={t(words.noteOptional)}>
         <FormInput
           value={note}
           onChange={setNote}
-          placeholder="Anything that helps"
+          placeholder={t(words.todoNotePlaceholder)}
           maxLength={WORK_TODO_NOTE_MAX}
           multiline
-          label="Note"
+          label={t(words.noteLabel)}
         />
       </Field>
     </Frame>
@@ -222,17 +227,17 @@ function TodoPersonPicker({
   };
   return (
     <View style={styles.people}>
-      {row(ME, "Me", null, true)}
+      {row(ME, t(words.me), null, true)}
       {people.isPending ? <ActivityIndicator color={colors.accent} /> : null}
       {people.error ? (
-        <Text style={styles.problem}>{errorText(people.error, "Couldn't load people.")}</Text>
+        <Text style={styles.problem}>{errorText(people.error, t(words.peopleFailed))}</Text>
       ) : null}
       {shown.rows.map((person: DailyWorkAssigneeCandidate) =>
         row(person.id, pickerName(person), pickerLine(person), person.eligible),
       )}
       {!everyone && shown.more > 0 ? (
         <Pressable accessibilityRole="button" onPress={() => setEveryone(true)} style={styles.more}>
-          <Text style={styles.link}>{`Show everyone (${shown.more} more)`}</Text>
+          <Text style={styles.link}>{t(words.showEveryoneMore, { count: shown.more })}</Text>
         </Pressable>
       ) : null}
     </View>

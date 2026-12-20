@@ -5,6 +5,7 @@ import { ActivityIndicator, Text, View } from "react-native";
 import { api, type TenantBranch } from "../../api";
 import { stockRequestKeys } from "../../api/stock-requests";
 import { askBranchForLines, shortStockQuery } from "../../api/work-create";
+import { t } from "../../i18n";
 import { useScope } from "../../scope";
 import { useTheme } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -16,6 +17,7 @@ import {
   NEW_TITLES,
 } from "../new-work";
 import { ChipRow, Field, FormInput, LineList, ProductSearch, useFormLines } from "../NewWorkParts";
+import { workWords as words } from "../work.words";
 import { dateOptions, type Done, errorText, Frame, NO_DATE, useFormStyles } from "./common";
 
 export function AskForm({
@@ -38,7 +40,7 @@ export function AskForm({
   const form = useFormLines(from?.id ?? "", candidates);
   const [choicesAt] = useState(() => Date.now());
   const dueChoices = [
-    { value: NO_DATE, label: "No date" },
+    { value: NO_DATE, label: t(words.noDate) },
     ...dateOptions(dueDateChoices(choicesAt, branch.timezone)),
   ];
   const [neededBy, setNeededBy] = useState<string>(NO_DATE);
@@ -67,13 +69,13 @@ export function AskForm({
       }
       onDone({ text, approve: null });
     },
-    onError: (failure) => setProblem(errorText(failure, "The request didn't go through.")),
+    onError: (failure) => setProblem(errorText(failure, t(words.askFailed))),
   });
 
   if (!from) {
     return (
       <Frame title={NEW_TITLES.ask} reference={branch.name}>
-        <Text style={styles.muted}>{"There's no other branch to ask."}</Text>
+        <Text style={styles.muted}>{t(words.noBranchToAsk)}</Text>
       </Frame>
     );
   }
@@ -86,11 +88,11 @@ export function AskForm({
         <View style={styles.actions}>
           {problem ? <Text style={styles.problem}>{problem}</Text> : null}
           <Button
-            label={`Ask ${from.name}`}
+            label={t(words.askBranch, { branch: from.name })}
             busy={ask.isPending}
             onPress={() => {
               if (form.lines.length === 0) {
-                setProblem("Add at least one product.");
+                setProblem(t(words.addAtLeastOne));
                 return;
               }
               setProblem(null);
@@ -98,29 +100,29 @@ export function AskForm({
             }}
           />
           <Text style={styles.muted}>
-            {`${from.name} picks the batches and sends a transfer, or says why not.`}
+            {t(words.askFootnote, { branch: from.name })}
           </Text>
         </View>
       }
     >
-      <Field label="Ask which branch">
+      <Field label={t(words.askWhich)}>
         <ChipRow
           options={others.map((entry) => ({ value: entry.id, label: entry.name }))}
           value={from.id}
           onChange={setFromId}
         />
       </Field>
-      <Field label="Products">
+      <Field label={t(words.products)}>
         {short.isPending ? (
           <ActivityIndicator color={colors.accent} />
         ) : short.error ? (
           <Text style={styles.problem}>
-            {"Couldn't read what is low here. Add products below."}
+            {t(words.lowHereFailed)}
           </Text>
         ) : (
           <LineList
             form={form}
-            emptyText={`Nothing low here that ${from.name} has. Add products below.`}
+            emptyText={t(words.nothingLowThere, { branch: from.name })}
           />
         )}
         <ProductSearch
@@ -133,21 +135,21 @@ export function AskForm({
           pickProblem={(row) =>
             (row.otherBranches.find((entry) => entry.branchId === from.id)?.available ?? 0) > 0
               ? null
-              : `${from.name} has no ${row.product.name} to send.`
+              : t(words.noneToSend, { branch: from.name, product: row.product.name })
           }
         />
       </Field>
-      <Field label="Needed by">
+      <Field label={t(words.neededBy)}>
         <ChipRow options={dueChoices} value={neededBy} onChange={setNeededBy} />
       </Field>
-      <Field label="Note (optional)">
+      <Field label={t(words.noteOptional)}>
         <FormInput
           value={note}
           onChange={setNote}
-          placeholder="Note for them"
+          placeholder={t(words.noteForThem)}
           maxLength={STOCK_REQUEST_TEXT_MAX}
           multiline
-          label="Note for them"
+          label={t(words.noteForThem)}
         />
       </Field>
     </Frame>

@@ -1,4 +1,6 @@
 import type { ExpiryPlanBatch } from "@pharmaceylon/shared";
+import { t } from "../i18n/words";
+import { workWords as words } from "./work.words";
 
 /**
  * Phone Work phase 3b: the words and links on the expiry plan screen ("Review" on "Plan N batches
@@ -8,8 +10,8 @@ import type { ExpiryPlanBatch } from "@pharmaceylon/shared";
 /** "30 of 40 may not sell in time", or "All 12 may not sell in time". */
 export function expiringText(batch: Pick<ExpiryPlanBatch, "available" | "excess">): string {
   return batch.excess >= batch.available
-    ? `All ${batch.available} may not sell in time`
-    : `${batch.excess} of ${batch.available} may not sell in time`;
+    ? t(words.expiringAll, { count: batch.available })
+    : t(words.expiringSome, { excess: batch.excess, count: batch.available });
 }
 
 /**

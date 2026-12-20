@@ -1,3 +1,4 @@
+import { workWords } from "../work/work.words";
 import { appWords } from "./app.words";
 import type { WordList } from "./words";
 
@@ -13,7 +14,7 @@ export const WORD_LISTS: Record<string, WordList> = {
 
   // today
 
-  // work
+  work: workWords,
 
   // decide
 
