@@ -10,6 +10,7 @@ import {
   loyaltyLedgerQuery,
   type CustomerHit,
 } from "../../src/api/loyalty";
+import { t } from "../../src/i18n";
 import {
   customerSearchHint,
   customerSearchOf,
@@ -26,6 +27,8 @@ import {
   tierPointsLine,
 } from "../../src/owner/loyalty";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
+import { ownerLookupWords } from "../../src/owner/ownerLookup.words";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 import { Footnote, LoadProblem, Pill, useCardStyle, WebLink } from "../../src/ui/bits";
@@ -56,15 +59,15 @@ export default function LoyaltyLookupScreen() {
     open !== undefined ? open : hits.data && hits.data.length === 1 ? hits.data[0]!.id : null;
 
   return (
-    <OwnerFrame title="Loyalty lookup" reference={label} testID="owner-loyalty">
+    <OwnerFrame title={t(ownerWords.toolLoyaltyTitle)} reference={label} testID="owner-loyalty">
       <View style={styles.search}>
         <Feather name="search" size={18} color={colors.textMuted} />
         <TextInput
           value={typed}
           onChangeText={setTyped}
-          placeholder="Customer phone or name"
+          placeholder={t(ownerLookupWords.loyaltySearchPlaceholder)}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Customer phone or name"
+          accessibilityLabel={t(ownerLookupWords.loyaltySearchPlaceholder)}
           autoCorrect={false}
           autoCapitalize="words"
           returnKeyType="search"
@@ -77,7 +80,7 @@ export default function LoyaltyLookupScreen() {
         {typed ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Clear the search"
+            accessibilityLabel={t(ownerWords.clearSearch)}
             hitSlop={8}
             onPress={() => {
               setTyped("");
@@ -98,23 +101,23 @@ export default function LoyaltyLookupScreen() {
           message={
             hits.error instanceof Error && hits.error.message
               ? hits.error.message
-              : "Couldn't search the customers."
+              : t(ownerLookupWords.loyaltySearchProblem)
           }
           onRetry={() => void hits.refetch()}
         />
       ) : hits.data.length === 0 ? (
         <Text style={styles.muted}>
-          {search.by === "phone"
-            ? "No customer with that phone number. Try it as it was saved, with or without " +
-              "spaces."
-            : "No customer with that name."}
+          {t(
+            search.by === "phone"
+              ? ownerLookupWords.loyaltyNoPhoneHits
+              : ownerLookupWords.loyaltyNoNameHits,
+          )}
         </Text>
       ) : (
         <>
           {hits.data.length >= CUSTOMER_SEARCH_TAKE ? (
             <Text style={styles.muted}>
-              {`Showing the first ${hits.data.length}. ` +
-                "Type more of the name or number to narrow it."}
+              {t(ownerLookupWords.loyaltyShowingFirst, { count: hits.data.length })}
             </Text>
           ) : null}
           <View style={[card, styles.list]}>
@@ -135,7 +138,7 @@ export default function LoyaltyLookupScreen() {
         </>
       )}
 
-      <Footnote text="Signing up, adjusting and spending points stay at the counter." />
+      <Footnote text={t(ownerLookupWords.loyaltyFootnote)} />
     </OwnerFrame>
   );
 }
@@ -160,7 +163,11 @@ function CustomerRow({
       <PressableRow
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={phone ? `${hit.fullName}, phone ending ${ending}` : hit.fullName}
+        accessibilityLabel={
+          phone
+            ? t(ownerLookupWords.loyaltyPhoneEnding, { name: hit.fullName, digits: ending })
+            : hit.fullName
+        }
         onPress={onToggle}
         style={styles.row}
       >
@@ -170,7 +177,7 @@ function CustomerRow({
             {hit.fullName}
           </Text>
           <Text style={styles.details} numberOfLines={1}>
-            {phone ?? "No phone saved"}
+            {phone ?? t(ownerLookupWords.loyaltyNoPhone)}
           </Text>
         </View>
         <Feather name={open ? "chevron-up" : "chevron-down"} size={18} color={colors.textMuted} />
@@ -193,7 +200,7 @@ function Membership({ customerId }: { customerId: string }) {
           message={
             loyalty.error instanceof Error && loyalty.error.message
               ? loyalty.error.message
-              : "Couldn't load this customer's points."
+              : t(ownerLookupWords.loyaltyLoadProblem)
           }
           onRetry={() => void loyalty.refetch()}
         />
@@ -247,16 +254,16 @@ function RecentPoints({ customerId }: { customerId: string }) {
   const ledger = useQuery(loyaltyLedgerQuery(api, branchId, customerId));
   return (
     <View style={styles.recent}>
-      <Text style={styles.heading}>Recent points</Text>
+      <Text style={styles.heading}>{t(ownerLookupWords.loyaltyRecentPoints)}</Text>
       {ledger.isPending ? (
         <ActivityIndicator color={colors.accent} />
       ) : ledger.error ? (
         <LoadProblem
-          message="Couldn't load the points history."
+          message={t(ownerLookupWords.loyaltyHistoryProblem)}
           onRetry={() => void ledger.refetch()}
         />
       ) : ledger.data.items.length === 0 ? (
-        <Text style={styles.muted}>No points earned or spent yet.</Text>
+        <Text style={styles.muted}>{t(ownerLookupWords.loyaltyNoPointsYet)}</Text>
       ) : (
         <>
           {ledger.data.items.map((item) => (
@@ -277,11 +284,14 @@ function RecentPoints({ customerId }: { customerId: string }) {
           {ledger.data.total > ledger.data.items.length ? (
             <>
               <Text style={styles.muted}>
-                {`The newest ${ledger.data.items.length} of ${ledger.data.total}.`}
+                {t(ownerLookupWords.loyaltyNewestOf, {
+                  shown: ledger.data.items.length,
+                  total: ledger.data.total,
+                })}
               </Text>
               <WebLink
                 path={`/customers/${encodeURIComponent(customerId)}`}
-                label="See the full history on the web"
+                label={t(ownerLookupWords.loyaltyHistoryWebLink)}
               />
             </>
           ) : null}

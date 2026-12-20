@@ -7,7 +7,10 @@ import {
   type LoyaltyMemberSummary,
 } from "@pharmaceylon/shared";
 import type { CustomerSearch } from "../api/loyalty";
+import { localDateWords } from "../i18n/dates";
+import { type Phrase, t } from "../i18n/words";
 import { formatMoney } from "../ui/format";
+import { ownerLookupWords } from "./ownerLookup.words";
 
 /**
  * Phone plan Phase 4 item 5: how "Loyalty lookup" reads and what a search sends. Read only:
@@ -36,11 +39,11 @@ export function customerSearchHint(
   typed: string,
 ): string | null {
   const text = typed.trim();
-  if (!text) return "Type a customer's phone number or name.";
+  if (!text) return t(ownerLookupWords.loyaltyHintEmpty);
   if (search) return null;
   return PHONE_LIKE.test(text)
-    ? "Type at least 7 digits of the phone number."
-    : "Type at least 2 letters of the name.";
+    ? t(ownerLookupWords.loyaltyHintPhone)
+    : t(ownerLookupWords.loyaltyHintName);
 }
 
 /**
@@ -64,8 +67,9 @@ export function pointsCount(points: number): string {
 
 /** "1 point", "1,240 points". */
 export function pointsText(points: number): string {
-  const sign = points < 0 ? "−" : "";
-  return `${sign}${pointsCount(points)} ${Math.abs(points) === 1 ? "point" : "points"}`;
+  // `count` is the written number ("1,240"), which `t` reads as one only for exactly "1".
+  const phrase = points < 0 ? ownerLookupWords.loyaltyPointsMinus : ownerLookupWords.loyaltyPoints;
+  return t(phrase, { count: pointsCount(points) });
 }
 
 /** "+87" or "−1,500" for a points row; the minus is a real minus sign. */
@@ -78,17 +82,26 @@ export function signedPoints(points: number): string {
  * who left "Former member".
  */
 export function tierPointsLine(member: LoyaltyMemberSummary): string {
-  const tier = member.status === "left" ? "Former member" : (member.tier?.name ?? "Member");
-  const worth = formatMoney(Number(member.pointsValue));
-  return `${tier} · ${pointsText(member.pointsBalance)} (worth ${worth})`;
+  const tier =
+    member.status === "left"
+      ? t(ownerLookupWords.loyaltyFormerMember)
+      : (member.tier?.name ?? t(ownerLookupWords.loyaltyMember));
+  const amount = formatMoney(Number(member.pointsValue));
+  return t(ownerLookupWords.loyaltyTierPoints, {
+    tier,
+    points: pointsText(member.pointsBalance),
+    amount,
+  });
 }
 
 /** "300 points expire from 3 Jan": points due to expire in the next 30 days, and the first date. */
 export function expiringLine(member: LoyaltyMemberSummary): string | null {
   const soon = member.expiringSoon;
   if (!soon || soon.points <= 0) return null;
-  const verb = soon.points === 1 ? "expires" : "expire";
-  return `${pointsText(soon.points)} ${verb} from ${formatDayMonth(soon.firstOn)}`;
+  return t(ownerLookupWords.loyaltyExpiring, {
+    count: pointsCount(soon.points),
+    date: localDateWords(formatDayMonth(soon.firstOn)),
+  });
 }
 
 /**
@@ -99,12 +112,15 @@ export function expiringLine(member: LoyaltyMemberSummary): string | null {
 export function progressLine(member: LoyaltyMemberSummary): string | null {
   if (member.status !== "active") return null;
   const next = member.nextTier;
-  if (!next) return member.tier ? "On the top tier" : null;
-  const visits =
-    next.visitsLeft > 0
-      ? ` and ${next.visitsLeft} more ${next.visitsLeft === 1 ? "visit" : "visits"}`
-      : "";
-  return `To ${next.tier.name}: ${formatMoney(Number(next.spendLeft))} more spend${visits}`;
+  if (!next) return member.tier ? t(ownerLookupWords.loyaltyTopTier) : null;
+  const amount = formatMoney(Number(next.spendLeft));
+  return next.visitsLeft > 0
+    ? t(ownerLookupWords.loyaltyToTierVisits, {
+        tier: next.tier.name,
+        amount,
+        count: next.visitsLeft,
+      })
+    : t(ownerLookupWords.loyaltyToTier, { tier: next.tier.name, amount });
 }
 
 /** Spend towards the next tier, 0 to 100 (the web's `progressPercent`); null with no next tier. */
@@ -120,14 +136,18 @@ export function progressPercent(member: LoyaltyMemberSummary): number | null {
 /** "Member since 18 Nov 2026 · joined at Kandy". */
 export function memberSinceLine(member: LoyaltyMemberSummary): string {
   const branch = member.consent?.branch?.name;
-  const since = `Member since ${formatDisplayDate(member.enrolledAt)}`;
-  return branch ? `${since} · joined at ${branch}` : since;
+  const since = t(ownerLookupWords.loyaltyMemberSince, {
+    date: localDateWords(formatDisplayDate(member.enrolledAt)),
+  });
+  return branch ? `${since} · ${t(ownerLookupWords.loyaltyJoinedAt, { branch })}` : since;
 }
 
 /** "Spent LKR 42,000.00 and 9 visits in the last 12 months". */
 export function spendLine(member: LoyaltyMemberSummary): string {
-  const visits = `${member.qualifyingVisits} ${member.qualifyingVisits === 1 ? "visit" : "visits"}`;
-  return `Spent ${formatMoney(Number(member.qualifyingSpend))} and ${visits} in the last 12 months`;
+  return t(ownerLookupWords.loyaltySpend, {
+    amount: formatMoney(Number(member.qualifyingSpend)),
+    count: member.qualifyingVisits,
+  });
 }
 
 /**
@@ -137,38 +157,43 @@ export function spendLine(member: LoyaltyMemberSummary): string {
 export function membershipNote(loyalty: CustomerLoyaltyResponse): string | null {
   const member = loyalty.member;
   if (!member) {
-    return loyalty.programEnabled
-      ? "Not a member yet. Signing up is done at the counter."
-      : "Not a member. The rewards programme is off in Settings.";
+    return t(
+      loyalty.programEnabled
+        ? ownerLookupWords.loyaltyNotMemberYet
+        : ownerLookupWords.loyaltyNotMemberOff,
+    );
   }
   if (member.status === "left") {
     return member.leftAt
-      ? `Left the rewards programme on ${formatDisplayDate(member.leftAt)}.`
-      : "Left the rewards programme.";
+      ? t(ownerLookupWords.loyaltyLeftOn, {
+          date: localDateWords(formatDisplayDate(member.leftAt)),
+        })
+      : t(ownerLookupWords.loyaltyLeft);
   }
   if (!loyalty.programEnabled) {
-    return "The rewards programme is off in Settings, so no points are earned or spent now.";
+    return t(ownerLookupWords.loyaltyProgrammeOff);
   }
   return null;
 }
 
-const KIND_WORDS: Record<LoyaltyLedgerKindName, string> = {
-  earn: "Earned",
-  redeem: "Spent",
-  earn_reversal: "Taken back by a refund",
-  redeem_reversal: "Given back",
-  expire: "Expired",
-  adjust: "Adjusted",
+const KIND_WORDS: Record<LoyaltyLedgerKindName, Phrase> = {
+  earn: ownerLookupWords.loyaltyKindEarn,
+  redeem: ownerLookupWords.loyaltyKindRedeem,
+  earn_reversal: ownerLookupWords.loyaltyKindEarnReversal,
+  redeem_reversal: ownerLookupWords.loyaltyKindRedeemReversal,
+  expire: ownerLookupWords.loyaltyKindExpire,
+  adjust: ownerLookupWords.loyaltyKindAdjust,
 };
 
 export function ledgerKindWord(kind: LoyaltyLedgerKindName): string {
-  return KIND_WORDS[kind] ?? kind;
+  const phrase = KIND_WORDS[kind] as Phrase | undefined;
+  return phrase ? t(phrase) : kind;
 }
 
 /** "18 Dec · Kandy · KDY-0001234", with the reason for a hand adjustment. */
 export function ledgerDetails(item: LoyaltyLedgerItem): string {
   return [
-    formatDayMonth(item.occurredAt),
+    localDateWords(formatDayMonth(item.occurredAt)),
     item.branch?.name ?? null,
     item.sale?.invoiceNo ?? null,
     item.kind === "adjust" && item.reason ? item.reason : null,

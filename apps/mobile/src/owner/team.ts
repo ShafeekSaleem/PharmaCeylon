@@ -1,5 +1,7 @@
 import type { OwnerTeamCounter, OwnerTeamMember } from "@pharmaceylon/shared";
-import { plural } from "../ui/format";
+import { localDateWords } from "../i18n/dates";
+import { t } from "../i18n/words";
+import { ownerWords } from "./owner.words";
 
 /** Phone plan Phase 3 item 3: how "Team on shift" reads. */
 
@@ -9,30 +11,36 @@ function clock(at: string): string {
 
 /** "Nimal since 08:30" or "Nobody signed in". */
 export function counterLine(counter: OwnerTeamCounter): string {
-  if (counter.people.length === 0) return "Nobody signed in";
-  return counter.people.map((person) => `${person.name} since ${clock(person.since)}`).join(", ");
+  if (counter.people.length === 0) return t(ownerWords.teamNobodySignedIn);
+  return counter.people
+    .map((person) => t(ownerWords.teamPersonSince, { name: person.name, time: clock(person.since) }))
+    .join(", ");
 }
 
 /** "Cashier · at Counter 1 · 2 devices" */
 export function memberLine(member: OwnerTeamMember): string {
   const parts = [member.roles.join(", ")];
-  if (member.atCounter) parts.push(`at ${member.atCounter}`);
-  if (member.devices > 0) parts.push(`${plural(member.devices, "device")} signed in`);
+  if (member.atCounter) parts.push(t(ownerWords.teamAtCounter, { counter: member.atCounter }));
+  if (member.devices > 0) parts.push(t(ownerWords.teamDevicesSignedIn, { count: member.devices }));
   return parts.filter(Boolean).join(" · ");
 }
 
 /** The question before signing someone out of every device. */
 export function signOutQuestion(member: Pick<OwnerTeamMember, "name" | "atCounter">): string {
   return member.atCounter
-    ? `Sign ${member.name} out of every device? ${member.atCounter} locks until someone signs in.`
-    : `Sign ${member.name} out of every device? They'll need to sign in again everywhere.`;
+    ? t(ownerWords.teamSignOutAtCounter, { name: member.name, counter: member.atCounter })
+    : t(ownerWords.teamSignOutAnywhere, { name: member.name });
 }
 
 /** "Invited 18 Dec · expires 25 Dec". */
 export function invitationLine(invite: { roles: string[]; invitedAt: string; expiresAt: string }) {
   const day = (at: string) =>
-    new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return [invite.roles.join(", "), `invited ${day(invite.invitedAt)}`, `expires ${day(invite.expiresAt)}`]
+    localDateWords(new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
+  return [
+    invite.roles.join(", "),
+    t(ownerWords.teamInvited, { date: day(invite.invitedAt) }),
+    t(ownerWords.teamExpires, { date: day(invite.expiresAt) }),
+  ]
     .filter(Boolean)
     .join(" · ");
 }

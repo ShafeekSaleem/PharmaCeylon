@@ -3,7 +3,9 @@ import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
+import { ownerWords } from "./owner.words";
 
 /** Back to where the screen was opened from, or Today. */
 export function goBackToToday() {
@@ -38,7 +40,7 @@ export function OwnerFrame({
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t(ownerWords.back)}
           onPress={goBackToToday}
           style={styles.back}
         >

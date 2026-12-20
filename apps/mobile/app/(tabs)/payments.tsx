@@ -5,7 +5,9 @@ import { useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { api } from "../../src/api";
 import { paymentsDueQuery } from "../../src/api/payments";
+import { t } from "../../src/i18n";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
 import {
   creditsLine,
   invoiceLine,
@@ -33,7 +35,7 @@ export default function PaymentsDueScreen() {
 
   return (
     <OwnerFrame
-      title="Payments due"
+      title={t(ownerWords.toolPaymentsTitle)}
       reference={label}
       refreshing={payables.isRefetching}
       onRefresh={() => void payables.refetch()}
@@ -46,7 +48,7 @@ export default function PaymentsDueScreen() {
           message={
             payables.error instanceof Error && payables.error.message
               ? payables.error.message
-              : "Couldn't load what is owed."
+              : t(ownerWords.paymentsLoadProblem)
           }
           onRetry={() => void payables.refetch()}
         />
@@ -73,7 +75,7 @@ export default function PaymentsDueScreen() {
             <Text style={styles.muted}>{creditsLine(payables.data)}</Text>
           ) : null}
           {payables.data.suppliers.length === 0 ? (
-            <Text style={styles.muted}>Nothing is owed to suppliers right now.</Text>
+            <Text style={styles.muted}>{t(ownerWords.paymentsNothingOwedNow)}</Text>
           ) : (
             <View style={[card, styles.list]}>
               {payables.data.suppliers.map((supplier, index) => (
@@ -90,7 +92,7 @@ export default function PaymentsDueScreen() {
               ))}
             </View>
           )}
-          <WebLink path={PAYABLES_WEB_PATH} label="Record a payment on the web" />
+          <WebLink path={PAYABLES_WEB_PATH} label={t(ownerWords.paymentsWebLink)} />
         </>
       )}
     </OwnerFrame>

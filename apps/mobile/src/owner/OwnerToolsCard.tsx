@@ -1,9 +1,11 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { Text, View } from "react-native";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
 import { SectionTitle, useCardStyle } from "../ui/bits";
 import { PressableRow } from "../ui/motion";
+import { ownerWords } from "./owner.words";
 import type { OwnerTool } from "./tools";
 
 /**
@@ -18,7 +20,7 @@ export function OwnerToolsCard({ tools }: { tools: readonly OwnerTool[] }) {
   if (tools.length === 0) return null;
   return (
     <>
-      <SectionTitle>For owners</SectionTitle>
+      <SectionTitle>{t(ownerWords.forOwners)}</SectionTitle>
       <View style={[card, styles.card]}>
         {tools.map((tool, index) => (
           <PressableRow

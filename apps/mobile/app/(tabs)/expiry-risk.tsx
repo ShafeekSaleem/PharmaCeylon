@@ -4,8 +4,11 @@ import { router } from "expo-router";
 import { ActivityIndicator, Text, View } from "react-native";
 import { api } from "../../src/api";
 import { expiryRiskQuery } from "../../src/api/expiry-risk";
+import { t } from "../../src/i18n";
 import { branchAtRisk, bucketLabel, figureLine } from "../../src/owner/expiry";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
+import { ownerPlansWords } from "../../src/owner/ownerPlans.words";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 import { Button } from "../../src/ui/Button";
@@ -24,7 +27,7 @@ export default function ExpiryRiskScreen() {
 
   return (
     <OwnerFrame
-      title="Expiry money at risk"
+      title={t(ownerWords.toolExpiryTitle)}
       reference={label}
       refreshing={risk.isRefetching}
       onRefresh={() => void risk.refetch()}
@@ -37,21 +40,18 @@ export default function ExpiryRiskScreen() {
           message={
             risk.error instanceof Error && risk.error.message
               ? risk.error.message
-              : "Couldn't load stock expiring soon."
+              : t(ownerPlansWords.expiryLoadProblem)
           }
           onRetry={() => void risk.refetch()}
         />
       ) : risk.data.branches.length === 0 ? (
-        <Text style={styles.muted}>You can&apos;t see stock at this branch.</Text>
+        <Text style={styles.muted}>{t(ownerPlansWords.expiryCantSee)}</Text>
       ) : (
         <>
           {risk.data.branches.map((branch) => (
             <BranchRisk key={branch.branchId} branch={branch} />
           ))}
-          <Text style={styles.muted}>
-            Valued at selling price, with cost where you can see costs. Batches waiting for a real
-            expiry date are not counted.
-          </Text>
+          <Text style={styles.muted}>{t(ownerPlansWords.expiryFootnote)}</Text>
         </>
       )}
     </OwnerFrame>
@@ -64,7 +64,7 @@ function BranchRisk({ branch }: { branch: OwnerExpiryBranch }) {
   return (
     <View style={[card, styles.branch]}>
       <Text style={styles.branchName}>{branch.name}</Text>
-      <Text style={styles.strong}>{`${formatMoney(branchAtRisk(branch))} expiring in 90 days`}</Text>
+      <Text style={styles.strong}>{t(ownerPlansWords.expiryIn90Days, { amount: formatMoney(branchAtRisk(branch)) })}</Text>
       {branch.buckets.map((bucket) => (
         <View key={bucket.withinDays} style={styles.row}>
           <Text style={styles.label}>{bucketLabel(bucket.withinDays)}</Text>
@@ -73,12 +73,12 @@ function BranchRisk({ branch }: { branch: OwnerExpiryBranch }) {
       ))}
       {branch.expired.batches > 0 ? (
         <View style={styles.row}>
-          <Text style={[styles.label, styles.late]}>Already expired, still on hand</Text>
+          <Text style={[styles.label, styles.late]}>{t(ownerPlansWords.expiryAlreadyExpired)}</Text>
           <Text style={[styles.line, styles.late]}>{figureLine(branch.expired)}</Text>
         </View>
       ) : null}
       <Button
-        label="Open expiry plan"
+        label={t(ownerPlansWords.expiryOpenPlan)}
         variant="outline"
         onPress={() => router.push({ pathname: "/expiry-plan", params: { branch: branch.branchId } })}
       />

@@ -4,7 +4,10 @@ import { useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { api } from "../../src/api";
 import { weeklyQuery } from "../../src/api/weekly";
+import { t } from "../../src/i18n";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
+import { ownerPlansWords } from "../../src/owner/ownerPlans.words";
 import {
   changeLine,
   hasNextWeek,
@@ -37,7 +40,7 @@ export default function WeeklyScreen() {
 
   return (
     <OwnerFrame
-      title="Weekly report"
+      title={t(ownerWords.toolWeeklyTitle)}
       reference={label}
       refreshing={weekly.isRefetching}
       onRefresh={() => void weekly.refetch()}
@@ -50,7 +53,7 @@ export default function WeeklyScreen() {
           message={
             weekly.error instanceof Error && weekly.error.message
               ? weekly.error.message
-              : "Couldn't load the weekly report."
+              : t(ownerPlansWords.weeklyLoadProblem)
           }
           onRetry={() => void weekly.refetch()}
         />
@@ -58,7 +61,7 @@ export default function WeeklyScreen() {
         <>
           <WeekPicker report={weekly.data} onPick={setWeek} />
           {weekly.data.branches.length === 0 ? (
-            <Text style={styles.muted}>You can&apos;t see reports at this branch.</Text>
+            <Text style={styles.muted}>{t(ownerPlansWords.weeklyCantSee)}</Text>
           ) : (
             <>
               {weekly.data.branches.map((branch) => (
@@ -66,10 +69,7 @@ export default function WeeklyScreen() {
               ))}
               <TopSellers report={weekly.data} />
               {weekly.data.slowMovers ? <SlowMovers report={weekly.data} /> : null}
-              <Text style={styles.muted}>
-                Sales are after refunds, as Today counts them. Margin is shown where you can see
-                costs.
-              </Text>
+              <Text style={styles.muted}>{t(ownerPlansWords.weeklyFootnote)}</Text>
             </>
           )}
         </>
@@ -87,13 +87,13 @@ function WeekPicker({ report, onPick }: { report: OwnerWeekly; onPick: (week: st
       <Text style={styles.week} accessibilityRole="header">
         {weekLabel(report.weekStart, report.weekEnd)}
       </Text>
-      {!report.complete ? <Text style={styles.label}>This week so far</Text> : null}
+      {!report.complete ? <Text style={styles.label}>{t(ownerPlansWords.weeklyThisWeekSoFar)}</Text> : null}
       {previous || next ? (
         <View style={styles.nav}>
           {previous ? (
             <View style={styles.navButton}>
               <Button
-                label="Previous week"
+                label={t(ownerPlansWords.weeklyPrevious)}
                 variant="outline"
                 onPress={() => onPick(shiftWeek(report.weekStart, -1))}
               />
@@ -102,7 +102,7 @@ function WeekPicker({ report, onPick }: { report: OwnerWeekly; onPick: (week: st
           {next ? (
             <View style={styles.navButton}>
               <Button
-                label="Next week"
+                label={t(ownerPlansWords.weeklyNext)}
                 variant="outline"
                 onPress={() => onPick(shiftWeek(report.weekStart, 1))}
               />
@@ -134,9 +134,9 @@ function TopSellers({ report }: { report: OwnerWeekly }) {
   const card = useCardStyle();
   return (
     <View style={[card, styles.card]}>
-      <Text style={styles.branchName}>Top sellers</Text>
+      <Text style={styles.branchName}>{t(ownerPlansWords.weeklyTopSellers)}</Text>
       {report.topSellers.length === 0 ? (
-        <Text style={styles.muted}>No sales in this week.</Text>
+        <Text style={styles.muted}>{t(ownerPlansWords.weeklyNoSales)}</Text>
       ) : (
         report.topSellers.map((seller, index) => (
           <View key={seller.productId} style={styles.row}>
@@ -155,10 +155,10 @@ function SlowMovers({ report }: { report: OwnerWeekly }) {
   const movers = report.slowMovers ?? [];
   return (
     <View style={[card, styles.card]}>
-      <Text style={styles.branchName}>Slow movers</Text>
+      <Text style={styles.branchName}>{t(ownerPlansWords.weeklySlowMovers)}</Text>
       <Text style={styles.label}>{slowMoverNote(report.weekEnd)}</Text>
       {movers.length === 0 ? (
-        <Text style={styles.muted}>Everything on hand has sold in that time.</Text>
+        <Text style={styles.muted}>{t(ownerPlansWords.weeklyAllSold)}</Text>
       ) : (
         movers.map((mover) => (
           <View key={mover.productId} style={styles.row}>

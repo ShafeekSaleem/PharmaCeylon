@@ -5,16 +5,18 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { api } from "../../src/api";
 import { cashByCounterQuery } from "../../src/api/cash";
+import { t } from "../../src/i18n";
 import { branchCashLine, shiftCashLine, shiftDifference, shiftTitle } from "../../src/owner/cash";
 import { OwnerFrame } from "../../src/owner/OwnerFrame";
+import { ownerWords } from "../../src/owner/owner.words";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
 import { COUNTERS_WEB_PATH } from "../../src/today/summary";
 import { LoadProblem, useCardStyle, WebLink } from "../../src/ui/bits";
 
 const DAYS = [
-  { id: "today", label: "Today" },
-  { id: "yesterday", label: "Yesterday" },
+  { id: "today", label: ownerWords.cashToday },
+  { id: "yesterday", label: ownerWords.cashYesterday },
 ] as const;
 
 /** Yesterday as `YYYY-MM-DD` on this phone's calendar. */
@@ -39,7 +41,7 @@ export default function CashScreen() {
 
   return (
     <OwnerFrame
-      title="Cash by counter"
+      title={t(ownerWords.toolCashTitle)}
       reference={label}
       refreshing={cash.isRefetching}
       onRefresh={() => void cash.refetch()}
@@ -56,7 +58,7 @@ export default function CashScreen() {
               accessibilityState={{ selected: on }}
               onPress={() => setDay(option.id)}
             >
-              <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{option.label}</Text>
+              <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{t(option.label)}</Text>
             </Pressable>
           );
         })}
@@ -68,21 +70,19 @@ export default function CashScreen() {
           message={
             cash.error instanceof Error && cash.error.message
               ? cash.error.message
-              : "Couldn't load the counters' cash."
+              : t(ownerWords.cashLoadProblem)
           }
           onRetry={() => void cash.refetch()}
         />
       ) : cash.data.branches.length === 0 ? (
-        <Text style={styles.muted}>You can&apos;t see counters at this branch.</Text>
+        <Text style={styles.muted}>{t(ownerWords.cashNoCounters)}</Text>
       ) : (
         <>
           {cash.data.branches.map((branch) => (
             <BranchCash key={branch.branchId} branch={branch} />
           ))}
-          <Text style={styles.muted}>
-            Expected cash is opening cash plus cash taken, less change, cash refunds and paid-outs.
-          </Text>
-          <WebLink path={COUNTERS_WEB_PATH} label="Open Counters on the web" />
+          <Text style={styles.muted}>{t(ownerWords.cashFootnote)}</Text>
+          <WebLink path={COUNTERS_WEB_PATH} label={t(ownerWords.cashWebLink)} />
         </>
       )}
     </OwnerFrame>
@@ -133,7 +133,7 @@ function ShiftRow({ shift }: { shift: OwnerCashShift }) {
         <Text style={styles.line}>{shiftCashLine(shift)}</Text>
         <Text style={[styles.line, styles.difference, { color: ink }]}>
           {difference.text}
-          {shift.assisted ? " · closed by a manager" : ""}
+          {shift.assisted ? ` · ${t(ownerWords.cashClosedByManager)}` : ""}
         </Text>
         {shift.note ? <Text style={styles.note}>“{shift.note}”</Text> : null}
       </View>

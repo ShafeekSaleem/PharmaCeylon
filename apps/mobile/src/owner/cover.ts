@@ -3,7 +3,10 @@ import {
   APPROVAL_COVER_MAX_DAYS,
   type ApprovalCoverView,
 } from "@pharmaceylon/shared";
-import { plural } from "../ui/format";
+import { localDateWords } from "../i18n/dates";
+import { t } from "../i18n/words";
+import { ownerWords } from "./owner.words";
+import { ownerPlansWords } from "./ownerPlans.words";
 
 /** Phone plan Phase 3 item 6: how "Approval cover" reads and the day choices. */
 
@@ -21,18 +24,21 @@ export function daysBetween(from: string, to: string): number {
 
 /** "Mon 22 Dec". */
 export function dayWords(key: string): string {
-  return new Date(`${key}T00:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
+  return localDateWords(
+    new Date(`${key}T00:00:00Z`).toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }),
+  );
 }
 
 /** "Mon 22 Dec to Sun 28 Dec · 7 days". */
 export function rangeWords(startsOn: string, endsOn: string): string {
   const days = daysBetween(startsOn, endsOn) + 1;
-  return `${dayWords(startsOn)} to ${dayWords(endsOn)} · ${plural(days, "day")}`;
+  const range = t(ownerWords.dateRange, { start: dayWords(startsOn), end: dayWords(endsOn) });
+  return `${range} · ${t(ownerPlansWords.coverDays, { count: days })}`;
 }
 
 /** The first and last day after a step, kept within the rules the API checks. */
@@ -61,17 +67,22 @@ export function stepRange(
 /** "Kumari covers your approvals" or "You cover Shafeek's approvals". */
 export function coverTitle(cover: ApprovalCoverView, viewerId: string | null): string {
   return cover.cover.id === viewerId
-    ? `You cover ${cover.grantor.name}'s approvals`
-    : `${cover.cover.name} covers your approvals`;
+    ? t(ownerPlansWords.coverYouCover, { name: cover.grantor.name })
+    : t(ownerPlansWords.coverCoversYours, { name: cover.cover.name });
 }
 
 export function stateWords(cover: ApprovalCoverView): string {
-  if (cover.state === "running") return "Running now";
-  if (cover.state === "upcoming") return "Starts soon";
-  return cover.endedEarlyAt ? "Ended early" : "Ended";
+  if (cover.state === "running") return t(ownerPlansWords.coverRunning);
+  if (cover.state === "upcoming") return t(ownerPlansWords.coverUpcoming);
+  return t(cover.endedEarlyAt ? ownerPlansWords.coverEndedEarly : ownerPlansWords.coverEnded);
 }
 
 /** The sentence under "Hand over approvals", saying what it will do. */
 export function handOverSummary(name: string, branches: string[], startsOn: string, endsOn: string): string {
-  return `${name} can approve at ${branches.join(", ")} from ${dayWords(startsOn)} to ${dayWords(endsOn)}, including requests they raised themselves.`;
+  return t(ownerPlansWords.coverSummary, {
+    name,
+    branches: branches.join(", "),
+    start: dayWords(startsOn),
+    end: dayWords(endsOn),
+  });
 }

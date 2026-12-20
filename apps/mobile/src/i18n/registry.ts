@@ -1,3 +1,6 @@
+import { ownerWords } from "../owner/owner.words";
+import { ownerLookupWords } from "../owner/ownerLookup.words";
+import { ownerPlansWords } from "../owner/ownerPlans.words";
 import { appWords } from "./app.words";
 import type { WordList } from "./words";
 
@@ -19,6 +22,8 @@ export const WORD_LISTS: Record<string, WordList> = {
 
   // stock
 
-  // owner
+  owner: ownerWords,
+  ownerLookup: ownerLookupWords,
+  ownerPlans: ownerPlansWords,
 
 };
