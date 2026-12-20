@@ -64,7 +64,7 @@ async function reportFit(page, label, size = { width: 1440, height: 900 }) {
       const heights = row.map((card) => card.height);
       const ratio = Math.min(...heights) / Math.max(...heights);
       console.log(`[even] ${label} at ${size.width}: ${row.map((card) => `${card.key} ${card.height}`).join(", ")}`);
-      assert.ok(ratio > 0.99 || ratio < 0.86, `cards in one row within 86% of each other share a height (${row.map((card) => `${card.key} ${card.height}`).join(", ")})`);
+      assert.ok(ratio > 0.99 || ratio < 0.85, `cards in one row within 85% of each other share a height (${row.map((card) => `${card.key} ${card.height}`).join(", ")})`);
     }
   }
   if (previous) await page.setViewportSize(previous);

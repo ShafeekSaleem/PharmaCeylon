@@ -32,4 +32,20 @@ describe("evenRowHeights", () => {
     const only = [card("a", 0, 0, 12, 9)];
     expect(evenRowHeights(only).layout).toEqual(only);
   });
+
+  it("compares measured heights when it has them, at 85%", () => {
+    // Both take 13 rows, but the measured heights are 260 and 320 px: 81%, so no match.
+    const rows = [card("a", 0, 0, 8, 13), card("b", 8, 0, 4, 12)];
+    expect(evenRowHeights(rows, undefined, { a: 320, b: 260 }).stretched.size).toBe(0);
+    expect(evenRowHeights(rows, undefined, { a: 320, b: 290 }).stretched.size).toBe(2);
+  });
+
+  it("in a row of three, matches the two close cards and leaves the small one", () => {
+    const { layout } = evenRowHeights(
+      [card("a", 0, 0, 4, 13), card("b", 4, 0, 4, 12), card("c", 8, 0, 4, 6)],
+      undefined,
+      { a: 320, b: 300, c: 140 },
+    );
+    expect(layout.map((item) => item.h)).toEqual([13, 13, 6]);
+  });
 });

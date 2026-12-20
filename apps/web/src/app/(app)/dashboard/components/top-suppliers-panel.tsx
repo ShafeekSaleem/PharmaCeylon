@@ -77,11 +77,6 @@ export function TopSuppliersPanel({
       compact
       footerHref={footerHref}
       footerLabel={footerLabel}
-      footerMeta={
-        data
-          ? `${formatMoney(data.totalOutstanding)} across ${data.totalSuppliers} supplier${data.totalSuppliers === 1 ? "" : "s"}`
-          : undefined
-      }
     >
       {loading && !data ? (
         <p className={css.emptyState}>Loading suppliers…</p>

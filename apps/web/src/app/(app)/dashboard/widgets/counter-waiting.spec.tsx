@@ -57,7 +57,8 @@ it("lists approved documents waiting at a live branch's counter, with when it wa
   mockedWork.mockReturnValue({ ...base, data: response({}) });
   render(<CounterWaitingWidget data={data} />);
   expect(mockedWork).toHaveBeenCalledWith("branch-1", null, "counter");
-  expect(screen.getByText("1 job waits for someone at the counter.")).toBeInTheDocument();
+  // Dec 20 review: the count line became the card's insight; this job is weeks old.
+  expect(screen.getByText(/^The oldest counter job has waited \d+ days\.$/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Post approved stocktake/ })).toHaveAttribute(
     "href",
     "/stocktakes/1",

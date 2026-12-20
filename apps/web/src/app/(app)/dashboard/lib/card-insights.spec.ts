@@ -30,7 +30,9 @@ describe("gallery card insights", () => {
         ),
       ),
     ).toEqual(["payment-mix.credit", "payment-mix.cash"]);
-    expect(paymentMixInsights([{ label: "Card", value: 10, pct: 100 }], "Today")).toEqual([]);
+    expect(paymentMixInsights([{ label: "Card", value: 10, pct: 100 }], "Today")[0].headline).toBe(
+      "Card leads with 100% of today's payments.",
+    );
   });
 
   it("cashiers: one person carrying the counter, and a much smaller average sale", () => {
@@ -40,7 +42,8 @@ describe("gallery card insights", () => {
     ]);
     expect(ids(notes)).toEqual(["cashiers.one-carries", "cashiers.small-sales"]);
     expect(notes[0].headline).toBe("Nimal took 95% of today's sales.");
-    expect(cashierInsights([{ name: "Solo", sales: 10, transactions: 1 }])).toEqual([]);
+    expect(cashierInsights([{ name: "Solo", sales: 10, transactions: 1 }])[0].id).toBe("cashiers.top");
+    expect(cashierInsights([])).toEqual([]);
   });
 
   it("top products: only a clear leader", () => {
@@ -54,8 +57,8 @@ describe("gallery card insights", () => {
       topProductsInsights([
         { id: "p1", name: "Panadol", qty: 10 },
         { id: "p2", name: "Siddhalepa", qty: 8 },
-      ]),
-    ).toEqual([]);
+      ])[0].headline,
+    ).toBe("Panadol leads today with 10 sold.");
   });
 
   it("receiving: overdue first, and nothing about orders without purchasing access", () => {
@@ -65,6 +68,9 @@ describe("gallery card insights", () => {
       "receiving.transfers",
     ]);
     expect(ids(receivingInsights({ overdue: 2, dueToday: 1, transfersOnTheWay: 0, canViewPurchasing: false }))).toEqual([]);
+    expect(
+      ids(receivingInsights({ overdue: 0, dueToday: 0, awaiting: 3, transfersOnTheWay: 0, canViewPurchasing: true })),
+    ).toEqual(["receiving.awaiting"]);
   });
 
   it("loyalty: expiring points, quiet members and new joiners", () => {
@@ -83,7 +89,7 @@ describe("gallery card insights", () => {
         { name: "Colombo", monthSales: 500_000 },
         { name: "Kandy", monthSales: 0 },
       ])),
-    ).toEqual(["branch-revenue.silent"]);
+    ).toEqual(["branch-revenue.silent", "branch-revenue.leader"]);
     expect(
       branchRevenueInsights([
         { name: "Colombo", monthSales: 700_000 },
@@ -112,12 +118,17 @@ describe("gallery card insights", () => {
     expect(salesTargetInsights([{ name: "Colombo", achievementPct: 70, targetAmount: 1 }], 65)[0].id).toBe(
       "sales-target.on-pace",
     );
-    expect(salesTargetInsights([{ name: "Colombo", achievementPct: 1, targetAmount: 1 }], 10)).toEqual([]);
+    expect(salesTargetInsights([{ name: "Colombo", achievementPct: 1, targetAmount: 1 }], 10)[0].id).toBe(
+      "sales-target.early",
+    );
   });
 
   it("counter waiting: only jobs a day old or more", () => {
     const now = new Date("2026-12-20T10:00:00Z");
-    expect(counterWaitingInsights([{ createdAt: "2026-12-20T08:00:00Z" }], now)).toEqual([]);
+    expect(counterWaitingInsights([{ createdAt: "2026-12-20T08:00:00Z" }], now)[0].headline).toBe(
+      "1 job waits for someone at the counter.",
+    );
+    expect(counterWaitingInsights([], now)).toEqual([]);
     expect(counterWaitingInsights([{ createdAt: "2026-12-16T08:00:00Z" }], now)[0]).toMatchObject({
       tone: "risk",
       headline: "The oldest counter job has waited 4 days.",
@@ -133,13 +144,19 @@ describe("gallery card insights", () => {
     });
     expect(notes[0].headline).toBe("62% fewer visits than usual for these hours.");
     expect(footfallInsights({ values: [3], reference: [4], referenceLabel: "x", unit: "visits" })).toEqual([]);
+    expect(
+      footfallInsights({ values: [3], reference: [4], referenceLabel: "x", unit: "visits", totalSoFar: 3, peakLabel: "10 AM" })[0]
+        .headline,
+    ).toBe("3 visits so far, busiest at 10 AM.");
   });
 
   it("business overview: purchases ahead of sales", () => {
     expect(businessOverviewInsights({ revenue: 100, purchases: 150, periodLabel: "This month" })[0].headline).toBe(
       "Purchases are ahead of sales this month.",
     );
-    expect(businessOverviewInsights({ revenue: 200, purchases: 150, periodLabel: "This month" })).toEqual([]);
+    expect(businessOverviewInsights({ revenue: 200, purchases: 150, periodLabel: "This month" })[0].id).toBe(
+      "business-overview.gap",
+    );
     expect(businessOverviewInsights({ revenue: 0, purchases: 150, periodLabel: "This month" })).toEqual([]);
   });
 
@@ -150,7 +167,9 @@ describe("gallery card insights", () => {
     ];
     expect(compareBranchesInsights(branches, 7)[0].headline).toBe("Kandy sold 40% less than the 7 days before.");
     expect(compareBranchesInsights([branches[0]], 7)[0].id).toBe("compare-branches.up");
-    expect(compareBranchesInsights([{ name: "New", total: 50, previousTotal: 0 }], 7)).toEqual([]);
+    expect(compareBranchesInsights([{ name: "New", total: 50, previousTotal: 0 }], 7)[0].id).toBe(
+      "compare-branches.leader",
+    );
   });
 
   it("top suppliers: overdue orders and one supplier owed most", () => {
@@ -171,6 +190,8 @@ describe("gallery card insights", () => {
       "customers.walk-ins",
       "customers.new",
     ]);
-    expect(customerBreakdownInsights({ total: 5, newCustomers: 1, walkIn: 5 })).toEqual([]);
+    expect(customerBreakdownInsights({ total: 5, newCustomers: 1, walkIn: 3 })[0].headline).toBe(
+      "40% of today's 5 visits were from registered customers.",
+    );
   });
 });

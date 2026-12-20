@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { IconCreditCard } from "@/components/icons";
 import { withBranch } from "@/lib/api-branch";
 import { useDashboardRefresh } from "../hooks/use-dashboard-refresh";
 import { apiJson } from "@/lib/auth-client";
@@ -89,15 +88,6 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
   const periodLabel =
     MIX_OPTIONS.find((o) => o.value === mixPeriod)?.label ?? "This month";
 
-  const leader = useMemo(() => {
-    if (slices.length === 0) return null;
-    const top = slices.reduce((a, b) => (b.value > a.value ? b : a));
-    return {
-      label: top.label,
-      pct: paymentMixTotal > 0 ? (top.value / paymentMixTotal) * 100 : 0,
-    };
-  }, [slices, paymentMixTotal]);
-
   return (
     <DashboardPanel
       title="Payment Mix"
@@ -116,20 +106,6 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
       className={css.splitPanel}
       footerHref="/reports?category=sales&report=payment-methods"
       footerLabel="View details →"
-      footerMeta={
-        leader ? (
-          <span className={css.footfallFooterMeta}>
-            <span className={css.footfallPeakPill}>
-              <IconCreditCard size={11} strokeWidth={2.5} aria-hidden />
-              {leader.label} leads
-            </span>
-            <span className={css.muted}>
-              {leader.pct.toFixed(0)}% of {periodLabel.toLowerCase()}&apos;s
-              tenders
-            </span>
-          </span>
-        ) : undefined
-      }
     >
       <div className={css.cashFlowBody}>
         <div className={css.subHeadingRow}>

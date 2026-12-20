@@ -3,10 +3,10 @@ import { CANVAS_MARGIN_Y, CANVAS_ROW_HEIGHT } from "./content-rows";
 
 /**
  * Cards side by side are given one height when they're close (Dec 20 review): a card at least
- * this share of its tallest neighbour's height grows to match it; a clearly shorter card keeps its
+ * this share of its tallest neighbour's height (85%, as asked on review) grows to match it; a clearly shorter card keeps its
  * own height, so a small card never stands mostly empty beside a big one.
  */
-export const EVEN_ROW_RATIO = 0.8;
+export const EVEN_ROW_RATIO = 0.85;
 
 const px = (rows: number) => rows * CANVAS_ROW_HEIGHT + (rows - 1) * CANVAS_MARGIN_Y;
 
@@ -31,6 +31,8 @@ function compactedTops(layout: Layout[]): Map<string, number> {
 export function evenRowHeights(
   layout: Layout[],
   ratio = EVEN_ROW_RATIO,
+  /** Each card's measured height in px, where known; the comparison uses it over the row count. */
+  natural: Readonly<Record<string, number>> = {},
 ): { layout: Layout[]; stretched: Set<string> } {
   const tops = compactedTops(layout);
   const rows = new Map<number, Layout[]>();
@@ -43,7 +45,11 @@ export function evenRowHeights(
   for (const row of rows.values()) {
     if (row.length < 2) continue;
     const tallest = Math.max(...row.map((item) => item.h));
-    const close = row.filter((item) => item.h < tallest && px(item.h) >= ratio * px(tallest));
+    const size = (item: Layout) => natural[item.i] ?? px(item.h);
+    const tallestSize = Math.max(...row.map(size));
+    // Three narrow cards in a row: the close ones match the tallest, a clearly smaller one keeps
+    // its own height.
+    const close = row.filter((item) => item.h < tallest && size(item) >= ratio * tallestSize);
     if (!close.length) continue;
     for (const item of close) target.set(item.i, tallest);
     // The tallest card fills its cell too: a cell can be up to one row step taller than the card's

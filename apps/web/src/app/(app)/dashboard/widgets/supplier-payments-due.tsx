@@ -29,7 +29,12 @@ export function SupplierPaymentsDueWidget({ data }: { data: DashboardData }) {
       footerLabel="Supplier invoices"
       compact
       insights={
-        due ? supplierPaymentInsights({ overdue: due.overdue, nextSevenDays: due.nextSevenDays, canViewInvoices }) : []
+        due ? supplierPaymentInsights({
+              overdue: due.overdue,
+              nextSevenDays: due.nextSevenDays,
+              outstanding: financial?.payablesOutstanding ?? 0,
+              canViewInvoices,
+            }) : []
       }
     >
       {financial && due ? (

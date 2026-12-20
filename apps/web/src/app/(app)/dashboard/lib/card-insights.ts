@@ -59,6 +59,19 @@ export function paymentMixInsights(
       ),
     );
   }
+  // The card's old "Cash leads" line, as a note (Dec 20 review).
+  const leader = [...shares].sort((a, b) => b.value - a.value)[0];
+  if (leader && !out.length) {
+    out.push(
+      note(
+        "payment-mix.leader",
+        "info",
+        `${leader.label} leads with ${Math.round(leader.pct)}% of ${when === "today" ? "today's" : `${when}'s`} payments.`,
+        `${formatMoney(leader.value)} paid by ${leader.label.toLowerCase()}.`,
+        { label: "Payment methods", href: "/reports?category=sales&report=payment-methods" },
+      ),
+    );
+  }
   return sorted(out);
 }
 
@@ -71,12 +84,12 @@ export function cashierInsights(
   rows: ReadonlyArray<{ name: string; sales: number; transactions: number }>,
 ): WidgetInsight[] {
   const active = rows.filter((row) => row.transactions > 0);
-  if (active.length < 2) return [];
+  if (!active.length) return [];
   const out: WidgetInsight[] = [];
   const total = active.reduce((sum, row) => sum + row.sales, 0);
   const top = [...active].sort((a, b) => b.sales - a.sales)[0];
   const share = pct(top.sales, total);
-  if (share >= 60) {
+  if (active.length >= 2 && share >= 60) {
     out.push(
       note(
         "cashiers.one-carries",
@@ -108,6 +121,17 @@ export function cashierInsights(
       ),
     );
   }
+  if (!out.length) {
+    out.push(
+      note(
+        "cashiers.top",
+        "info",
+        `${top.name} leads today with ${formatMoney(top.sales)} from ${plural(top.transactions, "sale", "sales")}.`,
+        `${plural(active.length, "cashier has", "cashiers have")} served customers today.`,
+        CASHIER_REPORT,
+      ),
+    );
+  }
   return sorted(out);
 }
 
@@ -117,16 +141,26 @@ export function cashierInsights(
 export function topProductsInsights(
   products: ReadonlyArray<{ id: string; name: string; qty: number }>,
 ): WidgetInsight[] {
-  if (products.length < 2) return [];
+  if (!products.length) return [];
   const [first, second] = [...products].sort((a, b) => b.qty - a.qty);
-  if (first.qty < 5 || first.qty < second.qty * 2) return [];
+  if (second && first.qty >= 5 && first.qty >= second.qty * 2) {
+    return [
+      note(
+        "top-products.leader",
+        "info",
+        `${first.name} is selling fastest today, ${first.qty} sold.`,
+        `That is at least twice the next product (${second.qty} sold). Check there's enough on the shelf.`,
+        { label: "Check stock", href: `/products/${first.id}` },
+      ),
+    ];
+  }
   return [
     note(
-      "top-products.leader",
+      "top-products.top",
       "info",
-      `${first.name} is selling fastest today, ${first.qty} sold.`,
-      `That is at least twice the next product (${second.qty} sold). Check there's enough on the shelf.`,
-      { label: "Check stock", href: `/products/${first.id}` },
+      `${first.name} leads today with ${first.qty} sold.`,
+      second ? `${second.name} is next with ${second.qty}.` : "",
+      { label: "Open product", href: `/products/${first.id}` },
     ),
   ];
 }
@@ -136,6 +170,7 @@ export function topProductsInsights(
 export function receivingInsights(input: {
   overdue: number;
   dueToday: number;
+  awaiting?: number;
   transfersOnTheWay: number;
   canViewPurchasing: boolean;
 }): WidgetInsight[] {
@@ -170,6 +205,18 @@ export function receivingInsights(input: {
         `${plural(input.transfersOnTheWay, "transfer is", "transfers are")} on the way.`,
         "Receive each one when it arrives so both branches' stock stays right.",
         { label: "See transfers", href: "/transfers" },
+      ),
+    );
+  }
+  // The card's old "awaiting receipt" count, as a note (Dec 20 review).
+  if (!out.length && input.canViewPurchasing && (input.awaiting ?? 0) > 0) {
+    out.push(
+      note(
+        "receiving.awaiting",
+        "good",
+        `${plural(input.awaiting!, "order is", "orders are")} on the way, and none is late.`,
+        "",
+        { label: "Awaiting receipt", href: "/purchasing?status=receivable" },
       ),
     );
   }
@@ -247,14 +294,13 @@ export function branchRevenueInsights(
     );
   }
   const top = [...rows].sort((a, b) => b.monthSales - a.monthSales)[0];
-  const share = pct(top.monthSales, total);
-  if (total > 0 && share >= 60 && silent.length === 0) {
+  if (total > 0) {
     out.push(
       note(
         "branch-revenue.leader",
         "info",
-        `${top.name} brings in ${share}% of this month's sales.`,
-        `Across ${rows.length} branches.`,
+        `${top.name} brings in ${pct(top.monthSales, total)}% of this month's sales.`,
+        `${formatMoney(top.monthSales)} of ${formatMoney(total)} across ${rows.length} branches.`,
         BRANCH_SALES,
       ),
     );
@@ -267,6 +313,7 @@ export function branchRevenueInsights(
 export function supplierPaymentInsights(input: {
   overdue: number;
   nextSevenDays: number;
+  outstanding?: number;
   canViewInvoices: boolean;
 }): WidgetInsight[] {
   const action = input.canViewInvoices
@@ -295,6 +342,17 @@ export function supplierPaymentInsights(input: {
       ),
     );
   }
+  if (!out.length && (input.outstanding ?? 0) > 0) {
+    out.push(
+      note(
+        "supplier-payments.on-time",
+        "good",
+        "No supplier invoice is overdue or due this week.",
+        `${formatMoney(input.outstanding!)} is owed in all, due later.`,
+        action,
+      ),
+    );
+  }
   return sorted(out);
 }
 
@@ -305,7 +363,19 @@ export function salesTargetInsights(
   expectedPct: number,
 ): WidgetInsight[] {
   const withTarget = rows.filter((row) => row.targetAmount != null && row.achievementPct != null);
-  if (!withTarget.length || expectedPct < 15) return [];
+  if (!withTarget.length) return [];
+  if (expectedPct < 15) {
+    const best = [...withTarget].sort((a, b) => b.achievementPct! - a.achievementPct!)[0];
+    return [
+      note(
+        "sales-target.early",
+        "info",
+        `${best.name} is at ${Math.round(best.achievementPct!)}% of its monthly target so far.`,
+        "It's early in the month, so the pace isn't judged yet.",
+        BRANCH_SALES,
+      ),
+    ];
+  }
   const behind = withTarget
     .filter((row) => row.achievementPct! < expectedPct - 10)
     .sort((a, b) => a.achievementPct! - b.achievementPct!);
@@ -340,18 +410,31 @@ export function counterWaitingInsights(
   items: ReadonlyArray<{ createdAt: string }>,
   now = new Date(),
 ): WidgetInsight[] {
+  if (!items.length) return [];
+  const action = { label: "Today's priorities", href: "/dashboard?work=branch" };
   const ages = items
     .map((item) => (now.getTime() - new Date(item.createdAt).getTime()) / 86_400_000)
     .filter((days) => Number.isFinite(days));
   const oldest = Math.floor(Math.max(0, ...ages));
-  if (oldest < 1) return [];
+  if (oldest >= 1) {
+    return [
+      note(
+        "counter-waiting.old",
+        oldest >= 3 ? "risk" : "attention",
+        `The oldest counter job has waited ${plural(oldest, "day", "days")}.`,
+        "Someone at the counter needs to finish it in PharmaCeylon POS.",
+        action,
+      ),
+    ];
+  }
+  // The card's old "jobs wait" line, as a note (Dec 20 review).
   return [
     note(
-      "counter-waiting.old",
-      oldest >= 3 ? "risk" : "attention",
-      `The oldest counter job has waited ${plural(oldest, "day", "days")}.`,
-      "Someone at the counter needs to finish it in PharmaCeylon POS.",
-      { label: "Today's priorities", href: "/dashboard?work=branch" },
+      "counter-waiting.count",
+      "info",
+      `${plural(items.length, "job waits", "jobs wait")} for someone at the counter.`,
+      "Each one is done in PharmaCeylon POS.",
+      action,
     ),
   ];
 }
@@ -364,6 +447,8 @@ export function footfallInsights(input: {
   reference: ReadonlyArray<number>;
   referenceLabel: string;
   unit: string;
+  totalSoFar?: number;
+  peakLabel?: string | null;
 }): WidgetInsight[] {
   let actual = 0;
   let usual = 0;
@@ -372,28 +457,37 @@ export function footfallInsights(input: {
     actual += value;
     usual += input.reference[i] ?? 0;
   });
-  if (usual < 10) return [];
-  const change = Math.round(((actual - usual) / usual) * 100);
   const action = { label: "Sales report", href: "/reports?category=sales&report=sales-summary" };
-  const detail = `${actual} so far, against about ${Math.round(usual)} (${input.referenceLabel}).`;
-  if (change <= -25) {
-    return [
-      note(
-        "footfall.quiet",
-        "attention",
-        `${Math.abs(change)}% fewer ${input.unit} than usual for these hours.`,
-        detail,
-        action,
-      ),
-    ];
+  if (usual >= 10) {
+    const change = Math.round(((actual - usual) / usual) * 100);
+    const detail = `${actual} so far, against about ${Math.round(usual)} (${input.referenceLabel}).`;
+    if (change <= -25) {
+      return [
+        note("footfall.quiet", "attention", `${Math.abs(change)}% fewer ${input.unit} than usual for these hours.`, detail, action),
+      ];
+    }
+    if (change >= 25) {
+      return [
+        note(
+          "footfall.busy",
+          "good",
+          `${change}% more ${input.unit} than usual for these hours.`,
+          `${detail} Check the counter has enough people.`,
+          action,
+        ),
+      ];
+    }
   }
-  if (change >= 25) {
+  // The card's old "Peak" and "so far" line, as a note (Dec 20 review).
+  if ((input.totalSoFar ?? 0) > 0) {
     return [
       note(
-        "footfall.busy",
-        "good",
-        `${change}% more ${input.unit} than usual for these hours.`,
-        `${detail} Check the counter has enough people.`,
+        "footfall.so-far",
+        "info",
+        input.peakLabel
+          ? `${input.totalSoFar} ${input.unit} so far, busiest at ${input.peakLabel}.`
+          : `${input.totalSoFar} ${input.unit} so far today.`,
+        "",
         action,
       ),
     ];
@@ -409,14 +503,27 @@ export function businessOverviewInsights(input: {
   purchases: number;
   periodLabel: string;
 }): WidgetInsight[] {
-  if (input.revenue <= 0 || input.purchases <= input.revenue) return [];
+  const when = input.periodLabel.toLowerCase();
+  const action = { label: "Purchase summary", href: "/reports?category=purchasing&report=purchase-summary" };
+  if (input.revenue <= 0) return [];
+  if (input.purchases > input.revenue) {
+    return [
+      note(
+        "business-overview.buying-more",
+        "attention",
+        `Purchases are ahead of sales ${when}.`,
+        `${formatMoney(input.purchases)} ordered against ${formatMoney(input.revenue)} sold.`,
+        action,
+      ),
+    ];
+  }
   return [
     note(
-      "business-overview.buying-more",
-      "attention",
-      `Purchases are ahead of sales ${input.periodLabel.toLowerCase()}.`,
-      `${formatMoney(input.purchases)} ordered against ${formatMoney(input.revenue)} sold.`,
-      { label: "Purchase summary", href: "/reports?category=purchasing&report=purchase-summary" },
+      "business-overview.gap",
+      "info",
+      `Sales are ${formatMoney(input.revenue - input.purchases)} ahead of purchases ${when}.`,
+      `${formatMoney(input.revenue)} sold against ${formatMoney(input.purchases)} ordered.`,
+      { label: "Sales report", href: "/reports?category=sales&report=sales-summary" },
     ),
   ];
 }
@@ -458,7 +565,21 @@ export function compareBranchesInsights(
       ),
     ];
   }
-  return [];
+  // The card's old leader line, as a note (Dec 20 review).
+  const leader = [...branches].sort((a, b) => b.total - a.total)[0];
+  if (!leader || leader.total <= 0) return [];
+  const change = changes.find((branch) => branch.name === leader.name)?.change;
+  return [
+    note(
+      "compare-branches.leader",
+      "info",
+      `${leader.name} leads with ${formatMoney(leader.total)} over ${days} days.`,
+      change == null
+        ? `First of ${branches.length} branches.`
+        : `${change >= 0 ? "Up" : "Down"} ${Math.abs(change)}% on the ${days} days before; first of ${branches.length} branches.`,
+      action,
+    ),
+  ];
 }
 
 // ── Top suppliers ──────────────────────────────────────────────────────────────────────────
@@ -466,6 +587,7 @@ export function compareBranchesInsights(
 export function topSuppliersInsights(input: {
   suppliers: ReadonlyArray<{ name: string; outstanding: number }>;
   totalOutstanding: number;
+  totalSuppliers?: number;
   totalOverduePos: number;
 }): WidgetInsight[] {
   const out: WidgetInsight[] = [];
@@ -482,6 +604,7 @@ export function topSuppliersInsights(input: {
   }
   const top = [...input.suppliers].sort((a, b) => b.outstanding - a.outstanding)[0];
   const share = top ? pct(top.outstanding, input.totalOutstanding) : 0;
+  const performance = { label: "Supplier performance", href: "/reports?category=purchasing&report=supplier-performance" };
   if (top && input.suppliers.length > 1 && share >= 50) {
     out.push(
       note(
@@ -489,7 +612,20 @@ export function topSuppliersInsights(input: {
         "info",
         `${top.name} is owed ${share}% of what you owe suppliers.`,
         `${formatMoney(top.outstanding)} of ${formatMoney(input.totalOutstanding)}.`,
-        { label: "Supplier performance", href: "/reports?category=purchasing&report=supplier-performance" },
+        performance,
+      ),
+    );
+  }
+  // The card's old total line, as a note (Dec 20 review).
+  if (!out.length && input.totalOutstanding > 0) {
+    const count = input.totalSuppliers ?? input.suppliers.length;
+    out.push(
+      note(
+        "top-suppliers.total",
+        "info",
+        `You owe ${formatMoney(input.totalOutstanding)} across ${plural(count, "supplier", "suppliers")}.`,
+        top ? `${top.name} is owed the most, ${formatMoney(top.outstanding)}.` : "",
+        performance,
       ),
     );
   }
@@ -504,6 +640,7 @@ export function customerBreakdownInsights(activity: {
   walkIn: number;
 }): WidgetInsight[] {
   const out: WidgetInsight[] = [];
+  const action = { label: "View customers", href: "/customers" };
   const walkInShare = pct(activity.walkIn, activity.total);
   if (activity.total >= 10 && walkInShare >= 80) {
     out.push(
@@ -512,18 +649,21 @@ export function customerBreakdownInsights(activity: {
         "info",
         `${walkInShare}% of today's visits were walk-ins.`,
         "Taking their mobile number at the counter lets them join the rewards programme.",
-        { label: "View customers", href: "/customers" },
+        action,
       ),
     );
   }
   if (activity.newCustomers >= 5) {
+    out.push(note("customers.new", "good", `${activity.newCustomers} new customers today.`, `Out of ${activity.total} visits.`, action));
+  }
+  if (!out.length && activity.total > 0) {
     out.push(
       note(
-        "customers.new",
-        "good",
-        `${activity.newCustomers} new customers today.`,
-        `Out of ${activity.total} visits.`,
-        { label: "View customers", href: "/customers" },
+        "customers.registered",
+        "info",
+        `${100 - walkInShare}% of today's ${plural(activity.total, "visit was", "visits were")} from registered customers.`,
+        activity.newCustomers ? `${plural(activity.newCustomers, "new customer", "new customers")} today.` : "",
+        action,
       ),
     );
   }

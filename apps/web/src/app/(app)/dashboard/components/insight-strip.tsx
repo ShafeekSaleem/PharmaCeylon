@@ -65,23 +65,37 @@ export function InsightStrip({
   const loaded = useWidgetInsights(widget as WidgetInsightWidget);
   const insights = items ?? loaded;
   const [index, setIndex] = useState(0);
-  const ref = useRef<HTMLDivElement>(null);
-  const [edge, setEdge] = useState<{ left: number; right: number; bottom: number } | null>(null);
+  const spacer = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLElement>(null);
+  const [room, setRoom] = useState<{ height: number; radius: string } | null>(null);
   const shown = insights.length > 0;
 
-  // One look on every widget (Dec 20 review): the strip runs the card's full width along its
-  // bottom edge. A card that pads its own content gets the strip pulled out over that padding,
-  // read from the card itself, so every card shows it the same way whatever its padding.
+  // One look on every widget (Dec 20 review): the strip runs the card's full width and sits on
+  // its very bottom edge, however tall the card is, so a card stretched to match its neighbour
+  // keeps its note at the foot rather than floating above empty space. The strip is pinned to the
+  // card's bottom; a spacer in the card's flow keeps room for it under the content.
   useLayoutEffect(() => {
-    const card = ref.current?.parentElement;
-    if (!shown || !card) return;
+    const card = spacer.current?.parentElement;
+    const bar = strip.current;
+    if (!shown || !card || !bar) return;
     const style = window.getComputedStyle(card);
+    if (style.position === "static") card.style.position = "relative";
     const px = (value: string) => Number.parseFloat(value) || 0;
-    setEdge({
-      left: px(style.paddingLeft),
-      right: px(style.paddingRight),
-      bottom: px(style.paddingBottom),
-    });
+    const padBottom = px(style.paddingBottom);
+    const radius = style.borderBottomLeftRadius;
+    const measure = () => {
+      const stripHeight = bar.getBoundingClientRect().height;
+      // In a padded card the strip covers the bottom padding; keep a small gap above it.
+      const height = Math.max(0, stripHeight - padBottom + (padBottom > 0 ? 10 : 0));
+      setRoom((prev) =>
+        prev && Math.abs(prev.height - height) < 0.5 && prev.radius === radius ? prev : { height, radius },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
   }, [shown]);
 
   // Nothing loaded (or no provider above): no strip, and no work for the cards around it.
@@ -90,27 +104,16 @@ export function InsightStrip({
   const current = insights[position];
   const Icon = TONE_ICON[current.tone];
   const step = (by: number) => setIndex((position + by + insights.length) % insights.length);
-  const padded = edge !== null && (edge.left > 0 || edge.bottom > 0);
 
   return (
-    <div
-      ref={ref}
-      className={css.edge}
-      style={
-        padded
-          ? {
-              marginLeft: -edge.left,
-              marginRight: -edge.right,
-              marginBottom: -edge.bottom,
-              paddingTop: "0.6rem",
-            }
-          : undefined
-      }
-    >
+    <>
+    <div ref={spacer} className={css.room} style={room ? { height: room.height } : undefined} aria-hidden />
     <aside
+      ref={strip}
       className={`${css.strip} ${css[current.tone]}`}
       aria-label={`Insight: ${TONE_LABEL[current.tone]}`}
       data-widget-insight={widget}
+      style={room ? { borderRadius: `0 0 ${room.radius} ${room.radius}` } : undefined}
     >
       <div className={css.main}>
         <span className={css.icon}>
@@ -137,6 +140,6 @@ export function InsightStrip({
         <ActionLink insight={current} className={css.action} />
       </div>
     </aside>
-    </div>
+    </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { IconActivity, IconBarChart } from "@/components/icons";
+import { IconBarChart } from "@/components/icons";
 import { useDashboardRefresh } from "../hooks/use-dashboard-refresh";
 import { apiJson } from "@/lib/auth-client";
 import { formatMoney } from "@/app/(app)/inventory/utils";
@@ -10,7 +10,6 @@ import { DashboardPanel } from "./dashboard-panel";
 import { compareBranchesInsights } from "../lib/card-insights";
 import { PeriodToggle } from "./period-toggle";
 import {
-  formatCompactAxis,
   MultiLineChart,
   type MultiSeries,
 } from "./simple-charts";
@@ -128,17 +127,6 @@ export function BranchSalesTrendPanel() {
     displayedBranches.some((b) => b.branchId === focusedBranchId)
       ? focusedBranchId
       : displayedBranches[0]?.branchId) ?? null;
-  const focusedBranch =
-    data?.branches.find((b) => b.branchId === effectiveFocusId) ?? null;
-  const focusedRank = focusedBranch
-    ? data!.branches.findIndex((b) => b.branchId === focusedBranch.branchId) + 1
-    : null;
-  const focusedPctChange =
-    focusedBranch && focusedBranch.previousTotal > 0
-      ? ((focusedBranch.total - focusedBranch.previousTotal) /
-          focusedBranch.previousTotal) *
-        100
-      : null;
 
   return (
     <DashboardPanel
@@ -170,31 +158,6 @@ export function BranchSalesTrendPanel() {
             onChange={(v) => setPeriod(v as Period)}
           />
         </>
-      }
-      footerMeta={
-        focusedBranch ? (
-          <span className={css.footfallFooterMeta}>
-            <span className={css.footfallPeakPill}>
-              <IconActivity size={11} strokeWidth={2.5} aria-hidden />
-              {focusedBranch.name}
-            </span>
-            <span className={css.muted}>
-              LKR {formatCompactAxis(focusedBranch.total)}
-            </span>
-            {focusedPctChange != null ? (
-              <span className={css.muted}>
-                {focusedPctChange >= 0 ? "↑" : "↓"}{" "}
-                {Math.abs(focusedPctChange).toFixed(1)}% vs previous {period}{" "}
-                days
-              </span>
-            ) : null}
-            {focusedRank != null ? (
-              <span className={css.muted}>
-                #{focusedRank} of {data!.branches.length} branches
-              </span>
-            ) : null}
-          </span>
-        ) : undefined
       }
     >
       {loading && !data ? (
