@@ -134,6 +134,16 @@ export default function PhoneAppPrivacyPage() {
           only learns whether the check passed and never receives your
           fingerprint or face data.
         </p>
+        <p>
+          If you add the PharmaCeylon widget to your home screen, it shows only
+          how many decisions are waiting for you, with the branch and the time
+          the app last checked. It never shows amounts, names or customer
+          details, but anyone who can see your home screen can see that number.
+          The widget reads nothing by itself; the app updates it while you use
+          it, and it asks you to sign in again once you sign out. The
+          shortcuts you see when you press and hold the app icon only open the
+          app, which asks for your fingerprint, face or PIN as usual.
+        </p>
 
         <h2 className={css.heading}>What the app does not do</h2>
         <ul className={css.list}>

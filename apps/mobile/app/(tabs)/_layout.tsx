@@ -6,6 +6,7 @@ import { type ColorValue, Text, View } from "react-native";
 import { api, myPermissionsQuery } from "../../src/api";
 import { useAuth } from "../../src/auth";
 import { dailyWorkQuery } from "../../src/api/dashboard";
+import { decisionsWaiting, homeOpening, homeScreen, shortcutsFor } from "../../src/home";
 import {
   changeAlert,
   notificationKeys,
@@ -52,7 +53,7 @@ function tabIcon(name: IconName) {
 function AppTabs() {
   const styles = useStyles();
   const { colors } = useTheme();
-  const { branchId, ready, error, scopeKey, workSource } = useScope();
+  const { branchId, ready, error, scopeKey, workSource, label } = useScope();
   const permissions = useQuery({ ...myPermissionsQuery(api, branchId), enabled: ready });
   const unread = useQuery({ ...unreadCountQuery(api, scopeKey), enabled: ready }).data ?? 0;
   // Work's number: decisions waiting on this person and their own late tasks (17 Dec 2026).
@@ -65,6 +66,20 @@ function AppTabs() {
   // The tabs stay open under the lock after time away (Phase 0); a tapped push waits for unlock.
   const unlocked = useAuth().status === "unlocked";
   usePushAlerts(ready, unlocked);
+  useHomeOpening(ready, unlocked, tabs);
+
+  // Phase 4 item 4: the home screen widget shows how many decisions wait (a count only, D5) as
+  // last read here, and the long-press shortcuts follow the tabs this person can open.
+  const decisions = work.data ? decisionsWaiting(work.data.items) : null;
+  const tabsKey = tabs.join(",");
+  useEffect(() => {
+    if (!ready || permissions.data === undefined) return;
+    homeScreen.shortcuts(shortcutsFor(tabsKey.split(",")));
+  }, [ready, permissions.data, tabsKey]);
+  useEffect(() => {
+    if (decisions === null) return;
+    homeScreen.widget({ signedIn: true, decisions, scope: label, updatedAt: work.dataUpdatedAt });
+  }, [decisions, label, work.dataUpdatedAt]);
 
   if (error && !ready) {
     return (
@@ -200,6 +215,25 @@ function usePushAlerts(ready: boolean, unlocked: boolean) {
           .then((item) => router.navigate(routeForAlert(item)));
     opened.catch(() => router.navigate("/alerts"));
   }, [ready, unlocked, tapped, queryClient]);
+}
+
+/**
+ * Phase 4 item 4: a home screen shortcut, or a tap on the widget, opens its tab once the app is
+ * unlocked and the branches are known: Approvals opens Work, Stock search opens Stock with the
+ * search box ready (or Today for someone without the Stock tab).
+ */
+function useHomeOpening(ready: boolean, unlocked: boolean, tabs: readonly string[]) {
+  const target = useSyncExternalStore(homeOpening.subscribe, homeOpening.peek, homeOpening.peek);
+  const canStock = tabs.includes("stock");
+  useEffect(() => {
+    if (!ready || !unlocked || !target) return;
+    const taken = homeOpening.take();
+    if (taken === "work") router.navigate("/daily-work");
+    else if (taken === "stock-search") {
+      if (canStock) router.navigate({ pathname: "/stock", params: { focus: "search" } });
+      else router.navigate("/");
+    }
+  }, [ready, unlocked, target, canStock]);
 }
 
 const useStyles = makeStyles(({ colors, palette }) => ({

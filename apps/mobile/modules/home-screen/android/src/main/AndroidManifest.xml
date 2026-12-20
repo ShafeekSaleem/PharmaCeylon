@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Phone plan Phase 4 item 4: the count-only home screen widget. It shows how many
+         decisions wait, written by the app; it reads nothing on its own. -->
+    <receiver
+      android:name="expo.modules.pharmaceylonhome.DecisionsWidgetProvider"
+      android:exported="false"
+      android:label="@string/pharmaceylon_widget_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/pharmaceylon_decisions_widget_info" />
+    </receiver>
+  </application>
+</manifest>

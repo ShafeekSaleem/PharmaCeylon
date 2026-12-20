@@ -57,6 +57,12 @@ src/ui/            Button, BottomSheet, Logo, ScreenHeader, bits.tsx (chips, pil
                    SwipeRow.tsx + swipe.ts (swipe a row for its quick action), haptics.ts (buzz)
 src/crash/         crash reporting with Sentry (index.ts) and what is removed first (scrub.ts)
 src/update/        the update policy: policy.ts (minimum version check) and UpdateGate.tsx
+src/home/          home screen shortcuts and the count-only widget (phone plan Phase 4 item 4):
+                   opening.ts (`pharmaceylon://open/<target>` waits for unlock), widget.ts (what
+                   the app writes), index.ts (the native module, Android only)
+modules/home-screen/  the local Expo module (Kotlin) behind src/home: the widget provider,
+                   its layout and the dynamic shortcuts; autolinked from `modules/`
+app/+native-intent.tsx  turns a shortcut or widget link into a target in src/home
 src/theme.ts       the web back office's colour tokens and the mockups' extra ones
 assets/            launcher icon, adaptive icon foreground, notification icon (white on clear)
 ```
@@ -301,6 +307,17 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
 - Update policy (Phase 4): `UpdateGate` reads the public `GET /mobile/app-status` and shows
   "Update PharmaCeylon" when `expo.version` is below `MOBILE_MIN_VERSION`. No answer means carry
   on. Raise `expo.version` in `app.json` for every store release.
+- Home screen (Phase 4 item 4): long-press the icon for "Approvals" (Work) and "Stock search"
+  (Stock with the search box focused, `?focus=search`), and a widget that shows only "3 decisions
+  waiting" with the scope and when it was read (D5: no amounts or names). Both are Android only,
+  from the local module `modules/home-screen` (no npm package). The widget reads nothing itself:
+  the tabs layout writes `decisionsWaiting` (approval rows not blocked) whenever Work's read
+  changes, and sign-out writes "Sign in to PharmaCeylon" and removes the shortcuts. Shortcuts are
+  dynamic, set after sign-in by `shortcutsFor(visibleTabs)`. Both open
+  `pharmaceylon://open/<target>`; `app/+native-intent.tsx` keeps the target in `homeOpening` and
+  sends the app to its start, so the lock is never skipped, and `useHomeOpening` opens it after
+  unlock, like a tapped push. `src/home` never throws when the module is missing (Expo Go, jest,
+  iPhone for now).
 - Anything new the app sends off the phone also changes the privacy policy page
   (`apps/web/src/app/privacy/phone-app/page.tsx`) and the data safety answers in the release doc.
 - Decisions (approve, reject, send back) are never retried automatically; reads retry only on no
