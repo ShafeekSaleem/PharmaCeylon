@@ -1,5 +1,3 @@
-import { decideWords } from "../approvals/decide.words";
-import { stockWords } from "../stock/stock.words";
 import { appWords } from "./app.words";
 import type { WordList } from "./words";
 
@@ -11,9 +9,9 @@ import type { WordList } from "./words";
 
 // work (import)
 
-// decide (import)
+import { decideWords } from "../approvals/decide.words";
 
-// stock (import)
+import { stockWords } from "../stock/stock.words";
 
 // owner (import)
 
