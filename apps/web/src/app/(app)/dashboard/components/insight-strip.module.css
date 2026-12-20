@@ -1,13 +1,20 @@
 /* Widget insights (Dec 20, 2026): the note at the bottom of a dashboard widget. Tinted by how much
    it matters, using the status tokens so it follows the theme. */
-/* The wrapper sits at the foot of the card (Dec 20 review: one full-width style on every widget). */
-.edge {
-  margin-top: auto;
+/* The room the strip needs under the card's content (Dec 20 review). The strip itself is pinned
+   to the card's bottom edge, so it stays at the foot of a card that is taller than its content. */
+.room {
+  flex: none;
+  height: 2.25rem;
 }
 .strip {
   --insight-soft: var(--ui-info-soft);
   --insight-line: var(--ui-info-line);
   --insight-ink: var(--ui-info-ink);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -111,8 +118,8 @@
   white-space: nowrap;
 }
 .action:hover {
-  background: var(--insight-soft);
-  border-color: var(--insight-ink);
+  /* White at rest; a faint grey on hover (Dec 20 review). */
+  background: color-mix(in srgb, var(--pc-foreground) 6%, var(--pc-card-bg));
 }
 
 /* One line, always (Dec 20 fit check): on a narrow card the capsule wrapped under the note and

@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEvenColumns } from "../hooks/use-even-columns";
 import { PerformanceFigures } from "./performance-figures";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -309,6 +310,10 @@ export function AllBranchesOverview() {
     "branches",
   );
   const editing = custom.isEditing;
+  // Dec 20 review: cards level across the two columns and close in height end on one line.
+  const wideColumn = useRef<HTMLDivElement>(null);
+  const narrowColumn = useRef<HTMLDivElement>(null);
+  useEvenColumns(wideColumn, narrowColumn, !editing);
   // On a tall screen the default view fills the window instead of ending in empty page (Dec 20).
   const fillSteps = useFillStepsContext();
   const fill = editing ? 0 : fillSteps;
@@ -854,7 +859,7 @@ export function AllBranchesOverview() {
         </section>
       )}
       <div className={layout.columns}>
-        <div className={layout.wide}>
+        <div className={layout.wide} ref={wideColumn}>
           <PrioritiesPanel
             branchId={branchId}
             refreshKey={String(refresh)}
@@ -867,7 +872,7 @@ export function AllBranchesOverview() {
           />
           {renderColumn("wide")}
         </div>
-        <div className={layout.narrow}>{renderColumn("narrow")}</div>
+        <div className={layout.narrow} ref={narrowColumn}>{renderColumn("narrow")}</div>
       </div>
       {editing ? <LayoutNote /> : null}
       {editing ? (

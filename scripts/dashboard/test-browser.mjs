@@ -47,6 +47,18 @@ async function reportFit(page, label, size = { width: 1440, height: 900 }) {
   });
   console.log(`[fit] ${label} at ${size.width}: page ${report.page}px in a ${report.viewport}px window`);
   for (const card of report.cards) console.log(`[fit]   ${card}`);
+  // Dec 20 review: every insight strip sits on its card's bottom edge, however tall the card is.
+  const strips = await page.evaluate(() =>
+    [...document.querySelectorAll("main [data-widget-insight]")].map((strip) => {
+      const card = strip.parentElement.getBoundingClientRect();
+      const box = strip.getBoundingClientRect();
+      return { widget: strip.getAttribute("data-widget-insight"), gap: Math.round(card.bottom - box.bottom) };
+    }),
+  );
+  for (const strip of strips) {
+    console.log(`[strip] ${label} at ${size.width}: ${strip.widget} ${strip.gap}px above the card's bottom`);
+    assert.ok(Math.abs(strip.gap) <= 2, `the ${strip.widget} insight sits on its card's bottom edge`);
+  }
   // Dec 20 review: cards side by side whose heights are close share one height on a wide screen.
   if (size.width >= 1200) {
     const rows = await page.evaluate(() => {
@@ -64,7 +76,7 @@ async function reportFit(page, label, size = { width: 1440, height: 900 }) {
       const heights = row.map((card) => card.height);
       const ratio = Math.min(...heights) / Math.max(...heights);
       console.log(`[even] ${label} at ${size.width}: ${row.map((card) => `${card.key} ${card.height}`).join(", ")}`);
-      assert.ok(ratio > 0.99 || ratio < 0.86, `cards in one row within 86% of each other share a height (${row.map((card) => `${card.key} ${card.height}`).join(", ")})`);
+      assert.ok(ratio > 0.99 || ratio < 0.85, `cards in one row within 85% of each other share a height (${row.map((card) => `${card.key} ${card.height}`).join(", ")})`);
     }
   }
   if (previous) await page.setViewportSize(previous);

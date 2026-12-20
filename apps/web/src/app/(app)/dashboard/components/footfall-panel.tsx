@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { IconActivity } from "@/components/icons";
 import { withBranch } from "@/lib/api-branch";
 import { useDashboardRefresh } from "../hooks/use-dashboard-refresh";
 import { apiJson } from "@/lib/auth-client";
@@ -85,21 +84,6 @@ export function FootfallPanel({ branchId, title = "Footfall" }: Props) {
           options={PERIOD_OPTIONS}
           onChange={(v) => setPeriod(v as Period)}
         />
-      }
-      footerMeta={
-        data ? (
-          <span className={css.footfallFooterMeta}>
-            {data.peakLabel ? (
-              <span className={css.footfallPeakPill}>
-                <IconActivity size={11} strokeWidth={2.5} aria-hidden />
-                Peak {data.peakLabel}
-              </span>
-            ) : null}
-            <span>
-              {data.totalSoFar} {data.unit} so far
-            </span>
-          </span>
-        ) : undefined
       }
     >
       {loading && !data ? (

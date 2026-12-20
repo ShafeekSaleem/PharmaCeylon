@@ -55,19 +55,11 @@ export function ManagerTransferPoPipelineWidget({ data }: { data: DashboardData 
       insights={receivingInsights({
         overdue,
         dueToday: due,
+        awaiting: receivable.length,
         transfersOnTheWay: transfers.filter((t) => t.status === "in_transit").length,
         canViewPurchasing: data.canViewPurchasing,
       })}
     >
-      {data.canViewPurchasing ? (
-        <div className={css.muted}>
-          <Link href="/purchasing?status=receivable&expected=today">{due} due today</Link>
-          {" · "}
-          <Link href="/purchasing?status=overdue">{overdue} overdue</Link>
-          {" · "}
-          <Link href="/purchasing?status=receivable">{receivable.length} awaiting receipt</Link>
-        </div>
-      ) : null}
       {pipelineItems.length === 0 ? (
         <p className={css.emptyState}>No open pipeline items.</p>
       ) : (

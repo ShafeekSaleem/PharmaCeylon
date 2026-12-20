@@ -52,9 +52,6 @@ export function CounterWaitingWidget({ data }: { data: DashboardData }) {
         <p className={css.emptyState}>Nothing is waiting at the counter.</p>
       ) : (
         <>
-          <p className={css.muted} style={{ marginBottom: "0.5rem" }}>
-            {waiting} {waiting === 1 ? "job waits" : "jobs wait"} for someone at the counter.
-          </p>
           <ul className={css.pipelineList}>
             {result.items.map((item) => {
               const href = dashboardHref(item.href);

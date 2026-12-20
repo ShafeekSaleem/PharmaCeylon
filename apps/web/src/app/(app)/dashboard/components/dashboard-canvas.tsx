@@ -139,8 +139,10 @@ export function DashboardCanvas({
   // still measures its own content, so the evening never feeds back into the measurement.
   const even = useMemo(
     () =>
-      isEditing ? { layout: rglLayout, stretched: new Set<string>() } : evenRowHeights(rglLayout),
-    [rglLayout, isEditing],
+      isEditing
+        ? { layout: rglLayout, stretched: new Set<string>() }
+        : evenRowHeights(rglLayout, undefined, heights),
+    [rglLayout, isEditing, heights],
   );
   const responsiveLayouts = useMemo(
     () => ({
