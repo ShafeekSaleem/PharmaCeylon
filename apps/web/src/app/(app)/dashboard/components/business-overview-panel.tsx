@@ -18,6 +18,7 @@ import {
   type SeriesPoint,
 } from "./simple-charts";
 import { DashboardPanel } from "./dashboard-panel";
+import { businessOverviewInsights } from "../lib/card-insights";
 import { MetricCell, pctChange } from "./metric-cell";
 import css from "../dashboard.module.css";
 
@@ -173,6 +174,15 @@ export function BusinessOverviewPanel({
       title={title}
       compact
       className={css.splitPanel}
+      insights={
+        revFailed
+          ? []
+          : businessOverviewInsights({
+              revenue: totalRevenue,
+              purchases: totalPurchases,
+              periodLabel: revPeriodLabel,
+            })
+      }
       footerHref="/reports?category=sales&report=sales-summary"
       footerLabel="View sales report →"
     >

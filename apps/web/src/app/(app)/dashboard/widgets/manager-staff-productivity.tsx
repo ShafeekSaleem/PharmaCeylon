@@ -2,6 +2,7 @@
 
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { DashboardPanel } from "../components/dashboard-panel";
+import { cashierInsights } from "../lib/card-insights";
 import { ProgressBar } from "../components/progress-bar";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import css from "../dashboard.module.css";
@@ -16,6 +17,7 @@ export function ManagerStaffProductivityWidget({
   return (
     <DashboardPanel
       title="Cashier performance"
+      insights={cashierInsights(staffProductivity)}
       footerHref="/reports?category=sales&report=cashier-performance"
       footerLabel="View cashier performance →"
     >

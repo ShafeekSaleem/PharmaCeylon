@@ -8,6 +8,7 @@ import { apiJson } from "@/lib/auth-client";
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { StatusBadge } from "@/components/ui";
 import { DashboardPanel } from "./dashboard-panel";
+import { topSuppliersInsights } from "../lib/card-insights";
 import { PaginationControls } from "./pagination-controls";
 import { paginate } from "../lib/paginate";
 import css from "../dashboard.module.css";
@@ -71,6 +72,7 @@ export function TopSuppliersPanel({
     <DashboardPanel
       title="Top Suppliers"
       subtitle="By outstanding payable"
+      insights={data ? topSuppliersInsights(data) : []}
       icon={<IconTruck size={15} />}
       compact
       footerHref={footerHref}

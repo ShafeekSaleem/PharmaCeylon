@@ -49,4 +49,19 @@ describe("InsightStrip", () => {
     expect(screen.getByText("First note.").closest("p")).toHaveAttribute("title", "First note. Detail.");
     expect(screen.getByRole("link", { name: "Open a" })).toHaveAttribute("href", "/go/a");
   });
+
+  it("shows notes a card passes in, ahead of any loaded for that name", () => {
+    render(
+      <WidgetInsightsContext.Provider value={{ stockHealth: [note("loaded", "info", "Loaded note.")] }}>
+        <InsightStrip widget="card" items={[note("passed", "attention", "Passed note.")]} />
+      </WidgetInsightsContext.Provider>,
+    );
+    expect(screen.getByText("Passed note.")).toBeInTheDocument();
+    expect(screen.queryByText("Loaded note.")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing when a card passes no notes", () => {
+    const { container } = render(<InsightStrip widget="card" items={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
 });

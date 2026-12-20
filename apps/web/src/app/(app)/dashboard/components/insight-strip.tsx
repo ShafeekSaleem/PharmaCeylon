@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactElement } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import Link from "next/link";
 import type { WidgetInsight, WidgetInsightTone, WidgetInsightWidget } from "@pharmaceylon/shared";
 import {
@@ -55,24 +55,60 @@ function ActionLink({ insight, className }: { insight: WidgetInsight; className:
  */
 export function InsightStrip({
   widget,
-  box = false,
+  items,
 }: {
-  widget: WidgetInsightWidget;
-  /** In a card with its own padding: a tinted box under the content, not a bar on the edge. */
-  box?: boolean;
+  /** The widget whose server notes to show, or a name for notes passed in `items`. */
+  widget: WidgetInsightWidget | string;
+  /** Notes the card works out itself from the figures it already shows (gallery widgets, Dec 20). */
+  items?: WidgetInsight[];
 }) {
-  const insights = useWidgetInsights(widget);
+  const loaded = useWidgetInsights(widget as WidgetInsightWidget);
+  const insights = items ?? loaded;
   const [index, setIndex] = useState(0);
+  const ref = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState<{ left: number; right: number; bottom: number } | null>(null);
+  const shown = insights.length > 0;
+
+  // One look on every widget (Dec 20 review): the strip runs the card's full width along its
+  // bottom edge. A card that pads its own content gets the strip pulled out over that padding,
+  // read from the card itself, so every card shows it the same way whatever its padding.
+  useLayoutEffect(() => {
+    const card = ref.current?.parentElement;
+    if (!shown || !card) return;
+    const style = window.getComputedStyle(card);
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    setEdge({
+      left: px(style.paddingLeft),
+      right: px(style.paddingRight),
+      bottom: px(style.paddingBottom),
+    });
+  }, [shown]);
+
   // Nothing loaded (or no provider above): no strip, and no work for the cards around it.
-  if (insights.length === 0) return null;
+  if (!shown) return null;
   const position = Math.min(index, insights.length - 1);
   const current = insights[position];
   const Icon = TONE_ICON[current.tone];
   const step = (by: number) => setIndex((position + by + insights.length) % insights.length);
+  const padded = edge !== null && (edge.left > 0 || edge.bottom > 0);
 
   return (
+    <div
+      ref={ref}
+      className={css.edge}
+      style={
+        padded
+          ? {
+              marginLeft: -edge.left,
+              marginRight: -edge.right,
+              marginBottom: -edge.bottom,
+              paddingTop: "0.6rem",
+            }
+          : undefined
+      }
+    >
     <aside
-      className={`${css.strip}${box ? ` ${css.box}` : ""} ${css[current.tone]}`}
+      className={`${css.strip} ${css[current.tone]}`}
       aria-label={`Insight: ${TONE_LABEL[current.tone]}`}
       data-widget-insight={widget}
     >
@@ -81,7 +117,7 @@ export function InsightStrip({
           <Icon />
         </span>
         <p className={css.text} aria-live="polite" title={current.detail ? `${current.headline} ${current.detail}` : current.headline}>
-          <strong>{current.headline}</strong>
+          {current.headline}
         </p>
       </div>
       <div className={css.controls}>
@@ -101,5 +137,6 @@ export function InsightStrip({
         <ActionLink insight={current} className={css.action} />
       </div>
     </aside>
+    </div>
   );
 }

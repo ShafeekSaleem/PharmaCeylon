@@ -3,6 +3,7 @@
 import { usePermissions } from "@/lib/permissions";
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { DashboardPanel } from "../components/dashboard-panel";
+import { supplierPaymentInsights } from "../lib/card-insights";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import list from "../components/widget-list.module.css";
 
@@ -27,6 +28,9 @@ export function SupplierPaymentsDueWidget({ data }: { data: DashboardData }) {
       footerHref={canViewInvoices ? "/purchasing/invoices" : undefined}
       footerLabel="Supplier invoices"
       compact
+      insights={
+        due ? supplierPaymentInsights({ overdue: due.overdue, nextSevenDays: due.nextSevenDays, canViewInvoices }) : []
+      }
     >
       {financial && due ? (
         <>

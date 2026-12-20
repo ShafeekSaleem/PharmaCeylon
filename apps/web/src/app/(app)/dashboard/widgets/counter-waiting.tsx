@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { IconHome } from "@/components/icons";
 import { DashboardPanel } from "../components/dashboard-panel";
+import { counterWaitingInsights } from "../lib/card-insights";
 import { useDailyWork } from "../hooks/use-daily-work";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import { dashboardHref } from "../lib/pos-links";
@@ -31,6 +32,7 @@ export function CounterWaitingWidget({ data }: { data: DashboardData }) {
       subtitle={result ? `${result.branchName} · done in PharmaCeylon POS` : "Done in PharmaCeylon POS"}
       icon={<IconHome size={15} />}
       compact
+      insights={result?.counterLive ? counterWaitingInsights(result.items) : []}
       footerMeta={result ? asOfLabel(result.asOf, result.timezone) : undefined}
     >
       {work.error ? (

@@ -7,6 +7,7 @@ import { apiJson } from "@/lib/auth-client";
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { BranchMultiSelect } from "./branch-multi-select";
 import { DashboardPanel } from "./dashboard-panel";
+import { compareBranchesInsights } from "../lib/card-insights";
 import { PeriodToggle } from "./period-toggle";
 import {
   formatCompactAxis,
@@ -142,6 +143,7 @@ export function BranchSalesTrendPanel() {
   return (
     <DashboardPanel
       title="Compare branches"
+      insights={data ? compareBranchesInsights(data.branches, data.trendDays) : []}
       subtitle={
         isExplicitSelection
           ? `Comparing ${selectedBranchIds.length} of ${data?.branches.length ?? 0} branches`
