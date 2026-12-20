@@ -1,7 +1,8 @@
 "use client";
 
 import { PerformanceFigures } from "./performance-figures";
-import { FinancialSnapshot } from "./financial-snapshot";
+import { MoneyTodayCard } from "./money-today-card";
+import { paymentMixShares } from "../widgets/owner-payment-mix";
 import { SupplierPaymentsDueWidget } from "../widgets/supplier-payments-due";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -15,7 +16,7 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { usePermissions } from "@/lib/permissions";
-import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, formatDisplayTime } from "@pharmaceylon/shared";
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { DayChange, Figure } from "./dashboard-figure";
 import type { DashboardRole } from "../lib/dashboard-role";
@@ -254,8 +255,27 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       compact
     />
   );
+  const salesToday = data.netSalesToday;
   const financialSnapshot = data.canViewReports ? (
-    <FinancialSnapshot data={data} financial={financial} marginFailed={missing(["Product margins"])} />
+    <MoneyTodayCard
+      titleId="branch-financial-title"
+      scopeLabel={data.branchName || "This branch"}
+      asOf={
+        salesToday?.asOf
+          ? `as of ${formatDisplayTime(salesToday.asOf, { timeZone: data.salesMetrics?.timezone })}`
+          : null
+      }
+      sales={salesToday ? { today: salesToday.sales, yesterday: salesToday.previousSales } : null}
+      margin={missing(["Product margins"]) ? null : data.marginToday}
+      financial={financial}
+      payShares={data.paymentMixIsPlaceholder ? [] : paymentMixShares(data.paymentMix ?? [])}
+      payPeriod={data.paymentMixLabel ?? "Today"}
+      reportsHref="/reports?category=profitability&report=gross-profit&scope=branch"
+      canViewInvoices={
+        permissionKeys.includes("purchasing.invoice") || permissionKeys.includes("suppliers.pay")
+      }
+      loading={data.loading}
+    />
   ) : null;
 
   if (!catalog || !layout)

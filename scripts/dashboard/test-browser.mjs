@@ -679,24 +679,21 @@ try {
         await salesTrend.getByRole("link", { name: "Sales report" }).count(),
         1,
       );
-      await page
-        .getByRole("region", { name: "Sales and money today" })
-        .getByText(/LKR/, { exact: false })
-        .first()
-        .waitFor();
-      await page
-        .getByRole("region", { name: "Sales and money today" })
-        .getByText(/^How customers paid/)
-        .waitFor();
+      const moneyToday = page.getByRole("region", { name: "Money today" });
+      await moneyToday.getByText(/LKR/, { exact: false }).first().waitFor();
+      await moneyToday.getByText(/^How customers paid/).waitFor();
+      await moneyToday.getByText("Customers owe you", { exact: true }).waitFor();
+      await moneyToday.getByText("You owe suppliers", { exact: true }).waitFor();
       const reorder = page.getByRole("link", { name: "Reorder low stock", exact: true });
       if (await reorder.count()) {
         assert.equal(await reorder.getAttribute("href"), "/purchasing?action=suggest");
       }
-      const tracks = page.locator("[data-comparison-day] > span");
-      await tracks.nth(1).waitFor();
-      assert.ok(await tracks.evaluateAll((bars) =>
-        bars.length === 2 && bars.every((bar) => bar.getBoundingClientRect().height >= 10)
-      ));
+      // The wide card shows the today-against-yesterday bar (Dec 20).
+      assert.ok(
+        await moneyToday.locator("[aria-label^='Today is']").evaluate(
+          (bar) => bar.getBoundingClientRect().height >= 4,
+        ),
+      );
       assert.equal(
         await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).count(),
         0,
@@ -1097,15 +1094,15 @@ try {
         0,
       );
       await reportFit(page, `${role} ${branchesLabel}`);
-      // Owners get the business-wide Money card; managers get Expiring soon in its place.
+      // Owners get the business-wide Money today card; managers get Expiring soon in its place.
       await page
         .getByRole("heading", {
-          name: role === "owner" ? "Money" : "Expiring soon",
+          name: role === "owner" ? "Money today" : "Expiring soon",
           exact: true,
         })
         .waitFor();
       if (role === "owner") {
-        await page.getByText("Owed to suppliers", { exact: true }).waitFor();
+        await page.getByText("You owe suppliers", { exact: true }).waitFor();
         await page.getByText("How customers paid", { exact: false }).first().waitFor();
       }
       const mainPerformance = await page.request.get(

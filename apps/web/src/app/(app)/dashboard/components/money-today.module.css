@@ -1,0 +1,205 @@
+/* Money today (Dec 20, option A): what came in, what customers owe, what the business owes
+   suppliers. A narrow card (All branches) stacks money in over the two balances; a wide card
+   (Current branch) sets the three side by side as tiles with their breakdown bars. */
+.card {
+  container-type: inline-size;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+  padding: 0 1rem;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.tile:first-child {
+  grid-column: 1 / -1;
+}
+.label,
+.pay dt {
+  color: var(--pc-muted-fg);
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  font-weight: 500;
+}
+.headline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+}
+.value {
+  font-size: var(--dash-signal-size, 1.25rem);
+  line-height: var(--dash-signal-line, 1.75rem);
+  font-weight: 600;
+  color: var(--pc-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tile:not(:first-child) .value {
+  font-size: var(--dash-body-size, 0.875rem);
+  line-height: var(--dash-body-line, 1.25rem);
+}
+.valueLink {
+  width: fit-content;
+  border-radius: 4px;
+  text-decoration: none;
+  transition: color var(--dash-ease, 120ms ease);
+}
+.valueLink:hover .value {
+  color: var(--pc-primary);
+}
+.valueLink:focus-visible {
+  outline: 2px solid var(--pc-primary);
+  outline-offset: 2px;
+}
+.change > span {
+  margin-top: 0;
+}
+.line,
+.alert {
+  font-size: var(--dash-meta-size, 0.75rem);
+  line-height: var(--dash-meta-line, 1rem);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line {
+  color: var(--pc-muted-fg);
+}
+.alert {
+  color: var(--pc-alert-error-text);
+  font-weight: 500;
+}
+/* The comparison bar and the age splits only show on a wide card; a narrow one keeps the totals. */
+.track,
+.split,
+.wideOnly {
+  display: none;
+}
+.track {
+  height: 0.375rem;
+  border-radius: 3px;
+  background: var(--ui-surface-sunken, var(--pc-muted));
+  overflow: hidden;
+  margin: 0.2rem 0;
+}
+.inBar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--pc-primary);
+}
+.split {
+  gap: 2px;
+  height: 0.375rem;
+  border-radius: 3px;
+  overflow: hidden;
+  margin: 0.2rem 0;
+}
+.split i {
+  flex-basis: 0;
+}
+.fresh {
+  background: var(--pc-primary);
+}
+.ageing {
+  background: var(--pc-alert-warning-icon);
+}
+.old {
+  background: var(--pc-alert-error-icon);
+}
+.later {
+  background: var(--ui-line-strong, var(--pc-border));
+}
+.pay {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.85rem 1rem 0;
+  padding: 0.7rem 0 0.9rem;
+  border-top: 1px solid var(--dash-line, var(--pc-border));
+}
+.pay dt span {
+  margin-left: 0.35rem;
+  font-weight: 400;
+}
+.pay dd {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+}
+.payBar {
+  display: flex;
+  gap: 2px;
+  height: 0.5rem;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.payBar i {
+  flex-basis: 0;
+  min-width: 3px;
+}
+.payLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.85rem;
+  color: var(--pc-muted-fg);
+  font-size: var(--dash-meta-size, 0.75rem);
+  font-variant-numeric: tabular-nums;
+}
+.payLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.payLegend i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+}
+
+@container (min-width: 40rem) {
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  .tile,
+  .tile:first-child {
+    grid-column: auto;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--dash-line, var(--pc-border));
+    border-radius: 10px;
+  }
+  .tile:not(:first-child) .value {
+    font-size: var(--dash-signal-size, 1.25rem);
+    line-height: var(--dash-signal-line, 1.75rem);
+  }
+  .track,
+  .wideOnly {
+    display: block;
+  }
+  .split {
+    display: flex;
+  }
+  /* How customers paid sits on one line under the tiles. */
+  .pay {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 1rem;
+    margin-top: 0.75rem;
+    padding: 0.65rem 0 0.85rem;
+  }
+  .pay dt {
+    white-space: nowrap;
+  }
+  .pay dd {
+    grid-template-columns: minmax(6rem, 1fr) auto;
+    align-items: center;
+    column-gap: 1rem;
+  }
+}

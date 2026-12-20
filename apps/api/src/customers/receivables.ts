@@ -156,6 +156,25 @@ export async function owedByCustomer(db: Db, tenantId: string): Promise<Map<stri
   return owed;
 }
 
+/** What customers owe, split by how long ago the credit sale was made (Dec 20): under 30 days,
+ * 30 to 60 days, and over 60 days. For the dashboard's Money today card. */
+export function receivablesByAge(
+  balances: ReadonlyArray<Pick<CreditSaleBalance, "soldAt" | "unpaid">>,
+  now: Date,
+): { under30: number; from30To60: number; over60: number } {
+  const day = 24 * 60 * 60 * 1000;
+  const age = { under30: 0, from30To60: 0, over60: 0 };
+  for (const sale of balances) {
+    const owed = Number(sale.unpaid);
+    if (owed <= 0) continue;
+    const days = (now.getTime() - sale.soldAt.getTime()) / day;
+    if (days < 30) age.under30 += owed;
+    else if (days <= 60) age.from30To60 += owed;
+    else age.over60 += owed;
+  }
+  return age;
+}
+
 export function sumUnpaid(balances: readonly CreditSaleBalance[]): Prisma.Decimal {
   return balances.reduce((sum, sale) => sum.add(sale.unpaid), new Prisma.Decimal(0));
 }

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   DISPLAY_LOCALE,
+  formatDisplayTime,
   type CounterJournalSyncStatus,
   type DailyWorkResponse,
   type DashboardStockMetrics,
@@ -46,10 +47,13 @@ import {
   type DeliveryRow,
 } from "../widgets/deliveries-this-week";
 import {
-  BusinessMoneyCard,
   type BusinessMargin,
   marginTotals,
+  paymentMethodLabel,
 } from "../widgets/business-money";
+import { MoneyTodayCard } from "./money-today-card";
+import { paymentMixShares } from "../widgets/owner-payment-mix";
+import { paymentMixColor } from "../lib/payment-mix-colors";
 import type {
   BranchPerformanceRow,
   FinancialSnapshot,
@@ -404,6 +408,10 @@ export function AllBranchesOverview() {
   const counterRows = rows.flatMap((row) => row.counters ?? []);
   const unsynced = unsyncedSalesTotal(counterRows);
   const sales = rows.flatMap((row) => row.sales ?? []);
+  const latestAsOf = sales.reduce<string | null>(
+    (latest, row) => (row.asOf && (!latest || row.asOf > latest) ? row.asOf : latest),
+    null,
+  );
   const sum = (
     key: "sales" | "completed" | "previousSales" | "previousCompleted",
   ) => sales.reduce((total, row) => total + row[key], 0);
@@ -647,21 +655,36 @@ export function AllBranchesOverview() {
       ),
     },
     money: {
-      title: ownerReport ? "Money" : "Expiring soon",
+      title: ownerReport ? "Money today" : "Expiring soon",
       width: "narrow",
       node: (
         ownerReport ? (
-            <BusinessMoneyCard
+            <MoneyTodayCard
+              titleId="branches-money-title"
+              scopeLabel={branchesText(rows.length).replace("Across ", "")}
+              asOf={latestAsOf ? `as of ${formatDisplayTime(latestAsOf, { timeZone: rows[0]?.timezone })}` : null}
+              sales={sales.length ? { today: sum("sales"), yesterday: sum("previousSales") } : null}
+              margin={margin}
               financial={payables}
               financialFailed={payablesFailed}
-              margin={margin}
-              paymentMix={pulse?.paymentMix ?? []}
-              paymentPeriod={
+              payShares={paymentMixShares(
+                (pulse?.paymentMix ?? []).map(({ method, value }) => ({
+                  label: paymentMethodLabel(method),
+                  value,
+                  color: paymentMixColor(method),
+                })),
+              )}
+              payPeriod={
                 pulse?.paymentMixScope === "this_week"
                   ? "This week"
                   : pulse?.paymentMixScope === "this_month"
                     ? "This month"
                     : "Today"
+              }
+              reportsHref="/reports?category=profitability&report=gross-profit"
+              canViewInvoices={
+                permissionKeys.includes("purchasing.invoice") ||
+                permissionKeys.includes("suppliers.pay")
               }
               loading={moneyLoading}
             />

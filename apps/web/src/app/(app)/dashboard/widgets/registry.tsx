@@ -62,7 +62,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "branch.financial",
-    title: "Sales and money today",
+    title: "Money today",
     roles: ["owner", "manager"],
     category: "Overview",
     width: "wide",

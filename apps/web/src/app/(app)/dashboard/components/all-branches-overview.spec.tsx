@@ -67,10 +67,13 @@ function renderRole(role: string) {
   render(<AllBranchesOverview />);
 }
 
-it("titles an owner's view All branches and shows the business-wide Money card", async () => {
+it("titles an owner's view All branches and shows the business-wide Money today card", async () => {
   request.mockImplementation(async (path) => {
     if (path === payablesPath)
       return {
+        receivablesOutstanding: 900,
+        receivablesCustomerCount: 4,
+        receivablesAge: { under30: 500, from30To60: 300, over60: 100 },
         payablesOutstanding: 1200,
         payablesSupplierCount: 2,
         payablesInvoiceCount: 3,
@@ -91,15 +94,13 @@ it("titles an owner's view All branches and shows the business-wide Money card",
   renderRole("owner");
 
   expect(screen.getByRole("heading", { level: 1, name: "All branches" })).toBeInTheDocument();
-  await screen.findByText("Owed to suppliers");
-  expect(screen.getByRole("heading", { name: "Money" })).toBeInTheDocument();
-  expect(
-    screen.getByText(/^2 suppliers · LKR 200(\.00)? overdue · LKR 400(\.00)? due in 7 days$/),
-  ).toBeInTheDocument();
-  expect(await screen.findByText("25.0%")).toBeInTheDocument();
-  expect(
-    screen.getByText(/^LKR 250(\.00)? on LKR 1,000(\.00)? sales$/),
-  ).toBeInTheDocument();
+  await screen.findByText("You owe suppliers");
+  expect(screen.getByRole("heading", { name: "Money today" })).toBeInTheDocument();
+  expect(screen.getByText("2 suppliers · 3 invoices")).toBeInTheDocument();
+  expect(screen.getByText("200 overdue")).toBeInTheDocument();
+  expect(screen.getByText("4 customers on credit")).toBeInTheDocument();
+  expect(screen.getByText("100 over 60 days")).toBeInTheDocument();
+  expect(await screen.findByText("Gross profit 250 · 25.0% margin")).toBeInTheDocument();
   expect(
     await screen.findByRole("img", { name: "Cash 60 percent, Card 40 percent" }),
   ).toBeInTheDocument();

@@ -56,6 +56,8 @@ export type BranchPerformanceRow = {
 export type FinancialSnapshot = {
   receivablesOutstanding: number;
   receivablesCustomerCount: number;
+  /** What customers owe by the age of the credit sale (Dec 20); missing on an older API. */
+  receivablesAge?: { under30: number; from30To60: number; over60: number };
   receivablesNote: string;
   payablesOutstanding: number;
   payablesSupplierCount: number;

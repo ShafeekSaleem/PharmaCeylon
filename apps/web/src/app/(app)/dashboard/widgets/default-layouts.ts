@@ -66,7 +66,7 @@ function defaultLayoutForRole(role: DashboardRole): WidgetInstance[] {
 }
 
 /** Current branch (Dec 19): four cards that fit one screen. Today's priorities is pinned at the top
- * of the left two tracks (see DashboardCanvas) with Sales and money today under it; the sales trend
+ * of the left two tracks (see DashboardCanvas) with Money today under it; the sales trend
  * and stock health take the right track. Everything else (counters, supplier payments, deliveries)
  * is added in Customise, and the page scrolls from then on. Rows are first-paint guesses; vertical
  * compaction packs every card up against the one above once it has been measured. */
