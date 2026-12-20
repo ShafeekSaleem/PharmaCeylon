@@ -22,6 +22,7 @@ import {
   type StockListResponse,
   stockPageQuery,
 } from "../../src/api/stock";
+import { type Phrase, t } from "../../src/i18n";
 import { useScope } from "../../src/scope";
 import { BarcodeScanner } from "../../src/stock/BarcodeScanner";
 import { isKeptStockKey, keptMatches } from "../../src/stock/kept";
@@ -37,11 +38,20 @@ import {
   type StockTone,
   unitWord,
 } from "../../src/stock/presentation";
+import { stockWords as words } from "../../src/stock/stock.words";
 import { makeStyles, useTheme } from "../../src/theme";
 import { BottomSheet } from "../../src/ui/BottomSheet";
 import { FilterChip, LoadProblem, UpdatedLabel } from "../../src/ui/bits";
 import { EnterRow, PressableRow } from "../../src/ui/motion";
 import { ScreenHeader } from "../../src/ui/ScreenHeader";
+
+/** The chips' words, in the phone's language (`STOCK_CHIPS` keeps the English). */
+const CHIP_WORDS: Record<StockChip, Phrase> = {
+  all: words.chipAll,
+  low: words.chipLow,
+  out: words.chipOut,
+  expiring: words.chipExpiring,
+};
 
 /** How long typing pauses before the search runs. */
 const SEARCH_PAUSE_MS = 300;
@@ -178,7 +188,7 @@ export default function StockScreen() {
     <View style={styles.headerBlock}>
       {overview && shownBranches.length > 1 ? (
         <View style={styles.lookIn}>
-          <Text style={styles.lookInLabel}>Looking in</Text>
+          <Text style={styles.lookInLabel}>{t(words.lookingIn)}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -201,9 +211,9 @@ export default function StockScreen() {
           ref={searchRef}
           value={typed}
           onChangeText={setTyped}
-          placeholder="Product or generic name"
+          placeholder={t(words.searchPlaceholder)}
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Search products"
+          accessibilityLabel={t(words.searchLabel)}
           autoCorrect={false}
           autoCapitalize="none"
           returnKeyType="search"
@@ -213,7 +223,7 @@ export default function StockScreen() {
         {typed ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Clear the search"
+            accessibilityLabel={t(words.clearSearch)}
             hitSlop={8}
             onPress={() => {
               setTyped("");
@@ -225,7 +235,7 @@ export default function StockScreen() {
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Scan a barcode"
+          accessibilityLabel={t(words.scanBarcode)}
           hitSlop={8}
           onPress={() => setScanning(true)}
         >
@@ -240,7 +250,7 @@ export default function StockScreen() {
         {STOCK_CHIPS.map((option) => (
           <FilterChip
             key={option.chip}
-            label={option.label}
+            label={t(CHIP_WORDS[option.chip])}
             count={counts.data ? counts.data[option.chip] : undefined}
             selected={chip === option.chip}
             onPress={() => setChip(option.chip)}
@@ -251,9 +261,7 @@ export default function StockScreen() {
         <View style={styles.offline}>
           <Feather name="wifi-off" size={18} color={tones.warnInk} />
           <Text style={styles.offlineText}>
-            {kept
-              ? "Offline. Searching the products kept on this phone, with the last numbers read."
-              : "Offline. These are the last numbers read."}
+            {kept ? t(words.offlineKept) : t(words.offlineLast)}
           </Text>
         </View>
       ) : null}
@@ -265,7 +273,7 @@ export default function StockScreen() {
   return (
     <View style={styles.root}>
       <ScreenHeader
-        title="Stock"
+        title={t(words.title)}
         status={list.data ? <UpdatedLabel at={list.dataUpdatedAt} /> : null}
       />
       {!ready || branchId === null || (list.isPending && !list.error && kept === null) ? (
@@ -280,7 +288,7 @@ export default function StockScreen() {
             message={
               list.error instanceof Error && list.error.message
                 ? list.error.message
-                : "Couldn't load stock."
+                : t(words.loadFailed)
             }
             onRetry={() => void refresh()}
           />
@@ -315,9 +323,7 @@ export default function StockScreen() {
             <View style={styles.empty}>
               <Feather name="package" size={28} color={colors.textMuted} />
               <Text style={styles.emptyText}>
-                {kept
-                  ? "None of the products kept on this phone match. Try again with a signal."
-                  : emptyStockText(chip, search)}
+                {kept ? t(words.noKeptMatch) : emptyStockText(chip, search)}
               </Text>
             </View>
           }
@@ -327,14 +333,14 @@ export default function StockScreen() {
                 <PressableRow
                   feel="button"
                   accessibilityRole="button"
-                  accessibilityLabel="Previous page"
+                  accessibilityLabel={t(words.previousPage)}
                   accessibilityState={{ disabled: page === 0 || turning }}
                   disabled={page === 0 || turning}
                   onPress={() => goToPage(page - 1)}
                   style={[styles.pageButton, page === 0 && styles.pageButtonOff]}
                 >
                   <Feather name="chevron-left" size={18} color={colors.accent} />
-                  <Text style={styles.pageButtonText}>Previous</Text>
+                  <Text style={styles.pageButtonText}>{t(words.previous)}</Text>
                 </PressableRow>
                 <View style={styles.pageMiddle}>
                   {turning ? (
@@ -342,7 +348,7 @@ export default function StockScreen() {
                   ) : (
                     <>
                       <Text style={styles.pageNumber}>
-                        Page {page + 1} of {pageCount}
+                        {t(words.pageOf, { page: page + 1, count: pageCount })}
                       </Text>
                       {range ? <Text style={styles.footnote}>{range}</Text> : null}
                     </>
@@ -351,13 +357,13 @@ export default function StockScreen() {
                 <PressableRow
                   feel="button"
                   accessibilityRole="button"
-                  accessibilityLabel="Next page"
+                  accessibilityLabel={t(words.nextPage)}
                   accessibilityState={{ disabled: page >= pageCount - 1 || turning }}
                   disabled={page >= pageCount - 1 || turning}
                   onPress={() => goToPage(page + 1)}
                   style={[styles.pageButton, page >= pageCount - 1 && styles.pageButtonOff]}
                 >
-                  <Text style={styles.pageButtonText}>Next</Text>
+                  <Text style={styles.pageButtonText}>{t(words.next)}</Text>
                   <Feather name="chevron-right" size={18} color={colors.accent} />
                 </PressableRow>
               </View>
@@ -422,7 +428,12 @@ function ProductRow({
   return (
     <PressableRow
       accessibilityRole="button"
-      accessibilityLabel={`${row.product.name}, ${quantityText(row.availableQty)} ${unit} to sell, ${tag.text}`}
+      accessibilityLabel={t(words.rowLabel, {
+        name: row.product.name,
+        qty: quantityText(row.availableQty),
+        unit,
+        tag: tag.text,
+      })}
       onPress={onOpen}
       style={[
         styles.row,

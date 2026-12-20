@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, connection, isNetworkError, myPermissionsQuery, useConnection } from "../../src/api";
+import { decideWords as words } from "../../src/approvals/decide.words";
 import { decidedStore } from "../../src/approvals/decided";
 import { DecisionDetails } from "../../src/approvals/DecisionDetails";
 import { RejectSheet, SendBackSheet } from "../../src/approvals/DecisionSheets";
@@ -24,6 +25,7 @@ import {
   shouldReload,
 } from "../../src/approvals/presentation";
 import { checkWithPhone } from "../../src/auth/phone-lock";
+import { t } from "../../src/i18n";
 import { useBlockScreenshots } from "../../src/privacy/screen-capture";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
@@ -56,8 +58,8 @@ export default function DecideScreen() {
 
   if (!target || !target.entityId || !target.branchId) {
     return (
-      <Frame title="Approval">
-        <LoadProblem message="This approval link is incomplete." onRetry={goBack} />
+      <Frame title={t(words.approvalTitle)}>
+        <LoadProblem message={t(words.linkIncomplete)} onRetry={goBack} />
       </Frame>
     );
   }
@@ -87,7 +89,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
   const [checking, setChecking] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [sendingBack, setSendingBack] = useState(false);
-  const words = KIND_WORDS[target.kind];
+  const kindWords = KIND_WORDS[target.kind];
 
   const decision = useQuery({
     queryKey: ["decision", target.kind, target.entityId, target.branchId],
@@ -150,7 +152,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
 
   const sendBack = useMutation({
     mutationFn: ({ loaded, question }: { loaded: LoadedDecision; question: string }) => {
-      if (!loaded.sendBack) throw new Error("This can't be sent back from the phone.");
+      if (!loaded.sendBack) throw new Error(t(words.cantSendBack));
       return loaded.sendBack(question);
     },
     onSuccess: (message, { loaded }) => {
@@ -171,7 +173,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
       setChecking(false);
       return;
     }
-    const check = await checkWithPhone(`Approve ${loaded.subject}`);
+    const check = await checkWithPhone(t(words.approveCheck, { subject: loaded.subject }));
     setChecking(false);
     if (!check.ok) {
       if (check.reason !== "cancelled") setProblem(check.message);
@@ -181,15 +183,15 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
   }
 
   const busy = checking || approve.isPending || reject.isPending || sendBack.isPending;
-  const title = data?.reference ?? words.label;
+  const title = data?.reference ?? kindWords.label;
 
   return (
     <Frame
-      title={data?.subject.startsWith("Write-off") ? "Write-off" : words.label}
+      title={kindWords.label}
       reference={data?.reference ?? null}
       footer={
         outcome ? (
-          <Button label="Back to work" onPress={goBack} />
+          <Button label={t(words.backToWork)} onPress={goBack} />
         ) : data && (data.canReject || (!ownBlocked && !data.waitsOnWeb)) ? (
           <Footer
             data={data}
@@ -214,7 +216,7 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
       {offline ? (
         <View style={styles.offline}>
           <Feather name="wifi-off" size={18} color={tones.warnInk} />
-          <Text style={styles.offlineText}>Offline. Approving needs a connection.</Text>
+          <Text style={styles.offlineText}>{t(words.offlineBanner)}</Text>
         </View>
       ) : null}
       {problem ? <Text style={styles.problem}>{problem}</Text> : null}
@@ -225,15 +227,11 @@ function Decision({ target, who }: { target: DecisionTarget; who: string | null 
         outcome ? null : decision.error instanceof NoLongerWaitingError ? (
           <View style={[cardStyle, styles.card]}>
             <Text style={styles.body}>{decision.error.message}</Text>
-            <Button label="Back to work" variant="outline" onPress={goBack} />
+            <Button label={t(words.backToWork)} variant="outline" onPress={goBack} />
           </View>
         ) : (
           <LoadProblem
-            message={
-              offline
-                ? "No connection. This approval is read fresh, so it needs a connection to open."
-                : decisionErrorMessage(decision.error)
-            }
+            message={offline ? t(words.offlineOpen) : decisionErrorMessage(decision.error)}
             onRetry={() => void decision.refetch()}
           />
         )
@@ -302,7 +300,7 @@ function Frame({
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t(words.back)}
           onPress={goBack}
           style={styles.back}
         >
@@ -378,7 +376,7 @@ function Footer({
           onPress={onSendBack}
           style={[styles.rejectButton, (offline || busy) && styles.dim]}
         >
-          <Text style={styles.sendBackText}>Send back</Text>
+          <Text style={styles.sendBackText}>{t(words.sendBack)}</Text>
         </Pressable>
       ) : null}
       {data.canReject ? (
@@ -389,12 +387,17 @@ function Footer({
           onPress={onReject}
           style={[styles.rejectButton, (offline || busy) && styles.dim]}
         >
-          <Text style={styles.rejectText}>Reject</Text>
+          <Text style={styles.rejectText}>{t(words.reject)}</Text>
         </Pressable>
       ) : null}
       {ownBlocked || data.waitsOnWeb ? null : (
         <View style={styles.approveWrap}>
-          <Button label="Approve" busy={approving} disabled={offline || busy} onPress={onApprove} />
+          <Button
+            label={t(words.approve)}
+            busy={approving}
+            disabled={offline || busy}
+            onPress={onApprove}
+          />
         </View>
       )}
     </View>

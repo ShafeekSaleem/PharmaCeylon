@@ -1,9 +1,12 @@
 import { Feather } from "@expo/vector-icons";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { localDateWords } from "../i18n/dates";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
 import { useCardStyle, WebLink } from "../ui/bits";
 import { clockText } from "../ui/format";
+import { decideWords as words } from "./decide.words";
 import { KIND_WORDS, type LoadedDecision } from "./decisions";
 import { waitingText } from "./presentation";
 
@@ -22,7 +25,7 @@ function ItemLines({ lines }: { lines: string[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? lines : lines.slice(0, FIRST_LINES);
   return (
-    <Section title={`Items (${lines.length})`}>
+    <Section title={t(words.items, { count: lines.length })}>
       {shown.map((line, index) => (
         <Text key={`${index}-${line}`} style={styles.line}>
           {line}
@@ -35,12 +38,17 @@ function ItemLines({ lines }: { lines: string[] }) {
           onPress={() => setAll((open) => !open)}
         >
           <Text style={styles.moreLinesText}>
-            {all ? "Show fewer" : `Show all ${lines.length} items`}
+            {all ? t(words.showFewer) : t(words.showAllItems, { count: lines.length })}
           </Text>
         </Pressable>
       ) : null}
     </Section>
   );
+}
+
+/** "14:30" today, else "11 Dec, 14:30", with the month in the phone's language. */
+function whenText(at: string, now: number): string {
+  return localDateWords(clockText(new Date(at).getTime(), now));
 }
 
 export function DecisionDetails({
@@ -61,7 +69,7 @@ export function DecisionDetails({
   const cardStyle = useCardStyle();
   const styles = useStyles();
   const { colors } = useTheme();
-  const words = KIND_WORDS[data.kind];
+  const kindWords = KIND_WORDS[data.kind];
   const raisedBy = data.raisedBy.name ?? who;
   const waited = data.raisedAt ? waitingText(data.raisedAt, now) : null;
 
@@ -70,8 +78,8 @@ export function DecisionDetails({
       <View style={[cardStyle, styles.card]}>
         <View style={styles.pillRow}>
           <View style={styles.kindPill}>
-            <Feather name={words.icon} size={14} color={colors.accent} />
-            <Text style={styles.kindPillText}>{words.label}</Text>
+            <Feather name={kindWords.icon} size={14} color={colors.accent} />
+            <Text style={styles.kindPillText}>{kindWords.label}</Text>
           </View>
           {waited && !decided ? (
             <Text style={[styles.muted, waited.long && styles.longWait]}>{waited.text}</Text>
@@ -92,14 +100,14 @@ export function DecisionDetails({
         )}
         {raisedBy ? (
           <Text style={styles.muted}>
-            Raised by {raisedBy}
-            {data.raisedAt ? ` · ${clockText(new Date(data.raisedAt).getTime(), now)}` : ""}
+            {t(words.raisedBy, { name: raisedBy })}
+            {data.raisedAt ? ` · ${whenText(data.raisedAt, now)}` : ""}
           </Text>
         ) : null}
       </View>
 
       {data.reason ? (
-        <Section title="Reason">
+        <Section title={t(words.reasonTitle)}>
           <Text style={styles.body}>{data.reason}</Text>
         </Section>
       ) : null}
@@ -107,7 +115,7 @@ export function DecisionDetails({
       {data.lines.length ? <ItemLines lines={data.lines} /> : null}
 
       {data.facts.length || !decided ? (
-        <Section title="Details">
+        <Section title={t(words.detailsTitle)}>
           {data.facts.map((fact) => (
             <View key={fact.label} style={styles.fact}>
               <Text style={styles.factLabel}>{fact.label}</Text>
@@ -123,33 +131,26 @@ export function DecisionDetails({
           {ownBlocked ? (
             <Note
               icon="user-x"
-              text={
-                data.kind === "stocktake.approve"
-                  ? "You counted this, so someone else has to approve it."
-                  : "You raised this, so someone else has to approve it."
-              }
+              text={data.kind === "stocktake.approve" ? t(words.youCounted) : t(words.youRaised)}
             />
           ) : data.waitsOnWeb ? (
             <Note icon="monitor" text={data.waitsOnWeb} />
           ) : raisedBy ? (
-            <Note icon="users" text="Someone else raised this, so you can decide it." />
+            <Note icon="users" text={t(words.someoneElseRaised)} />
           ) : null}
           {data.changedAt ? (
             <Note
               icon="clock"
-              text={`Last changed ${clockText(new Date(data.changedAt).getTime(), now)}. If it changes before you decide, you'll be asked to look again.`}
+              text={t(words.lastChanged, { when: whenText(data.changedAt, now) })}
             />
           ) : (
-            <Note
-              icon="clock"
-              text="If this changes before you decide, you'll be asked to look again."
-            />
+            <Note icon="clock" text={t(words.mayChange)} />
           )}
         </View>
       ) : null}
 
       <View style={styles.webLink}>
-        <WebLink path={data.href} label={`Open ${title} on the web`} />
+        <WebLink path={data.href} label={t(words.openOnWeb, { title })} />
       </View>
     </>
   );

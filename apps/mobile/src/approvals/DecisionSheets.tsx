@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
+import { decideWords as words } from "./decide.words";
 import {
   KIND_WORDS,
   type LoadedDecision,
@@ -13,6 +15,7 @@ import {
   REJECT_REASON_MAX,
   REJECT_REASONS,
   type RejectChoice,
+  rejectReasonLabel,
   rejectReasonText,
 } from "./presentation";
 
@@ -79,7 +82,7 @@ function RejectForm({
   // Phase 0: with no connection the sheet stays open and keeps the reason, but can't send.
   const blocked = busy || offline;
   const offlineLine = offline ? (
-    <Text style={styles.sheetOffline}>No connection. Reject once you&apos;re back online.</Text>
+    <Text style={styles.sheetOffline}>{t(words.rejectOffline)}</Text>
   ) : null;
 
   if (confirm) {
@@ -102,7 +105,7 @@ function RejectForm({
               <Text style={styles.rejectFilledText}>{confirm.action}</Text>
             )}
           </Pressable>
-          <Button label="Keep it waiting" variant="text" onPress={onClose} />
+          <Button label={t(words.keepWaiting)} variant="text" onPress={onClose} />
         </View>
       </View>
     );
@@ -110,9 +113,9 @@ function RejectForm({
 
   return (
     <View style={styles.sheet}>
-      <Text style={styles.sheetTitle}>Reject this {noun}?</Text>
+      <Text style={styles.sheetTitle}>{t(words.rejectThis, { noun })}</Text>
       <Text style={styles.muted}>
-        {who ? `${who} will see your reason.` : "The person who raised it will see your reason."}
+        {who ? t(words.whoSeesReason, { name: who }) : t(words.raiserSeesReason)}
       </Text>
       <View style={styles.reasons}>
         {REJECT_REASONS.map((option) => {
@@ -126,7 +129,7 @@ function RejectForm({
               style={[styles.reason, selected && styles.reasonSelected]}
             >
               <Text style={[styles.reasonText, selected && styles.reasonTextSelected]}>
-                {option}
+                {rejectReasonLabel(option)}
               </Text>
             </Pressable>
           );
@@ -135,12 +138,12 @@ function RejectForm({
       <TextInput
         value={note}
         onChangeText={setNote}
-        placeholder={choice === "Other" ? "Say why" : "Add a note (optional)"}
+        placeholder={choice === "Other" ? t(words.sayWhy) : t(words.addNote)}
         placeholderTextColor={colors.textMuted}
         maxLength={REJECT_REASON_MAX}
         multiline
         style={styles.input}
-        accessibilityLabel="Note"
+        accessibilityLabel={t(words.note)}
       />
       {offlineLine}
       <View style={styles.sheetActions}>
@@ -154,10 +157,10 @@ function RejectForm({
           {busy ? (
             <ActivityIndicator color={colors.accentInk} />
           ) : (
-            <Text style={styles.rejectFilledText}>Reject</Text>
+            <Text style={styles.rejectFilledText}>{t(words.reject)}</Text>
           )}
         </Pressable>
-        <Button label="Keep it waiting" variant="text" onPress={onClose} />
+        <Button label={t(words.keepWaiting)} variant="text" onPress={onClose} />
       </View>
     </View>
   );
@@ -220,28 +223,27 @@ function SendBackForm({
   return (
     <View style={styles.sheet}>
       <Text style={styles.sheetTitle}>{sendBackPrompt(who)}</Text>
-      <Text style={styles.muted}>
-        It goes back to them to change and send again. Nothing is rejected.
-      </Text>
+      <Text style={styles.muted}>{t(words.sendBackNote)}</Text>
       <TextInput
         value={question}
         onChangeText={setQuestion}
-        placeholder="Your question"
+        placeholder={t(words.yourQuestion)}
         placeholderTextColor={colors.textMuted}
         maxLength={SEND_BACK_QUESTION_MAX}
         multiline
         autoFocus
         style={styles.input}
-        accessibilityLabel="Your question"
+        accessibilityLabel={t(words.yourQuestion)}
       />
-      {offline ? (
-        <Text style={styles.sheetOffline}>
-          No connection. Send it back once you&apos;re back online.
-        </Text>
-      ) : null}
+      {offline ? <Text style={styles.sheetOffline}>{t(words.sendBackOffline)}</Text> : null}
       <View style={styles.sheetActions}>
-        <Button label="Send back" busy={busy} disabled={blocked} onPress={() => onSendBack(text)} />
-        <Button label="Keep it waiting" variant="text" onPress={onClose} />
+        <Button
+          label={t(words.sendBack)}
+          busy={busy}
+          disabled={blocked}
+          onPress={() => onSendBack(text)}
+        />
+        <Button label={t(words.keepWaiting)} variant="text" onPress={onClose} />
       </View>
     </View>
   );

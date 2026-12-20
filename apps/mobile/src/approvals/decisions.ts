@@ -1,6 +1,9 @@
-import { formatDisplayDate, PO_PURPOSE_LABELS, isPoPurpose } from "@pharmaceylon/shared";
+import { formatDisplayDate, isPoPurpose, type PoPurpose } from "@pharmaceylon/shared";
 import type { ApiClient } from "../api/client";
+import { localDateWords } from "../i18n/dates";
+import { type Phrase, t } from "../i18n/words";
 import { formatMoney } from "../ui/format";
+import { decideWords as words } from "./decide.words";
 import { loadGoodsReturnDecision, loadPreparedReceiptDecision } from "./more-decisions";
 
 /**
@@ -41,69 +44,92 @@ export function entityIdOf(itemId: string): string {
   return colon === -1 ? itemId : itemId.slice(colon + 1);
 }
 
+type KindIcon =
+  | "rotate-ccw"
+  | "truck"
+  | "repeat"
+  | "trash-2"
+  | "dollar-sign"
+  | "clipboard"
+  | "package"
+  | "corner-up-left"
+  | "inbox";
+
+/** A kind's words, read in the phone's language each time they are shown. */
+function kindWords(icon: KindIcon, label: Phrase, noun: Phrase, chip: Phrase) {
+  return {
+    get label() {
+      return t(label);
+    },
+    get noun() {
+      return t(noun);
+    },
+    get chip() {
+      return t(chip);
+    },
+    icon,
+  };
+}
+
 /** The words for each kind, as the mockups write them. */
 export const KIND_WORDS: Record<
   DecisionKind,
-  {
-    label: string;
-    noun: string;
-    chip: string;
-    icon:
-      | "rotate-ccw"
-      | "truck"
-      | "repeat"
-      | "trash-2"
-      | "dollar-sign"
-      | "clipboard"
-      | "package"
-      | "corner-up-left"
-      | "inbox";
-  }
+  { readonly label: string; readonly noun: string; readonly chip: string; icon: KindIcon }
 > = {
-  "sale_refund.approve": { label: "Refund", noun: "refund", chip: "Refunds", icon: "rotate-ccw" },
-  "purchase_order.approve": {
-    label: "Purchase order",
-    noun: "purchase order",
-    chip: "Purchase orders",
-    icon: "truck",
-  },
-  "transfer.approve": { label: "Transfer", noun: "transfer", chip: "Transfers", icon: "repeat" },
-  "held_adjustment.approve": {
-    label: "Write-off",
-    noun: "write-off",
-    chip: "Write-offs",
-    icon: "trash-2",
-  },
-  "supplier_cash_payout.approve": {
-    label: "Cash payout",
-    noun: "cash payout",
-    chip: "Payouts",
-    icon: "dollar-sign",
-  },
-  "stocktake.approve": {
-    label: "Stocktake",
-    noun: "stocktake",
-    chip: "Stocktakes",
-    icon: "clipboard",
-  },
-  "held_delivery.approve": {
-    label: "Held delivery",
-    noun: "held delivery",
-    chip: "Deliveries",
-    icon: "package",
-  },
-  "goods_return.approve": {
-    label: "Supplier return",
-    noun: "supplier return",
-    chip: "Returns",
-    icon: "corner-up-left",
-  },
-  "prepared_receipt.approve": {
-    label: "Prepared delivery",
-    noun: "prepared delivery",
-    chip: "Prepared",
-    icon: "inbox",
-  },
+  "sale_refund.approve": kindWords(
+    "rotate-ccw",
+    words.refundLabel,
+    words.refundNoun,
+    words.refundChip,
+  ),
+  "purchase_order.approve": kindWords(
+    "truck",
+    words.purchaseOrderLabel,
+    words.purchaseOrderNoun,
+    words.purchaseOrderChip,
+  ),
+  "transfer.approve": kindWords(
+    "repeat",
+    words.transferLabel,
+    words.transferNoun,
+    words.transferChip,
+  ),
+  "held_adjustment.approve": kindWords(
+    "trash-2",
+    words.writeOffLabel,
+    words.writeOffNoun,
+    words.writeOffChip,
+  ),
+  "supplier_cash_payout.approve": kindWords(
+    "dollar-sign",
+    words.payoutLabel,
+    words.payoutNoun,
+    words.payoutChip,
+  ),
+  "stocktake.approve": kindWords(
+    "clipboard",
+    words.stocktakeLabel,
+    words.stocktakeNoun,
+    words.stocktakeChip,
+  ),
+  "held_delivery.approve": kindWords(
+    "package",
+    words.heldDeliveryLabel,
+    words.heldDeliveryNoun,
+    words.heldDeliveryChip,
+  ),
+  "goods_return.approve": kindWords(
+    "corner-up-left",
+    words.goodsReturnLabel,
+    words.goodsReturnNoun,
+    words.goodsReturnChip,
+  ),
+  "prepared_receipt.approve": kindWords(
+    "inbox",
+    words.preparedLabel,
+    words.preparedNoun,
+    words.preparedChip,
+  ),
 };
 
 type Review = { expectedVersion: number; expectedDigest: string };
@@ -153,12 +179,12 @@ export type LoadedDecision = {
   sendBack?: (question: string) => Promise<string>;
 };
 
-export const NO_LONGER_WAITING =
-  "This is no longer waiting for a decision. Someone may have decided it already.";
+/** In English; the error itself carries the phone's language when it is made. */
+export const NO_LONGER_WAITING = words.noLongerWaiting.en;
 
 export class NoLongerWaitingError extends Error {
   constructor() {
-    super(NO_LONGER_WAITING);
+    super(t(words.noLongerWaiting));
     this.name = "NoLongerWaitingError";
   }
 }
@@ -195,11 +221,27 @@ function money(value: string | number | null | undefined): string | null {
   return Number.isFinite(number) ? formatMoney(number) : null;
 }
 
-/** "store_credit" → "Store credit". */
+/** A date from the API, as the web shows it, with the month in the phone's language. */
+function dateText(value: string): string {
+  return localDateWords(formatDisplayDate(value));
+}
+
+/** The API's payment methods (`PaymentMethod`), in the phone's language. */
+const METHOD_WORDS: Record<string, Phrase> = {
+  cash: words.methodCash,
+  card: words.methodCard,
+  mobile_wallet: words.methodMobileWallet,
+  credit: words.methodCredit,
+  loyalty_points: words.methodLoyaltyPoints,
+};
+
+/** "mobile_wallet" → "Mobile wallet"; one the phone doesn't know: "store_credit" → "Store credit". */
 export function methodWords(method: string | null | undefined): string | null {
   if (!method) return null;
-  const words = method.replace(/_/g, " ").trim();
-  return words ? words[0].toUpperCase() + words.slice(1) : null;
+  const known = METHOD_WORDS[method.trim()];
+  if (known) return t(known);
+  const text = method.replace(/_/g, " ").trim();
+  return text ? text[0].toUpperCase() + text.slice(1) : null;
 }
 
 type PurchaseOrderLine = {
@@ -374,14 +416,14 @@ function signed(value: number): string {
 
 /** Why a held delivery was stopped, in the web's words. */
 export function heldDeliveryReasons(reasons: readonly string[] | undefined): string | null {
-  const words = [
+  const reasonWords = [
     ...new Set(
       (reasons ?? []).map((reason) =>
-        reason === "over_delivery" ? "More than ordered" : "Above the agreed price",
+        t(reason === "over_delivery" ? words.overDelivery : words.overPrice),
       ),
     ),
   ];
-  return words.length ? words.join(" · ") : null;
+  return reasonWords.length ? reasonWords.join(" · ") : null;
 }
 
 /**
@@ -390,17 +432,17 @@ export function heldDeliveryReasons(reasons: readonly string[] | undefined): str
  */
 export function stocktakeBlocker(stocktake: Pick<Stocktake, "status" | "lines">): string | null {
   if (stocktake.status === "submitted") {
-    return "Start the review on the web first. The count is checked against stock there.";
+    return t(words.stocktakeStartReview);
   }
   const lines = stocktake.lines ?? [];
   if (lines.some((line) => line.countedQty === null || line.countedQty === undefined)) {
-    return "Some lines are not counted yet. Finish the count before it can be approved.";
+    return t(words.stocktakeNotCounted);
   }
   if (lines.some((line) => line.countStatus === "recount_requested")) {
-    return "A recount was asked for. It can be approved once the recount is in.";
+    return t(words.stocktakeRecount);
   }
   if (lines.some((line) => line.adjustedVariance && !line.reviewReason?.trim())) {
-    return "Give a reason on the web for each line that differs, then approve it here.";
+    return t(words.stocktakeGiveReasons);
   }
   return null;
 }
@@ -431,8 +473,11 @@ export async function loadDecision(
       return {
         ...base,
         reference: refund.requestNumber,
-        subject: `Refund ${refund.requestNumber}`,
-        amount: { label: "Refund", value: money(refund.amount) ?? `LKR ${refund.amount}` },
+        subject: t(words.refundSubject, { number: refund.requestNumber }),
+        amount: {
+          label: t(words.refundLabel),
+          value: money(refund.amount) ?? `LKR ${refund.amount}`,
+        },
         raisedBy: { id: refund.requester?.id ?? null, name: refund.requester?.fullName ?? null },
         raisedAt: refund.requestedAt ?? null,
         changedAt: refund.updatedAt ?? null,
@@ -441,11 +486,11 @@ export async function loadDecision(
           .map((line) => lineText(line.productName, line.qty))
           .filter((line): line is string => line !== null),
         facts: facts([
-          ["Sale", refund.invoiceNo],
-          ["Paid back by", methodWords(refund.refundMethod)],
+          [t(words.factSale), refund.invoiceNo],
+          [t(words.factPaidBackBy), methodWords(refund.refundMethod)],
           ...refundSaleFacts(refund),
         ]),
-        next: "If you approve, the refund waits at the counter, where the money is paid back.",
+        next: t(words.refundNext),
         rejectNeedsReason: false,
         canReject: true,
         href: `/sales?request=${enc}`,
@@ -454,29 +499,31 @@ export async function loadDecision(
             approvalId: approvalIdFor(id, review),
             ...review,
           });
-          return `${refund.requestNumber} approved. The refund is waiting at the counter.`;
+          return t(words.refundApproved, { number: refund.requestNumber });
         },
         reject: async (reason) => {
           await post(`/sales/refund-requests/${enc}/cancel`, reasonBody(reason));
-          return `${refund.requestNumber} declined. Nothing was refunded.`;
+          return t(words.refundDeclined, { number: refund.requestNumber });
         },
       };
     }
     case "purchase_order.approve": {
       const po = await get<PurchaseOrder>(`/purchasing/purchase-orders/${enc}`);
       if (po.status !== "pending_approval") throw new NoLongerWaitingError();
-      const label = po.poNumber ?? "Purchase order";
+      const label = po.poNumber ?? t(words.purchaseOrderLabel);
       const items = po.items ?? [];
       const total = purchaseOrderTotal(items, po.shippingCharges);
       return {
         ...base,
         reference: po.poNumber ?? null,
-        subject: po.poNumber ? `Purchase order ${po.poNumber}` : "Purchase order",
+        subject: po.poNumber
+          ? t(words.poSubject, { number: po.poNumber })
+          : t(words.purchaseOrderLabel),
         amount:
           total !== null
-            ? { label: "Order total", value: formatMoney(total) }
+            ? { label: t(words.orderTotal), value: formatMoney(total) }
             : items.length
-              ? { label: "Order total", value: "Hidden (no cost access)" }
+              ? { label: t(words.orderTotal), value: t(words.hiddenNoCost) }
               : null,
         raisedBy: { id: po.createdBy ?? null, name: po.creator?.fullName ?? null },
         raisedAt: po.createdAt ?? null,
@@ -486,12 +533,12 @@ export async function loadDecision(
           .map((item) => purchaseLineText(item))
           .filter((line): line is string => line !== null),
         facts: facts([
-          ["Supplier", po.supplier?.name],
-          ["For", purposeText(po.purpose, po.purposeNote)],
-          ["Expected", po.expectedOn ? formatDisplayDate(po.expectedOn) : null],
+          [t(words.factSupplier), po.supplier?.name],
+          [t(words.factFor), purposeText(po.purpose, po.purposeNote)],
+          [t(words.factExpected), po.expectedOn ? dateText(po.expectedOn) : null],
           ...purchaseOrderFacts(po),
         ]),
-        next: "If you approve, the order is issued to the supplier.",
+        next: t(words.poNext),
         rejectNeedsReason: false,
         canReject: true,
         href: `/purchasing?po=${enc}`,
@@ -501,11 +548,11 @@ export async function loadDecision(
             `/purchasing/purchase-orders/${enc}/approve`,
             po.updatedAt ? { expectedUpdatedAt: po.updatedAt } : undefined,
           );
-          return `${label} approved. It has been issued to the supplier.`;
+          return t(words.poApproved, { label });
         },
         reject: async (reason) => {
           await post(`/purchasing/purchase-orders/${enc}/reject`, reasonBody(reason));
-          return `${label} rejected.`;
+          return t(words.labelRejected, { label });
         },
         sendBack: async (question) => {
           // Refused like Approve if the order changed or stopped waiting since this read.
@@ -525,11 +572,13 @@ export async function loadDecision(
       if (!["requested", "approved"].includes(transfer.status) || !review) {
         throw new NoLongerWaitingError();
       }
-      const label = transfer.transferNumber ?? "Transfer";
+      const label = transfer.transferNumber ?? t(words.transferLabel);
       return {
         ...base,
         reference: transfer.transferNumber ?? null,
-        subject: transfer.transferNumber ? `Transfer ${transfer.transferNumber}` : "Transfer",
+        subject: transfer.transferNumber
+          ? t(words.transferSubject, { number: transfer.transferNumber })
+          : t(words.transferLabel),
         amount: null,
         raisedBy: {
           id: transfer.requester?.id ?? transfer.requestedBy ?? null,
@@ -542,10 +591,10 @@ export async function loadDecision(
           .map((item) => lineText(item.product?.name, item.requestedQty ?? item.qty))
           .filter((line): line is string => line !== null),
         facts: facts([
-          ["From", transfer.fromBranch?.name],
-          ["To", transfer.toBranch?.name],
+          [t(words.factFrom), transfer.fromBranch?.name],
+          [t(words.factTo), transfer.toBranch?.name],
         ]),
-        next: "If you approve, the stock is held for it until it is sent.",
+        next: t(words.transferNext),
         rejectNeedsReason: false,
         canReject: transfer.status === "requested",
         href: `/transfers?transfer=${enc}`,
@@ -554,11 +603,11 @@ export async function loadDecision(
             approvalId: approvalIdFor(id, review),
             ...review,
           });
-          return `${label} approved. Stock is held for it until it is sent.`;
+          return t(words.transferApproved, { label });
         },
         reject: async (reason) => {
           await post(`/transfers/${enc}/reject`, reasonBody(reason));
-          return `${label} rejected.`;
+          return t(words.labelRejected, { label });
         },
       };
     }
@@ -570,19 +619,19 @@ export async function loadDecision(
       return {
         ...base,
         reference: null,
-        subject: `Write-off of ${row.qty} × ${row.product.name}`,
-        amount: value ? { label: "Stock value", value } : null,
+        subject: t(words.writeOffSubject, { qty: row.qty, name: row.product.name }),
+        amount: value ? { label: t(words.stockValue), value } : null,
         raisedBy: { id: row.requester.id ?? row.requestedBy ?? null, name: row.requester.fullName },
         raisedAt: row.requestedAt ?? null,
         changedAt: row.updatedAt ?? null,
         reason: (row.requestReason ?? row.note)?.trim() || null,
         lines: [`${row.product.name} × ${row.qty}`],
         facts: facts([
-          ["What happened", row.kindLabel],
-          ["Batch", row.batch.batchNo],
-          ["Expires", row.batch.expiryDate ? formatDisplayDate(row.batch.expiryDate) : null],
+          [t(words.factWhatHappened), row.kindLabel],
+          [t(words.factBatch), row.batch.batchNo],
+          [t(words.factExpires), row.batch.expiryDate ? dateText(row.batch.expiryDate) : null],
         ]),
-        next: "If you approve, the stock changes only when the write-off is posted.",
+        next: t(words.writeOffNext),
         rejectNeedsReason: true,
         canReject: true,
         href: `/inventory?heldAdjustment=${enc}`,
@@ -591,11 +640,11 @@ export async function loadDecision(
             approvalId: approvalIdFor(id, row.approvalReview),
             ...row.approvalReview,
           });
-          return "Write-off approved. Stock changes only when it is posted.";
+          return t(words.writeOffApproved);
         },
         reject: async (reason) => {
           await post(`/inventory/held-adjustments/${enc}/reject`, { reason: reason ?? "" });
-          return `Write-off rejected; ${row.requester.fullName} has been told why.`;
+          return t(words.writeOffRejected, { name: row.requester.fullName });
         },
       };
     }
@@ -608,9 +657,11 @@ export async function loadDecision(
       return {
         ...base,
         reference: payout.payoutNumber,
-        subject: supplier ? `Cash payout to ${supplier}` : `Cash payout ${payout.payoutNumber}`,
+        subject: supplier
+          ? t(words.payoutTo, { supplier })
+          : t(words.payoutNumbered, { number: payout.payoutNumber }),
         amount: {
-          label: "Cash from the drawer",
+          label: t(words.cashFromDrawer),
           value: money(payout.amount) ?? `LKR ${payout.amount}`,
         },
         raisedBy: { id: payout.requester?.id ?? null, name: payout.requester?.fullName ?? null },
@@ -619,18 +670,18 @@ export async function loadDecision(
         reason: payout.notes?.trim() || null,
         lines: [],
         facts: facts([
-          ["Supplier", supplier],
-          ["Purchase order", payout.purchaseOrder?.poNumber],
-          ["Paid on", payout.paidOn ? formatDisplayDate(payout.paidOn) : null],
-          ["Reference", payout.reference?.trim() || null],
+          [t(words.factSupplier), supplier],
+          [t(words.factPurchaseOrder), payout.purchaseOrder?.poNumber],
+          [t(words.factPaidOn), payout.paidOn ? dateText(payout.paidOn) : null],
+          [t(words.factReference), payout.reference?.trim() || null],
         ]),
-        next: "If you approve, the counter can pay the supplier this cash from the drawer.",
+        next: t(words.payoutNext),
         rejectNeedsReason: false,
         canReject: true,
         rejectConfirm: {
-          title: "Cancel this payout?",
-          body: "No money is paid. Whoever prepared it can prepare a new one.",
-          action: "Cancel payout",
+          title: t(words.payoutCancelTitle),
+          body: t(words.payoutCancelBody),
+          action: t(words.payoutCancelAction),
         },
         href: `/purchasing/cash-payouts?payout=${enc}`,
         approve: async () => {
@@ -638,11 +689,11 @@ export async function loadDecision(
             approvalId: approvalIdFor(id, review),
             ...review,
           });
-          return `${label} approved. The counter can now pay it from the drawer.`;
+          return t(words.payoutApproved, { label });
         },
         reject: async () => {
           await post(`/purchasing/cash-payouts/${enc}/cancel`);
-          return `${label} cancelled. No money was paid.`;
+          return t(words.payoutCancelled, { label });
         },
       };
     }
@@ -653,9 +704,8 @@ export async function loadDecision(
         throw new NoLongerWaitingError();
       }
       const review = stocktake.approvalReview;
-      const blocker =
-        stocktakeBlocker(stocktake) ?? (review ? null : "Open it on the web to review it.");
-      const label = stocktake.stocktakeNumber ?? "Stocktake";
+      const blocker = stocktakeBlocker(stocktake) ?? (review ? null : t(words.stocktakeOpenOnWeb));
+      const label = stocktake.stocktakeNumber ?? t(words.stocktakeLabel);
       const differing = (stocktake.lines ?? []).filter((line) => line.adjustedVariance);
       const value =
         stocktake.varianceValueApprox === null || stocktake.varianceValueApprox === undefined
@@ -665,8 +715,10 @@ export async function loadDecision(
       return {
         ...base,
         reference: stocktake.stocktakeNumber ?? null,
-        subject: stocktake.stocktakeNumber ? `Stocktake ${stocktake.stocktakeNumber}` : "Stocktake",
-        amount: value ? { label: "Difference in stock value", value } : null,
+        subject: stocktake.stocktakeNumber
+          ? t(words.stocktakeSubject, { number: stocktake.stocktakeNumber })
+          : t(words.stocktakeLabel),
+        amount: value ? { label: t(words.stockDifference), value } : null,
         raisedBy: {
           id: stocktake.counter?.id ?? stocktake.countedBy ?? null,
           name: stocktake.counter?.fullName ?? null,
@@ -675,23 +727,23 @@ export async function loadDecision(
         changedAt: stocktake.updatedAt ?? null,
         reason: stocktake.notes?.trim() || null,
         lines: differing.map((line) => {
-          const name = line.product?.name ?? "Item";
+          const name = line.product?.name ?? t(words.item);
           const batch = line.batch?.batchNo ? ` (${line.batch.batchNo})` : "";
           const why = line.reviewReason?.trim() ? `: ${line.reviewReason.trim()}` : "";
           return `${name}${batch} ${signed(line.adjustedVariance ?? 0)}${why}`;
         }),
         facts: facts([
-          ["Stocktake", stocktake.title?.trim() || null],
-          ["Area", stocktake.areaLabel?.trim() || null],
-          ["Lines counted", lineCount ? String(lineCount) : null],
+          [t(words.factStocktake), stocktake.title?.trim() || null],
+          [t(words.factArea), stocktake.areaLabel?.trim() || null],
+          [t(words.factLinesCounted), lineCount ? String(lineCount) : null],
           [
-            "Lines that differ",
+            t(words.factLinesDiffer),
             stocktake.varianceLineCount === null || stocktake.varianceLineCount === undefined
               ? null
               : String(stocktake.varianceLineCount),
           ],
         ]),
-        next: "If you approve, the stock changes only when the count is posted.",
+        next: t(words.stocktakeNext),
         rejectNeedsReason: false,
         // Cancelling a count throws the counting away, so that stays on the web.
         canReject: false,
@@ -704,10 +756,10 @@ export async function loadDecision(
             approvalId: approvalIdFor(id, review),
             ...review,
           });
-          return `${label} approved. Stock changes when the count is posted.`;
+          return t(words.stocktakeApproved, { label });
         },
         reject: async () => {
-          throw new Error("A stocktake is cancelled on the web.");
+          throw new Error(t(words.stocktakeCancelOnWeb));
         },
       };
     }
@@ -724,7 +776,7 @@ export async function loadDecision(
       return {
         ...base,
         reference: poNumber,
-        subject: poNumber ? `Held delivery for ${poNumber}` : "Held delivery",
+        subject: poNumber ? t(words.heldDeliveryFor, { po: poNumber }) : t(words.heldDeliveryLabel),
         amount: null,
         raisedBy: { id: row.requester?.id ?? null, name: who },
         raisedAt: row.requestedAt ?? null,
@@ -732,12 +784,12 @@ export async function loadDecision(
         reason: row.detail?.trim() || null,
         lines: [],
         facts: facts([
-          ["Why it was held", heldDeliveryReasons(row.reasons)],
-          ["Supplier", po?.supplier?.name],
-          ["Delivery note", row.delivery?.supplierDeliveryNote?.trim() || null],
-          ["Items", items ? String(items) : null],
+          [t(words.factWhyHeld), heldDeliveryReasons(row.reasons)],
+          [t(words.factSupplier), po?.supplier?.name],
+          [t(words.factDeliveryNote), row.delivery?.supplierDeliveryNote?.trim() || null],
+          [t(words.factItems), items ? String(items) : null],
         ]),
-        next: "If you approve, the counter can receive it. Stock changes only when it is received.",
+        next: t(words.heldDeliveryNext),
         rejectNeedsReason: true,
         canReject: true,
         href: po?.id ? `/purchasing?po=${encodeURIComponent(po.id)}&held=${enc}` : "/purchasing",
@@ -746,11 +798,11 @@ export async function loadDecision(
             approvalId: approvalIdFor(id, row.approvalReview),
             ...row.approvalReview,
           });
-          return "Delivery approved. The counter can now receive it.";
+          return t(words.deliveryApproved);
         },
         reject: async (reason) => {
           await post(`/purchasing/held-deliveries/${enc}/reject`, { reason: reason ?? "" });
-          return who ? `Delivery rejected; ${who} has been told why.` : "Delivery rejected.";
+          return who ? t(words.deliveryRejectedTold, { name: who }) : t(words.deliveryRejected);
         },
       };
     }
@@ -761,14 +813,24 @@ export async function loadDecision(
   }
 }
 
+/** `PO_PURPOSE_LABELS` from `@pharmaceylon/shared`, in the phone's language. */
+const PURPOSE_WORDS: Record<PoPurpose, Phrase> = {
+  restock_low_stock: words.purposeRestock,
+  customer_order: words.purposeCustomerOrder,
+  replace_expired_damaged: words.purposeReplace,
+  new_product: words.purposeNewProduct,
+  seasonal_demand: words.purposeSeasonal,
+  other: words.purposeOther,
+};
+
 /** "Restock low stock", or the person's own words for Other. */
 export function purposeText(
   purpose: string | null | undefined,
   note: string | null | undefined,
 ): string | null {
   if (!isPoPurpose(purpose)) return null;
-  if (purpose === "other") return note?.trim() || PO_PURPOSE_LABELS.other;
-  return PO_PURPOSE_LABELS[purpose];
+  if (purpose === "other") return note?.trim() || t(PURPOSE_WORDS.other);
+  return t(PURPOSE_WORDS[purpose]);
 }
 
 /** Phone Phase 2: the longest question the server keeps (`SEND_BACK_TEXT_MAX`). */
@@ -782,13 +844,13 @@ export function firstNameOf(name: string | null | undefined): string | null {
 /** The sheet's question: "What do you want to ask Nimal?" */
 export function sendBackPrompt(name: string | null | undefined): string {
   const first = firstNameOf(name);
-  return first ? `What do you want to ask ${first}?` : "What do you want to ask?";
+  return first ? t(words.askWho, { name: first }) : t(words.askAnyone);
 }
 
 /** "Sent back to Nimal with your question." */
 export function sentBackText(name: string | null | undefined): string {
   const first = firstNameOf(name);
-  return first ? `Sent back to ${first} with your question.` : "Sent back with your question.";
+  return first ? t(words.sentBackTo, { name: first }) : t(words.sentBack);
 }
 
 /**
@@ -804,10 +866,10 @@ export function purchaseLineText(item: PurchaseOrderLine): string | null {
   if (!Number.isFinite(unit)) return base;
   const gross = (Number(item.orderedQty) || 0) * unit;
   const total = gross - gross * ((Number(item.discountPercent ?? 0) || 0) / 100);
-  const parts = [base, `${formatMoney(unit)} each`, formatMoney(total)];
+  const parts = [base, t(words.eachPrice, { amount: formatMoney(unit) }), formatMoney(total)];
   const last = item.lastPaid ? Number(item.lastPaid.unitCost) : NaN;
   if (Number.isFinite(last) && Math.abs(last - unit) >= 0.005) {
-    parts.push(`last paid ${formatMoney(last)}`);
+    parts.push(t(words.lastPaid, { amount: formatMoney(last) }));
   }
   return parts.join(" · ");
 }
@@ -818,15 +880,15 @@ function purchaseOrderFacts(po: PurchaseOrder): [string, string | null | undefin
   if (po.supplierSpendThisMonth !== undefined) {
     const supplier = po.supplier?.name?.trim();
     rows.push([
-      supplier ? `Spent with ${supplier} this month` : "Spent with supplier this month",
+      supplier ? t(words.factSpentWith, { supplier }) : t(words.factSpentWithSupplier),
       po.supplierSpendThisMonth === null
-        ? "Hidden (no cost access)"
+        ? t(words.hiddenNoCost)
         : money(po.supplierSpendThisMonth.amount),
     ]);
   }
   if (po.sentBack?.question) {
-    rows.push(["Sent back with", po.sentBack.question]);
-    rows.push(["Answer", po.sentBack.answer?.trim() || "No answer given"]);
+    rows.push([t(words.factSentBackWith), po.sentBack.question]);
+    rows.push([t(words.factAnswer), po.sentBack.answer?.trim() || t(words.noAnswer)]);
   }
   return rows;
 }
@@ -836,14 +898,11 @@ function refundSaleFacts(refund: RefundRequest): [string, string | null | undefi
   const days = refund.daysSinceSale;
   const count = refund.counterRefundsThisWeek;
   return [
-    ["Sale date", refund.saleSoldAt ? formatDisplayDate(refund.saleSoldAt) : null],
+    [t(words.factSaleDate), refund.saleSoldAt ? dateText(refund.saleSoldAt) : null],
     [
-      "Days since sale",
-      days === null || days === undefined ? null : days === 0 ? "Same day" : String(days),
+      t(words.factDaysSinceSale),
+      days === null || days === undefined ? null : days === 0 ? t(words.sameDay) : String(days),
     ],
-    [
-      "Refunds at this counter this week",
-      count === null || count === undefined ? null : String(count),
-    ],
+    [t(words.factCounterRefunds), count === null || count === undefined ? null : String(count)],
   ];
 }

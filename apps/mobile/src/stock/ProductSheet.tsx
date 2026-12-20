@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ActivityIndicator, Text, View } from "react-native";
 import { api, isNetworkError } from "../api";
 import { productStockQuery, type StockListRow } from "../api/stock";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
 import { WebLink } from "../ui/bits";
 import { PressableRow } from "../ui/motion";
@@ -17,6 +18,7 @@ import {
   stockNote,
   type StockTone,
 } from "./presentation";
+import { stockWords as words } from "./stock.words";
 
 /**
  * The Stock tab's product sheet (`app/(tabs)/stock.tsx`): what can be sold here, on the shelf and
@@ -75,7 +77,7 @@ export function ProductSheet({
         <PressableRow
           feel="button"
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={t(words.close)}
           onPress={onClose}
           style={styles.close}
         >
@@ -84,9 +86,13 @@ export function ProductSheet({
       </View>
 
       <View style={styles.tiles}>
-        <Tile label="Can sell" value={quantityText(totals.available)} color={availableColor} />
-        <Tile label="On shelf" value={quantityText(totals.onHand)} />
-        <Tile label="Held" value={quantityText(heldUnits(totals))} />
+        <Tile
+          label={t(words.canSell)}
+          value={quantityText(totals.available)}
+          color={availableColor}
+        />
+        <Tile label={t(words.onShelf)} value={quantityText(totals.onHand)} />
+        <Tile label={t(words.heldTile)} value={quantityText(heldUnits(totals))} />
       </View>
 
       {note ? (
@@ -99,9 +105,9 @@ export function ProductSheet({
         <Text style={styles.line}>
           {[
             totals.incoming > 0
-              ? `${quantityText(totals.incoming)} on the way from a branch`
+              ? t(words.onTheWay, { count: quantityText(totals.incoming) })
               : null,
-            totals.onOrder > 0 ? `${quantityText(totals.onOrder)} on order from suppliers` : null,
+            totals.onOrder > 0 ? t(words.onOrder, { count: quantityText(totals.onOrder) }) : null,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -109,18 +115,16 @@ export function ProductSheet({
       ) : null}
 
       <View style={styles.block}>
-        <Text style={styles.blockTitle}>Batches here</Text>
+        <Text style={styles.blockTitle}>{t(words.batchesHere)}</Text>
         {detail.isPending ? (
           <ActivityIndicator color={colors.accent} style={styles.sheetLoading} />
         ) : !data ? (
           <Text style={styles.line}>
-            {isNetworkError(detail.error)
-              ? "Batches need a connection."
-              : "Couldn't load the batches."}
+            {isNetworkError(detail.error) ? t(words.batchesNeedConnection) : t(words.batchesFailed)}
           </Text>
         ) : data.batches.length === 0 ? (
           <View style={styles.batches}>
-            <Text style={[styles.line, styles.batchEmpty]}>No stock left here.</Text>
+            <Text style={[styles.line, styles.batchEmpty]}>{t(words.noStockHere)}</Text>
           </View>
         ) : (
           <View style={styles.batches}>
@@ -131,7 +135,13 @@ export function ProductSheet({
                   key={batch.id}
                   style={[styles.batch, index > 0 && styles.rowDivider]}
                   accessible
-                  accessibilityLabel={`Batch ${shown.no}, expires ${shown.expiry}, ${shown.qty} on hand${shown.price ? `, ${shown.price} each` : ""}${shown.status ? `, ${shown.status}` : ""}`}
+                  accessibilityLabel={[
+                    t(words.batchA11y, { batch: shown.no, date: shown.expiry, qty: shown.qty }),
+                    shown.price ? t(words.eachPrice, { price: shown.price }) : null,
+                    shown.status,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
                 >
                   <Text style={styles.batchNo} numberOfLines={1}>
                     {shown.no}
@@ -155,7 +165,7 @@ export function ProductSheet({
 
       {others.length ? (
         <View style={styles.block}>
-          <Text style={styles.blockTitle}>Other branches</Text>
+          <Text style={styles.blockTitle}>{t(words.otherBranches)}</Text>
           <View style={styles.others}>
             {others.map((branch) => (
               <View key={branch.branchId} style={styles.other}>

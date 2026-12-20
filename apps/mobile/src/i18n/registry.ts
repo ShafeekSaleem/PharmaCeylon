@@ -1,3 +1,5 @@
+import { decideWords } from "../approvals/decide.words";
+import { stockWords } from "../stock/stock.words";
 import { appWords } from "./app.words";
 import type { WordList } from "./words";
 
@@ -15,9 +17,9 @@ export const WORD_LISTS: Record<string, WordList> = {
 
   // work
 
-  // decide
+  decide: decideWords,
 
-  // stock
+  stock: stockWords,
 
   // owner
 

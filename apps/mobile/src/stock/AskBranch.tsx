@@ -11,6 +11,7 @@ import { ScrollView, Text, TextInput, View } from "react-native";
 import { api, isNetworkError, myPermissionsQuery } from "../api";
 import { NETWORK_ERROR_MESSAGE } from "../api/client";
 import { askBranchToSend, openStockRequestsQuery, stockRequestKeys } from "../api/stock-requests";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
 import { Button } from "../ui/Button";
 import { FilterChip } from "../ui/bits";
@@ -23,6 +24,7 @@ import {
   openAskFor,
   suggestedAskQty,
 } from "./ask";
+import { stockWords as words } from "./stock.words";
 
 type Branch = { branchId: string; name: string; available: number };
 
@@ -87,7 +89,7 @@ export function AskBranch({
           ? NETWORK_ERROR_MESSAGE
           : failure instanceof Error && failure.message
             ? failure.message
-            : "The request didn't go through. Try again.",
+            : t(words.askFailed),
       ),
   });
 
@@ -112,14 +114,16 @@ export function AskBranch({
   }
 
   if (!asking) {
-    return <Button label={`Ask ${picked.name} to send`} onPress={() => start(picked)} />;
+    return (
+      <Button label={t(words.askToSend, { branch: picked.name })} onPress={() => start(picked)} />
+    );
   }
 
   return (
     <View style={styles.form}>
       {branches.length > 1 ? (
         <View style={styles.field}>
-          <Text style={styles.label}>Ask which branch</Text>
+          <Text style={styles.label}>{t(words.askWhichBranch)}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -138,13 +142,13 @@ export function AskBranch({
         </View>
       ) : null}
       <View style={styles.field}>
-        <Text style={styles.label}>Units</Text>
+        <Text style={styles.label}>{t(words.units)}</Text>
         <TextInput
           value={qty}
           onChangeText={(text) => setQty(text.replace(/[^\d]/g, ""))}
           keyboardType="number-pad"
           style={styles.qty}
-          accessibilityLabel="Units"
+          accessibilityLabel={t(words.units)}
           editable={!ask.isPending}
         />
         <Text style={[styles.hint, qtyProblem && qty ? styles.hintProblem : null]}>
@@ -154,17 +158,17 @@ export function AskBranch({
       <TextInput
         value={note}
         onChangeText={setNote}
-        placeholder="Note for them (optional)"
+        placeholder={t(words.noteForThemOptional)}
         placeholderTextColor={colors.textMuted}
         maxLength={STOCK_REQUEST_TEXT_MAX}
         multiline
         style={styles.note}
-        accessibilityLabel="Note for them"
+        accessibilityLabel={t(words.noteForThem)}
         editable={!ask.isPending}
       />
       {problem ? <Text style={[styles.hint, styles.hintProblem]}>{problem}</Text> : null}
       <Button
-        label={`Send request to ${picked.name}`}
+        label={t(words.sendRequestTo, { branch: picked.name })}
         busy={ask.isPending}
         disabled={qtyProblem !== null}
         onPress={() => {
@@ -173,15 +177,12 @@ export function AskBranch({
         }}
       />
       <Button
-        label="Cancel"
+        label={t(words.cancel)}
         variant="text"
         disabled={ask.isPending}
         onPress={() => setAsking(false)}
       />
-      <Text style={styles.hint}>
-        They pick the batches and send it as a transfer, or tell you why not. Nothing moves until
-        they send it.
-      </Text>
+      <Text style={styles.hint}>{t(words.askExplain)}</Text>
     </View>
   );
 }
