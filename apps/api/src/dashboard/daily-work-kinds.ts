@@ -136,3 +136,16 @@ export function counterKinds(live: boolean): DailyWorkKind[] {
 export function workPlace(kind: DailyWorkKind, live: boolean): WorkPlace {
   return counterKinds(live).includes(kind) ? "counter" : "web";
 }
+
+/**
+ * The kinds a Daily work read can return, or null for every kind: the caller's own list
+ * (`kinds`), narrowed by the page's `kind` filter, as the statement's source scope narrows them.
+ */
+export function wantedDailyWorkKinds(
+  kinds: readonly DailyWorkKind[] | undefined,
+  kind: string | undefined,
+): ReadonlySet<string> | null {
+  if (!kinds && !kind) return null;
+  if (!kinds) return new Set([kind!]);
+  return new Set(kind ? kinds.filter((wanted) => wanted === kind) : kinds);
+}

@@ -1,5 +1,7 @@
 import { DesktopPosRollout, Prisma } from "@prisma/client";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
+import type { DailyWorkKind } from "@pharmaceylon/shared";
+import { DAILY_WORK_KIND_DEFS } from "./daily-work-kinds";
 import { DailyWorkService } from "./daily-work.service";
 
 const tenantId = "00000000-0000-4000-8000-000000000001";
@@ -239,5 +241,83 @@ describe("DailyWorkService — onboarding steps (W8 #70)", () => {
     const result = await service.get(owner, branchId, { filter: "all", page: 1 });
     expect(result.items).toEqual([]);
     expect(sql().values).not.toContain("setup.enroll_counter");
+  });
+});
+
+describe("DailyWorkService: only the sources the asked-for kinds need", () => {
+  function everyPermission() {
+    const now = Date.now();
+    const prisma = {
+      branch: {
+        findFirst: jest.fn().mockResolvedValue({
+          createdAt: new Date(now - 30 * 24 * HOUR),
+          setupRequired: false,
+          name: "Colombo 03",
+          timezone: "Asia/Colombo",
+          desktopPosRollout: DesktopPosRollout.not_live,
+          desktopPosLiveAt: null,
+          posFallbackStartedAt: null,
+          posFallbackEndsAt: null,
+        }),
+      },
+      userBranchRole: { findMany: jest.fn().mockResolvedValue([]) },
+      appUser: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([
+        { items: [], total: 0, counts: { all: 0, mine: 0, team: 0, approvals: 0, overdue: 0, counter: 0, blocked: 0 }, categories: {} },
+      ]),
+    };
+    const access = {
+      resolve: jest.fn().mockResolvedValue({ has: () => true, canSelfApprove: false, roleKeys: ["owner"] }),
+    };
+    const service = new DailyWorkService(prisma as never, access as never, { get: jest.fn() } as never);
+    const sql = () => (prisma.$queryRaw.mock.calls.at(-1)![0] as Prisma.Sql).sql;
+    return { prisma, service, sql };
+  }
+
+  // Setup steps come from the readiness service, not from a fixed statement (tested elsewhere).
+  const kinds = (Object.keys(DAILY_WORK_KIND_DEFS) as DailyWorkKind[]).filter((kind) => !kind.startsWith("setup."));
+
+  it.each(kinds)("still reads %s when only that kind is wanted", async (kind) => {
+    const { service, sql } = everyPermission();
+    await service.get(user, branchId, { filter: "all", page: 1 }, { kinds: [kind] });
+    expect(sql()).toContain(`'${kind}'`);
+  });
+
+  it.each(kinds)("still reads %s for a page filtered to that kind", async (kind) => {
+    const { service, sql } = everyPermission();
+    await service.get(user, branchId, { filter: "all", page: 1, kind });
+    expect(sql()).toContain(`'${kind}'`);
+  });
+
+  it("leaves out the sources of other kinds, so the statement is much shorter", async () => {
+    const { service, sql } = everyPermission();
+    await service.get(user, branchId, { filter: "all", page: 1 });
+    const everything = sql();
+    expect(everything).toContain("FROM purchase_order p");
+    await service.get(user, branchId, { filter: "all", page: 1 }, { kinds: ["sale_incident.review"] });
+    const one = sql();
+    expect(one).toContain("'sale_incident.review'");
+    expect(one).not.toContain("FROM purchase_order p");
+    expect(one.length).toBeLessThan(everything.length / 3);
+  });
+
+  it("asks nothing of the database when the kinds asked for and the page's kind don't meet", async () => {
+    const { prisma, service } = everyPermission();
+    const result = await service.get(
+      user,
+      branchId,
+      { filter: "all", page: 1, kind: "todo.do" },
+      { kinds: ["sale_incident.review"] },
+    );
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(result.items).toEqual([]);
+    expect(result.total).toBe(0);
+  });
+
+  it("sends the statement without its layout", async () => {
+    const { service, sql } = everyPermission();
+    await service.get(user, branchId, { filter: "all", page: 1 });
+    expect(sql()).not.toContain("\n");
+    expect(sql()).not.toContain("-- Phase 2");
   });
 });
