@@ -45,7 +45,8 @@ import {
   matchesWorkFilter,
   overviewFiltersActive,
 } from "./daily-work-filter";
-import { counterKinds } from "./daily-work-kinds";
+import { counterKinds, wantedDailyWorkKinds } from "./daily-work-kinds";
+import { compactSql } from "../prisma/compact-sql";
 import { sortDailyWorkItems } from "./daily-work-sort";
 import { DailyWorkQueryDto } from "./dto/daily-work-query.dto";
 import { refundNeedsApprovalSql } from "../sales/refund-approval-queue";
@@ -141,6 +142,14 @@ export class DailyWorkService {
       Array.isArray(actor.roleKeys) ? actor.roleKeys : [],
     );
     const sources: Prisma.Sql[] = [];
+    // A caller that wants only some kinds (the notification scan, a module's pending list) gets
+    // only the sources that can produce them. Every answer is read from rows of those kinds
+    // anyway (source_scope below), so the result is the same; the statement sent to the database
+    // is much shorter (bandwidth on the hosted test server).
+    const wanted = wantedDailyWorkKinds(opts.kinds, query.kind);
+    const add = (kinds: readonly DailyWorkKind[], source: Prisma.Sql) => {
+      if (!wanted || kinds.some((kind) => wanted.has(kind))) sources.push(source);
+    };
     const allowed = (...keys: string[]) => keys.every((key) => actor.has(key));
     const blocked = (creator: Prisma.Sql) =>
       Prisma.sql`(NOT ${actor.canSelfApprove} AND ${creator} = ${uid}::uuid)`;
@@ -152,7 +161,7 @@ export class DailyWorkService {
       const approve = actor.has("purchasing.approve");
       const receive = actor.has("purchasing.receive");
       const manage = actor.has("purchasing.manage");
-      sources.push(Prisma.sql`
+      add(["purchase_order.approve", "purchase_order.draft", "purchase_order.receive"], Prisma.sql`
         SELECT 'po:' || p.id AS id,
           CASE WHEN p.status = 'pending_approval' THEN 'purchase_order.approve' WHEN p.status = 'draft' THEN 'purchase_order.draft' ELSE 'purchase_order.receive' END AS kind,
           'purchasing' AS category,
@@ -183,7 +192,7 @@ export class DailyWorkService {
           (${manage} AND p.status = 'draft' AND p.created_by = ${uid}::uuid) OR
           (${receive} AND p.status IN ('issued', 'partially_received')))`);
       if (approve || receive)
-        sources.push(Prisma.sql`
+        add(["held_delivery.approve", "held_delivery.post"], Prisma.sql`
         SELECT 'delivery:' || h.id, CASE WHEN h.status = 'approved' THEN 'held_delivery.post' ELSE 'held_delivery.approve' END, 'purchasing', CASE WHEN h.status = 'approved' THEN 'Post approved delivery' ELSE 'Review held delivery' END,
           concat(p.po_number, ' · ', array_to_string(h.reasons, ', ')), p.po_number, h.status::text,
           '/purchasing?po=' || p.id || '&held=' || h.id, CASE WHEN h.status = 'approved' THEN 'Post receipt' ELSE 'Review delivery' END, h.requested_at, NULL::timestamp,
@@ -193,7 +202,7 @@ export class DailyWorkService {
         WHERE h.tenant_id = ${tenant}::uuid AND h.branch_id = ${branchId}::uuid AND ((h.status = 'awaiting_approval' AND ${approve}) OR (h.status = 'approved' AND ${receive}))`);
       // Deliveries prepared remotely (P6): approve on the web, receive when the goods arrive.
       if (approve || receive)
-        sources.push(Prisma.sql`
+        add(["prepared_receipt.approve", "prepared_receipt.post"], Prisma.sql`
         SELECT 'prepared:' || r.id, CASE WHEN r.status = 'approved' THEN 'prepared_receipt.post' ELSE 'prepared_receipt.approve' END, 'purchasing', CASE WHEN r.status = 'approved' THEN 'Receive prepared delivery' ELSE 'Review prepared delivery' END,
           concat(p.po_number, ' · ', s.name), p.po_number, r.status::text,
           '/purchasing?po=' || p.id, CASE WHEN r.status = 'approved' THEN 'Post receipt' ELSE 'Review delivery' END, r.prepared_at, ${deadline(Prisma.sql`p.expected_on`)},
@@ -205,7 +214,7 @@ export class DailyWorkService {
           AND ((r.status = 'draft' AND ${approve}) OR (r.status = 'approved' AND ${receive}))`);
     }
     if (allowed("inventory.view", "inventory.write_off"))
-      sources.push(Prisma.sql`
+      add(["held_adjustment.approve", "held_adjustment.post"], Prisma.sql`
       SELECT 'adjustment:' || h.id, CASE WHEN h.status = 'approved' THEN 'held_adjustment.post' ELSE 'held_adjustment.approve' END, 'inventory', CASE WHEN h.status = 'approved' THEN 'Post approved write-off' ELSE 'Review write-off request' END,
         concat(p.name, ' · ', h.qty, ' units · ', h.kind), b.batch_no, h.status::text,
         '/inventory?heldAdjustment=' || h.id, CASE WHEN h.status = 'approved' THEN 'Post write-off' ELSE 'Review write-off' END, h.requested_at, NULL::timestamp,
@@ -217,7 +226,7 @@ export class DailyWorkService {
       WHERE h.tenant_id = ${tenant}::uuid AND h.branch_id = ${branchId}::uuid AND h.status IN ('awaiting_approval','approved')`);
 
     if (allowed("transfers.view"))
-      sources.push(Prisma.sql`
+      add(["transfer.approve", "transfer.ship", "transfer.receive"], Prisma.sql`
       SELECT 'transfer:' || t.id,
         CASE WHEN t.status = 'requested' THEN 'transfer.approve' WHEN t.status = 'approved' THEN 'transfer.ship' ELSE 'transfer.receive' END, 'transfers',
         CASE WHEN t.status = 'requested' THEN 'Review transfer request'
@@ -241,7 +250,7 @@ export class DailyWorkService {
         OR (t.to_branch_id = ${branchId}::uuid AND ${actor.has("transfers.manage")} AND t.status IN ('in_transit', 'partially_received')))`);
 
     if (allowed("returns.view"))
-      sources.push(Prisma.sql`
+      add(["goods_return.approve", "goods_return.draft", "goods_return.complete"], Prisma.sql`
       SELECT 'return:' || r.id,
         CASE WHEN r.status = 'pending_approval' THEN 'goods_return.approve' WHEN r.status = 'draft' THEN 'goods_return.draft' ELSE 'goods_return.complete' END, 'returns',
         CASE WHEN r.status = 'pending_approval' THEN 'Review supplier return' WHEN r.status = 'draft' THEN 'Finish supplier return' ELSE 'Continue supplier return' END,
@@ -260,7 +269,7 @@ export class DailyWorkService {
     if (allowed("stocktakes.use")) {
       const review = Prisma.sql`s.status IN ('submitted', 'under_review', 'approved', 'posted')`;
       const needsApproval = Prisma.sql`(s.status IN ('submitted', 'under_review') OR (s.status = 'approved' AND s.execution_approval_id IS NULL))`;
-      sources.push(Prisma.sql`
+      add(["stocktake.approve", "stocktake.post", "stocktake.complete", "stocktake.count", "stocktake.prepare"], Prisma.sql`
         SELECT 'stocktake:' || s.id,
           CASE WHEN ${needsApproval} THEN 'stocktake.approve' WHEN s.status = 'approved' THEN 'stocktake.post' WHEN s.status = 'posted' THEN 'stocktake.complete'
             WHEN s.status = 'counting' THEN 'stocktake.count' ELSE 'stocktake.prepare' END, 'stocktakes',
@@ -286,7 +295,7 @@ export class DailyWorkService {
     // under the threshold, they wait at the counter. A threshold lowered since preparation counts.
     if (actor.has("sales.refund") || actor.has("returns.approve")) {
       const needsApproval = refundNeedsApprovalSql();
-      sources.push(Prisma.sql`
+      add(["sale_refund.approve", "sale_refund.execute"], Prisma.sql`
         SELECT 'refund:' || r.id, CASE WHEN ${needsApproval} THEN 'sale_refund.approve' ELSE 'sale_refund.execute' END, 'counter',
           CASE WHEN ${needsApproval} THEN 'Approve prepared refund' ELSE 'Refund the customer' END,
           concat(s.invoice_no, ' · LKR ', r.amount::text), r.request_number, r.status::text,
@@ -306,7 +315,7 @@ export class DailyWorkService {
     // approved with its execution evidence it waits at the counter for someone who may pay
     // suppliers (suppliers.pay), out of the open shift's drawer.
     if (actor.has("purchasing.approve") || actor.has("suppliers.pay")) {
-      sources.push(Prisma.sql`
+      add(["supplier_cash_payout.approve", "supplier_cash_payout.execute"], Prisma.sql`
         SELECT 'payout:' || p.id, CASE WHEN p.status = 'prepared' THEN 'supplier_cash_payout.approve' ELSE 'supplier_cash_payout.execute' END,
           CASE WHEN p.status = 'prepared' THEN 'purchasing' ELSE 'counter' END,
           CASE WHEN p.status = 'prepared' THEN 'Approve supplier cash payout' ELSE 'Pay the supplier from the drawer' END,
@@ -333,7 +342,7 @@ export class DailyWorkService {
             JOIN offline_stock_discrepancy oc ON oc.tenant_id = other.tenant_id AND oc.id = other.case_id
           WHERE mine.tenant_id = c.tenant_id AND mine.case_id = c.id AND oc.opened_at > a.approved_at)), false)`;
       const ready = Prisma.sql`(COALESCE(p.status = 'approved', false) AND NOT ${stale})`;
-      sources.push(Prisma.sql`
+      add(["offline_stock_case.review", "offline_stock_case.resolve"], Prisma.sql`
         SELECT 'stock_case:' || c.id, CASE WHEN ${ready} THEN 'offline_stock_case.resolve' ELSE 'offline_stock_case.review' END, 'inventory',
           CASE WHEN ${ready} THEN 'Count and settle offline sale stock' WHEN ${stale} THEN 'Approve stock case plan again'
             WHEN p.status = 'prepared' THEN 'Approve stock case plan' ELSE 'Review offline stock case' END,
@@ -358,7 +367,7 @@ export class DailyWorkService {
     if (actor.has("purchasing.approve") || actor.has("transfers.approve")) {
       const purchasing = actor.has("purchasing.approve");
       const transfers = actor.has("transfers.approve");
-      sources.push(Prisma.sql`
+      add(["counter_mismatch.review"], Prisma.sql`
         SELECT 'mismatch:' || m.id, 'counter_mismatch.review',
           CASE WHEN m.kind = 'prepared_receipt' OR m.kind = 'held_delivery' THEN 'purchasing' ELSE 'transfers' END,
           CASE WHEN m.problem = 'cannot_pick' THEN 'Counter can''t pick all of it' ELSE 'Counter says something doesn''t match' END,
@@ -393,16 +402,16 @@ export class DailyWorkService {
     // entry is settled. Conflicts and revoked or retired counters are D11 recovery's (#154).
     // Shown to whoever can settle it: the same permission the review endpoints require.
     if (actor.has("sales.review_offline_entries"))
-      sources.push(stuckJournalWorkSource(tenant, branchId));
+      add(["offline_journal.review"], stuckJournalWorkSource(tenant, branchId));
     // W9 #71: the offline counter's permission is ending or has ended without renewing, so the
     // next outage would stop sales. Managers see it: the Counters settings it opens are theirs.
     if (actor.has("tenant.management"))
-      sources.push(offlinePermissionWorkSource(tenant, branchId, now));
+      add(["offline_permission.renew"], offlinePermissionWorkSource(tenant, branchId, now));
     // Held bills live in the web POS. At a live branch it is hidden, so they leave the web (W9);
     // during a fallback the web POS is back and so are its holds.
     if (allowed("sales.pos_use") && rollout !== "live") {
       const pharmacist = Prisma.sql`(h.payload #>> '{meta,needsPharmacist}' = 'true' OR h.payload #>> '{meta,holdReason}' = 'awaiting_pharmacist')`;
-      sources.push(Prisma.sql`
+      add(["held_sale.pharmacist_review", "held_sale.resume"], Prisma.sql`
         SELECT 'hold:' || h.id, CASE WHEN ${pharmacist} THEN 'held_sale.pharmacist_review' ELSE 'held_sale.resume' END, 'counter', CASE WHEN ${pharmacist} THEN 'Pharmacist review requested' ELSE 'Resume held bill' END,
           concat(COALESCE(h.label, h.hold_ref), ' · ', h.item_count, ' items'), h.hold_ref,
           CASE WHEN ${pharmacist} THEN 'needs_review' ELSE 'held' END,
@@ -416,7 +425,7 @@ export class DailyWorkService {
     }
     // Staged opening stock (D-W2, #79) waits to be posted, in one go or by category.
     if (allowed("products.import"))
-      sources.push(Prisma.sql`
+      add(["import_stock.post"], Prisma.sql`
       SELECT 'import:' || i.id, 'import_stock.post', 'inventory', 'Post staged opening stock',
         concat(i.filename, ' · ', (SELECT count(*) FROM jsonb_array_elements(i.staged_stock) r WHERE r->>'postedBatchId' IS NULL), ' rows to post'),
         i.filename, 'staged', '/products?importId=' || i.id, 'Open import', i.created_at, NULL::timestamp,
@@ -426,12 +435,12 @@ export class DailyWorkService {
         AND EXISTS (SELECT 1 FROM jsonb_array_elements(i.staged_stock) r WHERE r->>'postedBatchId' IS NULL)`);
     // W4 #66 / W11 #145: sales recovery tabs (same predicates as GET /sales/*-queues).
     if (actor.has("tenant.management")) {
-      sources.push(saleIncidentWorkSource(tenant, branchId));
-      sources.push(paymentRecoveryWorkSource(tenant, branchId));
-      sources.push(collectedMoneyWorkSource(tenant, branchId));
+      add(["sale_incident.review"], saleIncidentWorkSource(tenant, branchId));
+      add(["payment_recovery.review"], paymentRecoveryWorkSource(tenant, branchId));
+      add(["collected_money.review"], collectedMoneyWorkSource(tenant, branchId));
     }
     if (allowed("inventory.view", "inventory.quarantine"))
-      sources.push(Prisma.sql`
+      add(["batch.expiry_review"], Prisma.sql`
       SELECT 'expiry:' || b.id, 'batch.expiry_review', 'inventory', CASE WHEN b.expiry_date < ${today}::date THEN 'Isolate expired stock' ELSE 'Review near-expiry batch' END,
         concat(p.name, ' · ', (bs.on_hand_qty - bs.quarantined_qty), ' units'), b.batch_no,
         CASE WHEN b.expiry_date < ${today}::date THEN 'expired' ELSE 'near_expiry' END,
@@ -447,18 +456,18 @@ export class DailyWorkService {
 
     // Phone Work phase 3b: suggestions to start from, and other branches' stock requests.
     if (allowed("purchasing.view", "purchasing.manage"))
-      sources.push(reorderSuggestionSource(tenant, branchId, today, now));
+      add(["reorder.suggest"], reorderSuggestionSource(tenant, branchId, today, now));
     if (allowed("transfers.view", "transfers.manage"))
-      sources.push(stockRequestSource(tenant, branchId, today, deadline));
+      add(["stock_request.respond"], stockRequestSource(tenant, branchId, today, deadline));
     if (allowed("inventory.view"))
-      sources.push(expiryPlanSource(tenant, branchId, today, now, actor.has("costs.view")));
+      add(["batch.expiry_plan"], expiryPlanSource(tenant, branchId, today, now, actor.has("costs.view")));
 
     // Phone Work phase 4: to-dos and routine runs, marked done from Work.
     if (allowed("products.view")) {
       const manager =
         Array.isArray(user.branchRoles) && canManageDailyWorkAssignment(user, branchId, actor);
-      sources.push(todoWorkSource(tenant, branchId, uid, manager));
-      sources.push(routineWorkSource(tenant, branchId, uid, manager, today, timezone, deadline));
+      add(["todo.do"], todoWorkSource(tenant, branchId, uid, manager));
+      add(["routine.check"], routineWorkSource(tenant, branchId, uid, manager, today, timezone, deadline));
     }
 
     // W8 #70: required get-started steps, while the branch's setup journey is still open. The
@@ -551,7 +560,7 @@ export class DailyWorkService {
         snoozed: number;
         dueToday: number;
       }>
-    >(Prisma.sql`
+    >(compactSql(Prisma.sql`
       WITH work (id, kind, category, title, detail, reference, status, href, action, created_at, due_at, owner, source_mine, approval, blocked, priority_auto)
         AS (${Prisma.join(sources, " UNION ALL ")}),
       rules AS (${priorityRulesSql(tenant)}),
@@ -618,7 +627,7 @@ export class DailyWorkService {
         'blocked', count(*) FILTER (WHERE blocked)) FROM scoped) AS counts,
       COALESCE((SELECT jsonb_object_agg(category, n) FROM (SELECT category, count(*)::int n FROM source_scope GROUP BY category) c), '{}'::jsonb) AS categories,
       (SELECT count(*)::int FROM marked WHERE snoozed AND ${sourceScope}) AS snoozed,
-      (SELECT count(*)::int FROM scoped WHERE ${dueToday}) AS "dueToday"`);
+      (SELECT count(*)::int FROM scoped WHERE ${dueToday}) AS "dueToday"`));
     const items = await this.hydrateItems(
       result.items as RawDailyWorkRow[],
       user,

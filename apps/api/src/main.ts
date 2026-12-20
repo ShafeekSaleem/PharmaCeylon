@@ -2,6 +2,7 @@ import { Logger, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import compression from "compression";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import type { NextFunction, Request, Response } from "express";
@@ -39,6 +40,10 @@ async function bootstrap() {
   app.useStaticAssets(join(process.cwd(), 'storage', 'uploads'), {
     prefix: '/uploads/',
   });
+
+  // Replies are JSON, often hundreds of KB for lists; gzip makes them about 7 times smaller. The
+  // hosted test server pays for every byte it sends, and phones on mobile data load faster.
+  app.use(compression());
 
   app.use(cookieParser());
 
