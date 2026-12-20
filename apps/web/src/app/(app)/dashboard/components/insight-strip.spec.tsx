@@ -46,7 +46,7 @@ describe("InsightStrip", () => {
     show({ stockHealth: [note("a", "attention", "First note.")] });
     expect(screen.queryByRole("button", { name: "More about this insight" })).not.toBeInTheDocument();
     expect(screen.queryByText("1 of 1")).not.toBeInTheDocument();
-    expect(screen.getByText("First note.").closest("p")).toHaveAttribute("title", "Detail.");
+    expect(screen.getByText("First note.").closest("p")).toHaveAttribute("title", "First note. Detail.");
     expect(screen.getByRole("link", { name: "Open a" })).toHaveAttribute("href", "/go/a");
   });
 

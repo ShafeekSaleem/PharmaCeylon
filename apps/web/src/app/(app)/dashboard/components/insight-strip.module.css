@@ -114,3 +114,26 @@
   background: var(--insight-soft);
   border-color: var(--insight-ink);
 }
+
+/* One line, always (Dec 20 fit check): on a narrow card the capsule wrapped under the note and
+   added a line, which pushed the Current branch view past 900 px. The note now keeps to one line
+   beside its controls; the full note and its detail show on hover. */
+.strip {
+  flex-wrap: nowrap;
+}
+.main {
+  flex: 1 1 0;
+  align-items: center;
+}
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.controls {
+  flex: none;
+}
+.action {
+  padding: 0.05rem 0.6rem;
+  line-height: 1.15rem;
+}
