@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { WidgetInsightWidget } from "@pharmaceylon/shared";
+import type { WidgetInsight, WidgetInsightWidget } from "@pharmaceylon/shared";
 import Link from "next/link";
 import { dashboardHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
@@ -36,6 +36,8 @@ type Props = {
   compact?: boolean;
   /** Widget insights (Dec 20): which widget's notes to show under the body, if any. */
   insight?: WidgetInsightWidget;
+  /** Notes the card works out from its own figures, for widgets the server doesn't cover. */
+  insights?: WidgetInsight[];
 };
 
 export function DashboardPanel({
@@ -51,6 +53,7 @@ export function DashboardPanel({
   children,
   compact,
   insight,
+  insights,
 }: Props) {
   const footerHref = dashboardHref(requestedFooterHref);
 
@@ -78,6 +81,7 @@ export function DashboardPanel({
       </header>
       <div className={css.panelBody}>{children}</div>
       {insight ? <InsightStrip widget={insight} box /> : null}
+      {!insight && insights?.length ? <InsightStrip widget="card" items={insights} box /> : null}
       {footerMeta ? (
         <footer className={css.panelFooter}>
           <span className={css.panelFooterMeta}>{footerMeta}</span>

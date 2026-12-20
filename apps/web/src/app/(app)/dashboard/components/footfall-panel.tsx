@@ -6,6 +6,7 @@ import { withBranch } from "@/lib/api-branch";
 import { useDashboardRefresh } from "../hooks/use-dashboard-refresh";
 import { apiJson } from "@/lib/auth-client";
 import { DashboardPanel } from "./dashboard-panel";
+import { footfallInsights } from "../lib/card-insights";
 import { PeriodToggle } from "./period-toggle";
 import { FootfallIntensityChart, type FootfallPoint } from "./simple-charts";
 import css from "../dashboard.module.css";
@@ -74,6 +75,7 @@ export function FootfallPanel({ branchId, title = "Footfall" }: Props) {
     <DashboardPanel
       title={title}
       compact
+      insights={data && period === "today" ? footfallInsights(data) : []}
       footerHref="/reports?category=sales&report=sales-summary"
       footerLabel="View sales report →"
       headerRight={

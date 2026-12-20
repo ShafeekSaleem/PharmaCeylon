@@ -2,6 +2,7 @@
 
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { DashboardPanel } from "../components/dashboard-panel";
+import { paymentMixInsights } from "../lib/card-insights";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import dashCss from "../dashboard.module.css";
 import css from "./owner-payment-mix.module.css";
@@ -34,6 +35,7 @@ export function OwnerPaymentMixWidget({ data }: { data: DashboardData }) {
     <DashboardPanel
       title="How customers paid"
       compact
+      insights={paymentMixIsPlaceholder ? [] : paymentMixInsights(shares, paymentMixLabel)}
       badge={
         paymentMixIsPlaceholder ? (
           <span className={dashCss.placeholderBadge}>Sample</span>

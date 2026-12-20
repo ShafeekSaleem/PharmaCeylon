@@ -8,6 +8,7 @@ import { formatCompactMoney } from "@/lib/money";
 import { formatCount, formatPoints, memberSharePercent } from "../../customers/loyalty/loyalty-display";
 import { fetchLoyaltyReport } from "../../reports/lib/fetchers";
 import { DashboardPanel } from "../components/dashboard-panel";
+import { loyaltyInsights } from "../lib/card-insights";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import css from "../dashboard.module.css";
 import w from "./owner-loyalty.module.css";
@@ -51,6 +52,7 @@ export function OwnerLoyaltyWidget({ data }: { data: DashboardData }) {
       footerHref="/reports?category=loyalty&report=loyalty"
       footerLabel="Open loyalty report"
       compact
+      insights={report ? loyaltyInsights(report) : []}
     >
       {!loaded ? (
         <p className={css.emptyState}>Loading the rewards programme…</p>

@@ -55,13 +55,18 @@ function ActionLink({ insight, className }: { insight: WidgetInsight; className:
  */
 export function InsightStrip({
   widget,
+  items,
   box = false,
 }: {
-  widget: WidgetInsightWidget;
+  /** The widget whose server notes to show, or a name for notes passed in `items`. */
+  widget: WidgetInsightWidget | string;
+  /** Notes the card works out itself from the figures it already shows (gallery widgets, Dec 20). */
+  items?: WidgetInsight[];
   /** In a card with its own padding: a tinted box under the content, not a bar on the edge. */
   box?: boolean;
 }) {
-  const insights = useWidgetInsights(widget);
+  const loaded = useWidgetInsights(widget as WidgetInsightWidget);
+  const insights = items ?? loaded;
   const [index, setIndex] = useState(0);
   // Nothing loaded (or no provider above): no strip, and no work for the cards around it.
   if (insights.length === 0) return null;

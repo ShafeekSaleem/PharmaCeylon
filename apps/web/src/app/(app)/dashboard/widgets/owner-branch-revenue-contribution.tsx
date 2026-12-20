@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { IconUsers } from "@/components/icons";
 import { DashboardPanel } from "../components/dashboard-panel";
+import { branchRevenueInsights } from "../lib/card-insights";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import { branchColor } from "../lib/branch-colors";
 import { formatYearMonth } from "../lib/branch-status";
@@ -37,6 +38,7 @@ export function OwnerBranchRevenueContributionWidget({ data }: { data: Dashboard
       subtitle={`Share of ${formatYearMonth(yearMonth)} sales`}
       icon={<IconUsers size={15} />}
       compact
+      insights={branchRevenueInsights(teamRows)}
       footerHref="/reports?category=sales&report=branch-sales"
       footerLabel="View branch sales →"
     >

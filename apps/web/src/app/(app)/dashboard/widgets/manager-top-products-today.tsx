@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { DashboardPanel } from "../components/dashboard-panel";
+import { topProductsInsights } from "../lib/card-insights";
 import { PaginationControls } from "../components/pagination-controls";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import { paginate } from "../lib/paginate";
@@ -18,6 +19,7 @@ export function ManagerTopProductsTodayWidget({ data }: { data: DashboardData })
   return (
     <DashboardPanel
       title="Top Products Today"
+      insights={topProductsInsights(topProductsToday)}
       footerHref="/reports?category=sales&report=product-sales"
       footerLabel="View product sales →"
     >

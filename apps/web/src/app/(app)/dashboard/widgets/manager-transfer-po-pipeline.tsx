@@ -6,6 +6,7 @@ import { branchDateKey } from "@/lib/branch-date";
 import { IconShoppingCart, IconTruck } from "@/components/icons";
 import { StatusBadge } from "@/components/ui";
 import { DashboardPanel } from "../components/dashboard-panel";
+import { receivingInsights } from "../lib/card-insights";
 import { PaginationControls } from "../components/pagination-controls";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import { paginate } from "../lib/paginate";
@@ -47,7 +48,17 @@ export function ManagerTransferPoPipelineWidget({ data }: { data: DashboardData 
   const pageCount = Math.max(1, Math.ceil(pipelineItems.length / PIPELINE_PAGE_SIZE));
 
   return (
-    <DashboardPanel title="Receiving & transfers" footerHref="/transfers" footerLabel="Open transfers">
+    <DashboardPanel
+      title="Receiving & transfers"
+      footerHref="/transfers"
+      footerLabel="Open transfers"
+      insights={receivingInsights({
+        overdue,
+        dueToday: due,
+        transfersOnTheWay: transfers.filter((t) => t.status === "in_transit").length,
+        canViewPurchasing: data.canViewPurchasing,
+      })}
+    >
       {data.canViewPurchasing ? (
         <div className={css.muted}>
           <Link href="/purchasing?status=receivable&expected=today">{due} due today</Link>
