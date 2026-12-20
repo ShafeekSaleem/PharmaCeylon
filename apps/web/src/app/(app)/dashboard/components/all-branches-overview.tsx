@@ -41,6 +41,7 @@ import { DayChange, Figure } from "./dashboard-figure";
 import type { CustomerBreakdown } from "../hooks/use-customer-breakdown";
 import type { PurchaseOrderListItem } from "@/app/(app)/purchasing/types";
 import { SalesTrendCard } from "./sales-trend-card";
+import { FILL_STEP_PX, useFillStepsContext } from "../hooks/use-fill-steps";
 import {
   DeliveriesCard,
   upcomingDeliveries,
@@ -308,6 +309,9 @@ export function AllBranchesOverview() {
     "branches",
   );
   const editing = custom.isEditing;
+  // On a tall screen the default view fills the window instead of ending in empty page (Dec 20).
+  const fillSteps = useFillStepsContext();
+  const fill = editing ? 0 : fillSteps;
   const prefs = custom.preferences;
 
   useEffect(() => {
@@ -650,6 +654,7 @@ export function AllBranchesOverview() {
               branches={rows}
               fallback={[]}
               refresh={refresh}
+              extraHeight={fill * FILL_STEP_PX}
             />
           ) : null
       ),
@@ -859,6 +864,7 @@ export function AllBranchesOverview() {
             onOpenItem={(item) => switchTo(item.branchId)}
             subtitleNote={(response) => (covered(response) ? "" : " · some branches missing")}
             onData={onWorkData}
+            extraRows={fill}
           />
           {renderColumn("wide")}
         </div>
