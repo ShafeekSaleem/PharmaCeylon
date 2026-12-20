@@ -11,6 +11,7 @@ import { createBackgroundLock, lockView, nextOpened } from "../src/auth/app-lock
 import { securitySettings, useSecuritySettings } from "../src/auth/security-settings";
 import { UnlockView } from "../src/auth/UnlockView";
 import { startCrashReporting, withCrashReporting } from "../src/crash";
+import { homeOpening, homeScreen } from "../src/home";
 import { restoreCache, startPersisting } from "../src/offline/cache";
 import { forgetOfflineKey, offlineCopyStorage } from "../src/offline/offline-cipher";
 import { blockScreenshots } from "../src/privacy/screen-capture";
@@ -95,6 +96,9 @@ function AppRoot() {
       persisting.current = null;
       restored.current = false;
       pendingOpen.clear();
+      // Phase 4 item 4: the widget asks to sign in, and the long-press shortcuts go.
+      homeOpening.clear();
+      homeScreen.signedOut();
       queryClient.clear();
       void offlineCopyStorage.remove().catch(() => {});
       // Sign-out deleted the stored key; the next person's copy gets a new one (Phase 1).

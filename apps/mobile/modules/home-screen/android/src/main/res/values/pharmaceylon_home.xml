@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="pharmaceylon_widget_name">Decisions waiting</string>
+  <string name="pharmaceylon_widget_description">How many decisions wait for you. A count only, with no amounts or names.</string>
+  <string name="pharmaceylon_widget_signed_out">Sign in to PharmaCeylon</string>
+  <plurals name="pharmaceylon_widget_waiting">
+    <item quantity="one">decision waiting</item>
+    <item quantity="other">decisions waiting</item>
+  </plurals>
+  <string name="pharmaceylon_shortcut_work">Approvals</string>
+  <string name="pharmaceylon_shortcut_work_long">Open approvals on Work</string>
+  <string name="pharmaceylon_shortcut_stock">Stock search</string>
+  <string name="pharmaceylon_shortcut_stock_long">Search stock</string>
+  <color name="pharmaceylon_widget_teal">#0D9488</color>
+  <color name="pharmaceylon_widget_ink">#FFFFFF</color>
+  <color name="pharmaceylon_widget_ink_soft">#CCFBF1</color>
+</resources>

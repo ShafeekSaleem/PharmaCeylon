@@ -144,6 +144,11 @@ blocks `RECORD_AUDIO`. When this version goes to the Play Console, check the app
 permissions page against these answers: no data safety row changes are needed for the camera
 unless Google's form asks otherwise. Changing the answers in the Play Console is the owner's step.
 
+Home screen widget and shortcuts (phone plan Phase 4 item 4): the widget shows a count of
+decisions waiting, the branch scope and when the app last read it, written by the app into the
+phone's own storage; the shortcuts only open the app. Nothing new leaves the phone and no new
+permission is asked for, so no data safety row changes.
+
 Not collected: location, contacts, photos and videos, files, calendar, messages, audio, health
 and fitness, financial info, web browsing, installed apps. Business records the app **shows**
 (sales, stock, customers on refunds) come from PharmaCeylon's servers and are not collected from the
