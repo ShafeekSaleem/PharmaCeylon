@@ -7,6 +7,8 @@ import { Linking, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { createApiClient } from "../api/client";
 import { resolveApiBaseUrl, setServerWebUrl } from "../api/config";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
@@ -45,21 +47,21 @@ export function UpdateGate({ children }: { children: ReactNode }) {
       <View style={styles.top}>
         <Logo size={64} showName={false} />
         <Text style={styles.title} accessibilityRole="header">
-          Update PharmaCeylon
+          {t(words.updateTitle)}
         </Text>
-        <Text style={styles.body}>
-          This version of the app no longer works with PharmaCeylon. Update it from the Play Store
-          to carry on. Your pharmacy&apos;s records are not affected.
-        </Text>
+        <Text style={styles.body}>{t(words.updateBody)}</Text>
       </View>
       <View style={styles.middle}>
         <MaterialCommunityIcons name="cellphone-arrow-down" size={56} color={colors.accent} />
         <Text style={styles.version}>
-          You have version {currentVersion}. Version {data?.minimumVersion} or newer is needed.
+          {t(words.updateVersions, {
+            current: currentVersion ?? "",
+            minimum: data?.minimumVersion ?? "",
+          })}
         </Text>
       </View>
       <View style={styles.actions}>
-        <Button label="Open the Play Store" onPress={() => void openPlayStore()} />
+        <Button label={t(words.openPlayStore)} onPress={() => void openPlayStore()} />
       </View>
     </SafeAreaView>
   );

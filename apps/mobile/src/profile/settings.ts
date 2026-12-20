@@ -1,16 +1,46 @@
 import type { PreferenceSwitch, PushPreference } from "../api/notifications";
+import { shellWords as words } from "../i18n/shell.words";
+import { type Phrase, t } from "../i18n/words";
 import type { ThemeChoice } from "../theme";
 
 /**
  * The profile page (Dec 14 mockups): what its rows say and which switches each one changes.
- * Kept apart from the screen so it can be tested.
+ * Kept apart from the screen so it can be tested. The words are read in the chosen language
+ * each time a label is read (Phase 4 item 1).
  */
 
+function themeOption(choice: ThemeChoice, phrase: Phrase): { choice: ThemeChoice; label: string } {
+  return {
+    choice,
+    get label() {
+      return t(phrase);
+    },
+  };
+}
+
 export const THEME_OPTIONS: readonly { choice: ThemeChoice; label: string }[] = [
-  { choice: "system", label: "System" },
-  { choice: "light", label: "Light" },
-  { choice: "dark", label: "Dark" },
+  themeOption("system", words.themeSystem),
+  themeOption("light", words.themeLight),
+  themeOption("dark", words.themeDark),
 ];
+
+function alertKind(
+  id: string,
+  label: Phrase,
+  hint: Phrase,
+  switches: readonly PreferenceSwitch[],
+): { id: string; label: string; hint: string; switches: readonly PreferenceSwitch[] } {
+  return {
+    id,
+    get label() {
+      return t(label);
+    },
+    get hint() {
+      return t(hint);
+    },
+    switches,
+  };
+}
 
 /**
  * The kinds of alert, as Settings › Notifications on the web keeps them. "Stock and expiry" is
@@ -22,36 +52,11 @@ export const ALERT_KINDS: readonly {
   hint: string;
   switches: readonly PreferenceSwitch[];
 }[] = [
-  {
-    id: "stock",
-    label: "Stock and expiry",
-    hint: "Low stock, stock-outs and short-dated batches",
-    switches: ["inventoryEnabled", "expiryEnabled"],
-  },
-  {
-    id: "purchasing",
-    label: "Purchasing and returns",
-    hint: "Purchase orders, deliveries and supplier returns",
-    switches: ["purchasingEnabled"],
-  },
-  {
-    id: "transfers",
-    label: "Transfers",
-    hint: "Stock moving between branches",
-    switches: ["transfersEnabled"],
-  },
-  {
-    id: "stocktakes",
-    label: "Stocktakes",
-    hint: "Counts to review and post",
-    switches: ["stocktakesEnabled"],
-  },
-  {
-    id: "sales",
-    label: "Sales and counters",
-    hint: "Counters and sales at the till",
-    switches: ["salesEnabled"],
-  },
+  alertKind("stock", words.alertStock, words.alertStockHint, ["inventoryEnabled", "expiryEnabled"]),
+  alertKind("purchasing", words.alertPurchasing, words.alertPurchasingHint, ["purchasingEnabled"]),
+  alertKind("transfers", words.alertTransfers, words.alertTransfersHint, ["transfersEnabled"]),
+  alertKind("stocktakes", words.alertStocktakes, words.alertStocktakesHint, ["stocktakesEnabled"]),
+  alertKind("sales", words.alertSales, words.alertSalesHint, ["salesEnabled"]),
 ];
 
 /** A kind is on unless one of its switches was turned off. */
@@ -70,12 +75,12 @@ export function kindChange(
 /** "1 minute", "5 minutes": how long the app waits in the background before it locks. */
 export function lockAfterText(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+  return t(words.lockAfterTime, { count: minutes });
 }
 
 /** The lock time choices as the profile page shows them: "1 min", "5 min", "15 min". */
 export function lockChoiceLabel(minutes: number): string {
-  return `${minutes} min`;
+  return t(words.lockChoice, { minutes });
 }
 
 /**
@@ -88,11 +93,21 @@ export const QUIET_HOURS: readonly {
   from: string | null;
   to: string | null;
 }[] = [
-  { id: "off", label: "Off", from: null, to: null },
-  { id: "22-7", label: "10 PM to 7 AM", from: "22:00", to: "07:00" },
-  { id: "21-8", label: "9 PM to 8 AM", from: "21:00", to: "08:00" },
-  { id: "23-6", label: "11 PM to 6 AM", from: "23:00", to: "06:00" },
-];
+  { id: "off", from: null, to: null },
+  { id: "22-7", from: "22:00", to: "07:00" },
+  { id: "21-8", from: "21:00", to: "08:00" },
+  { id: "23-6", from: "23:00", to: "06:00" },
+].map(({ id, from, to }) => ({
+  id,
+  from,
+  to,
+  // "Off", "10 PM to 7 AM", read in the chosen language.
+  get label() {
+    return from === null || to === null
+      ? t(words.quietOff)
+      : t(words.quietRange, { from: clockLabel(from), to: clockLabel(to) });
+  },
+}));
 
 /** The choice saved, or `custom` when the web or an older phone saved other times. */
 export function quietHoursChoice(prefs: PushPreference | undefined): string {
@@ -106,9 +121,9 @@ export function quietHoursChoice(prefs: PushPreference | undefined): string {
 /** "22:00" → "10 PM", "07:30" → "7:30 AM". */
 export function clockLabel(time: string): string {
   const [hours = 0, minutes = 0] = time.split(":").map(Number);
-  const suffix = hours < 12 ? "AM" : "PM";
   const hour = hours % 12 === 0 ? 12 : hours % 12;
-  return minutes ? `${hour}:${String(minutes).padStart(2, "0")} ${suffix}` : `${hour} ${suffix}`;
+  const clock = minutes ? `${hour}:${String(minutes).padStart(2, "0")}` : `${hour}`;
+  return t(hours < 12 ? words.clockAm : words.clockPm, { time: clock });
 }
 
 /** A branch's pushes are on unless the person chose other branches only. */

@@ -1,4 +1,6 @@
 import { sessionLabel, type UserSession } from "@pharmaceylon/shared";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 import { durationText } from "../ui/format";
 
 /**
@@ -23,14 +25,14 @@ export const ACTIVE_NOW_MS = 2 * 60_000;
 
 export function lastUsedText(session: UserSession, now: number = Date.now()): string {
   const at = Date.parse(session.lastUsedAt ?? session.createdAt);
-  if (Number.isNaN(at)) return "Last use unknown";
+  if (Number.isNaN(at)) return t(words.lastUseUnknown);
   const ago = now - at;
-  return ago < ACTIVE_NOW_MS ? "Active now" : `Used ${durationText(ago)} ago`;
+  return ago < ACTIVE_NOW_MS ? t(words.activeNow) : t(words.usedAgo, { time: durationText(ago) });
 }
 
 function what(session: UserSession): string | null {
-  if (session.kind === "counter") return "PharmaCeylon POS";
-  if (session.kind === "phone") return "PharmaCeylon app";
+  if (session.kind === "counter") return t(words.counterSessionName);
+  if (session.kind === "phone") return t(words.phoneSessionName);
   return session.ipAddress;
 }
 
@@ -49,7 +51,8 @@ export function sessionRows(
     const current = known && session.id === currentId;
     return {
       id: session.id,
-      title: current ? "This phone" : sessionLabel(session),
+      // `sessionLabel` ("Chrome on Windows", "Counter 1 at Kandy") is the web's, in English.
+      title: current ? t(words.thisPhone) : sessionLabel(session),
       detail: [lastUsedText(session, now), what(session)].filter(Boolean).join(" · "),
       icon:
         session.kind === "phone"
@@ -72,7 +75,5 @@ export function otherSessionIds(rows: readonly SessionRow[]): string[] {
 /** The line under the list after signing sessions out, when some didn't go. */
 export function signOutProblem(failed: number): string | null {
   if (failed === 0) return null;
-  return failed === 1
-    ? "One session couldn't be signed out. Try again."
-    : `${failed} sessions couldn't be signed out. Try again.`;
+  return t(words.sessionsNotSignedOut, { count: failed });
 }

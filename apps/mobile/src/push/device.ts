@@ -1,4 +1,6 @@
 import type { ApiClient } from "../api/client";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 
 /**
  * Push alerts on this phone (M2 #398 Phase 3 part 2).
@@ -22,6 +24,7 @@ export const PUSH_CHANNEL_ID = "alerts";
  * Phase 1: the channels the API sends to (`PUSH_CHANNELS` in notification-push-rules.ts on the
  * API). `alerts` keeps its id, so a phone that had it keeps getting decisions at high importance;
  * Android keeps the importance a person set on a channel, so only the name changes for them.
+ * Names and descriptions are read in the chosen language each time the channels are made.
  */
 export const PUSH_CHANNELS: readonly {
   id: string;
@@ -31,26 +34,42 @@ export const PUSH_CHANNELS: readonly {
 }[] = [
   {
     id: PUSH_CHANNEL_ID,
-    name: "Decisions",
-    description: "Approvals and other things waiting for your decision.",
+    get name() {
+      return t(words.channelDecisions);
+    },
+    get description() {
+      return t(words.channelDecisionsAbout);
+    },
     importance: "HIGH",
   },
   {
     id: "stock",
-    name: "Stock and expiry",
-    description: "Low stock, stock-outs and short-dated batches.",
+    get name() {
+      return t(words.alertStock);
+    },
+    get description() {
+      return t(words.channelStockAbout);
+    },
     importance: "DEFAULT",
   },
   {
     id: "general",
-    name: "Other alerts",
-    description: "Transfers, purchasing, stocktakes, counters and other alerts.",
+    get name() {
+      return t(words.channelOther);
+    },
+    get description() {
+      return t(words.channelOtherAbout);
+    },
     importance: "DEFAULT",
   },
   {
     id: "quiet",
-    name: "Quiet hours",
-    description: "Alerts that arrive during your quiet hours, with no sound or buzz.",
+    get name() {
+      return t(words.quietHours);
+    },
+    get description() {
+      return t(words.channelQuietAbout);
+    },
     importance: "LOW",
   },
 ];

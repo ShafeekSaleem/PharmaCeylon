@@ -2,6 +2,8 @@ import { Feather } from "@expo/vector-icons";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { resolveWebBaseUrl, subscribeWebUrl, webUrl } from "../api/config";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme, ON_HERO } from "../theme";
 import { clockText, updatedText } from "./format";
 import { PressableRow } from "./motion";
@@ -42,7 +44,7 @@ export function OfflineBanner({ at }: { at: number }) {
   return (
     <View style={styles.offline} accessibilityRole="alert">
       <Feather name="wifi-off" size={18} color={tones.warnInk} />
-      <Text style={styles.offlineText}>Offline. Showing what you last saw at {clockText(at)}.</Text>
+      <Text style={styles.offlineText}>{t(words.offlineBanner, { time: clockText(at) })}</Text>
     </View>
   );
 }
@@ -56,7 +58,7 @@ export function LoadProblem({ message, onRetry }: { message: string; onRetry: ()
       <Feather name="cloud-off" size={32} color={colors.textMuted} />
       <Text style={styles.problemText}>{message}</Text>
       <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}>
-        <Text style={styles.link}>Try again</Text>
+        <Text style={styles.link}>{t(words.tryAgain)}</Text>
       </Pressable>
     </View>
   );
@@ -150,13 +152,13 @@ export function useWebUrl(path: string | null | undefined): string | null {
  * "Open on the web" for a path on the web back office. Shows nothing while no web address is
  * known (the build's `EXPO_PUBLIC_WEB_URL`, or the server's `PUBLIC_WEB_URL`).
  */
-export function WebLink({ path, label = "Open on the web" }: { path: string; label?: string }) {
+export function WebLink({ path, label }: { path: string; label?: string }) {
   const styles = useStyles();
   const url = useWebUrl(path);
   if (!url) return null;
   return (
     <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(url)}>
-      <Text style={styles.link}>{label}</Text>
+      <Text style={styles.link}>{label ?? t(words.openOnWeb)}</Text>
     </Pressable>
   );
 }

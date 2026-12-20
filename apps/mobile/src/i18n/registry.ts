@@ -1,4 +1,5 @@
 import { appWords } from "./app.words";
+import { shellWords } from "./shell.words";
 import type { WordList } from "./words";
 
 /**
@@ -9,7 +10,7 @@ import type { WordList } from "./words";
 export const WORD_LISTS: Record<string, WordList> = {
   app: appWords,
 
-  // shell
+  shell: shellWords,
 
   // today
 

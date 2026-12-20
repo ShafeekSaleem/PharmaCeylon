@@ -3,10 +3,25 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { authStore, useAuth } from ".";
-import { checkWithPhone, openScreenLockSettings } from "./phone-lock";
+import { checkWithPhone, openScreenLockSettings, type PhoneCheckResult } from "./phone-lock";
+import { shellWords as words } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
+
+/**
+ * What the phone's own check said, in the chosen language. `phone-lock.ts` gives its reasons in
+ * English; the reason (and, for "failed", whether it was too many tries) picks the phrase.
+ */
+export function phoneCheckText(result: Extract<PhoneCheckResult, { ok: false }>): string {
+  if (result.reason === "noScreenLock") return t(words.noScreenLock);
+  if (result.reason === "failed") {
+    const lockedOut = result.message.startsWith("Too many tries");
+    return t(lockedOut ? words.tooManyTries : words.phoneCheckFailed);
+  }
+  return result.message;
+}
 
 /**
  * "PharmaCeylon is locked": shown at launch and after a minute in the background (D2). The phone
@@ -26,12 +41,15 @@ export function UnlockView() {
     if (busy) return;
     setBusy(true);
     setProblem(null);
-    const result = await checkWithPhone("Unlock PharmaCeylon");
+    const result = await checkWithPhone(t(words.unlockPrompt));
     setBusy(false);
     if (result.ok) {
       authStore.unlock();
     } else if (result.reason !== "cancelled") {
-      setProblem({ message: result.message, noScreenLock: result.reason === "noScreenLock" });
+      setProblem({
+        message: phoneCheckText(result),
+        noScreenLock: result.reason === "noScreenLock",
+      });
     }
   }
 
@@ -48,23 +66,23 @@ export function UnlockView() {
       <View style={styles.top}>
         <Logo size={64} showName={false} />
         <Text style={styles.title} accessibilityRole="header">
-          {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
+          {firstName ? t(words.welcomeBackName, { name: firstName }) : t(words.welcomeBack)}
         </Text>
-        <Text style={styles.subtitle}>PharmaCeylon is locked</Text>
+        <Text style={styles.subtitle}>{t(words.appLocked)}</Text>
       </View>
 
       <View style={styles.middle}>
         <Pressable
           style={styles.sensor}
           accessibilityRole="button"
-          accessibilityLabel="Unlock with fingerprint or face"
+          accessibilityLabel={t(words.unlockWithSensor)}
           onPress={() => void unlock()}
           disabled={busy}
         >
           <MaterialCommunityIcons name="fingerprint" size={56} color={colors.accent} />
         </Pressable>
-        <Text style={styles.touch}>Touch to unlock</Text>
-        <Text style={styles.hint}>Fingerprint or face</Text>
+        <Text style={styles.touch}>{t(words.touchToUnlock)}</Text>
+        <Text style={styles.hint}>{t(words.fingerprintOrFace)}</Text>
 
         {problem ? (
           <View style={styles.error} accessibilityLiveRegion="polite">
@@ -75,12 +93,12 @@ export function UnlockView() {
         <View style={styles.actions}>
           {problem?.noScreenLock ? (
             <Button
-              label="Open phone settings"
+              label={t(words.openPhoneSettings)}
               variant="outline"
               onPress={() => void openScreenLockSettings()}
             />
           ) : (
-            <Button label="Use phone PIN" variant="outline" onPress={() => void unlock()} />
+            <Button label={t(words.usePhonePin)} variant="outline" onPress={() => void unlock()} />
           )}
         </View>
       </View>
@@ -91,8 +109,8 @@ export function UnlockView() {
         onPress={() => void authStore.signOut()}
       >
         <Text style={styles.switchText}>
-          {firstName ? `Not ${firstName}? ` : ""}
-          <Text style={styles.link}>Sign in as someone else</Text>
+          {firstName ? t(words.notName, { name: firstName }) : ""}
+          <Text style={styles.link}>{t(words.signInAsSomeoneElse)}</Text>
         </Text>
       </Pressable>
     </SafeAreaView>
