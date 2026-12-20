@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -102,7 +102,7 @@ export default function StockScreen() {
 
   // Phase 4 item 4: the "Stock search" home screen shortcut opens this tab with the search box
   // ready to type in. The param is cleared once used, so the next shortcut works again.
-  const searchRef = useRef<TextInput>(null);
+  const searchRef = useRef<ComponentRef<typeof TextInput>>(null);
   const { focus } = useLocalSearchParams<{ focus?: string }>();
   useEffect(() => {
     if (focus !== "search") return;
