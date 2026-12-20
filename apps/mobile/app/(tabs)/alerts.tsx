@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { alertsWords as words } from "../../src/alerts/alerts.words";
 import {
   alertActions,
   ALERT_CHIPS,
@@ -32,6 +33,8 @@ import {
 } from "../../src/alerts/presentation";
 import { api, connection, isNetworkError, useConnection } from "../../src/api";
 import { LIVE_REFRESH_MS } from "../../src/api/dashboard";
+import { localDateWords, t } from "../../src/i18n";
+import { appWords } from "../../src/i18n/app.words";
 import {
   type AlertAction,
   alertPagesQuery,
@@ -133,7 +136,7 @@ export default function AlertsScreen() {
 
   const changed = () => void queryClient.invalidateQueries({ queryKey: notificationKeys.all() });
   const failed = (error: unknown) =>
-    setProblem(error instanceof Error && error.message ? error.message : "That didn't work.");
+    setProblem(error instanceof Error && error.message ? error.message : t(words.didntWork));
 
   const change = useMutation({
     mutationFn: ({ id, action }: { id: string; action: AlertAction }) =>
@@ -210,11 +213,11 @@ export default function AlertsScreen() {
       {pushPreference.data ? (
         <View style={styles.pushRow}>
           <View style={styles.pushText}>
-            <Text style={styles.pushLabel}>Push alerts on this phone</Text>
+            <Text style={styles.pushLabel}>{t(words.pushLabel)}</Text>
             {note ? <Text style={styles.pushNote}>{note}</Text> : null}
           </View>
           <Switch
-            accessibilityLabel="Push alerts on this phone"
+            accessibilityLabel={t(words.pushLabel)}
             value={togglePush.isPending ? togglePush.variables : pushOn}
             disabled={togglePush.isPending}
             onValueChange={(on) => {
@@ -238,7 +241,7 @@ export default function AlertsScreen() {
   return (
     <View style={styles.root}>
       <ScreenHeader
-        title="Alerts"
+        title={t(appWords.tabAlerts)}
         status={
           summary && summary.unread > 0 ? (
             <Pressable
@@ -250,7 +253,7 @@ export default function AlertsScreen() {
               }}
               style={styles.readAll}
             >
-              <Text style={styles.link}>Mark all read</Text>
+              <Text style={styles.link}>{t(words.markAllRead)}</Text>
             </Pressable>
           ) : null
         }
@@ -267,7 +270,7 @@ export default function AlertsScreen() {
             message={
               list.error instanceof Error && list.error.message
                 ? list.error.message
-                : "Couldn't load your alerts."
+                : t(words.loadFailed)
             }
             onRetry={() => void refresh()}
           />
@@ -322,12 +325,14 @@ export default function AlertsScreen() {
                     <ActivityIndicator color={colors.accent} />
                   ) : (
                     <Text style={styles.link}>
-                      Show older alerts ({(firstPage?.filteredTotal ?? 0) - items.length} more)
+                      {t(words.showOlder, {
+                        count: (firstPage?.filteredTotal ?? 0) - items.length,
+                      })}
                     </Text>
                   )}
                 </Pressable>
               ) : null}
-              <Footnote text="Tap an alert to open it, or swipe right to snooze and left to archive. Push alerts on your lock screen leave out amounts and names." />
+              <Footnote text={t(words.footnote)} />
             </>
           }
         />
@@ -408,12 +413,16 @@ function AlertRow({
     >
       <SwipeRow
         enabled={!open && !busy}
-        left={actions.snooze ? { ...SNOOZE_SWIPE, onAction: () => onAction("snooze") } : undefined}
+        left={
+          actions.snooze
+            ? { ...SNOOZE_SWIPE, label: t(words.snooze), onAction: () => onAction("snooze") }
+            : undefined
+        }
         right={
           actions.archive
-            ? { ...ARCHIVE_SWIPE, onAction: () => onAction("archive") }
+            ? { ...ARCHIVE_SWIPE, label: t(words.archive), onAction: () => onAction("archive") }
             : actions.restore
-              ? { ...RESTORE_SWIPE, onAction: () => onAction("restore") }
+              ? { ...RESTORE_SWIPE, label: t(words.restore), onAction: () => onAction("restore") }
               : undefined
         }
         style={[first && styles.rowTopFirst, last && !open && styles.rowTopLast]}
@@ -421,7 +430,7 @@ function AlertRow({
         <PressableRow
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
-          accessibilityLabel={`${unread ? "Unread. " : ""}${headline}. ${summary}`}
+          accessibilityLabel={`${unread ? `${t(words.unread)} ` : ""}${headline}. ${summary}`}
           onPress={onToggle}
           style={[styles.rowTop, first && styles.rowTopFirst, last && !open && styles.rowTopLast]}
         >
@@ -433,7 +442,7 @@ function AlertRow({
               <Text style={[styles.rowTitle, unread && styles.rowTitleUnread]} numberOfLines={1}>
                 {headline}
               </Text>
-              <Text style={styles.when}>{shortWhen(item.createdAt)}</Text>
+              <Text style={styles.when}>{localDateWords(shortWhen(item.createdAt))}</Text>
             </View>
             <View style={styles.lineTwo}>
               <Text style={styles.rowBody} numberOfLines={1}>
@@ -465,7 +474,7 @@ function AlertRow({
                   })
                 }
               >
-                <Text style={styles.actionFilledText}>Review and decide</Text>
+                <Text style={styles.actionFilledText}>{t(words.reviewAndDecide)}</Text>
               </PressableRow>
             ) : digest ? (
               <PressableRow
@@ -479,7 +488,7 @@ function AlertRow({
                   })
                 }
               >
-                <Text style={styles.actionFilledText}>Open summary</Text>
+                <Text style={styles.actionFilledText}>{t(words.openSummary)}</Text>
               </PressableRow>
             ) : url ? (
               <PressableRow
@@ -488,17 +497,29 @@ function AlertRow({
                 style={[styles.action, styles.actionFilled]}
                 onPress={() => void Linking.openURL(url)}
               >
-                <Text style={styles.actionFilledText}>{item.actionLabel || "Open"}</Text>
+                <Text style={styles.actionFilledText}>{item.actionLabel || t(words.open)}</Text>
               </PressableRow>
             ) : null}
             {actions.snooze ? (
-              <ActionButton label="Snooze 1 h" disabled={busy} onPress={() => onAction("snooze")} />
+              <ActionButton
+                label={t(words.snooze)}
+                disabled={busy}
+                onPress={() => onAction("snooze")}
+              />
             ) : null}
             {actions.archive ? (
-              <ActionButton label="Archive" disabled={busy} onPress={() => onAction("archive")} />
+              <ActionButton
+                label={t(words.archive)}
+                disabled={busy}
+                onPress={() => onAction("archive")}
+              />
             ) : null}
             {actions.restore ? (
-              <ActionButton label="Restore" disabled={busy} onPress={() => onAction("restore")} />
+              <ActionButton
+                label={t(words.restore)}
+                disabled={busy}
+                onPress={() => onAction("restore")}
+              />
             ) : null}
           </View>
         </View>
@@ -510,10 +531,11 @@ function AlertRow({
 /** How long the line after a snooze from a push stays (phone phase 2). */
 const NOTICE_SHOW_MS = 6_000;
 
-// Swipe right to snooze, left to archive (Dec 15 mockups, option 3).
-const SNOOZE_SWIPE = { label: "Snooze 1 h", icon: "clock", tone: "warn" } as const;
-const ARCHIVE_SWIPE = { label: "Archive", icon: "archive", tone: "plain" } as const;
-const RESTORE_SWIPE = { label: "Restore", icon: "rotate-ccw", tone: "plain" } as const;
+// Swipe right to snooze, left to archive (Dec 15 mockups, option 3). Each label is put in when
+// the row draws, in the language chosen then.
+const SNOOZE_SWIPE = { icon: "clock", tone: "warn" } as const;
+const ARCHIVE_SWIPE = { icon: "archive", tone: "plain" } as const;
+const RESTORE_SWIPE = { icon: "rotate-ccw", tone: "plain" } as const;
 
 /** The icon's circle and ink for each tone, in the theme in use. */
 function useToneColors(tone: AlertTone): { bg: string; ink: string } {

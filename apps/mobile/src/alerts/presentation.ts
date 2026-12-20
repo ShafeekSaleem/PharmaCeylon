@@ -7,15 +7,39 @@ import type {
   NotificationsResponse,
 } from "../api/notifications";
 import { type DecisionTarget, entityIdOf, isDecisionKind } from "../approvals/decisions";
+import { localDateWords } from "../i18n/dates";
+import { t } from "../i18n/words";
 import type { PushSetup } from "../push/device";
+import { alertsWords as words } from "./alerts.words";
 
 /** How the Alerts tab writes the inbox (M2 #398 Phase 2), from the approved mockup. */
 
+/** Each chip's label is read when it is drawn, in the language chosen then. */
 export const ALERT_CHIPS: readonly { view: AlertsView; label: string }[] = [
-  { view: "all", label: "All" },
-  { view: "unread", label: "Unread" },
-  { view: "snoozed", label: "Snoozed" },
-  { view: "archived", label: "Archived" },
+  {
+    view: "all",
+    get label() {
+      return t(words.chipAll);
+    },
+  },
+  {
+    view: "unread",
+    get label() {
+      return t(words.chipUnread);
+    },
+  },
+  {
+    view: "snoozed",
+    get label() {
+      return t(words.chipSnoozed);
+    },
+  },
+  {
+    view: "archived",
+    get label() {
+      return t(words.chipArchived);
+    },
+  },
 ];
 
 /** The number on a chip; "All" shows none, as in the mockup. */
@@ -32,13 +56,13 @@ export function chipCount(
 export function emptyText(view: AlertsView): string {
   switch (view) {
     case "unread":
-      return "You have read everything.";
+      return t(words.emptyUnread);
     case "snoozed":
-      return "Nothing snoozed.";
+      return t(words.emptySnoozed);
     case "archived":
-      return "Nothing archived yet.";
+      return t(words.emptyArchived);
     default:
-      return "No alerts.";
+      return t(words.emptyAll);
   }
 }
 
@@ -102,16 +126,16 @@ export function withOpened(
 
 /** The line under "Push alerts on this phone", when something stops them reaching this phone. */
 export function pushNote(setup: PushSetup | null, pushOn: boolean): string | null {
-  if (!pushOn) return "Off for every phone you sign in on. Your alerts still show here.";
+  if (!pushOn) return t(words.pushOff);
   switch (setup?.state) {
     case "blocked":
-      return "Notifications are off for PharmaCeylon in your phone's settings. Turn them on there.";
+      return t(words.pushBlocked);
     case "notBuilt":
-      return "This copy of the app can't get push alerts. The next build from the cloud can.";
+      return t(words.pushNotBuilt);
     case "unsupported":
-      return "Push alerts come to Android phones for now.";
+      return t(words.pushUnsupported);
     case "failed":
-      return "This phone couldn't sign up for push alerts. It tries again next time you open the app.";
+      return t(words.pushFailed);
     default:
       return null;
   }
@@ -184,10 +208,12 @@ function dayKey(date: Date): string {
 export function dayLabel(at: string | number, now: number = Date.now()): string {
   const day = new Date(at);
   const today = new Date(now);
-  if (dayKey(day) === dayKey(today)) return "Today";
+  if (dayKey(day) === dayKey(today)) return t(words.today);
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-  if (dayKey(day) === dayKey(yesterday)) return "Yesterday";
-  return day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  if (dayKey(day) === dayKey(yesterday)) return t(words.yesterday);
+  return localDateWords(
+    day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }),
+  );
 }
 
 /** The list cut into days, newest first, keeping the order it came in (Dec 15 mockups). */

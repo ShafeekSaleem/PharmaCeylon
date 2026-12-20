@@ -5,7 +5,9 @@ import {
   type TerminalCounterView,
 } from "@pharmaceylon/shared";
 import type { TodayBranchSnapshot } from "../api/dashboard";
-import { durationText, plural } from "../ui/format";
+import { t } from "../i18n/words";
+import { durationText } from "../ui/format";
+import { todayWords as words } from "./today.words";
 
 /**
  * What the Today tab shows (M2 #398 Phase 2), worked out from the reads in `api/dashboard.ts`
@@ -93,7 +95,10 @@ export function branchIssues(
   for (const counter of counters?.offline ?? []) {
     issues.push({
       tone: "warn",
-      text: `${counter.label} offline · ${durationText(counter.forMs)}`,
+      text: t(words.counterOffline, {
+        counter: counter.label,
+        duration: durationText(counter.forMs),
+      }),
       kind: "counter",
     });
   }
@@ -101,7 +106,7 @@ export function branchIssues(
   if (stock && short > 0) {
     issues.push({
       tone: "warn",
-      text: `Low stock · ${plural(short, "item")}`,
+      text: t(words.lowStock, { count: short }),
       kind: "stock",
       // Out of stock alone opens the Out chip; otherwise Low, which most of them are.
       stockChip: stock.low === 0 ? "out" : "low",
@@ -110,7 +115,7 @@ export function branchIssues(
   if (tasks && tasks.overdue > 0) {
     issues.push({
       tone: "danger",
-      text: `${plural(tasks.overdue, "task")} overdue`,
+      text: t(words.tasksOverdue, { count: tasks.overdue }),
       kind: "tasks",
     });
   }
@@ -197,7 +202,11 @@ export function salesShare(branchTotal: number, total: number): number {
 
 /** The line under the big number: "18 sales · 2 of 3 branches reporting". */
 export function salesLine(totals: TodayTotals, overview: boolean): string {
-  const sales = plural(totals.count, "sale");
+  const sales = t(words.salesCount, { count: totals.count });
   if (!overview) return sales;
-  return `${sales} · ${totals.reporting} of ${plural(totals.branches, "branch", "branches")} reporting`;
+  const reporting = t(words.branchesReporting, {
+    reporting: totals.reporting,
+    count: totals.branches,
+  });
+  return `${sales} · ${reporting}`;
 }

@@ -1,5 +1,7 @@
 import type { TodayBranchSnapshot } from "../api/dashboard";
+import { t } from "../i18n/words";
 import { formatMoney } from "../ui/format";
+import { todayWords as words } from "./today.words";
 
 /**
  * Target progress on Today (phone phase 2): today's sales against the day's target and the
@@ -40,7 +42,7 @@ function progress(
     percent,
     fill: Math.min(100, percent),
     reached: sold >= target,
-    branches: counted < of ? `${counted} of ${of} branches` : null,
+    branches: counted < of ? t(words.targetBranches, { counted, total: of }) : null,
   };
 }
 
@@ -76,22 +78,31 @@ export function targetProgress(
   }
   const bars: TargetProgress[] = [];
   if (dayCounted > 0) {
-    bars.push(progress("day", "Today", daySold, dayTarget, dayCounted, reporting));
+    bars.push(progress("day", t(words.today), daySold, dayTarget, dayCounted, reporting));
   }
   if (monthCounted > 0) {
-    bars.push(progress("month", "This month", monthSold, monthTarget, monthCounted, reporting));
+    bars.push(
+      progress("month", t(words.thisMonth), monthSold, monthTarget, monthCounted, reporting),
+    );
   }
   return bars;
 }
 
 /** The words beside a bar: "62% of LKR 10,000". */
 export function targetLine(bar: TargetProgress): string {
-  return `${bar.percent}% of ${formatMoney(bar.target)}`;
+  return t(words.targetOf, { percent: bar.percent, target: formatMoney(bar.target) });
 }
 
 /** What a screen reader says for a bar. */
 export function targetSpoken(bar: TargetProgress): string {
   const where = bar.branches ? ` (${bar.branches})` : "";
-  const state = bar.reached ? "Target reached. " : "";
-  return `${bar.label} target${where}: ${state}${formatMoney(bar.sold)} of ${formatMoney(bar.target)}, ${bar.percent}%`;
+  const state = bar.reached ? `${t(words.targetReached)}. ` : "";
+  return t(words.targetSpoken, {
+    label: bar.label,
+    where,
+    state,
+    sold: formatMoney(bar.sold),
+    target: formatMoney(bar.target),
+    percent: bar.percent,
+  });
 }

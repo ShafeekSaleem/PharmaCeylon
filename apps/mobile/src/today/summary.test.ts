@@ -1,6 +1,7 @@
 import type { DailyWorkResponse, TerminalCounterView } from "@pharmaceylon/shared";
 import overviewFixture from "../../../../packages/shared/fixtures/daily-work-w11-escalate-snooze-overview.json";
 import type { TodayBranchSnapshot } from "../api/dashboard";
+import { setCurrentLanguage } from "../i18n/words";
 import {
   branchIssues,
   issueRoute,
@@ -144,6 +145,27 @@ describe("Today summary (M2 #398 Phase 2)", () => {
     expect(branchIssues(null, { low: 0, out: 2 }, undefined)).toEqual([
       { tone: "warn", text: "Low stock · 2 items", kind: "stock", stockChip: "out" },
     ]);
+  });
+
+  it("writes the chips and the sales line in the chosen language (Phase 4 item 1)", () => {
+    setCurrentLanguage("si");
+    try {
+      expect(branchIssues(null, { low: 1, out: 0 }, { all: 2, overdue: 3 })).toEqual([
+        { tone: "warn", text: "තොග අඩුයි · අයිතම 1", kind: "stock", stockChip: "low" },
+        { tone: "danger", text: "කාර්ය 3ක් ප්‍රමාදයි", kind: "tasks" },
+      ]);
+    } finally {
+      setCurrentLanguage("en");
+    }
+    setCurrentLanguage("ta");
+    try {
+      const totals = todayTotals([], 3);
+      expect(salesLine({ ...totals, count: 1, reporting: 2 }, true)).toBe(
+        "1 விற்பனை · 3 கிளைகளில் 2 தரவு அனுப்பியுள்ளன",
+      );
+    } finally {
+      setCurrentLanguage("en");
+    }
   });
 });
 
