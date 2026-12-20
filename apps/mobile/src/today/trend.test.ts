@@ -1,4 +1,5 @@
 import { createApiClient } from "../api/client";
+import { setCurrentLanguage } from "../i18n/words";
 import {
   barHeights,
   dayLabel,
@@ -128,5 +129,16 @@ describe("day words", () => {
     expect(dayLabel("2026-12-10", false)).toBe("Thu");
     expect(dayLabel("2026-12-14", true)).toBe("Today");
     expect(dayTitle("2026-12-10")).toBe("Thu 10 Dec");
+  });
+
+  it("names the days and the week's change in the chosen language (Phase 4 item 1)", () => {
+    setCurrentLanguage("ta");
+    try {
+      expect(dayLabel("2026-12-14", true)).toBe("இன்று");
+      expect(dayTitle("2026-12-10")).toBe("வியா. 10 டிச.");
+      expect(weekChangeShort(-12)).toEqual({ text: "கடந்த வாரத்தை விட 12%", direction: "down" });
+    } finally {
+      setCurrentLanguage("en");
+    }
   });
 });

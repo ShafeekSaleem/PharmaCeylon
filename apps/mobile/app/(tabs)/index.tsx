@@ -27,6 +27,8 @@ import {
 import type { TenantBranch } from "../../src/api/permissions";
 import { useDecidedRecently } from "../../src/approvals/decided";
 import { entityIdOf, isDecisionKind, KIND_WORDS } from "../../src/approvals/decisions";
+import { t } from "../../src/i18n";
+import { appWords } from "../../src/i18n/app.words";
 import { visibleTabs } from "../../src/navigation/tabs";
 import { useScope } from "../../src/scope";
 import { makeStyles, useTheme } from "../../src/theme";
@@ -42,6 +44,7 @@ import {
   taskCountsByBranch,
   todayTotals,
 } from "../../src/today/summary";
+import { todayWords as words } from "../../src/today/today.words";
 import {
   useCardStyle,
   Footnote,
@@ -66,7 +69,7 @@ import {
   weekChangeShort,
   weekChangeText,
 } from "../../src/today/trend";
-import { formatMoney, greeting, plural } from "../../src/ui/format";
+import { formatMoney, greeting } from "../../src/ui/format";
 import {
   targetLine,
   targetProgress,
@@ -234,7 +237,7 @@ export default function TodayScreen() {
               message={
                 firstError instanceof Error && firstError.message
                   ? firstError.message
-                  : "Couldn't load today's figures."
+                  : t(words.loadFailed)
               }
               onRetry={() => void refresh()}
             />
@@ -287,7 +290,7 @@ export default function TodayScreen() {
               />
             ) : null}
 
-            <SectionTitle>{overview ? "Branches" : "This branch"}</SectionTitle>
+            <SectionTitle>{t(overview ? words.branches : words.thisBranch)}</SectionTitle>
             {shownBranches.map((branch, index) => (
               <BranchCard
                 key={branch.id}
@@ -305,10 +308,7 @@ export default function TodayScreen() {
           </>
         )}
 
-        <Footnote
-          text="Reports, stock and settings open in the web back office."
-          path="/dashboard"
-        />
+        <Footnote text={t(words.webFootnote)} path="/dashboard" />
       </ScrollView>
     </View>
   );
@@ -362,7 +362,7 @@ function SalesCard({
       <View style={styles.salesTop}>
         <Feather name="trending-up" size={18} color={colors.accent} />
         <Text style={styles.cardLabel}>
-          {pastDay ? `Sales on ${dayTitle(pastDay.date)}` : "Sales today"}
+          {pastDay ? t(words.salesOn, { date: dayTitle(pastDay.date) }) : t(words.salesToday)}
         </Text>
         {/* The 7-day change is about the week, so it shows beside "Sales today" only. Short
             words and a wrapping row keep it whole on a small phone or with large text (Dec 17). */}
@@ -370,7 +370,7 @@ function SalesCard({
           <View
             style={[styles.change, change < 0 && styles.changeDown]}
             accessible
-            accessibilityLabel={`Last 7 days: ${weekChangeText(change)}`}
+            accessibilityLabel={t(words.lastSevenDays, { value: weekChangeText(change) })}
           >
             {short.direction !== "same" ? (
               <Feather
@@ -389,7 +389,9 @@ function SalesCard({
       {pastDay ? (
         <>
           <Text style={styles.bigNumber}>{formatMoney(pastDay.value)}</Text>
-          <Text style={styles.muted}>Last 7 days: {formatMoney(weekTotal)}</Text>
+          <Text style={styles.muted}>
+            {t(words.lastSevenDays, { value: formatMoney(weekTotal) })}
+          </Text>
         </>
       ) : anySales ? (
         <>
@@ -397,11 +399,11 @@ function SalesCard({
           <Text style={styles.muted}>{salesLine(totals, overview)}</Text>
         </>
       ) : (
-        <Text style={styles.muted}>Your role doesn&apos;t show sales here.</Text>
+        <Text style={styles.muted}>{t(words.noSalesForRole)}</Text>
       )}
 
       {points ? (
-        <View accessibilityLabel="Sales, last 7 days. Pick a day to see its sales.">
+        <View accessibilityLabel={t(words.chartSpoken)}>
           <View style={styles.chart}>
             {points.map((point, index) => {
               const isLast = index === points.length - 1;
@@ -412,7 +414,7 @@ function SalesCard({
                   style={styles.barSlot}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${isLast ? "Today" : dayTitle(point.date)}, ${formatMoney(point.value)}`}
+                  accessibilityLabel={`${isLast ? t(words.today) : dayTitle(point.date)}, ${formatMoney(point.value)}`}
                   onPress={() => setPicked(isLast ? null : index)}
                 >
                   <View
@@ -445,17 +447,19 @@ function SalesCard({
       )}
 
       <View style={styles.tiles}>
-        <Tile icon="shopping-bag" label="Sales today" value={String(totals.count)} />
+        <Tile icon="shopping-bag" label={t(words.salesToday)} value={String(totals.count)} />
         <Tile
           icon="credit-card"
-          label="Average sale"
-          value={totals.average === null ? "No sales yet" : formatMoney(totals.average)}
+          label={t(words.averageSale)}
+          value={totals.average === null ? t(words.noSalesYet) : formatMoney(totals.average)}
         />
         <Tile
           icon="monitor"
-          label="Counters open"
+          label={t(words.countersOpen)}
           value={
-            totals.counters ? `${totals.counters.open} of ${totals.counters.total}` : "Not shown"
+            totals.counters
+              ? t(words.openOfTotal, { open: totals.counters.open, total: totals.counters.total })
+              : t(words.notShown)
           }
         />
       </View>
@@ -485,7 +489,7 @@ function TargetBar({ bar }: { bar: TargetProgress }) {
           {bar.branches ? <Text style={styles.targetNote}> · {bar.branches}</Text> : null}
         </Text>
         <Text style={[styles.targetText, bar.reached && styles.targetTextReached]}>
-          {bar.reached ? `Target reached · ${targetLine(bar)}` : targetLine(bar)}
+          {bar.reached ? t(words.targetReachedLine, { line: targetLine(bar) }) : targetLine(bar)}
         </Text>
       </View>
       <View style={styles.track}>
@@ -503,7 +507,7 @@ const PLACEHOLDER_HEIGHTS = [45, 60, 38, 70, 52, 64, 80];
 function ChartPlaceholder() {
   const styles = useStyles();
   return (
-    <View accessible accessibilityLabel="Loading the last 7 days">
+    <View accessible accessibilityLabel={t(words.chartLoading)}>
       <View style={styles.chart}>
         {PLACEHOLDER_HEIGHTS.map((height, index) => (
           <View key={index} style={styles.barSlot}>
@@ -556,14 +560,17 @@ function TopThreeCard({
   const cardStyle = useCardStyle();
   const styles = useStyles();
   const { colors, tones } = useTheme();
-  const footer = [plural(open, "open", "open"), done ? `${done} done today` : ""]
+  const footer = [
+    t(words.openCount, { count: open }),
+    done ? t(words.doneToday, { count: done }) : "",
+  ]
     .filter(Boolean)
     .join(", ");
   return (
     <View style={[cardStyle, styles.top]}>
-      <Text style={styles.topTitle}>Top 3 for you</Text>
+      <Text style={styles.topTitle}>{t(words.topTitle)}</Text>
       {rows.length === 0 ? (
-        <Text style={styles.muted}>Nothing needs you right now.</Text>
+        <Text style={styles.muted}>{t(words.nothingNeedsYou)}</Text>
       ) : (
         rows.map((row, index) => {
           const button = rowButton(row.item, row.view);
@@ -610,11 +617,11 @@ function TopThreeCard({
       <PressableRow
         feel="button"
         accessibilityRole="link"
-        accessibilityLabel={`See all work. ${footer}`}
+        accessibilityLabel={t(words.seeAllWorkSpoken, { footer })}
         onPress={() => router.navigate("/daily-work")}
         style={styles.topAll}
       >
-        <Text style={styles.topAllText}>See all work · {footer}</Text>
+        <Text style={styles.topAllText}>{t(words.seeAllWork, { footer })}</Text>
         <Feather name="chevron-right" size={18} color={colors.accent} />
       </PressableRow>
     </View>
@@ -646,7 +653,7 @@ function BranchCard({
         <BranchIcon />
         <View style={styles.branchBody}>
           <Text style={styles.branchName}>{branch.name}</Text>
-          <Text style={styles.muted}>Not loaded yet.</Text>
+          <Text style={styles.muted}>{t(words.notLoadedYet)}</Text>
         </View>
       </View>
     );
@@ -655,9 +662,9 @@ function BranchCard({
   const issues = branchIssues(counters, snapshot.stock, tasks);
   const share = snapshot.sales ? salesShare(snapshot.sales.total, dayTotal) : 0;
   const facts = [
-    snapshot.sales ? plural(snapshot.sales.count, "sale") : null,
-    counters ? `${counters.open} of ${counters.total} counters open` : null,
-    tasks ? plural(tasks.all, "daily task") : null,
+    snapshot.sales ? t(words.salesCount, { count: snapshot.sales.count }) : null,
+    counters ? t(words.countersOpenOf, { open: counters.open, total: counters.total }) : null,
+    tasks ? t(words.dailyTasks, { count: tasks.all }) : null,
   ].filter(Boolean);
 
   return (
@@ -677,12 +684,12 @@ function BranchCard({
             <View style={styles.track}>
               <View style={[styles.fill, { width: `${share}%` }]} />
             </View>
-            <Text style={styles.shareText}>{share}% of sales</Text>
+            <Text style={styles.shareText}>{t(words.shareOfSales, { percent: share })}</Text>
           </View>
         ) : null}
         {facts.length ? <Text style={styles.muted}>{facts.join(" · ")}</Text> : null}
         {snapshot.failed.length ? (
-          <Text style={styles.muted}>Some figures couldn&apos;t load. Pull down to try again.</Text>
+          <Text style={styles.muted}>{t(words.someFiguresFailed)}</Text>
         ) : null}
         {issues.length ? (
           <View style={styles.chips}>
@@ -722,17 +729,18 @@ function IssueChip({
     />
   );
   if (!opens) return pill;
-  const where =
+  const where = t(
     issue.kind === "stock"
-      ? "Stock"
+      ? appWords.tabStock
       : issue.kind === "tasks"
-        ? "Daily work"
-        : "Counters on the web";
+        ? words.dailyWork
+        : words.countersOnWeb,
+  );
   return (
     <PressableRow
       feel="button"
       accessibilityRole={route ? "button" : "link"}
-      accessibilityLabel={`${issue.text} at ${branch.name}. Open ${where}`}
+      accessibilityLabel={t(words.issueSpoken, { issue: issue.text, branch: branch.name, where })}
       onPress={() => {
         if (route) router.navigate(route);
         else if (counterUrl) void Linking.openURL(counterUrl);

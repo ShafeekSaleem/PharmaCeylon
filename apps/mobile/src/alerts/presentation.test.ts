@@ -1,5 +1,7 @@
 import type { NotificationItem, NotificationsResponse } from "../api/notifications";
+import { setCurrentLanguage } from "../i18n/words";
 import {
+  ALERT_CHIPS,
   alertActions,
   alertBody,
   chipCount,
@@ -114,5 +116,16 @@ describe("Alerts and push (M2 #398 Phase 3 part 2)", () => {
     expect(pushNote({ state: "blocked" }, true)).toMatch(/phone's settings/);
     expect(pushNote({ state: "notBuilt" }, true)).toMatch(/can't get push alerts/);
     expect(pushNote({ state: "on", token: "t" }, false)).toMatch(/Off for every phone/);
+  });
+
+  it("reads the chips and messages in the language chosen when they are drawn (Phase 4 item 1)", () => {
+    expect(ALERT_CHIPS.map((chip) => chip.label)).toEqual(["All", "Unread", "Snoozed", "Archived"]);
+    setCurrentLanguage("si");
+    try {
+      expect(ALERT_CHIPS[1]?.label).toBe("නොකියවූ");
+      expect(emptyText("all")).toBe("දැනුම්දීම් නැත.");
+    } finally {
+      setCurrentLanguage("en");
+    }
   });
 });

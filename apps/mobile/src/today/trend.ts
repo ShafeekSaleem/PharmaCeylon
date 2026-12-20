@@ -1,6 +1,9 @@
 import { ApiError } from "@pharmaceylon/shared";
 import { queryOptions } from "@tanstack/react-query";
 import { type ApiClient } from "../api/client";
+import { localDateWords } from "../i18n/dates";
+import { t } from "../i18n/words";
+import { todayWords as words } from "./today.words";
 
 /**
  * The 7-day sales chart at the top of Today, from the same read as the web's Sales trend card
@@ -109,8 +112,10 @@ export function weekChange(points: readonly TrendPoint[]): number | null {
 
 /** "Up 8% on the week before", "Down 3% on the week before", "Same as the week before". */
 export function weekChangeText(change: number): string {
-  if (change === 0) return "Same as the week before";
-  return `${change > 0 ? "Up" : "Down"} ${Math.abs(change)}% on the week before`;
+  if (change === 0) return t(words.sameAsWeekBefore);
+  return t(change > 0 ? words.upOnWeekBefore : words.downOnWeekBefore, {
+    percent: Math.abs(change),
+  });
 }
 
 /**
@@ -122,8 +127,11 @@ export function weekChangeShort(change: number): {
   text: string;
   direction: "up" | "down" | "same";
 } {
-  if (change === 0) return { text: "Same as last week", direction: "same" };
-  return { text: `${Math.abs(change)}% vs last week`, direction: change > 0 ? "up" : "down" };
+  if (change === 0) return { text: t(words.sameAsLastWeek), direction: "same" };
+  return {
+    text: t(words.vsLastWeek, { percent: Math.abs(change) }),
+    direction: change > 0 ? "up" : "down",
+  };
 }
 
 /** Each bar's height as a percent of the tallest day; a day with sales shows at least a sliver. */
@@ -137,19 +145,23 @@ export function barHeights(points: readonly TrendPoint[]): number[] {
 
 /** "Mon" under a bar, and "Today" under the last one. */
 export function dayLabel(date: string, isLast: boolean): string {
-  if (isLast) return "Today";
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "short",
-    timeZone: "UTC",
-  });
+  if (isLast) return t(words.today);
+  return localDateWords(
+    new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
+      weekday: "short",
+      timeZone: "UTC",
+    }),
+  );
 }
 
 /** "Thu 10 Dec", for the headline when a past bar is picked. */
 export function dayTitle(date: string): string {
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
+  return localDateWords(
+    new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }),
+  );
 }

@@ -5,7 +5,8 @@ import type { WordList } from "./words";
 
 import { shellWords } from "./shell.words";
 
-// today (import)
+import { alertsWords } from "../alerts/alerts.words";
+import { todayWords } from "../today/today.words";
 
 // work (import)
 
@@ -27,7 +28,8 @@ export const WORD_LISTS: Record<string, WordList> = {
 
   shell: shellWords,
 
-  // today
+  today: todayWords,
+  alerts: alertsWords,
 
   // work
 
