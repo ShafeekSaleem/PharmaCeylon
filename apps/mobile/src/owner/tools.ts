@@ -92,6 +92,15 @@ export const OWNER_TOOLS: readonly ToolEntry[] = [
   },
 
   {
+    id: "weekly",
+    title: "Weekly report",
+    details: "Top sellers, slow movers and margin by branch",
+    icon: "bar-chart-2",
+    route: "/weekly",
+    show: (input) => input.keys.includes("reports.view"),
+  },
+
+  {
     id: "expiry",
     title: "Expiry money at risk",
     details: "Stock value expiring in the next 90 days",

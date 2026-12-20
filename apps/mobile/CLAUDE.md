@@ -363,6 +363,18 @@ them sells, dispenses, receives or moves stock (D6), and no push names an amount
   "Set January target" is the web's own `PUT /analytics/branch-monthly-targets` at that branch,
   offered only with `analytics.manage_targets` there (`maySet`); this month's stays on the web.
 
+- Weekly report (Phase 4 item 3): `app/(tabs)/weekly.tsx` reads `GET /owner/weekly?week=`
+  (`src/api/weekly.ts`, words in `src/owner/weekly.ts`; `OwnerWeeklyService`, `reports.view` at
+  each branch): one Monday-to-Sunday week in pharmacy time, the last complete one by default,
+  back 12 weeks (`earliestWeek`) and up to the week still running ("This week so far"); any
+  other `week` is a 400. Per branch, sales after refunds and their number against the week
+  before, and the margin (sale lines at the batch's cost, less completed customer returns by the
+  return's date, as Profitability nets them) only with `costs.view` there. Across those
+  branches, the five best products by revenue after refunds; at the ones with `inventory.view`,
+  the five products holding the most on-hand value (`batch_stock`, selling price) with no sale
+  in the 4 weeks to the week's Sunday, with the day each last sold there (`slowMovers` is null
+  without stock anywhere shown). Read only, not kept for offline, no push.
+
 - Expiry money at risk (item 5): `app/(tabs)/expiry-risk.tsx` reads `GET /owner/expiry-risk`
   (`OwnerExpiryService`, `inventory.view`): on-hand stock (`batch_stock`) whose batch expires
   within 30, 31 to 60 and 61 to 90 days, and what is past its date, at selling price and at

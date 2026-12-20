@@ -142,6 +142,8 @@ function AppTabs() {
 
       <Tabs.Screen name="targets" options={{ href: null, tabBarStyle: { display: "none" } }} />
 
+      <Tabs.Screen name="weekly" options={{ href: null, tabBarStyle: { display: "none" } }} />
+
       <Tabs.Screen
         name="expiry-risk"
         options={{ href: null, tabBarStyle: { display: "none" } }}
