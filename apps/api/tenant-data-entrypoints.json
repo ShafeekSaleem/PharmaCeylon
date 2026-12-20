@@ -394,6 +394,11 @@
       "reason": "Read-only monthly sales rollups for the phone's targets, bound to the caller's tenant and to active branches where they are the owner or a manager."
     },
     {
+      "path": "src/owner/weekly/weekly.service.ts",
+      "mode": "tenant-filtered-aggregate",
+      "reason": "Read-only weekly sales, margin, top-seller and slow-mover rollups for the phone, bound to the caller's tenant and to active branches where they are the owner or a manager; every sale, return, batch and product join also constrains tenant_id."
+    },
+    {
       "path": "src/stocktakes/stocktakes.service.ts",
       "mode": "scoped-domain-lock",
       "reason": "Locks stocktakes by bound tenant, branch and document before approval/posting; all child reads, approval evidence, StockService effects and success audit share the caller transaction."
