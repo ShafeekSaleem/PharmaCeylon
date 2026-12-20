@@ -34,23 +34,6 @@
   line-height: var(--dash-meta-line, 1rem);
   color: var(--ui-text-muted);
 }
-.select {
-  width: 100%;
-  min-height: 2.25rem;
-  padding: 0 0.625rem;
-  border: 1px solid var(--dash-line, var(--ui-line));
-  border-radius: 8px;
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  font: inherit;
-  font-size: var(--dash-body-size, 0.875rem);
-  font-weight: 500;
-  transition: border-color var(--dash-ease, 120ms ease);
-}
-.select:hover {
-  border-color: var(--dash-line-hover, var(--ui-line-strong));
-}
-.select:focus-visible,
 .toggle:focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: 2px;

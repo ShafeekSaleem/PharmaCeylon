@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import { DISPLAY_LOCALE, formatDayMonth } from "@pharmaceylon/shared";
 import { IconBarChart } from "@/components/icons";
 import { apiJson } from "@/lib/auth-client";
@@ -82,6 +82,7 @@ export function SalesTrendCard({
   branches,
   branchReport,
   refresh = 0,
+  extraHeight = 0,
 }: {
   analyticsBranchId: string | null;
   branchReport?: boolean;
@@ -92,6 +93,8 @@ export function SalesTrendCard({
   fallback: DailySales[];
   branches?: ReadonlyArray<{ id: string; name: string }>;
   refresh?: number;
+  /** Extra chart height that fills the empty space below the dashboard on a tall screen (Dec 20). */
+  extraHeight?: number;
 }) {
   const titleId = useId();
   const refreshVersion = useDashboardRefresh();
@@ -378,6 +381,7 @@ export function SalesTrendCard({
     <section
       className={`${css.card} ${compact ? css.compact : ""}`}
       aria-labelledby={titleId}
+      style={extraHeight ? ({ "--plot-extra": `${extraHeight}px` } as CSSProperties) : undefined}
     >
       <div className={css.head}>
         <div className={css.titleBlock}>

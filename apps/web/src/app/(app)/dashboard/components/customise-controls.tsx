@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import css from "./customise-controls.module.css";
 
 export type FigureChoice = { id: string; label: string };
@@ -44,28 +45,22 @@ export function FigureSlots({
   return (
     <section className={css.slots} aria-label="Choose key figures">
       {value.map((id, slot) => (
-        <label key={slot} className={css.slot}>
-          <span className={css.slotLabel}>Key figure {slot + 1}</span>
-          <select
-            className={css.select}
+        <div key={slot} className={css.slot}>
+          <SelectField
+            label={`Key figure ${slot + 1}`}
             value={id}
-            onChange={(event) => {
+            onChange={(picked) => {
               const next = [...value];
-              next[slot] = event.target.value;
+              next[slot] = picked;
               onChange(next);
             }}
-          >
-            {options.map((option) => (
-              <option
-                key={option.id}
-                value={option.id}
-                disabled={option.id !== id && value.includes(option.id)}
-              >
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={options
+              .filter((option) => option.id === id || !value.includes(option.id))
+              .map((option) => ({ value: option.id, label: option.label }))}
+            compact
+            wideMenu
+          />
+        </div>
       ))}
     </section>
   );

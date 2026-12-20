@@ -871,6 +871,23 @@ a.figure:is(:hover, :focus-visible) {
   min-height: 2.75rem;
   padding: 0.4rem 1.25rem;
 }
+/* Every row is exactly one fill step tall on a desktop screen, so a page of rows has a known
+   height and extra rows fill the space below the dashboard exactly (Dec 20). */
+@media (min-width: 961px) {
+  .prioritiesPanel .tasks li {
+    box-sizing: border-box;
+    height: 3rem;
+    min-height: 0;
+    padding: 0.3rem 1.25rem;
+  }
+  .prioritiesPanel .tasks li strong,
+  .prioritiesPanel .tasks li .detail {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
 
 /* Key figures: the day-on-day change sits on the same line as its detail. */
 .figure {

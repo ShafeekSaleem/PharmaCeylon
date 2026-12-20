@@ -27,10 +27,11 @@ const MODULE_FILTER_LABELS = {
 
 /** Dec 19: prints how tall the page and each default card are at a laptop size (1440 × 900), so a
  * reviewer can check from the job log that the default dashboard fits one screen. */
-async function reportFit(page, label) {
+async function reportFit(page, label, size = { width: 1440, height: 900 }) {
   const previous = page.viewportSize();
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForTimeout(400);
+  await page.setViewportSize(size);
+  // The fill rows settle a moment after the layout does (Dec 20).
+  await page.waitForTimeout(900);
   const report = await page.evaluate(() => {
     const box = (el) => {
       const r = el.getBoundingClientRect();
@@ -44,7 +45,7 @@ async function reportFit(page, label) {
       cards,
     };
   });
-  console.log(`[fit] ${label}: page ${report.page}px in a ${report.viewport}px window`);
+  console.log(`[fit] ${label} at ${size.width}: page ${report.page}px in a ${report.viewport}px window`);
   for (const card of report.cards) console.log(`[fit]   ${card}`);
   if (previous) await page.setViewportSize(previous);
 }
@@ -702,6 +703,7 @@ try {
         0,
       );
       await reportFit(page, `${role} Current branch`);
+      await reportFit(page, `${role} Current branch`, { width: 1920, height: 960 });
       await page.screenshot({
         path: resolve(out, role + "-overview-light.png"),
         fullPage: true,
@@ -1097,6 +1099,7 @@ try {
         0,
       );
       await reportFit(page, `${role} ${branchesLabel}`);
+      await reportFit(page, `${role} ${branchesLabel}`, { width: 1920, height: 960 });
       // Owners get the business-wide Money card; managers get Expiring soon in its place.
       await page
         .getByRole("heading", {
@@ -1146,10 +1149,16 @@ try {
       );
       const first = priorities.getByRole("listitem").first();
       await first.waitFor();
-      // Rows a page follow the window height (three to five), so read how many are shown.
-      // At 1440 × 1100 that is five.
-      const shown = Math.min(5, due.total);
-      await priorities.getByRole("listitem").nth(shown - 1).waitFor();
+      // Rows a page follow the space on screen (three, plus a row for each spare 48 px, Dec 20),
+      // so let the page settle and read how many are shown.
+      await page.waitForTimeout(1500);
+      const shown = await priorities.getByRole("listitem").count();
+      assert.ok(shown >= Math.min(3, due.total) && shown <= 9, `priorities shows ${shown} rows`);
+      if (due.total > shown) {
+        await priorities
+          .getByText(new RegExp(`^1–${shown} of \\d+\\+? due items$`))
+          .waitFor();
+      }
       if (due.total > shown) {
         const secondPage = page.waitForResponse((response) => {
           const url = new URL(response.url());
