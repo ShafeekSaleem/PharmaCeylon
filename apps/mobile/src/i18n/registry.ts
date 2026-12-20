@@ -9,4 +9,16 @@ import type { WordList } from "./words";
 export const WORD_LISTS: Record<string, WordList> = {
   app: appWords,
 
+  // shell
+
+  // today
+
+  // work
+
+  // decide
+
+  // stock
+
+  // owner
+
 };
