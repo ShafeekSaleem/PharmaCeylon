@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import Link from "next/link";
 import type { WidgetInsight, WidgetInsightTone, WidgetInsightWidget } from "@pharmaceylon/shared";
 import {
@@ -9,53 +9,10 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconInfo,
-  IconMoreHorizontal,
 } from "@/components/icons";
-import { useAuth } from "@/lib/use-auth";
 import { useWidgetInsights } from "../hooks/use-widget-insights";
 import { dashboardHref } from "../lib/pos-links";
 import css from "./insight-strip.module.css";
-
-const HIDDEN_KEY = "pc.widget-insights.hidden";
-
-/** Today in the browser's own calendar, as YYYY-MM-DD. */
-function todayKey(): string {
-  return new Date().toLocaleDateString("en-CA");
-}
-
-type Hidden = { user: string; day: string; ids: string[] };
-
-function readHidden(user: string): string[] {
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(HIDDEN_KEY) ?? "null") as Hidden | null;
-    return saved && saved.user === user && saved.day === todayKey() ? saved.ids : [];
-  } catch {
-    return [];
-  }
-}
-
-/** "Hide for today" is per person and per day: it lapses at midnight and never follows anyone else. */
-export function useHiddenInsights() {
-  const { user } = useAuth();
-  const userId = user?.id ?? "";
-  const [hidden, setHidden] = useState<string[]>([]);
-  useEffect(() => {
-    setHidden(userId ? readHidden(userId) : []);
-  }, [userId]);
-  const hide = useCallback(
-    (id: string) => {
-      const ids = [...new Set([...readHidden(userId), id])];
-      setHidden(ids);
-      try {
-        window.localStorage.setItem(HIDDEN_KEY, JSON.stringify({ user: userId, day: todayKey(), ids }));
-      } catch {
-        // Private browsing: it stays hidden until the page reloads.
-      }
-    },
-    [userId],
-  );
-  return { hidden, hide };
-}
 
 function BulbIcon() {
   return (
@@ -92,16 +49,10 @@ function ActionLink({ insight, className }: { insight: WidgetInsight; className:
 
 /**
  * Widget insights (Dec 20, 2026): the strip at the bottom of a dashboard widget. One note at a
- * time, most urgent first, with "1 of 3" to step through the rest and a menu for Show all,
- * Hide for today and Why am I seeing this. Nothing to act on means no strip at all.
+ * time, most urgent first, with "1 of 3" to step through the rest and the note's action as a
+ * capsule. The detail shows on hover. Nothing to act on means no strip at all. The three-dot menu
+ * (Show all, Why, Hide for today) came out on review; those choices move to Settings later.
  */
-/** The notes a person will actually see: loaded, and not hidden for today. */
-export function useVisibleWidgetInsights(widget: WidgetInsightWidget): WidgetInsight[] {
-  const all = useWidgetInsights(widget);
-  const { hidden } = useHiddenInsights();
-  return useMemo(() => all.filter((item) => !hidden.includes(item.id)), [all, hidden]);
-}
-
 export function InsightStrip({
   widget,
   box = false,
@@ -110,59 +61,25 @@ export function InsightStrip({
   /** In a card with its own padding: a tinted box under the content, not a bar on the edge. */
   box?: boolean;
 }) {
-  const all = useWidgetInsights(widget);
-  // Nothing loaded (or no provider above): no strip, and no work for the cards around it.
-  if (all.length === 0) return null;
-  return <InsightStripBody widget={widget} all={all} box={box} />;
-}
-
-function InsightStripBody({
-  widget,
-  all,
-  box,
-}: {
-  widget: WidgetInsightWidget;
-  all: WidgetInsight[];
-  box: boolean;
-}) {
-  const { hidden, hide } = useHiddenInsights();
-  const insights = useMemo(() => all.filter((item) => !hidden.includes(item.id)), [all, hidden]);
+  const insights = useWidgetInsights(widget);
   const [index, setIndex] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [panel, setPanel] = useState<"none" | "all" | "why">("none");
-  const menuRef = useRef<HTMLDivElement>(null);
-  const menuId = useId();
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !menuRef.current?.contains(event.target as Node))
-        setMenuOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [menuOpen]);
-
+  // Nothing loaded (or no provider above): no strip, and no work for the cards around it.
   if (insights.length === 0) return null;
-  const current = insights[Math.min(index, insights.length - 1)];
-  const position = insights.indexOf(current);
+  const position = Math.min(index, insights.length - 1);
+  const current = insights[position];
   const Icon = TONE_ICON[current.tone];
-  const step = (by: number) => {
-    setIndex((position + by + insights.length) % insights.length);
-    setPanel((open) => (open === "why" ? "none" : open));
-  };
+  const step = (by: number) => setIndex((position + by + insights.length) % insights.length);
 
   return (
-    <aside className={`${css.strip}${box ? ` ${css.box}` : ""} ${css[current.tone]}`} aria-label={`Insight: ${TONE_LABEL[current.tone]}`} data-widget-insight={widget}>
+    <aside
+      className={`${css.strip}${box ? ` ${css.box}` : ""} ${css[current.tone]}`}
+      aria-label={`Insight: ${TONE_LABEL[current.tone]}`}
+      data-widget-insight={widget}
+    >
       <div className={css.main}>
         <span className={css.icon}>
           <Icon />
         </span>
-        {/* The fact only, so the strip stays one line on a wide card; the detail is in "Why". */}
         <p className={css.text} aria-live="polite" title={current.detail || undefined}>
           <strong>{current.headline}</strong>
         </p>
@@ -181,75 +98,8 @@ function InsightStripBody({
             </button>
           </div>
         ) : null}
-        <div className={css.menuWrap} ref={menuRef}>
-          <button
-            type="button"
-            className={css.iconButton}
-            aria-label="More about this insight"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-controls={menuOpen ? menuId : undefined}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <IconMoreHorizontal size={16} aria-hidden />
-          </button>
-          {menuOpen ? (
-            <ul className={css.menu} role="menu" id={menuId}>
-              {insights.length > 1 ? (
-                <li role="none">
-                  <button type="button" role="menuitem" onClick={() => { setPanel("all"); setMenuOpen(false); }}>
-                    Show all {insights.length}
-                  </button>
-                </li>
-              ) : null}
-              <li role="none">
-                <button type="button" role="menuitem" onClick={() => { setPanel("why"); setMenuOpen(false); }}>
-                  Why am I seeing this?
-                </button>
-              </li>
-              <li role="none">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    hide(current.id);
-                    setMenuOpen(false);
-                    setPanel("none");
-                  }}
-                >
-                  Hide for today
-                </button>
-              </li>
-            </ul>
-          ) : null}
-        </div>
         <ActionLink insight={current} className={css.action} />
       </div>
-      {panel === "why" ? (
-        <p className={css.why}>
-          {current.detail ? `${current.detail} ` : ""}
-          {current.why}{" "}
-          <button type="button" className={css.textButton} onClick={() => setPanel("none")}>
-            Close
-          </button>
-        </p>
-      ) : null}
-      {panel === "all" ? (
-        <ul className={css.all} aria-label="All insights for this widget">
-          {insights.map((item) => (
-            <li key={item.id}>
-              <span className={`${css.dot} ${css[item.tone]}`} aria-hidden />
-              <span className={css.allText}>{item.headline}</span>
-              <ActionLink insight={item} className={css.allAction} />
-            </li>
-          ))}
-          <li>
-            <button type="button" className={css.textButton} onClick={() => setPanel("none")}>
-              Show one at a time
-            </button>
-          </li>
-        </ul>
-      ) : null}
     </aside>
   );
 }

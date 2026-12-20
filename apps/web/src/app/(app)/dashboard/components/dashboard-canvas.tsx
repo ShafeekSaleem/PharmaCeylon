@@ -12,6 +12,7 @@ import {
 import { WidgetFrame } from "./widget-frame";
 import { widgetDataSources } from "../lib/widget-data-sources";
 import { packDashboardLayout } from "../lib/responsive-layout";
+import { evenRowHeights } from "../lib/even-rows";
 import {
   CANVAS_MARGIN_Y,
   CANVAS_ROW_HEIGHT,
@@ -78,6 +79,8 @@ export function DashboardCanvas({
       : "lg",
   );
   const isMobile = breakpoint === MOBILE_BREAKPOINT;
+  /** Only the wide layout evens heights; the narrower ones repack cards into other rows. */
+  const lgEven = breakpoint === "lg";
   // Each card's natural height in px, measured by its frame.
   const [heights, setHeights] = useState<Record<string, number>>({});
   const onHeight = useCallback((key: string, px: number) => {
@@ -132,9 +135,16 @@ export function DashboardCanvas({
     ],
     [priorities, visibleLayout, catalogByKey, data.todaySales.length, heights],
   );
+  // On a wide screen, cards side by side whose heights are close are given one height; each card
+  // still measures its own content, so the evening never feeds back into the measurement.
+  const even = useMemo(
+    () =>
+      isEditing ? { layout: rglLayout, stretched: new Set<string>() } : evenRowHeights(rglLayout),
+    [rglLayout, isEditing],
+  );
   const responsiveLayouts = useMemo(
     () => ({
-      lg: rglLayout,
+      lg: even.layout,
       md: packDashboardLayout(rglLayout, 8),
       sm: packDashboardLayout(
         rglLayout.map((item) =>
@@ -152,7 +162,7 @@ export function DashboardCanvas({
         1,
       ),
     }),
-    [rglLayout, heights],
+    [rglLayout, even.layout, heights],
   );
 
   function handleLayoutChange(next: Layout[]) {
@@ -228,6 +238,7 @@ export function DashboardCanvas({
             isEditing={false}
             onRemove={onRemoveWidget}
             onHeight={onHeight}
+            stretch={lgEven && even.stretched.has(PRIORITIES_KEY)}
           >
             {priorities}
           </WidgetFrame>
@@ -248,6 +259,7 @@ export function DashboardCanvas({
               width={def.width}
               onRemove={onRemoveWidget}
               onHeight={onHeight}
+              stretch={lgEven && even.stretched.has(item.key)}
             >
               {unavailable.length > 0 ? (
                 <div className={css.widgetErrorState} role="status">
