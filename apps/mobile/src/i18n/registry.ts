@@ -1,4 +1,3 @@
-import { workWords } from "../work/work.words";
 import { appWords } from "./app.words";
 import type { WordList } from "./words";
 
@@ -8,7 +7,7 @@ import type { WordList } from "./words";
 
 // today (import)
 
-// work (import)
+import { workWords } from "../work/work.words";
 
 // decide (import)
 
