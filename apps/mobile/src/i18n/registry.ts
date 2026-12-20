@@ -1,5 +1,3 @@
-import { alertsWords } from "../alerts/alerts.words";
-import { todayWords } from "../today/today.words";
 import { appWords } from "./app.words";
 import type { WordList } from "./words";
 
@@ -7,7 +5,8 @@ import type { WordList } from "./words";
 
 // shell (import)
 
-// today (import)
+import { alertsWords } from "../alerts/alerts.words";
+import { todayWords } from "../today/today.words";
 
 // work (import)
 
