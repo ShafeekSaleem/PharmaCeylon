@@ -10,7 +10,7 @@ import { useDailyWork } from "../hooks/use-daily-work";
 import { dashboardHref } from "../lib/pos-links";
 import { workLateness } from "../lib/work-groups";
 import css from "./branch-overview.module.css";
-import { InsightStrip, useVisibleWidgetInsights } from "./insight-strip";
+import { InsightStrip } from "./insight-strip";
 
 const TABS = [
   ["due", "Due now"],
@@ -64,10 +64,7 @@ export function PrioritiesPanel({
   extraRows = 0,
 }: Props) {
   const [tab, setTab] = useState<PriorityTab>("due");
-  // An insight under the list takes about a row's height, so the list gives one row back and the
-  // card keeps its height (fit at 1440 x 900, Dec 20).
-  const hasInsight = useVisibleWidgetInsights("priorities").length > 0;
-  const pageSize = Math.max(2, PRIORITIES_BASE_ROWS + extraRows - (hasInsight ? 1 : 0));
+  const pageSize = PRIORITIES_BASE_ROWS + extraRows;
   // The list keeps the height of a full page, so the card doesn't jump between tabs or pages and
   // the dashboard below it stays put (Dec 20).
   const bodyStyle = { minHeight: `${pageSize * ROW_PX}px` };
