@@ -14,6 +14,8 @@ export * from "./owner/team";
 
 export * from "./owner/targets";
 
+export * from "./owner/weekly";
+
 export * from "./owner/expiry";
 
 export * from "./owner/cover";

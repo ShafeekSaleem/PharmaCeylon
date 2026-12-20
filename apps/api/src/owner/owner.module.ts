@@ -6,6 +6,7 @@ import { OwnerExpiryModule } from "./expiry/expiry.module";
 import { OwnerPaymentsModule } from "./payments/payments.module";
 import { OwnerTargetsModule } from "./targets/targets.module";
 import { OwnerTeamModule } from "./team/team.module";
+import { OwnerWeeklyModule } from "./weekly/weekly.module";
 
 /**
  * Phone app plan, Phase 3 (Dec 19): the owner features the phone reaches from "For owners" on
@@ -26,6 +27,8 @@ import { OwnerTeamModule } from "./team/team.module";
     // sales
 
     OwnerTargetsModule,
+
+    OwnerWeeklyModule,
 
     OwnerExpiryModule,
 
