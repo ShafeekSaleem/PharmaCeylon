@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { t } from "../i18n/words";
+import { inLanguage, t } from "../i18n/words";
 import { decideWords as words } from "./decide.words";
 import { type DecisionKind, KIND_WORDS } from "./decisions";
 
@@ -27,6 +27,14 @@ export function decidedTitle(entry: Pick<DecidedEntry, "kind" | "outcome">): str
         ? words.decidedRejected
         : words.decidedSentBack;
   return t(phrase, { label });
+}
+
+/**
+ * The same title in English, lowercased: how "Done today" on Work spots a decision made here
+ * once the API's own record of it (always English) arrives.
+ */
+export function decidedMatchTitle(entry: Pick<DecidedEntry, "kind" | "outcome">): string {
+  return inLanguage("en", () => `${KIND_WORDS[entry.kind].label} ${entry.outcome}`).toLowerCase();
 }
 
 /** How long a decision stays in "Decided just now". */

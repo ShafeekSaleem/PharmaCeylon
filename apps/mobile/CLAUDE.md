@@ -63,6 +63,11 @@ src/home/          home screen shortcuts and the count-only widget (phone plan P
 modules/home-screen/  the local Expo module (Kotlin) behind src/home: the widget provider,
                    its layout and the dynamic shortcuts; autolinked from `modules/`
 app/+native-intent.tsx  turns a shortcut or widget link into a target in src/home
+src/work/forms/    the + New forms, one file each (Phase 4 item 6 split new-work.tsx; common.tsx
+                   holds what they share)
+src/approvals/     also DecisionDetails.tsx (facts, items, notes) and DecisionSheets.tsx (Reject
+                   and Send back), split out of decide.tsx; src/stock/ProductSheet.tsx likewise
+                   out of stock.tsx
 src/i18n/          English, Sinhala and Tamil (phone plan Phase 4 item 1): words.ts (`t`, phrases,
                    checks), language.ts (the profile page's choice), dates.ts (month and day
                    names), registry.ts (every word list, one slot per area), *.words.ts lists
@@ -330,7 +335,15 @@ store declarations are in `docs/mobile/PLAY_STORE_RELEASE.md`.
   language when a screen draws, so picking one on the profile page draws the stack again
   (`key={language}` in the root layout) and reopens the profile page. Dates from
   `@pharmaceylon/shared` go through `localDateWords`; amounts and digits stay as they are.
-  Words the API sends (error messages, alert headlines, push text, names) stay English.
+  Words the API sends (error messages, alert headlines, push text, names) stay English, and so
+  do finished sentences from `@pharmaceylon/shared` (a Work row's why line and facts, selling
+  pace, stock line hints). The lists: `src/i18n/app.words.ts` and `shell.words.ts`,
+  `src/today/today.words.ts`, `src/alerts/alerts.words.ts`, `src/work/work.words.ts`,
+  `src/approvals/decide.words.ts`, `src/stock/stock.words.ts` and the three under `src/owner/`
+  (whole day and month names in owner dates go through `src/owner/dates.ts`). Lists built at
+  import (`KIND_WORDS`, chips, menus) read their words through getters. Where the phone compares
+  with the API's English, read in English with `inLanguage("en", ...)` (Work's "Done today").
+  A reject reason is shown translated but sent in English, because the web reads it.
 - Anything new the app sends off the phone also changes the privacy policy page
   (`apps/web/src/app/privacy/phone-app/page.tsx`) and the data safety answers in the release doc.
 - Decisions (approve, reject, send back) are never retried automatically; reads retry only on no

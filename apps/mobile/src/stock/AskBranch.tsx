@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { api, isNetworkError, myPermissionsQuery } from "../api";
-import { NETWORK_ERROR_MESSAGE } from "../api/client";
+import { networkErrorText } from "../api/client";
 import { askBranchToSend, openStockRequestsQuery, stockRequestKeys } from "../api/stock-requests";
 import { t } from "../i18n/words";
 import { makeStyles, useTheme } from "../theme";
@@ -86,7 +86,7 @@ export function AskBranch({
     onError: (failure) =>
       setProblem(
         isNetworkError(failure)
-          ? NETWORK_ERROR_MESSAGE
+          ? networkErrorText()
           : failure instanceof Error && failure.message
             ? failure.message
             : t(words.askFailed),

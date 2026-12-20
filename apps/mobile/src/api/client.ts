@@ -1,4 +1,6 @@
 import { ApiError, parseApiError, parseApiErrorBody } from "@pharmaceylon/shared";
+import { shellWords } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 
 /**
  * The app's one way to call the API (M2 #398 Phase 0).
@@ -85,6 +87,14 @@ export const NETWORK_ERROR_MESSAGE =
 
 export function isNetworkError(error: unknown): boolean {
   return error instanceof ApiError && error.status === NETWORK_ERROR_STATUS;
+}
+
+/**
+ * The no-connection message in the phone's language (Phase 4 item 1). The error itself keeps
+ * the English `NETWORK_ERROR_MESSAGE`, like every other `ApiError` message.
+ */
+export function networkErrorText(): string {
+  return t(shellWords.networkError);
 }
 
 /** How long a call may take before it gives up. A sleeping free server takes longer to wake. */

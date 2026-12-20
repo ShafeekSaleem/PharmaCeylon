@@ -1,5 +1,7 @@
 import * as LocalAuthentication from "expo-local-authentication";
 import { Linking } from "react-native";
+import { shellWords } from "../i18n/shell.words";
+import { t } from "../i18n/words";
 
 /**
  * The phone's own lock, used as the app's lock (M2 #398, D2): fingerprint or face, with the
@@ -25,7 +27,7 @@ export async function checkWithPhone(promptMessage: string): Promise<PhoneCheckR
   }
   const result = await LocalAuthentication.authenticateAsync({
     promptMessage,
-    cancelLabel: "Cancel",
+    cancelLabel: t(shellWords.cancel),
     disableDeviceFallback: false,
   });
   if (result.success) return { ok: true };
