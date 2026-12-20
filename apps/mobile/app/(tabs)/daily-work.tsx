@@ -16,7 +16,12 @@ import {
   View,
 } from "react-native";
 import { api, connection, isNetworkError, myPermissionsQuery, useConnection } from "../../src/api";
-import { type DecidedEntry, useDecidedRecently } from "../../src/approvals/decided";
+import {
+  type DecidedEntry,
+  decidedMatchTitle,
+  decidedTitle,
+  useDecidedRecently,
+} from "../../src/approvals/decided";
 import { entityIdOf, isDecisionKind, KIND_WORDS } from "../../src/approvals/decisions";
 import {
   assignWork,
@@ -66,7 +71,7 @@ const UNDO_MS = 5_000;
 type Opened = { id: string; mode: "details" | "assign" };
 
 /** One line in "Done today": something this phone decided, or the day's record from the API. */
-type DoneLine = { key: string; title: string; detail: string; at: number };
+type DoneLine = { key: string; title: string; detail: string; at: number; match: string };
 
 /**
  * Work (17 Dec 2026, phase 1 of the Daily work plan): one list of what needs doing, with what
@@ -502,19 +507,21 @@ function mergeDone(
       title: entry.title,
       detail: [entry.reference, entry.actorName].filter(Boolean).join(" · "),
       at: Date.parse(entry.at),
+      match: entry.title.toLowerCase(),
     })),
     ...decided.map((entry) => ({
       key: `decided:${entry.entityId}`,
-      title: `${KIND_WORDS[entry.kind].label} ${entry.outcome}`,
+      title: decidedTitle(entry),
       detail: entry.subject,
       at: entry.at,
+      match: decidedMatchTitle(entry),
     })),
   ];
   // A decision made here shows up in the API's record a moment later; the record wins.
   const seen = new Set<string>();
   return lines
     .filter((line) => {
-      const same = `${line.title.toLowerCase()}|${line.detail.split(" · ")[0]}`;
+      const same = `${line.match}|${line.detail.split(" · ")[0]}`;
       if (seen.has(same)) return false;
       seen.add(same);
       return true;

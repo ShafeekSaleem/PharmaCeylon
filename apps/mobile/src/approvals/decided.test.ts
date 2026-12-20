@@ -1,4 +1,5 @@
-import { createDecidedStore, DECIDED_KEEP_MS } from "./decided";
+import { setCurrentLanguage } from "../i18n/words";
+import { createDecidedStore, DECIDED_KEEP_MS, decidedMatchTitle, decidedTitle } from "./decided";
 
 describe("Decided just now (M2 #398 Phase 3)", () => {
   it("keeps recent decisions, newest first, for ten minutes", () => {
@@ -26,5 +27,19 @@ describe("Decided just now (M2 #398 Phase 3)", () => {
     store.add({ entityId: "d24", kind: "transfer.approve", subject: "", outcome: "rejected" });
     expect(store.recent()).toHaveLength(20);
     expect(store.recent()[0]).toMatchObject({ entityId: "d24", outcome: "rejected" });
+  });
+});
+
+describe("Done today on Work, in another language (phone plan Phase 4 item 1)", () => {
+  it("shows the title in the chosen language but matches the API's English record", () => {
+    const entry = { kind: "sale_refund.approve" as const, outcome: "approved" as const };
+    const english = decidedTitle(entry).toLowerCase();
+    setCurrentLanguage("ta");
+    try {
+      expect(decidedTitle(entry).toLowerCase()).not.toBe(english);
+      expect(decidedMatchTitle(entry)).toBe(english);
+    } finally {
+      setCurrentLanguage("en");
+    }
   });
 });

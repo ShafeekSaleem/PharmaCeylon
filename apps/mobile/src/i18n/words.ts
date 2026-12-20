@@ -33,6 +33,20 @@ export function currentLanguage(): Language {
   return current;
 }
 
+/**
+ * Runs `read` with the words in another language, then puts the chosen one back. For the few
+ * places that must compare with English text the API sends, such as "Done today" on Work.
+ */
+export function inLanguage<T>(language: Language, read: () => T): T {
+  const chosen = current;
+  current = language;
+  try {
+    return read();
+  } finally {
+    current = chosen;
+  }
+}
+
 /** Keeps the keys and their phrases typed, so a missing key is a type error. */
 export function defineWords<T extends WordList>(words: T): T {
   return words;

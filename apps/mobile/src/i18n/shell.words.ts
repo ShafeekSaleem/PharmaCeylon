@@ -21,6 +21,11 @@ export const shellWords = defineWords({
     si: "දුරකථන සැකසුම් විවෘත කරන්න",
     ta: "தொலைபேசி அமைப்புகளைத் திற",
   },
+  networkError: {
+    en: "Can't reach PharmaCeylon right now. Check your connection and try again.",
+    si: "දැනට PharmaCeylon වෙත සම්බන්ධ විය නොහැක. ඔබගේ සම්බන්ධතාවය පරීක්ෂා කර නැවත උත්සාහ කරන්න.",
+    ta: "இப்போது PharmaCeylon-ஐ அணுக முடியவில்லை. உங்கள் இணைப்பைச் சரிபார்த்து மீண்டும் முயலவும்.",
+  },
   cantReach: {
     en: "Can't reach PharmaCeylon. Check the phone's connection and try again.",
     si: "PharmaCeylon වෙත සම්බන්ධ විය නොහැක. දුරකථනයේ සම්බන්ධතාවය පරීක්ෂා කර නැවත උත්සාහ කරන්න.",

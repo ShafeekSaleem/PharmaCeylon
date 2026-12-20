@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isNetworkError } from "../../api";
-import { NETWORK_ERROR_MESSAGE } from "../../api/client";
+import { networkErrorText } from "../../api/client";
 import { t } from "../../i18n";
 import { makeStyles, useTheme } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -19,7 +19,7 @@ export function goBack() {
 }
 
 export function errorText(failure: unknown, fallback: string): string {
-  if (isNetworkError(failure)) return NETWORK_ERROR_MESSAGE;
+  if (isNetworkError(failure)) return networkErrorText();
   return failure instanceof Error && failure.message ? failure.message : fallback;
 }
 
