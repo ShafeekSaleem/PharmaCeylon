@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AllBranchesOverview } from "./components/all-branches-overview";
 import { isDailyWorkBranchesOverviewEligible } from "./lib/daily-work-eligibility";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/alert";
 import { IconUserPlus } from "@/components/icons";
 import { StatusStrip } from "@/components/ui";
@@ -34,6 +34,19 @@ import { catalogForRole } from "./widgets/registry";
 import css from "./dashboard.module.css";
 import { FirstStepsCard } from "./components/first-steps-card";
 
+/** The All branches page, which fills a tall screen the same way as the branch view (Dec 20). */
+function FillPage({ children }: { children: ReactNode }) {
+  const pageRef = useRef<HTMLDivElement>(null);
+  const fillSteps = useFillSteps(pageRef, true);
+  return (
+    <FillStepsContext.Provider value={fillSteps}>
+      <div className={css.page} ref={pageRef}>
+        {children}
+      </div>
+    </FillStepsContext.Provider>
+  );
+}
+
 export default function DashboardPage() {
   const { branchId, user } = useAuth();
   const params = useSearchParams();
@@ -43,7 +56,11 @@ export default function DashboardPage() {
     branchId &&
     isDailyWorkBranchesOverviewEligible(user?.branchRoles)
   ) {
-    return <div className={css.page}><AllBranchesOverview key={`${user?.tenantId}:${user?.id}`} /></div>;
+    return (
+      <FillPage>
+        <AllBranchesOverview key={`${user?.tenantId}:${user?.id}`} />
+      </FillPage>
+    );
   }
   return (
     <DashboardWorkspace

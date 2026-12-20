@@ -1149,10 +1149,16 @@ try {
       );
       const first = priorities.getByRole("listitem").first();
       await first.waitFor();
-      // Rows a page follow the window height (three to five), so read how many are shown.
-      // At 1440 × 1100 that is five.
-      const shown = Math.min(5, due.total);
-      await priorities.getByRole("listitem").nth(shown - 1).waitFor();
+      // Rows a page follow the space on screen (three, plus a row for each spare 48 px, Dec 20),
+      // so let the page settle and read how many are shown.
+      await page.waitForTimeout(1500);
+      const shown = await priorities.getByRole("listitem").count();
+      assert.ok(shown >= Math.min(3, due.total) && shown <= 9, `priorities shows ${shown} rows`);
+      if (due.total > shown) {
+        await priorities
+          .getByText(new RegExp(`^1–${shown} of \\d+\\+? due items$`))
+          .waitFor();
+      }
       if (due.total > shown) {
         const secondPage = page.waitForResponse((response) => {
           const url = new URL(response.url());
