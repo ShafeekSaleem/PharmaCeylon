@@ -544,7 +544,7 @@ export function AllBranchesOverview() {
           records={sales}
           branches={rows.length}
         /> },
-    { id: "branches-at-target", label: "Branches at target", render: () => <PerformanceFigures
+    { id: "branches-at-target", label: "At today's target", render: () => <PerformanceFigures
           only="target"
           trend={series.map((point) =>
             point.completed ? point.value / point.completed : undefined,
