@@ -697,8 +697,14 @@ try {
         page.evaluate(() => {
           const items = [...document.querySelectorAll("[data-widget-key]")].map((item) => {
             const cell = item.getBoundingClientRect();
-            const content = item.firstElementChild?.getBoundingClientRect() ?? cell;
-            return { key: item.getAttribute("data-widget-key"), cell, bottom: content.bottom };
+            // The lowest edge of anything the card draws: a card can overflow its frame.
+            const bottom = Math.max(
+              cell.top,
+              ...[...item.querySelectorAll("section, [role=region]")].map(
+                (el) => el.getBoundingClientRect().bottom,
+              ),
+            );
+            return { key: item.getAttribute("data-widget-key"), cell, bottom };
           });
           const found = [];
           for (const a of items)
