@@ -1,10 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { PaymentMethod, Prisma, PrismaClient, RoleName, SaleStatus } from "@prisma/client";
+import {
+  PaymentMethod,
+  Prisma,
+  PrismaClient,
+  RoleName,
+  SaleStatus,
+} from "@prisma/client";
 import { StockService } from "../../src/inventory/stock/stock.service";
 import { createTenantAwarePrismaProxy } from "../../src/prisma/tenant-aware-prisma.proxy";
 import { SaleReadService } from "../../src/sales/sale-read.service";
 import type { RequestUser } from "../../src/security/interfaces/authenticated-request.interface";
-import { createPrisma, createStockedBatch, createTenant, type TenantFixture } from "./fixtures";
+import {
+  createPrisma,
+  createStockedBatch,
+  createTenant,
+  type TenantFixture,
+} from "./fixtures";
 
 /**
  * SH1 #530: the Sales tabs and the one status a row shows. The tab counts and the list share
@@ -32,7 +43,13 @@ const owner = (tenant: TenantFixture): RequestUser => ({
 const viewer = (tenant: TenantFixture): RequestUser => ({
   ...owner(tenant),
   userId: tenant.clerkId,
-  branchRoles: [{ branchId: tenant.mainBranchId, role: RoleName.custom, roleId: randomUUID() }],
+  branchRoles: [
+    {
+      branchId: tenant.mainBranchId,
+      role: RoleName.custom,
+      roleId: randomUUID(),
+    },
+  ],
 });
 
 async function sale(
@@ -52,22 +69,47 @@ async function sale(
       amountPaid: "100.00",
       soldBy: tenant.clerkId,
       items: {
-        create: { tenantId: tenant.tenantId, productId: tenant.productId, batchId, qty: 1, unitPrice: "100.00", lineTotal: "100.00" },
+        create: {
+          tenantId: tenant.tenantId,
+          productId: tenant.productId,
+          batchId,
+          qty: 1,
+          unitPrice: "100.00",
+          lineTotal: "100.00",
+        },
       },
-      payments: { create: { tenantId: tenant.tenantId, method: PaymentMethod.cash, amount: "100.00" } },
+      payments: {
+        create: {
+          tenantId: tenant.tenantId,
+          method: PaymentMethod.cash,
+          amount: "100.00",
+        },
+      },
     },
   });
   return row.id;
 }
 
-function refundRequest(tenant: TenantFixture, saleId: string, approvalRequired: boolean) {
+function refundRequest(
+  tenant: TenantFixture,
+  saleId: string,
+  approvalRequired: boolean,
+) {
   return prisma.saleRefundRequest.create({
     data: {
       tenantId: tenant.tenantId,
       branchId: tenant.mainBranchId,
       saleId,
       requestNumber: `RR-${randomUUID().slice(0, 8)}`,
-      lines: [{ productId: tenant.productId, batchId: randomUUID(), qty: 1, unitPrice: "100.00", disposition: "restock" }],
+      lines: [
+        {
+          productId: tenant.productId,
+          batchId: randomUUID(),
+          qty: 1,
+          unitPrice: "100.00",
+          disposition: "restock",
+        },
+      ],
       amount: new Prisma.Decimal("100.00"),
       reason: "Wrong strength",
       approvalRequired,
@@ -103,7 +145,9 @@ afterAll(() => prisma.$disconnect());
 
 describe("sales history tabs", () => {
   it("counts each tab under the same filters, and only this pharmacy's rows", async () => {
-    await expect(reads.historyViews(owner(fx), fx.mainBranchId, {})).resolves.toEqual({
+    await expect(
+      reads.historyViews(owner(fx), fx.mainBranchId, {}),
+    ).resolves.toEqual({
       all: 6,
       refunds: 2,
       voided: 1,
@@ -113,13 +157,17 @@ describe("sales history tabs", () => {
   });
 
   it("ignores the page's own tab when counting", async () => {
-    const counts = await reads.historyViews(owner(fx), fx.mainBranchId, { view: "voided" });
+    const counts = await reads.historyViews(owner(fx), fx.mainBranchId, {
+      view: "voided",
+    });
     expect(counts.all).toBe(6);
   });
 
   it("lists exactly the rows a tab counts", async () => {
     const ids = async (view: "refunds" | "voided" | "offline") =>
-      (await reads.history(owner(fx), fx.mainBranchId, { view })).items.map((row) => row.id).sort();
+      (await reads.history(owner(fx), fx.mainBranchId, { view })).items
+        .map((row) => row.id)
+        .sort();
     expect(await ids("refunds")).toEqual([partRefunded, refunded].sort());
     expect(await ids("voided")).toEqual([voided]);
     expect(await ids("offline")).toEqual([offline]);
@@ -135,7 +183,14 @@ describe("one status per sale row", () => {
   it("puts an open refund ahead of the sale's own status", async () => {
     const { items } = await reads.history(owner(fx), fx.mainBranchId, {});
     const byId = new Map(items.map((row) => [row.id, row.displayStatus]));
-    expect(Object.fromEntries([paid, refundWaiting, partRefunded, refunded, voided].map((id) => [id, byId.get(id)]))).toEqual({
+    expect(
+      Object.fromEntries(
+        [paid, refundWaiting, partRefunded, refunded, voided].map((id) => [
+          id,
+          byId.get(id),
+        ]),
+      ),
+    ).toEqual({
       [paid]: "paid",
       [refundWaiting]: "refund_waiting",
       [partRefunded]: "refund_waiting",
@@ -147,9 +202,17 @@ describe("one status per sale row", () => {
   it("reads a part refund with nothing open as part refunded", async () => {
     await prisma.saleRefundRequest.updateMany({
       where: { tenantId: fx.tenantId, saleId: partRefunded },
-      data: { status: "cancelled", cancelledBy: fx.managerId, cancelledAt: new Date() },
+      data: {
+        status: "cancelled",
+        cancelledBy: fx.managerId,
+        cancelledAt: new Date(),
+      },
     });
-    const { items } = await reads.history(owner(fx), fx.mainBranchId, { view: "refunds" });
-    expect(items.find((row) => row.id === partRefunded)?.displayStatus).toBe("part_refunded");
+    const { items } = await reads.history(owner(fx), fx.mainBranchId, {
+      view: "refunds",
+    });
+    expect(items.find((row) => row.id === partRefunded)?.displayStatus).toBe(
+      "part_refunded",
+    );
   });
 });

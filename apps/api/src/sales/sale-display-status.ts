@@ -32,11 +32,16 @@ export type SaleDisplayStatusInput = {
   paymentIssue: boolean;
 };
 
-export function saleDisplayStatus(sale: SaleDisplayStatusInput): SaleDisplayStatus {
+export function saleDisplayStatus(
+  sale: SaleDisplayStatusInput,
+): SaleDisplayStatus {
   if (sale.status === "voided") return "voided";
   if (sale.paymentIssue) return "payment_issue";
   if (sale.refundWaiting) return "refund_waiting";
-  if (sale.offlineSyncState === "held" || sale.offlineSyncState === "pending_stock_posting") {
+  if (
+    sale.offlineSyncState === "held" ||
+    sale.offlineSyncState === "pending_stock_posting"
+  ) {
     return "not_sent";
   }
   if (sale.status === "refunded") return "refunded";
@@ -45,5 +50,10 @@ export function saleDisplayStatus(sale: SaleDisplayStatusInput): SaleDisplayStat
 }
 
 /** The Sales page tabs other than "Needs a look", which lists work records rather than sales. */
-export const SALE_HISTORY_VIEWS = ["all", "refunds", "voided", "offline"] as const;
+export const SALE_HISTORY_VIEWS = [
+  "all",
+  "refunds",
+  "voided",
+  "offline",
+] as const;
 export type SaleHistoryView = (typeof SALE_HISTORY_VIEWS)[number];
