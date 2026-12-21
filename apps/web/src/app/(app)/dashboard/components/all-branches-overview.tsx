@@ -713,7 +713,7 @@ export function AllBranchesOverview() {
       />
     ),
   };
-  const activeKeys = new Set(custom.layout.map(({ key }) => key));
+  const activeKeys = new Set<string>(custom.layout.map(({ key }) => key));
 
   return (
     <div className={layout.view}>

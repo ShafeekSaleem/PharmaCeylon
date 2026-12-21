@@ -175,7 +175,7 @@ export function VisitsCard({
   rows,
   onOpen,
 }: {
-  rows: Array<Branch & { customers: { total: number; walkIn: number } | null }>;
+  rows: Array<Branch & { customers?: { total: number; walkIn: number } | null }>;
   onOpen: (id: string) => void;
 }) {
   const known = rows.flatMap((row) => (row.customers ? [{ ...row, ...row.customers }] : []));
