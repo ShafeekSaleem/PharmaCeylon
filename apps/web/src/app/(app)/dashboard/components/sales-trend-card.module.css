@@ -418,9 +418,3 @@
   width: auto;
   min-width: 6rem;
 }
-/* Dec 21: without its subtitle the Current branch chart came out just under 85% of Today's
-   priorities beside it, so it stopped growing to match and left a gap. A slightly taller plot
-   brings it back within 85%, and the row evens out as before. */
-.compact.oneBranch .chart {
-  --plot: calc(6.75rem + var(--plot-extra, 0px));
-}
