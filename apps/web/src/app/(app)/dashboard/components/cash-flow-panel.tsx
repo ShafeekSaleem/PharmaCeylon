@@ -11,6 +11,7 @@ import { PeriodToggle } from "./period-toggle";
 import { paymentMixColor } from "../lib/payment-mix-colors";
 import { SimpleDonutChart } from "./simple-charts";
 import css from "../dashboard.module.css";
+import { reportDaysFor } from "../lib/dashboard-links";
 
 type MixPeriod = "today" | "this_week" | "this_month";
 
@@ -108,7 +109,7 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
             )
       }
       className={css.splitPanel}
-      footerHref="/reports?category=sales&report=payment-methods"
+      footerHref={`/reports?category=sales&report=payment-methods&days=${reportDaysFor(mixPeriod)}`}
       footerLabel="View details →"
       headerRight={
         <PeriodToggle

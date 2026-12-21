@@ -8,12 +8,22 @@ import type {
 } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
 import { useDashboardRefresh } from "./use-dashboard-refresh";
+import { scopedHref, type DashboardView } from "../lib/dashboard-links";
 
 /**
  * Widget insights (Dec 20, 2026): one read per dashboard view, shared through context, so each
  * card only asks for its own notes. With no provider above it a card shows none.
  */
 export const WidgetInsightsContext = createContext<WidgetInsightsResponse["widgets"] | null>(null);
+
+/** Which dashboard view the cards sit on, so their links open reports in the same scope (Dec 21). */
+export const DashboardViewContext = createContext<DashboardView | null>(null);
+
+/** The link, with the report scope of the view it sits on. */
+export function useScopedHref(): (href: string) => string {
+  const view = useContext(DashboardViewContext);
+  return (href) => scopedHref(href, view);
+}
 
 export function WidgetInsightsProvider({
   scope,
@@ -66,7 +76,11 @@ export function WidgetInsightsProvider({
       () => done(),
     );
   }, [key, scope, branchId, refresh]);
-  return <WidgetInsightsContext.Provider value={widgets}>{children}</WidgetInsightsContext.Provider>;
+  return (
+    <DashboardViewContext.Provider value={scope}>
+      <WidgetInsightsContext.Provider value={widgets}>{children}</WidgetInsightsContext.Provider>
+    </DashboardViewContext.Provider>
+  );
 }
 
 /** The notes for one widget, most urgent first; empty while loading or with nothing to say. */

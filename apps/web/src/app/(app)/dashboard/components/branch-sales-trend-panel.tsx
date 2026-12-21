@@ -15,6 +15,7 @@ import {
 } from "./simple-charts";
 import { branchColor } from "../lib/branch-colors";
 import css from "../dashboard.module.css";
+import { reportDaysFor } from "../lib/dashboard-links";
 
 type Period = "7" | "14" | "30";
 
@@ -141,7 +142,7 @@ export function BranchSalesTrendPanel() {
       }
       icon={<IconBarChart size={15} />}
       compact
-      footerHref="/reports?category=sales&report=branch-sales"
+      footerHref={`/reports?category=sales&report=branch-sales&days=${reportDaysFor(Number(period))}`}
       footerLabel="View branch sales →"
       headerRight={
         <>

@@ -25,7 +25,7 @@ export function SupplierPaymentsDueWidget({ data }: { data: DashboardData }) {
     <DashboardPanel
       title="Supplier payments"
       subtitle={branch ? "Invoices for this branch only" : "Company-wide"}
-      footerHref={canViewInvoices ? "/purchasing/invoices" : undefined}
+      footerHref={canViewInvoices ? "/purchasing/invoices?status=outstanding" : undefined}
       footerLabel="Supplier invoices"
       compact
       insights={

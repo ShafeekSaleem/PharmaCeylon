@@ -44,7 +44,7 @@ export function ManagerBranchSalesVsTargetWidget({ data }: { data: DashboardData
     <DashboardPanel
       title="Branch Sales vs Target"
       insights={salesTargetInsights(targetRows, expectedPace)}
-      footerHref="/reports?category=sales&report=branch-sales"
+      footerHref="/reports?category=sales&report=branch-sales&days=30"
       footerLabel="View branch sales →"
       footerMeta={
         branchPerfYearMonth ? (

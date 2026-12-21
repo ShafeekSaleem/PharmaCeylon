@@ -3,6 +3,7 @@ import type { WorkFilter } from "@pharmaceylon/shared";
 export type PriorityFilterKey =
   | "all"
   | "approvals"
+  | "overdue"
   | "counter"
   | "overdue_deliveries"
   | "low_stock"
@@ -26,6 +27,12 @@ export const WORK_PRIORITY_CHIPS: PriorityChipDef[] = [
     key: "approvals",
     label: "Needs my decision",
     workFilter: "approvals",
+  },
+  {
+    // Dec 21: an insight's "Open overdue tasks" opens the to-do list on these alone.
+    key: "overdue",
+    label: "Overdue",
+    workFilter: "overdue",
   },
   {
     key: "counter",
@@ -65,4 +72,13 @@ export function isStockFilter(key: PriorityFilterKey): boolean {
     key === "controlled" ||
     key === "out_of_stock"
   );
+}
+const PRIORITY_FILTER_KEYS: readonly PriorityFilterKey[] = [
+  ...WORK_PRIORITY_CHIPS.map(({ key }) => key),
+  ...STOCK_PRIORITY_CHIPS.map(({ key }) => key),
+];
+
+/** A `?filter=` from a dashboard link, when it names one of the to-do list's filters. */
+export function priorityFilterFromLink(value: string | null): PriorityFilterKey | undefined {
+  return PRIORITY_FILTER_KEYS.find((key) => key === value);
 }

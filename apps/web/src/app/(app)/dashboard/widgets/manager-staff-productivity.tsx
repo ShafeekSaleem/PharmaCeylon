@@ -18,7 +18,7 @@ export function ManagerStaffProductivityWidget({
     <DashboardPanel
       title="Cashier performance"
       insights={cashierInsights(staffProductivity)}
-      footerHref="/reports?category=sales&report=cashier-performance"
+      footerHref="/reports?category=sales&report=cashier-performance&days=7"
       footerLabel="View cashier performance →"
     >
       {staffProductivity.length === 0 ? (

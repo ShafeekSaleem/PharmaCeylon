@@ -41,7 +41,7 @@ it("shows what came in, what customers owe and what is owed to suppliers", () =>
   expect(screen.getByText("182,000 overdue")).toBeInTheDocument();
   expect(
     screen.getByRole("link", { name: /Review supplier payments/ }),
-  ).toHaveAttribute("href", "/purchasing/invoices");
+  ).toHaveAttribute("href", "/purchasing/invoices?status=outstanding");
   expect(screen.getByRole("img", { name: "Card 40 percent, Cash 60 percent" })).toBeInTheDocument();
 });
 
