@@ -45,7 +45,7 @@ it("shows what this branch owes and what more the business owes as a whole", () 
   expect(screen.getByText(/more is owed for the business as a whole/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Supplier invoices/ })).toHaveAttribute(
     "href",
-    "/purchasing/invoices",
+    "/purchasing/invoices?status=outstanding",
   );
 });
 

@@ -21,6 +21,7 @@ import { DashboardPanel } from "./dashboard-panel";
 import { businessOverviewInsights } from "../lib/card-insights";
 import { MetricCell, pctChange } from "./metric-cell";
 import css from "../dashboard.module.css";
+import { reportDaysFor } from "../lib/dashboard-links";
 
 type TrendDays = 7 | 14 | 30;
 type MonthPeriod = "this_month" | "last_month";
@@ -183,7 +184,7 @@ export function BusinessOverviewPanel({
               periodLabel: revPeriodLabel,
             })
       }
-      footerHref="/reports?category=sales&report=sales-summary"
+      footerHref={`/reports?category=sales&report=sales-summary&days=${reportDaysFor(revPeriod)}`}
       footerLabel="View sales report →"
     >
       <div className={css.overviewGrid}>

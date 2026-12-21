@@ -6,6 +6,7 @@ import { paymentMixInsights } from "../lib/card-insights";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import dashCss from "../dashboard.module.css";
 import css from "./owner-payment-mix.module.css";
+import { reportDaysFor } from "../lib/dashboard-links";
 
 type Slice = { label: string; value: number; color: string };
 
@@ -43,7 +44,7 @@ export function OwnerPaymentMixWidget({ data }: { data: DashboardData }) {
           <span className={css.period}>{paymentMixLabel}</span>
         )
       }
-      footerHref="/reports?category=sales&report=payment-methods"
+      footerHref={`/reports?category=sales&report=payment-methods&days=${reportDaysFor(paymentMixLabel)}`}
       footerLabel="Payment methods report"
     >
       {shares.length === 0 ? (

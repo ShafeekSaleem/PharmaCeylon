@@ -39,7 +39,7 @@ export function OwnerBranchRevenueContributionWidget({ data }: { data: Dashboard
       icon={<IconUsers size={15} />}
       compact
       insights={branchRevenueInsights(teamRows)}
-      footerHref="/reports?category=sales&report=branch-sales"
+      footerHref="/reports?category=sales&report=branch-sales&days=30"
       footerLabel="View branch sales →"
     >
       {revenueContribution.length === 0 ? (

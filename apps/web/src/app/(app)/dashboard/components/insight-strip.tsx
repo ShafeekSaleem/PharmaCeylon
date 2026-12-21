@@ -10,7 +10,7 @@ import {
   IconChevronRight,
   IconInfo,
 } from "@/components/icons";
-import { useWidgetInsights } from "../hooks/use-widget-insights";
+import { useScopedHref, useWidgetInsights } from "../hooks/use-widget-insights";
 import { dashboardHref } from "../lib/pos-links";
 import css from "./insight-strip.module.css";
 
@@ -38,8 +38,10 @@ const TONE_LABEL: Record<WidgetInsightTone, string> = {
 
 /** A link, or plain text where the page lives on the counter (dashboardHref drops those). */
 function ActionLink({ insight, className }: { insight: WidgetInsight; className: string }) {
-  const href = dashboardHref(insight.action.href);
-  if (!href) return null;
+  const scoped = useScopedHref();
+  const raw = dashboardHref(insight.action.href);
+  if (!raw) return null;
+  const href = scoped(raw);
   return (
     <Link href={href} className={className}>
       {insight.action.label}

@@ -3,6 +3,7 @@
 import { PaymentEvidenceDownload } from "../components/payment-evidence-download";
 
 import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Alert } from "@/components/alert";
 import {
   IconAlertTriangle,
@@ -61,9 +62,17 @@ function InvoicesContent() {
   const access = usePurchasingAccess();
   const suppliers = useSuppliers();
   const [view, setView] = useState<View>("invoices");
-  const [tile, setTile] = useState<Tile>("outstanding");
-  const [status, setStatus] = useState("outstanding");
-  const [supplierFilter, setSupplierFilter] = useState("all");
+  // Dec 21: a dashboard link can open the list already narrowed, e.g. `?status=overdue` or
+  // `?supplierId=`.
+  const searchParams = useSearchParams();
+  const linkedStatus = searchParams.get("status");
+  const [tile, setTile] = useState<Tile>(
+    linkedStatus === "overdue" ? "overdue" : linkedStatus === "all" ? "all" : "outstanding",
+  );
+  const [status, setStatus] = useState(
+    STATUS_OPTIONS.some((option) => option.value === linkedStatus) ? linkedStatus! : "outstanding",
+  );
+  const [supplierFilter, setSupplierFilter] = useState(searchParams.get("supplierId") ?? "all");
   const [search, setSearch] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");

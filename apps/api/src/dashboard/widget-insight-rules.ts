@@ -282,7 +282,7 @@ export function salesInsights(input: {
 }): WidgetInsight[] {
   const out: WidgetInsight[] = [];
   const { days, previous } = input;
-  const reportHref = "/reports?category=sales&report=sales-summary";
+  const reportHref = "/reports?category=sales&report=sales-summary&days=7";
 
   // 1. Below the same weekday last week, several days running (today is not a full day yet).
   if (days.length >= 2 && previous.length === days.length) {
@@ -340,7 +340,7 @@ export function salesInsights(input: {
           "attention",
           `At this pace ${month.label} ends at ${pct(share)} of target.`,
           `About ${lkr(month.target - projected)} short.`,
-          { label: "Open branch sales", href: "/reports?category=sales&report=branch-sales" },
+          { label: "Open branch sales", href: "/reports?category=sales&report=branch-sales&days=30" },
           `Shown when this month's sales, carried on at the same daily rate, end under 95% of the target. ${lkr(month.sales)} so far with ${pct(month.elapsed)} of the month gone, against ${lkr(month.target)}.`,
         ),
       );
@@ -351,7 +351,7 @@ export function salesInsights(input: {
           "good",
           `On pace to pass the ${month.label} target by ${pct(share - 1)}.`,
           "",
-          { label: "Open branch sales", href: "/reports?category=sales&report=branch-sales" },
+          { label: "Open branch sales", href: "/reports?category=sales&report=branch-sales&days=30" },
           "Shown when this month's sales, carried on at the same daily rate, end 5% or more above the target.",
         ),
       );
@@ -386,7 +386,7 @@ export function salesInsights(input: {
               "attention",
               `${worst.name} fell ${pct(-worst.change)} in the last 6 days`,
               `while ${move}, against the same days last week.`,
-              { label: "Compare branches", href: "/reports?category=sales&report=branch-sales" },
+              { label: "Compare branches", href: "/reports?category=sales&report=branch-sales&days=30" },
               "Shown when one branch is down 15% or more against last week and the others are at least 15 points better.",
             ),
           );
@@ -570,7 +570,10 @@ export function moneyInsights(input: {
   const days = (amount: number) =>
     input.averageDailySales > 0 ? amount / input.averageDailySales : null;
   const invoiceAction = input.canViewInvoices
-    ? { label: "Plan supplier payments", href: "/purchasing/invoices" }
+    ? {
+        label: "Plan supplier payments",
+        href: `/purchasing/invoices?status=${input.payablesOverdue > 0 ? "overdue" : "outstanding"}`,
+      }
     : { label: "Open financial reports", href: "/reports?category=profitability" };
   if (input.payablesOverdue > 0) {
     const cover = days(input.payablesOverdue + input.payablesNextSevenDays);
@@ -626,7 +629,7 @@ export function moneyInsights(input: {
         "info",
         `Credit sales are ${pct(share.today)} of today's takings.`,
         `Up from ${pct(share.month)} across this month.`,
-        { label: "View credit customers", href: "/customers" },
+        { label: "View credit customers", href: "/customers?status=owes" },
         "Shown when today's share of sales on credit is 5 points or more above this month's.",
       ),
     );
@@ -666,7 +669,7 @@ export function branchInsights(input: {
   transfers: { count: number; receiver: string; donor: string } | null;
 }): WidgetInsight[] {
   const out: WidgetInsight[] = [];
-  const reportHref = "/reports?category=sales&report=branch-sales";
+  const reportHref = "/reports?category=sales&report=branch-sales&days=30";
   if (input.elapsed >= 0.15) {
     const behind = input.rows
       .filter((row) => row.target != null && row.target > 0)
@@ -725,7 +728,7 @@ export function branchInsights(input: {
           ? `1 item short at ${t.receiver} is spare at ${t.donor}.`
           : `${whole(t.count)} items short at ${t.receiver} are spare at ${t.donor}.`,
         "A transfer is quicker and cheaper than a new order.",
-        { label: "Review transfers", href: "/transfers" },
+        { label: "Request a transfer", href: "/transfers?action=create" },
         "Shown when a branch is below the reorder level of an item another branch holds well beyond its own.",
       ),
     );
