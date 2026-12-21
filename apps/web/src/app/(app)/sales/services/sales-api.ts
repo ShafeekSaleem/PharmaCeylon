@@ -12,6 +12,7 @@ import type {
   SalesHistoryViewCounts,
   NeedsLookPage,
   SaleActivityEntry,
+  BatchTrace,
 } from "../types";
 
 /** Maps UI filters to `GET /sales/history` query params (PR #242). */
@@ -126,4 +127,9 @@ export async function downloadSalesExport(filters: SalesFilters, today: string):
   link.download = `sales-${filters.from || today}${filters.to && filters.to !== filters.from ? `-to-${filters.to}` : ""}.csv`;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+/** Where one batch went, at every branch the caller can view sales at (SH1 #530 PR 9). */
+export function fetchBatchTrace(batchNo: string): Promise<{ batches: BatchTrace[]; truncated: boolean }> {
+  return apiJson(`/sales/history/batch-trace?batchNo=${encodeURIComponent(batchNo)}`);
 }

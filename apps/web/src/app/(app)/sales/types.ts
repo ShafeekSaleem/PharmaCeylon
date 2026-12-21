@@ -258,3 +258,18 @@ export type SaleActivityEntry = {
   body?: string;
   details: Record<string, unknown>;
 };
+
+/** One batch on `GET /sales/history/batch-trace` (SH1 #530 PR 9). */
+export type BatchTrace = {
+  batchNo: string;
+  product: { id: string; name: string; genericName: string | null };
+  expiryDate: string;
+  quarantined: boolean;
+  sales: number;
+  branches: number;
+  units: number;
+  namedCustomers: number;
+  walkIn: number;
+  firstSoldAt: string | null;
+  lastSoldAt: string | null;
+};

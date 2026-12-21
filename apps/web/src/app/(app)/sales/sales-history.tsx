@@ -41,13 +41,15 @@ import { rowDisplayStatus, saleDisplayStatusBadge, saleWhere } from "./sale-row-
 import { useSalesHistory, useSalesHistoryOptions, useSalesHistoryViews } from "./hooks/use-sales-history";
 import { useSaleDetail } from "./hooks/use-sale-detail";
 import { downloadSalesExport } from "./services/sales-api";
+import { BatchTraceStrip, useBatchTrace } from "./components/batch-trace";
+import type { BatchTrace } from "./types";
 import { SaleDetails } from "./components/sale-details";
 import { SaleReceiptCopy } from "./components/sale-receipt-copy";
 import { NeedsLookDetails, NeedsLookTable, useNeedsLook } from "./components/needs-look";
 import { counterFilterOptions, registersForPicker, tillLabelForId } from "./register-options";
 import { shiftOptionLabel, shiftsForPicker } from "./shift-options";
 import type { SaleListRow, SalesFilters, SalesHistoryView, SalesHistoryViewCounts } from "./types";
-import { DASH, formatDate, formatShiftDetail, formatTime, paymentMethodsLabel } from "./utils";
+import { BUSINESS_TIME_ZONE, DASH, formatDate, formatShiftDetail, formatTime, paymentMethodsLabel } from "./utils";
 import css from "./sales.module.css";
 
 export type DatePreset = "today" | "yesterday" | "7d" | "30d" | "custom";
@@ -178,6 +180,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const panelOpen = lookList ? lookItemId !== null : selectedId !== null;
 
   const preset = customDates ? "custom" : presetFor(filters.from, filters.to, today);
+  const traces = useBatchTrace(filters.q);
   // SH1 PR 8: with more than one branch, the list can read them all at once.
   const allBranches = filters.branchScope === "all";
   const branchCount = options.branches.length;
@@ -189,12 +192,12 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     [options.branches, branchId, branchCount],
   );
 
-  async function exportList() {
+  async function exportList(target: SalesFilters = queryFilters) {
     if (exporting) return;
     setExporting(true);
     setExportError(null);
     try {
-      await downloadSalesExport(queryFilters, today);
+      await downloadSalesExport(target, today);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "Couldn't export these sales");
     } finally {
@@ -309,6 +312,12 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   function lookDecided() {
     needsLook.reload();
     setCountsVersion((v) => v + 1);
+  }
+
+  /** Every day and branch the batch was sold on, for "Show every sale" and its export. */
+  function traceRange(trace: BatchTrace): Pick<SalesFilters, "from" | "to" | "branchScope"> {
+    const from = trace.firstSoldAt ? branchDateKey(zone ?? BUSINESS_TIME_ZONE, Date.parse(trace.firstSoldAt)) : today;
+    return { from, to: today, branchScope: branchCount > 1 ? "all" : filters.branchScope };
   }
 
   function choosePreset(id: Exclude<DatePreset, "custom">) {
@@ -693,6 +702,29 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                   mayViewCustomers={mayViewCustomers}
                 />
               </div>
+
+              {traces.map((trace) => {
+                const range = traceRange(trace);
+                const showingAll =
+                  (searchingAllDates ||
+                    ((!filters.from || filters.from <= range.from) && (!filters.to || filters.to >= range.to))) &&
+                  filters.branchScope === range.branchScope;
+                return (
+                  <BatchTraceStrip
+                    key={trace.product.id}
+                    trace={trace}
+                    showingAll={showingAll}
+                    onShowAll={() => {
+                      setCustomDates(true);
+                      setFilters((f) => ({ ...f, ...BRANCH_SCOPED_FILTER_DEFAULTS, ...range }));
+                    }}
+                    onExport={
+                      mayExport ? () => void exportList({ ...filters, ...BRANCH_SCOPED_FILTER_DEFAULTS, ...range }) : null
+                    }
+                    exporting={exporting}
+                  />
+                );
+              })}
 
               {exportError ? <Alert variant="error">{exportError}</Alert> : null}
 

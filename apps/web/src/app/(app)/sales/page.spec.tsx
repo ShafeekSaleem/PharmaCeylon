@@ -620,3 +620,51 @@ it("doesn't offer Export without sales.export", async () => {
   await screen.findByText("INV-2610-000042");
   expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
 });
+
+it("shows where a batch went when the search is a batch number, and widens the list to every sale", async () => {
+  const base = jest.mocked(apiJson).getMockImplementation()!;
+  jest.mocked(apiJson).mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.startsWith("/sales/history/batch-trace")) {
+      return {
+        truncated: false,
+        batches: [
+          {
+            batchNo: "AMX-2311",
+            product: { id: "p1", name: "Amoxil 500 mg capsules", genericName: null },
+            expiryDate: "2027-08-31",
+            quarantined: false,
+            sales: 4,
+            branches: 2,
+            units: 10,
+            namedCustomers: 1,
+            walkIn: 2,
+            firstSoldAt: "2026-09-02T04:30:00.000Z",
+            lastSoldAt: "2026-10-20T04:00:00.000Z",
+          },
+        ],
+      };
+    }
+    return base(path, init);
+  });
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search sales" }), { target: { value: "AMX-2311" } });
+  const strip = await screen.findByRole("region", { name: "Batch AMX-2311" });
+  expect(strip).toHaveTextContent("Sold in 4 sales at 2 branches");
+  expect(
+    jest
+      .mocked(apiJson)
+      .mock.calls.some(([p]) => String(p) === "/sales/history/batch-trace?batchNo=AMX-2311"),
+  ).toBe(true);
+  // No sales.export here, so only the widening button.
+  expect(within(strip).queryByRole("button", { name: /Export list/ })).not.toBeInTheDocument();
+  fireEvent.click(within(strip).getByRole("button", { name: "Show every sale" }));
+  await waitFor(() => {
+    const query = lastHistoryQuery();
+    // A search already covers every date; widening adds every branch.
+    expect(query.get("from")).toBeNull();
+    expect(query.get("branchId")).toBe("all");
+    expect(query.get("q")).toBe("AMX-2311");
+  });
+  expect(within(strip).queryByRole("button", { name: "Show every sale" })).not.toBeInTheDocument();
+});

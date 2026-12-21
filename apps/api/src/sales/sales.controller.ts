@@ -36,6 +36,8 @@ import { VoidSaleDto } from "./dto/void-sale.dto";
 import { ReceiptReprintDto } from "./dto/receipt-reprint.dto";
 import { SaleNoteDto } from "./dto/sale-note.dto";
 import { SaleActivityService } from "./sale-activity.service";
+import { SaleBatchTraceService } from "./sale-batch-trace.service";
+import { BatchTraceQueryDto } from "./dto/batch-trace-query.dto";
 import { HeldSalesService } from "./held-sales.service";
 import { PharmacistApprovalService } from "./pharmacist-approval.service";
 import { PosService } from "./pos.service";
@@ -56,6 +58,7 @@ export class SalesController {
     private readonly access: AccessService,
     private readonly resolution: CheckoutResolutionService,
     private readonly activity: SaleActivityService,
+    private readonly batchTraces: SaleBatchTraceService,
   ) {}
 
   @ApiOperation({ summary: "Sellable products with FEFO batches for the POS screen" })
@@ -394,6 +397,16 @@ export class SalesController {
   @Get("history/needs-look")
   needsLook(@CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest) {
     return this.saleRead.needsLook(user, req.branchId);
+  }
+
+  @ApiOperation({
+    summary:
+      "Where one batch went: sales, branches, units and named customers at every branch you can view",
+  })
+  @RequirePermission("sales.view")
+  @Get("history/batch-trace")
+  batchTrace(@CurrentUser() user: RequestUser, @Query() query: BatchTraceQueryDto) {
+    return this.batchTraces.trace(user, query.batchNo);
   }
 
   @ApiOperation({ summary: "Branches and staff the sales history can be filtered by" })
