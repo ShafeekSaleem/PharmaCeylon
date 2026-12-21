@@ -215,7 +215,7 @@ const HELP: { prefix: string; help: PageHelp }[] = [
   {
     prefix: "/sales",
     help: {
-      page: "Sales",
+      page: "Sales history",
       topics: [
         {
           title: "Where sales happen",

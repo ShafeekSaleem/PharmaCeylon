@@ -1,21 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Alert } from "@/components/alert";
-import { IconReceipt, IconSearch } from "@/components/icons";
+import { IconCalendar, IconReceipt, IconSearch } from "@/components/icons";
 import {
   ActiveFilterBanner,
   DataTable,
-  FilterChips,
+  DateRangeField,
+  PageHeader,
   rowMenuColumn,
   type Column,
   type FilterPill,
   type RowMenuAction,
 } from "@/components/ui";
+import { branchDateKey } from "@/lib/branch-date";
 import { formatMoney } from "@/lib/money";
 import { useAuth } from "@/lib/use-auth";
-import type { SaleChannel } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, type SaleChannel } from "@pharmaceylon/shared";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
 import {
   SalesFilterPanel,
@@ -25,66 +28,138 @@ import {
 } from "./components/sales-filter-panel";
 import {
   BRANCH_SCOPED_FILTER_DEFAULTS,
-  CHANNEL_CHIP_ORDER,
   CHANNEL_LABELS,
   DEFAULT_FILTERS,
   offlineSyncFilterOptions,
   PAGE_SIZE,
   PAYMENT_METHOD_LABELS,
+  PAYMENT_METHOD_OPTIONS,
 } from "./constants";
 import { EllipsisTip } from "./ellipsis-tip";
-import { saleExceptionBadges, saleWhere } from "./sale-row-display";
-import { useSalesChannelCounts } from "./hooks/use-sales-channel-counts";
-import { useSalesHistory, useSalesHistoryOptions } from "./hooks/use-sales-history";
-import { receiptScopeOptions, registersForPicker, tillLabelForId, type RegisterPickOption } from "./register-options";
+import { rowDisplayStatus, saleDisplayStatusBadge, saleWhere } from "./sale-row-display";
+import { useSalesHistory, useSalesHistoryOptions, useSalesHistoryViews } from "./hooks/use-sales-history";
+import { counterFilterOptions, registersForPicker, tillLabelForId } from "./register-options";
 import { shiftOptionLabel, shiftsForPicker } from "./shift-options";
-import type { SaleListRow, SalesChannelChip, SalesFilters } from "./types";
-import {
-  DASH,
-  formatDate,
-  formatShiftDetail,
-  formatTime,
-  paymentMethodsLabel,
-} from "./utils";
+import type { SaleListRow, SalesFilters, SalesHistoryView, SalesHistoryViewCounts } from "./types";
+import { DASH, formatDate, formatShiftDetail, formatTime, paymentMethodsLabel } from "./utils";
 import css from "./sales.module.css";
+
+export type DatePreset = "today" | "yesterday" | "7d" | "30d" | "custom";
+
+const DATE_PRESETS: { id: Exclude<DatePreset, "custom">; label: string }[] = [
+  { id: "today", label: "Today" },
+  { id: "yesterday", label: "Yesterday" },
+  { id: "7d", label: "7 days" },
+  { id: "30d", label: "30 days" },
+];
+
+function shiftDateKey(key: string, days: number): string {
+  const date = new Date(`${key}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** The `from`/`to` days a preset stands for, counted back from `today`. */
+export function presetRange(preset: Exclude<DatePreset, "custom">, today: string): { from: string; to: string } {
+  switch (preset) {
+    case "yesterday": {
+      const day = shiftDateKey(today, -1);
+      return { from: day, to: day };
+    }
+    case "7d":
+      return { from: shiftDateKey(today, -6), to: today };
+    case "30d":
+      return { from: shiftDateKey(today, -29), to: today };
+    default:
+      return { from: today, to: today };
+  }
+}
+
+/** Which preset a range is, or `custom`. */
+export function presetFor(from: string, to: string, today: string): DatePreset {
+  for (const { id } of DATE_PRESETS) {
+    const range = presetRange(id, today);
+    if (range.from === from && range.to === to) return id;
+  }
+  return "custom";
+}
+
+const VIEW_TABS: { id: SalesHistoryView; label: string; countKey: keyof SalesHistoryViewCounts }[] = [
+  { id: "all", label: "All sales", countKey: "all" },
+  { id: "needs-look", label: "Needs a look", countKey: "needsLook" },
+  { id: "refunds", label: "Refunds", countKey: "refunds" },
+  { id: "voided", label: "Voided", countKey: "voided" },
+  { id: "offline", label: "Sent from offline", countKey: "offline" },
+];
+
+const RANGE_WORDS: Record<Exclude<DatePreset, "custom">, string> = {
+  today: "today",
+  yesterday: "yesterday",
+  "7d": "in the last 7 days",
+  "30d": "in the last 30 days",
+};
 
 function salesFiltersAreActive(filters: SalesFilters): boolean {
   return (
     salesPanelFiltersAreActive(salesPanelFiltersFrom(filters)) ||
-    filters.channel !== "all" ||
+    filters.registerId !== "all" ||
+    filters.paymentMethod !== "all" ||
     Boolean(filters.invoiceNo.trim())
   );
 }
 
+type Props = {
+  initialDate?: string;
+  initialView?: SalesHistoryView;
+  /** May see "Needs a look": approves refunds or manages the branch. */
+  showNeedsLook: boolean;
+  /** What the "Needs a look" tab shows. */
+  needsLook?: ReactNode;
+};
+
 /**
- * Sales history for the back office (W4 #66 Phase B, filter option B): channel chips with
- * counts, receipt search with counter scope, and panel filters for counter/till/shift/staff/payment.
+ * Sales history (SH1 #530, board 2): find one sale fast. Dates and Export-to-come sit in the
+ * header; five tabs split the list; one search box with Counter and Payment beside it, the rest
+ * under More filters; and each row says in one word what state the sale is in.
  */
-export default function SalesHistory({ initialDate }: { initialDate?: string }) {
+export default function SalesHistory({ initialDate, initialView = "all", showNeedsLook, needsLook }: Props) {
   const router = useRouter();
   const { branchId } = useAuth();
-  const [filters, setFilters] = useState<SalesFilters>(() =>
-    initialDate ? { ...DEFAULT_FILTERS, from: initialDate, to: initialDate } : DEFAULT_FILTERS,
-  );
+  const selectedView: SalesHistoryView = initialView === "needs-look" && !showNeedsLook ? "all" : initialView;
+  // The device's day until the options say which timezone the API counts days in.
+  const [today, setToday] = useState(() => branchDateKey(undefined));
+  const [filters, setFilters] = useState<SalesFilters>(() => ({
+    ...DEFAULT_FILTERS,
+    ...(initialDate ? { from: initialDate, to: initialDate } : presetRange("today", today)),
+    view: selectedView,
+  }));
+  const [customDates, setCustomDates] = useState(false);
   const [invoiceInput, setInvoiceInput] = useState("");
   const [page, setPage] = useState(1);
   const options = useSalesHistoryOptions();
-  const history = useSalesHistory(filters, page, branchId);
-  const channelCounts = useSalesChannelCounts(filters, branchId);
+  // A receipt number is looked up on every date: last week's receipt is the usual refund or
+  // reprint, and it must not hide behind the Today preset.
+  const searchingAllDates = Boolean(filters.invoiceNo.trim());
+  const queryFilters = useMemo(
+    () => (searchingAllDates ? { ...filters, from: "", to: "" } : filters),
+    [filters, searchingAllDates],
+  );
+  const history = useSalesHistory(queryFilters, page, branchId);
+  const counts = useSalesHistoryViews(queryFilters, branchId);
   const prevBranchId = useRef<string | null>(null);
+  const zone = options.timezone;
+
+  const preset = customDates ? "custom" : presetFor(filters.from, filters.to, today);
 
   const registerPicks = useMemo(
     () => registersForPicker(options.registers, branchId, options.branches),
     [options.registers, options.branches, branchId],
   );
-
-  const counterScopeOptions = useMemo(() => receiptScopeOptions(registerPicks), [registerPicks]);
-
-  const registerPicksById = useMemo(() => {
-    const map = new Map<string, RegisterPickOption>();
-    for (const pick of registerPicks) map.set(pick.registerId, pick);
-    return map;
-  }, [registerPicks]);
+  const counterOptions = useMemo(() => counterFilterOptions(registerPicks, "All"), [registerPicks]);
+  const paymentOptions = useMemo(
+    () => PAYMENT_METHOD_OPTIONS.map((o) => (o.value === "all" ? { ...o, label: "All" } : o)),
+    [],
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -105,39 +180,65 @@ export default function SalesHistory({ initialDate }: { initialDate?: string }) 
     setPage(1);
   }, [filters]);
 
-  const panelCounterActive = filters.registerId !== "all";
+  // The tab follows the URL, so the sidebar link or a Daily work link works while on the page.
+  useEffect(() => {
+    setFilters((f) => (f.view === selectedView ? f : { ...f, view: selectedView }));
+  }, [selectedView]);
+
+  // Once the tenant's timezone is known, count "today" there, as the API does, and move a
+  // preset range that was counted from the device's day.
+  useEffect(() => {
+    if (!zone) return;
+    const next = branchDateKey(zone);
+    if (next === today) return;
+    const current = customDates ? "custom" : presetFor(filters.from, filters.to, today);
+    const fromLink = Boolean(initialDate) && filters.from === initialDate && filters.to === initialDate;
+    setToday(next);
+    if (current !== "custom" && !fromLink) setFilters((f) => ({ ...f, ...presetRange(current, next) }));
+    // Runs when the zone arrives; the rest is read as it stands then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zone]);
+
+  // The tab is part of the URL, so a link from Daily work or a notification lands on it.
+  function changeView(view: SalesHistoryView) {
+    setFilters((f) => ({ ...f, view }));
+    const params = new URLSearchParams(window.location.search);
+    if (view === "all") params.delete("tab");
+    else params.set("tab", view);
+    const query = params.toString();
+    router.replace(query ? `/sales?${query}` : "/sales", { scroll: false });
+  }
+
+  function choosePreset(id: Exclude<DatePreset, "custom">) {
+    // Worked out again on each click, so a page left open past midnight moves to the new day.
+    const now = branchDateKey(zone);
+    setToday(now);
+    setCustomDates(false);
+    setFilters((f) => ({ ...f, ...presetRange(id, now) }));
+  }
+
   const shiftOptions = useMemo(
     () => shiftsForPicker(options.shifts ?? [], branchId),
     [options.shifts, branchId],
   );
 
   const pills: FilterPill[] = [
-    ...(filters.channel !== "all"
-      ? [{ key: "channel", label: CHANNEL_LABELS[filters.channel as SaleChannel] }]
-      : []),
-    ...(filters.from || filters.to
-      ? [
-          {
-            key: "date",
-            label: `${filters.from ? formatDate(filters.from) : "Any"} → ${filters.to ? formatDate(filters.to) : "Any"}`,
-          },
-        ]
-      : []),
     ...(filters.registerId !== "all"
       ? [
           {
             key: "counter",
-            label: registerPicksById.get(filters.registerId)?.counterLabel ?? "Counter",
+            label: counterOptions.find((o) => o.value === filters.registerId)?.label ?? "Counter",
           },
         ]
       : []),
+    ...(filters.paymentMethod !== "all"
+      ? [{ key: "payment", label: PAYMENT_METHOD_LABELS[filters.paymentMethod] }]
+      : []),
+    ...(filters.channel !== "all"
+      ? [{ key: "channel", label: `Sold from ${CHANNEL_LABELS[filters.channel as SaleChannel]}` }]
+      : []),
     ...(filters.tillId !== "all"
-      ? [
-          {
-            key: "till",
-            label: tillLabelForId(filters.tillId, registerPicks) ?? "Till",
-          },
-        ]
+      ? [{ key: "till", label: tillLabelForId(filters.tillId, registerPicks) ?? "Till" }]
       : []),
     ...(filters.shiftId !== "all" && shiftOptions.length > 0
       ? [
@@ -154,16 +255,9 @@ export default function SalesHistory({ initialDate }: { initialDate?: string }) 
       ? [
           {
             key: "staff",
-            label:
-              [{ value: "all", label: "All staff" }, ...options.sellers.map((s) => ({
-                value: s.id,
-                label: s.fullName,
-              }))].find((o) => o.value === filters.soldBy)?.label ?? "Staff",
+            label: options.sellers.find((s) => s.id === filters.soldBy)?.fullName ?? "Staff",
           },
         ]
-      : []),
-    ...(filters.paymentMethod !== "all"
-      ? [{ key: "payment", label: PAYMENT_METHOD_LABELS[filters.paymentMethod] }]
       : []),
     ...(filters.offlineSyncState !== "all"
       ? [
@@ -176,65 +270,47 @@ export default function SalesHistory({ initialDate }: { initialDate?: string }) 
           },
         ]
       : []),
-    ...(filters.invoiceNo.trim()
-      ? [{ key: "invoice", label: `Receipt: ${filters.invoiceNo.trim()}` }]
-      : []),
-    ...(filters.receiptCounterScope !== "any" &&
-    filters.invoiceNo.trim() &&
-    !panelCounterActive
-      ? [
-          {
-            key: "scope",
-            label:
-              counterScopeOptions.find((o) => o.value === filters.receiptCounterScope)?.label ??
-              "Counter scope",
-          },
-        ]
-      : []),
+    ...(filters.invoiceNo.trim() ? [{ key: "invoice", label: `Receipt: ${filters.invoiceNo.trim()}` }] : []),
   ];
   const filtered = salesFiltersAreActive(filters);
 
   function clearFilters() {
     setInvoiceInput("");
-    setFilters(DEFAULT_FILTERS);
+    setFilters((f) => ({
+      ...DEFAULT_FILTERS,
+      from: f.from,
+      to: f.to,
+      view: f.view,
+    }));
   }
 
   function applyPanel(panel: SalesPanelFilters) {
-    setFilters((f) => ({
-      ...f,
-      ...panel,
-      receiptCounterScope: panel.registerId !== "all" ? "any" : f.receiptCounterScope,
-    }));
+    setFilters((f) => ({ ...f, ...panel }));
   }
 
   function clearPanel() {
-    setFilters((f) => ({
-      ...f,
-      ...salesPanelFiltersFrom(DEFAULT_FILTERS),
-      receiptCounterScope: "any",
-    }));
+    setFilters((f) => ({ ...f, ...salesPanelFiltersFrom(DEFAULT_FILTERS) }));
   }
 
   const rowActions = (row: SaleListRow): RowMenuAction[] => [
     { label: "View sale", onClick: () => router.push(`/sales/${row.id}`) },
-    {
-      label: "Receipt copy",
-      onClick: () => router.push(`/sales/${row.id}?receipt=1`),
-    },
-    {
-      label: "Prepare refund",
-      onClick: () => router.push(`/sales/${row.id}`),
-    },
+    { label: "Receipt copy", onClick: () => router.push(`/sales/${row.id}?receipt=1`) },
   ];
 
   const columns: Column<SaleListRow>[] = [
     {
       key: "receipt",
       header: "Receipt",
-      width: "13rem",
+      width: "15rem",
       render: (row) => (
         <span className={css.cellStack}>
-          <span className={css.cellMain}>{row.invoiceNo}</span>
+          <Link
+            href={`/sales/${row.id}`}
+            className={css.receiptLink}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {row.invoiceNo}
+          </Link>
           <span className={css.cellSub} title={row.summary}>
             {row.summary || `${row.itemCount} item${row.itemCount === 1 ? "" : "s"}`}
           </span>
@@ -243,43 +319,36 @@ export default function SalesHistory({ initialDate }: { initialDate?: string }) 
     },
     {
       key: "soldAt",
-      header: "When",
-      width: "7rem",
-      render: (row) => (
-        <span className={css.cellStack}>
-          <span>{formatDate(row.soldAt)}</span>
-          <span className={css.cellSub}>{formatTime(row.soldAt)}</span>
-        </span>
-      ),
+      header: "Time",
+      width: "6.5rem",
+      render: (row) =>
+        preset === "today" || preset === "yesterday" ? (
+          formatTime(row.soldAt)
+        ) : (
+          <span className={css.cellStack}>
+            <span>{formatTime(row.soldAt)}</span>
+            <span className={css.cellSub}>{formatDate(row.soldAt)}</span>
+          </span>
+        ),
     },
     {
       key: "counter",
-      header: "Counter and shift",
+      header: "Counter · sold by",
       width: "11rem",
       render: (row) => {
         const where = saleWhere(row);
         return (
           <span className={css.cellStack}>
-            <span>{where.main}</span>
-            {where.sub ? (
-              <span className={css.cellSub} title={row.shift ? formatShiftDetail(row.shift) : undefined}>
-                {where.sub}
-              </span>
-            ) : null}
+            <span title={row.shift ? formatShiftDetail(row.shift) : undefined}>{where.main}</span>
+            <EllipsisTip text={row.sellerName} className={css.cellSub} />
           </span>
         );
       },
     },
     {
-      key: "seller",
-      header: "Sold by",
-      width: "8.5rem",
-      render: (row) => <EllipsisTip text={row.sellerName} />,
-    },
-    {
       key: "payment",
       header: "Payment",
-      width: "7.5rem",
+      width: "8rem",
       render: (row) => {
         const label = paymentMethodsLabel(row.paymentMethods);
         return label === DASH ? DASH : <EllipsisTip text={label} />;
@@ -288,114 +357,198 @@ export default function SalesHistory({ initialDate }: { initialDate?: string }) 
     {
       key: "grandTotal",
       header: "Total",
-      width: "7.5rem",
+      width: "8rem",
       align: "right",
-      render: (row) => <span className={css.amount}>{formatMoney(row.grandTotal)}</span>,
+      render: (row) => (
+        <span className={`${css.amount}${rowDisplayStatus(row) === "voided" ? ` ${css.amountVoided}` : ""}`}>
+          {formatMoney(row.grandTotal)}
+        </span>
+      ),
     },
     {
       key: "status",
       header: "Status",
-      width: "8rem",
-      align: "right",
-      render: (row) => saleExceptionBadges(row),
+      width: "9rem",
+      render: (row) => saleDisplayStatusBadge(row),
     },
     rowMenuColumn(rowActions, (row) => row.invoiceNo),
   ];
 
-  const activeChannelChip: SalesChannelChip = filters.channel;
+  const tabs = VIEW_TABS.filter((tab) => tab.id !== "needs-look" || showNeedsLook);
+  const rangeWords = preset === "custom" ? "in these dates" : RANGE_WORDS[preset];
+  const emptyTitle = filtered
+    ? "No sales match these filters"
+    : filters.view === "refunds"
+      ? `No refunds ${rangeWords}`
+      : filters.view === "voided"
+        ? `No voided sales ${rangeWords}`
+        : filters.view === "offline"
+          ? `No sales sent from offline ${rangeWords}`
+          : `No sales ${rangeWords}`;
 
   return (
     <div className={css.page}>
-
-      {history.error ? <Alert variant="error">{history.error}</Alert> : null}
-
-      <div className={css.listToolbar}>
-        <FilterChips<SalesChannelChip>
-          label="Sales channel"
-          chips={CHANNEL_CHIP_ORDER.map((id) => ({
-            id,
-            label: id === "all" ? "All" : CHANNEL_LABELS[id],
-            count: channelCounts[id],
-          }))}
-          active={activeChannelChip}
-          onChange={(id) => setFilters((f) => ({ ...f, channel: id }))}
-        />
-
-        <div className={css.receiptSearch} role="search">
-          <div className={css.receiptSearchField}>
-            <IconSearch size={15} className={css.searchIcon} aria-hidden />
-            <input
-              type="search"
-              className={css.receiptSearchInput}
-              value={invoiceInput}
-              onChange={(e) => setInvoiceInput(e.target.value)}
-              placeholder="Receipt or invoice number"
-              aria-label="Search by receipt or invoice number"
-            />
+      <PageHeader
+        subtitleOnly
+        description="Find a sale, see exactly what happened, and deal with what needs a look."
+        actions={
+          <div className={css.dateControls}>
+            <div className={css.dateSeg} role="group" aria-label="Dates">
+              {DATE_PRESETS.map(({ id, label }) => (
+                <button key={id} type="button" aria-pressed={preset === id} onClick={() => choosePreset(id)}>
+                  {label}
+                </button>
+              ))}
+              <button type="button" aria-pressed={preset === "custom"} onClick={() => setCustomDates(true)}>
+                <IconCalendar size={14} aria-hidden />
+                Pick dates
+              </button>
+            </div>
+            {preset === "custom" ? (
+              <DateRangeField
+                label="Sale dates"
+                from={filters.from}
+                to={filters.to}
+                onFromChange={(from) => setFilters((f) => ({ ...f, from }))}
+                onToChange={(to) => setFilters((f) => ({ ...f, to }))}
+              />
+            ) : null}
           </div>
-          <div className={css.receiptScope}>
-            <InventoryFilterSelect
-              label="Counter scope"
-              value={filters.receiptCounterScope}
-              options={counterScopeOptions}
-              className={css.receiptScopeSelect}
-              disabled={panelCounterActive}
-              onChange={(v) =>
-                setFilters((f) => ({ ...f, receiptCounterScope: v || "any" }))
-              }
-            />
-          </div>
-        </div>
-
-        <SalesFilterPanel
-          applied={salesPanelFiltersFrom(filters)}
-          options={options}
-          registerPicks={registerPicks}
-          branchId={branchId}
-          onApply={applyPanel}
-          onClear={clearPanel}
-        />
-      </div>
-
-      <ActiveFilterBanner
-        active={filtered}
-        summary={`Filtered · ${history.total} sale${history.total === 1 ? "" : "s"}`}
-        pills={pills}
-        onClear={clearFilters}
-        clearTooltip="Clear all filters"
+        }
       />
 
-      <div className={css.tableStage}>
-        {history.error ? null : (
-          <DataTable
-            variant="list"
-            minTableWidth="980px"
-            columns={columns}
-            data={history.items}
-            rowKey={(row) => row.id}
-            loading={history.loading}
-            page={page}
-            pageSize={PAGE_SIZE}
-            total={history.total}
-            onPageChange={setPage}
-            onRowClick={(row) => router.push(`/sales/${row.id}`)}
-            fixedLayout
-            stickyHeader
-            emptyIcon={<IconReceipt size={40} />}
-            emptyTitle={filtered ? "No sales match these filters" : "No sales yet"}
-            emptyDescription={
-              filtered
-                ? "Try a wider date range, or clear the filters."
-                : "Sales rung up at the counter appear here."
-            }
-          />
-        )}
-        {history.loading ? (
-          <p className={css.loadingFoot} role="status">
-            Loading sales…
-          </p>
-        ) : null}
-      </div>
+      <section className={css.historyCard} aria-label="Sales">
+        <div className={css.viewTabs} role="tablist" aria-label="Views">
+          {tabs.map((tab) => {
+            const count = counts ? counts[tab.countKey] : null;
+            const selected = filters.view === tab.id;
+            const attention = tab.id === "needs-look" && (count ?? 0) > 0;
+            const showCount = count !== null && (tab.id !== "needs-look" || count > 0);
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`sales-tab-${tab.id}`}
+                aria-selected={selected}
+                aria-controls="sales-view-panel"
+                className={css.viewTab}
+                onClick={() => changeView(tab.id)}
+              >
+                {tab.label}
+                {showCount ? (
+                  <span
+                    className={`${css.viewCount}${attention ? ` ${css.viewCountAttention}` : ""}`}
+                    aria-label={attention ? `${count} waiting` : `${count}`}
+                  >
+                    {count.toLocaleString(DISPLAY_LOCALE)}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        <div id="sales-view-panel" role="tabpanel" aria-labelledby={`sales-tab-${filters.view}`}>
+          {filters.view === "needs-look" ? (
+            <div className={css.needsLookPanel}>{needsLook}</div>
+          ) : (
+            <>
+              <div className={css.listToolbar}>
+                <div className={css.receiptSearch} role="search">
+                  <div className={css.receiptSearchField}>
+                    <IconSearch size={15} className={css.searchIcon} aria-hidden />
+                    <input
+                      type="search"
+                      className={css.receiptSearchInput}
+                      value={invoiceInput}
+                      onChange={(e) => setInvoiceInput(e.target.value)}
+                      placeholder="Receipt or invoice number"
+                      aria-label="Search sales by receipt or invoice number"
+                    />
+                  </div>
+                  {searchingAllDates ? (
+                    <span className={css.searchScope} role="status">
+                      Searching all dates
+                    </span>
+                  ) : null}
+                </div>
+                <InventoryFilterSelect
+                  label="Counter"
+                  value={filters.registerId}
+                  options={counterOptions}
+                  className={css.quickFilter}
+                  onChange={(v) => setFilters((f) => ({ ...f, registerId: v || "all", tillId: "all" }))}
+                />
+                <InventoryFilterSelect
+                  label="Payment"
+                  value={filters.paymentMethod}
+                  options={paymentOptions}
+                  className={css.quickFilter}
+                  onChange={(v) =>
+                    setFilters((f) => ({
+                      ...f,
+                      paymentMethod: (v || "all") as SalesFilters["paymentMethod"],
+                    }))
+                  }
+                />
+                <SalesFilterPanel
+                  applied={salesPanelFiltersFrom(filters)}
+                  options={options}
+                  registerPicks={registerPicks}
+                  branchId={branchId}
+                  onApply={applyPanel}
+                  onClear={clearPanel}
+                />
+              </div>
+
+              <ActiveFilterBanner
+                active={filtered}
+                summary={`Filtered · ${history.total} sale${history.total === 1 ? "" : "s"}`}
+                pills={pills}
+                onClear={clearFilters}
+                clearTooltip="Clear all filters"
+              />
+
+              {history.error ? <Alert variant="error">{history.error}</Alert> : null}
+
+              <div className={css.tableStage}>
+                {history.error ? null : (
+                  <DataTable
+                    variant="list"
+                    minTableWidth="860px"
+                    columns={columns}
+                    data={history.items}
+                    rowKey={(row) => row.id}
+                    loading={history.loading}
+                    page={page}
+                    pageSize={PAGE_SIZE}
+                    total={history.total}
+                    onPageChange={setPage}
+                    onRowClick={(row) => router.push(`/sales/${row.id}`)}
+                    fixedLayout
+                    stickyHeader
+                    emptyIcon={<IconReceipt size={40} />}
+                    emptyTitle={emptyTitle}
+                    emptyDescription={
+                      searchingAllDates
+                        ? "No sale on any date has this receipt number with these filters."
+                        : filtered
+                        ? "Try other dates, or clear the filters."
+                        : "Sales rung up at the counter appear here."
+                    }
+                  />
+                )}
+                {history.loading ? (
+                  <p className={css.loadingFoot} role="status">
+                    Loading sales…
+                  </p>
+                ) : null}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

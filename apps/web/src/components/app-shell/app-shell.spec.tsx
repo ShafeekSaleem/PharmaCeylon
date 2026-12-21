@@ -193,7 +193,7 @@ describe("W3 back-office web scope", () => {
     await renderShell();
     expect(screen.queryByText("Page body")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Use PharmaCeylon POS" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Sales", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sales history", exact: true })).not.toBeInTheDocument();
   });
 
   it("blocks content on a permission fetch failure, including before branch go-live", async () => {
@@ -438,7 +438,7 @@ describe("#205 web shell: one title, one scope control, quiet sidebar", () => {
     // Dispensary has Customers and Prescriptions; Sales and Catalog have one item each.
     expect(within(nav).getByRole("group", { name: "Dispensary" })).toBeInTheDocument();
     expect(within(nav).queryByText("Catalog")).not.toBeInTheDocument();
-    expect(within(nav).getAllByText("Sales")).toHaveLength(1);
+    expect(within(nav).getAllByText("Sales history")).toHaveLength(1);
   });
 
   it("badges a sidebar link with the work waiting there", async () => {
@@ -517,7 +517,7 @@ describe("#205 web shell: one title, one scope control, quiet sidebar", () => {
       label: "Details",
     });
     expect(buildBreadcrumbs("/sales/3f2c9a7e-1b2d-4c5e-8f90-123456789abc", "INV-1")).toEqual([
-      { label: "Sales", href: "/sales" },
+      { label: "Sales history", href: "/sales" },
       { label: "INV-1" },
     ]);
   });

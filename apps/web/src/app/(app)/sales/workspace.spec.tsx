@@ -6,7 +6,17 @@ jest.mock("next/navigation", () => ({ useSearchParams: () => mockParams }));
 jest.mock("@/lib/permissions", () => ({ usePermissions: () => ({ permissionKeys: mockKeys, loading: false, hasLoadedOnce: true }) }));
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId: "branch-a" }) }));
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn().mockResolvedValue({ total: 0, items: [] }) }));
-jest.mock("./sales-history", () => ({ __esModule: true, default: () => <p>History content</p> }));
+// The list shows the queue cards under its "Needs a look" tab (SH1 #530).
+jest.mock("./sales-history", () => ({
+  __esModule: true,
+  default: (props: { showNeedsLook: boolean; needsLook?: React.ReactNode; initialView?: string }) => (
+    <div>
+      <p>History content</p>
+      <p>Tab {props.initialView}</p>
+      {props.showNeedsLook ? props.needsLook : null}
+    </div>
+  ),
+}));
 jest.mock("./components/pending-refund-approvals", () => ({ __esModule: true, default: () => <p>Module pending review</p> }));
 jest.mock("./components/sales-incident-notes", () => ({ __esModule: true, default: () => <p>Incident queue</p> }));
 jest.mock("./components/sales-payment-recovery", () => ({ __esModule: true, default: () => <p>Payment queue</p> }));
@@ -104,4 +114,16 @@ it("offers a way back to all sales from a queue", () => {
   render(<SalesPage />);
   expect(screen.getByRole("link", { name: "← All sales" })).toHaveAttribute("href", "/sales");
   expect(screen.getByRole("link", { name: /Incident notes/ })).toHaveAttribute("aria-current", "page");
+});
+
+it("opens the list on the tab named in the link", () => {
+  mockParams = new URLSearchParams("tab=refunds");
+  render(<SalesPage />);
+  expect(screen.getByText("Tab refunds")).toBeInTheDocument();
+});
+
+it("ignores a tab it doesn't know", () => {
+  mockParams = new URLSearchParams("tab=everything");
+  render(<SalesPage />);
+  expect(screen.getByText("Tab all")).toBeInTheDocument();
 });

@@ -644,3 +644,188 @@
   justify-content: flex-end;
   gap: 0.35rem;
 }
+
+/* ── Sales history (SH1 #530, board 2) ── */
+
+.dateControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.dateSeg {
+  display: inline-flex;
+  height: 2.25rem;
+  padding: 3px;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-muted-bg);
+}
+
+.dateSeg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.65rem;
+  border: 0;
+  border-radius: calc(var(--pc-radius-sm) - 2px);
+  background: transparent;
+  color: var(--pc-muted-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dateSeg button:hover:not([aria-pressed="true"]) {
+  color: var(--pc-foreground);
+}
+
+.dateSeg button[aria-pressed="true"] {
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--pc-foreground) 18%, transparent);
+}
+
+.dateSeg button:focus-visible,
+.viewTab:focus-visible {
+  outline: 2px solid var(--pc-primary);
+  outline-offset: -2px;
+}
+
+.historyCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md);
+  background: var(--pc-card-bg);
+}
+
+.historyCard .listToolbar {
+  padding: 0.75rem 1rem 0;
+}
+
+.historyCard .tableStage {
+  padding: 0.5rem 0 0;
+}
+
+.historyCard > [role="tabpanel"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.viewTabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--pc-border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.viewTab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.65rem;
+  margin-bottom: -1px;
+  padding: 0 0.65rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--pc-muted-fg);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.viewTab:hover:not([aria-selected="true"]) {
+  color: var(--pc-foreground);
+}
+
+.viewTab[aria-selected="true"] {
+  border-bottom-color: var(--pc-primary);
+  color: var(--pc-foreground);
+  font-weight: 600;
+}
+
+.viewCount {
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: var(--pc-muted-bg);
+  color: var(--pc-muted-fg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewCountAttention {
+  background: color-mix(in srgb, var(--pc-tone-warning) 16%, var(--pc-card-bg));
+  color: var(--pc-tone-warning-strong);
+}
+
+.needsLookPanel {
+  padding: 1rem;
+}
+
+.quickFilter {
+  flex: 0 0 auto;
+}
+
+.receiptLink {
+  color: var(--pc-foreground);
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.receiptLink:hover {
+  color: var(--pc-primary);
+  text-decoration: underline;
+}
+
+.amountVoided {
+  color: var(--pc-muted-fg);
+  text-decoration: line-through;
+}
+
+.paidStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--pc-success);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.paidDot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--pc-tone-emerald);
+}
+
+/* Same height as the Counter and Payment pickers beside it. */
+.historyCard .receiptSearch {
+  height: 2.8rem;
+}
+
+/* "Searching all dates" sits at the end of the receipt box while a number is typed. */
+.searchScope {
+  align-self: center;
+  flex: 0 0 auto;
+  padding: 0 0.75rem;
+  color: var(--pc-muted-fg);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}

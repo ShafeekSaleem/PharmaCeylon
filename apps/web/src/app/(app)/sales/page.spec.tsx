@@ -1,14 +1,16 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import SalesHistory from "./sales-history";
+import SalesHistory, { presetFor, presetRange } from "./sales-history";
 import { apiJson } from "@/lib/auth-client";
 import { salesHistoryQuery } from "./services/sales-api";
-import type { SaleListRow, SalesFilters, SalesHistoryPage } from "./types";
+import type { SaleListRow, SalesHistoryPage, SalesHistoryViewCounts } from "./types";
 import { DEFAULT_FILTERS } from "./constants";
 import { registersForPicker } from "./register-options";
+import { branchDateKey } from "@/lib/branch-date";
 
 let branchId: string | null = "branch-a";
 const push = jest.fn();
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+const replace = jest.fn();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId }) }));
 
@@ -75,7 +77,7 @@ const OPTIONS = {
 };
 
 let historyPages: SalesHistoryPage[];
-let channelTotals: Record<string, number>;
+let viewCounts: SalesHistoryViewCounts;
 
 function historyCalls(): string[] {
   return jest
@@ -89,68 +91,171 @@ function lastHistoryQuery(): URLSearchParams {
   return new URLSearchParams(calls[calls.length - 1]!.split("?")[1]);
 }
 
-function lastListHistoryQuery(): URLSearchParams {
-  const listCalls = historyCalls().filter(
-    (path) => new URLSearchParams(path.split("?")[1]).get("pageSize") === "25",
-  );
-  return new URLSearchParams(listCalls[listCalls.length - 1]!.split("?")[1]);
+function viewCalls(): string[] {
+  return jest
+    .mocked(apiJson)
+    .mock.calls.map(([path]) => String(path))
+    .filter((path) => path.startsWith("/sales/history/views"));
+}
+
+function renderList(props: Partial<React.ComponentProps<typeof SalesHistory>> = {}) {
+  return render(<SalesHistory showNeedsLook needsLook={<p>Queue cards</p>} {...props} />);
 }
 
 beforeEach(() => {
   branchId = "branch-a";
   push.mockReset();
+  replace.mockReset();
+  jest.mocked(apiJson).mockClear();
   historyPages = [];
-  channelTotals = { all: 3, desktop_online: 2, offline: 1, web_legacy: 0, fallback: 0 };
+  viewCounts = { all: 128, refunds: 6, voided: 1, offline: 3, needsLook: 5 };
   jest.mocked(apiJson).mockImplementation(async (path: string) => {
     if (path === "/sales/history/options") return OPTIONS;
+    if (path.startsWith("/sales/history/views")) return viewCounts;
     if (path.startsWith("/sales/history?")) {
-      const query = new URLSearchParams(path.split("?")[1]);
-      if (query.get("pageSize") === "1") {
-        const channel = query.get("channel") ?? "all";
-        const total = channelTotals[channel] ?? channelTotals.all ?? 0;
-        return { items: [], total, page: 1, pageSize: 1 };
-      }
       return historyPages.shift() ?? { items: [row()], total: 1, page: 1, pageSize: 25 };
     }
     throw new Error(`Unexpected request ${path}`);
   });
 });
 
-it("lists sales with Phase B columns and channel chip counts", async () => {
-  render(<SalesHistory />);
+it("lists today's sales with the board's columns, one status per row", async () => {
+  renderList();
 
   expect(await screen.findByText("INV-2610-000042")).toBeInTheDocument();
   expect(screen.getByText("Counter 1 Floor 2")).toBeInTheDocument();
-  expect(screen.queryByText("Till 1")).not.toBeInTheDocument();
-  expect(screen.getAllByText("Desktop").length).toBeGreaterThan(0);
+  expect(screen.getByText("Nimal Perera")).toBeInTheDocument();
   expect(screen.getByText("LKR 1,250.00")).toBeInTheDocument();
-  // A plain completed sale carries no badge; only refunds, voids and unposted offline sales do.
-  expect(screen.queryByText("Completed")).not.toBeInTheDocument();
-  expect(screen.getAllByTestId("filter-chip-count")[0]).toHaveTextContent("3");
+  expect(screen.getByText("Paid")).toBeInTheDocument();
 
-  const query = lastListHistoryQuery();
+  const query = lastHistoryQuery();
   expect(query.get("page")).toBe("1");
   expect(query.get("pageSize")).toBe("25");
   expect(query.has("branchId")).toBe(false);
+  // Today by default: one day, both ends.
+  expect(query.get("from")).toBeTruthy();
+  expect(query.get("from")).toBe(query.get("to"));
+  expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
 });
 
-it("only offers shifts from the active branch", async () => {
-  render(<SalesHistory />);
+it("shows the tab counts, with Needs a look in the attention tone", async () => {
+  renderList();
   await screen.findByText("INV-2610-000042");
 
-  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
-  fireEvent.click(screen.getByRole("button", { name: /^Shift/ }));
-  expect(screen.getByRole("option", { name: /Counter 1 Floor 2 · S-1/ })).toBeInTheDocument();
-  expect(screen.queryByRole("option", { name: /Counter 1 · S-2/ })).not.toBeInTheDocument();
+  const tabs = screen.getByRole("tablist", { name: "Views" });
+  await waitFor(() => expect(within(tabs).getByRole("tab", { name: /All sales/ })).toHaveTextContent("128"));
+  expect(within(tabs).getByRole("tab", { name: /Needs a look/ })).toHaveTextContent("5");
+  expect(within(tabs).getByText("5")).toHaveAccessibleName("5 waiting");
+  expect(within(tabs).getByRole("tab", { name: /Refunds/ })).toHaveTextContent("6");
+  expect(within(tabs).getByRole("tab", { name: /Sent from offline/ })).toHaveTextContent("3");
+  expect(viewCalls().at(-1)).not.toContain("view=");
 });
 
-it("only offers counters from the active branch", async () => {
-  render(<SalesHistory />);
+it("hides Needs a look from someone who can't act on it, and its count when nothing waits", async () => {
+  viewCounts = { ...viewCounts, needsLook: 0 };
+  const { unmount } = renderList();
+  await screen.findByText("INV-2610-000042");
+  await waitFor(() => expect(screen.getByRole("tab", { name: /All sales/ })).toHaveTextContent("128"));
+  expect(screen.getByRole("tab", { name: /Needs a look/ })).toHaveTextContent(/^Needs a look$/);
+  unmount();
+
+  renderList({ showNeedsLook: false });
+  await screen.findByText("INV-2610-000042");
+  expect(screen.queryByRole("tab", { name: /Needs a look/ })).not.toBeInTheDocument();
+});
+
+it("narrows the list to a tab and keeps the tab in the URL", async () => {
+  renderList();
   await screen.findByText("INV-2610-000042");
 
-  fireEvent.click(screen.getByRole("button", { name: /^Counter scope/ }));
-  expect(screen.getByRole("option", { name: "Counter 1 Floor 2" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: /Refunds/ }));
+  await waitFor(() => expect(lastHistoryQuery().get("view")).toBe("refunds"));
+  expect(replace).toHaveBeenCalledWith("/sales?tab=refunds", { scroll: false });
+
+  fireEvent.click(screen.getByRole("tab", { name: /Needs a look/ }));
+  expect(await screen.findByText("Queue cards")).toBeInTheDocument();
+});
+
+it("opens on the tab a link asked for", async () => {
+  renderList({ initialView: "voided" });
+  await screen.findByText("INV-2610-000042");
+  expect(lastHistoryQuery().get("view")).toBe("voided");
+  expect(screen.getByRole("tab", { name: /Voided/ })).toHaveAttribute("aria-selected", "true");
+});
+
+it("follows the tab in the URL after the page has opened", async () => {
+  const view = renderList({ initialView: "refunds" });
+  await screen.findByText("INV-2610-000042");
+  expect(screen.getByRole("tab", { name: /Refunds/ })).toHaveAttribute("aria-selected", "true");
+
+  // The sidebar link drops ?tab=, so the page is given "all" again.
+  view.rerender(<SalesHistory showNeedsLook needsLook={<p>Queue cards</p>} initialView="all" />);
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: /All sales/ })).toHaveAttribute("aria-selected", "true"),
+  );
+  await waitFor(() => expect(lastHistoryQuery().get("view")).toBeNull());
+
+  view.rerender(<SalesHistory showNeedsLook needsLook={<p>Queue cards</p>} initialView="needs-look" />);
+  expect(await screen.findByText("Queue cards")).toBeInTheDocument();
+});
+
+it("counts today in the timezone the API reads dates in", async () => {
+  const zone = "Pacific/Kiritimati";
+  jest.mocked(apiJson).mockImplementation(async (path: string) => {
+    if (path === "/sales/history/options") return { ...OPTIONS, timezone: zone };
+    if (path.startsWith("/sales/history/views")) return viewCounts;
+    return { items: [row()], total: 1, page: 1, pageSize: 25 };
+  });
+  renderList();
+  await screen.findByText("INV-2610-000042");
+
+  const today = branchDateKey(zone);
+  await waitFor(() => expect(lastHistoryQuery().get("to")).toBe(today));
+  expect(lastHistoryQuery().get("from")).toBe(today);
+  expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+
+  fireEvent.click(screen.getByRole("button", { name: "Yesterday" }));
+  await waitFor(() => expect(lastHistoryQuery().get("to")).toBe(presetRange("yesterday", today).to));
+});
+
+it("moves the dates with the presets and offers a custom range", async () => {
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  const today = lastHistoryQuery().get("to")!;
+
+  fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+  await waitFor(() => expect(lastHistoryQuery().get("from")).toBe(presetRange("7d", today).from));
+  expect(lastHistoryQuery().get("to")).toBe(today);
+
+  fireEvent.click(screen.getByRole("button", { name: "Pick dates" }));
+  expect(screen.getByRole("button", { name: "Pick dates" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("works out date presets from today", () => {
+  expect(presetRange("yesterday", "2026-03-01")).toEqual({ from: "2026-02-28", to: "2026-02-28" });
+  expect(presetRange("30d", "2026-12-21")).toEqual({ from: "2026-11-22", to: "2026-12-21" });
+  expect(presetFor("2026-12-15", "2026-12-21", "2026-12-21")).toBe("7d");
+  expect(presetFor("2026-12-01", "2026-12-05", "2026-12-21")).toBe("custom");
+});
+
+it("filters by counter and payment beside the search", async () => {
+  renderList();
+  await screen.findByText("INV-2610-000042");
+
+  fireEvent.click(screen.getByRole("button", { name: /^Counter/ }));
   expect(screen.queryByRole("option", { name: "Counter 1" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("option", { name: "Counter 1 Floor 2" }));
+  await waitFor(() => expect(lastHistoryQuery().get("registerId")).toBe("reg-1"));
+
+  fireEvent.click(screen.getByRole("button", { name: /^Payment/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "Cash" }));
+  await waitFor(() => expect(lastHistoryQuery().get("paymentMethod")).toBe("cash"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+  await waitFor(() => {
+    expect(lastHistoryQuery().has("paymentMethod")).toBe(false);
+    expect(lastHistoryQuery().has("registerId")).toBe(false);
+  });
 });
 
 it("scopes register picks to the active branch", () => {
@@ -160,27 +265,46 @@ it("scopes register picks to the active branch", () => {
 
 it("shows branch suffix on counter options when no branch is selected", async () => {
   branchId = null;
-  render(<SalesHistory />);
+  renderList();
   await screen.findByText("INV-2610-000042");
 
-  fireEvent.click(screen.getByRole("button", { name: /^Counter scope/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Counter/ }));
   expect(screen.getByRole("option", { name: "Counter 1 Floor 2 · Colombo" })).toBeInTheDocument();
   expect(screen.getByRole("option", { name: "Counter 1 · Kandy" })).toBeInTheDocument();
 });
 
-it("resets branch-scoped filters when the branch changes", async () => {
-  const { rerender } = render(<SalesHistory />);
+it("keeps origin, shift, staff and sync under More filters", async () => {
+  renderList();
   await screen.findByText("INV-2610-000042");
 
-  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  fireEvent.click(screen.getByRole("button", { name: "More filters" }));
   const panel = await screen.findByRole("dialog", { name: "Sales filters" });
-  fireEvent.click(within(panel).getByRole("button", { name: /^Counter/ }));
-  fireEvent.click(await screen.findByRole("option", { name: "Counter 1 Floor 2" }));
+  fireEvent.click(within(panel).getByRole("button", { name: /^Shift/ }));
+  expect(screen.getByRole("option", { name: /Counter 1 Floor 2 · S-1/ })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: /Counter 1 · S-2/ })).not.toBeInTheDocument();
+
+  fireEvent.click(within(panel).getByRole("button", { name: /^Sold from/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "Offline" }));
+  fireEvent.click(within(panel).getByRole("button", { name: /^Sync/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "Synced — stock pending" }));
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+  await waitFor(() => {
+    expect(lastHistoryQuery().get("channel")).toBe("offline");
+    expect(lastHistoryQuery().get("offlineSyncState")).toBe("pending_stock_posting");
+  });
+});
+
+it("resets branch-scoped filters when the branch changes", async () => {
+  const { rerender } = renderList();
+  await screen.findByText("INV-2610-000042");
+
+  fireEvent.click(screen.getByRole("button", { name: /^Counter/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "Counter 1 Floor 2" }));
   await waitFor(() => expect(lastHistoryQuery().get("registerId")).toBe("reg-1"));
 
   branchId = "branch-b";
-  rerender(<SalesHistory />);
+  rerender(<SalesHistory showNeedsLook />);
   await waitFor(() => {
     const query = lastHistoryQuery();
     expect(query.has("registerId")).toBe(false);
@@ -193,7 +317,7 @@ it("asks the server for the next page", async () => {
     { items: [row()], total: 60, page: 1, pageSize: 25 },
     { items: [row({ id: "sale-26", invoiceNo: "INV-2610-000026" })], total: 60, page: 2, pageSize: 25 },
   ];
-  render(<SalesHistory />);
+  renderList();
   await screen.findByText("INV-2610-000042");
 
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -201,41 +325,17 @@ it("asks the server for the next page", async () => {
   expect(lastHistoryQuery().get("page")).toBe("2");
 });
 
-it("maps channel chip selection to the channel query param", async () => {
-  render(<SalesHistory />);
-  await screen.findByText("INV-2610-000042");
-
-  fireEvent.click(screen.getByRole("button", { name: /Offline/i }));
-  await waitFor(() => expect(lastHistoryQuery().get("channel")).toBe("offline"));
-});
-
-it("applies and clears Filters panel values", async () => {
-  render(<SalesHistory />);
-  await screen.findByText("INV-2610-000042");
-
-  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
-  fireEvent.click(screen.getByRole("button", { name: /^Payment/ }));
-  fireEvent.click(await screen.findByRole("option", { name: "Cash" }));
-  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-
-  await waitFor(() => expect(lastHistoryQuery().get("paymentMethod")).toBe("cash"));
-
-  fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
-  await waitFor(() => expect(lastHistoryQuery().has("paymentMethod")).toBe(false));
-});
-
-it("searches by receipt with counter scope once typing pauses", async () => {
+it("searches by receipt once typing pauses, scoped to the chosen counter", async () => {
   jest.useFakeTimers();
   try {
-    render(<SalesHistory />);
+    renderList();
     await act(async () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /^Counter scope/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Counter/ }));
     fireEvent.click(await screen.findByRole("option", { name: "Counter 1 Floor 2" }));
-
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search by receipt or invoice number" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search sales by receipt or invoice number" }), {
       target: { value: "186" },
     });
 
@@ -247,16 +347,24 @@ it("searches by receipt with counter scope once typing pauses", async () => {
       const query = lastHistoryQuery();
       expect(query.get("invoiceNo")).toBe("186");
       expect(query.get("registerId")).toBe("reg-1");
+      // A receipt is found whatever day it was sold, not only today.
+      expect(query.get("from")).toBeNull();
+      expect(query.get("to")).toBeNull();
     });
+    expect(screen.getByText("Searching all dates")).toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }
 });
 
-it("shows the empty state when the branch has no sales", async () => {
+it("says what is empty in words that match the dates and tab", async () => {
   historyPages = [{ items: [], total: 0, page: 1, pageSize: 25 }];
-  render(<SalesHistory />);
-  expect(await screen.findByText("No sales yet")).toBeInTheDocument();
+  renderList();
+  expect(await screen.findByText("No sales today")).toBeInTheDocument();
+
+  historyPages = [{ items: [], total: 0, page: 1, pageSize: 25 }];
+  fireEvent.click(screen.getByRole("tab", { name: /Voided/ }));
+  expect(await screen.findByText("No voided sales today")).toBeInTheDocument();
 });
 
 it("shows no-results when filters match nothing", async () => {
@@ -264,9 +372,10 @@ it("shows no-results when filters match nothing", async () => {
     { items: [row()], total: 1, page: 1, pageSize: 25 },
     { items: [], total: 0, page: 1, pageSize: 25 },
   ];
-  render(<SalesHistory />);
+  renderList();
   await screen.findByText("INV-2610-000042");
-  fireEvent.click(screen.getByRole("button", { name: /Offline/i }));
+  fireEvent.click(screen.getByRole("button", { name: /^Payment/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "Cash" }));
   expect(await screen.findByText("No sales match these filters")).toBeInTheDocument();
 });
 
@@ -274,17 +383,15 @@ it("shows loading status text while sales load", async () => {
   let resolveHistory: (value: SalesHistoryPage) => void = () => {};
   jest.mocked(apiJson).mockImplementation((path: string) => {
     if (path === "/sales/history/options") return Promise.resolve(OPTIONS);
-    if (path.startsWith("/sales/history?") && new URLSearchParams(path.split("?")[1]).get("pageSize") !== "1") {
+    if (path.startsWith("/sales/history/views")) return Promise.resolve(viewCounts);
+    if (path.startsWith("/sales/history?")) {
       return new Promise<SalesHistoryPage>((resolve) => {
         resolveHistory = resolve;
       });
     }
-    if (path.startsWith("/sales/history?")) {
-      return Promise.resolve({ items: [], total: 0, page: 1, pageSize: 1 });
-    }
     return Promise.reject(new Error(`Unexpected ${path}`));
   });
-  render(<SalesHistory />);
+  renderList();
   expect(screen.getByText("Loading sales…")).toBeInTheDocument();
   await act(async () => {
     resolveHistory({ items: [row()], total: 1, page: 1, pageSize: 25 });
@@ -297,9 +404,9 @@ it("shows the API error without empty-state copy", async () => {
     if (path === "/sales/history/options") return OPTIONS;
     throw new Error("You can't view sales at that branch");
   });
-  render(<SalesHistory />);
+  renderList();
   expect(await screen.findByText("You can't view sales at that branch")).toBeInTheDocument();
-  expect(screen.queryByText("No sales yet")).not.toBeInTheDocument();
+  expect(screen.queryByText("No sales today")).not.toBeInTheDocument();
 });
 
 it("maps filters to query params", () => {
@@ -310,11 +417,11 @@ it("maps filters to query params", () => {
         channel: "desktop_online",
         registerId: "reg-1",
         invoiceNo: "186",
-        receiptCounterScope: "any",
         soldBy: "user-cashier",
         paymentMethod: "cash",
         shiftId: "shift-1",
         offlineSyncState: "held",
+        view: "offline",
       },
       2,
     ),
@@ -325,62 +432,52 @@ it("maps filters to query params", () => {
   expect(query.get("soldBy")).toBe("user-cashier");
   expect(query.get("shiftId")).toBe("shift-1");
   expect(query.get("offlineSyncState")).toBe("held");
+  expect(query.get("view")).toBe("offline");
   expect(query.get("page")).toBe("2");
-});
-
-it("applies the sync filter from the Filters panel", async () => {
-  render(<SalesHistory />);
-  await screen.findByText("INV-2610-000042");
-
-  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
-  fireEvent.click(screen.getByRole("button", { name: /^Sync/ }));
-  fireEvent.click(await screen.findByRole("option", { name: "Synced — stock pending" }));
-  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-
-  await waitFor(() =>
-    expect(lastHistoryQuery().get("offlineSyncState")).toBe("pending_stock_posting"),
+  // "Needs a look" lists work records; the sales query never sends it.
+  expect(new URLSearchParams(salesHistoryQuery({ ...DEFAULT_FILTERS, view: "needs-look" }, 1)).has("view")).toBe(
+    false,
   );
 });
 
-it("marks offline sales and badges only the ones not fully posted", async () => {
+it.each([
+  ["refund_waiting", "Refund waiting"],
+  ["payment_issue", "Card not paid"],
+  ["not_sent", "Not yet sent"],
+  ["part_refunded", "Part refunded"],
+  ["refunded", "Refunded"],
+  ["voided", "Voided"],
+] as const)("shows %s as %p", async (displayStatus, label) => {
+  historyPages = [{ items: [row({ displayStatus })], total: 1, page: 1, pageSize: 25 }];
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  const inTable = screen.getAllByText(label).filter((el) => el.closest("td"));
+  expect(inTable).toHaveLength(1);
+});
+
+it("strikes through a voided sale's total", async () => {
+  historyPages = [{ items: [row({ displayStatus: "voided" })], total: 1, page: 1, pageSize: 25 }];
+  renderList();
+  expect(await screen.findByText("LKR 1,250.00")).toHaveClass("amountVoided");
+});
+
+it("reads a status from the sale itself when the API sends none", async () => {
   historyPages = [
-    {
-      items: [
-        row({
-          sellerName: "Nimal Perera with a very long display name",
-          paymentMethods: ["cash", "card", "mobile_wallet"],
-          offlineSyncState: "pending_stock_posting",
-          status: "partially_refunded",
-          shift: {
-            id: "shift-2",
-            shiftNumber: "S-0099",
-            openedAt: "2026-10-20T02:30:00.000Z",
-            closedAt: "2026-10-20T14:30:00.000Z",
-          },
-        }),
-      ],
-      total: 1,
-      page: 1,
-      pageSize: 25,
-    },
+    { items: [row({ status: "partially_refunded", offlineSyncState: "pending_stock_posting" })], total: 1, page: 1, pageSize: 25 },
   ];
-  render(<SalesHistory />);
-  await screen.findByText("Pending stock");
-  expect(screen.getByText("Partly refunded")).toBeInTheDocument();
-  expect(screen.getByText(/Shift S-0099 · .* · Sold offline/)).toBeInTheDocument();
-  expect(
-    screen.getByText("Nimal Perera with a very long display name").getAttribute("data-tooltip"),
-  ).toContain("Nimal Perera with a very long display name");
+  renderList();
+  expect(await screen.findByText("Not yet sent")).toBeInTheDocument();
 });
 
 it("opens a sale from its row", async () => {
-  render(<SalesHistory />);
-  fireEvent.click(await screen.findByText("INV-2610-000042"));
+  renderList();
+  fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
   expect(push).toHaveBeenCalledWith("/sales/sale-1");
+  expect(screen.getByRole("link", { name: "INV-2610-000042" })).toHaveAttribute("href", "/sales/sale-1");
 });
 
 it("routes receipt copy from the row menu", async () => {
-  render(<SalesHistory />);
+  renderList();
   await screen.findByText("INV-2610-000042");
   fireEvent.click(screen.getByRole("button", { name: /Actions for INV-2610-000042/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Receipt copy" }));

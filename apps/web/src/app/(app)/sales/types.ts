@@ -45,6 +45,30 @@ export type SaleListRow = SaleAttribution & {
   offlineCommandId?: string | null;
   offlineSyncState?: OfflineSaleSyncState | null;
   reconciliationCaseId?: string | null;
+  /** The one status the list shows (SH1 #530); the most urgent of status, refund, payment and sync. */
+  displayStatus?: SaleDisplayStatus;
+};
+
+/** `displayStatus` on `GET /sales/history` rows. */
+export type SaleDisplayStatus =
+  | "paid"
+  | "refund_waiting"
+  | "payment_issue"
+  | "not_sent"
+  | "part_refunded"
+  | "refunded"
+  | "voided";
+
+/** The Sales history tabs. "Needs a look" lists work records, not sales. */
+export type SalesHistoryView = "all" | "needs-look" | "refunds" | "voided" | "offline";
+
+/** `GET /sales/history/views`: rows per tab under the page's filters. */
+export type SalesHistoryViewCounts = {
+  all: number;
+  refunds: number;
+  voided: number;
+  offline: number;
+  needsLook: number;
 };
 
 export type SalesHistoryPage = {
@@ -82,6 +106,8 @@ export type OfflineSyncStateOption = { value: OfflineSaleSyncState; label: strin
 
 export type SalesHistoryOptions = {
   branches: { id: string; name: string }[];
+  /** The tenant's timezone, which the API reads `from`/`to` in. */
+  timezone?: string;
   sellers: { id: string; fullName: string }[];
   registers: SalesHistoryRegisterOption[];
   terminals: SalesHistoryTerminalOption[];
@@ -147,13 +173,13 @@ export type SalesFilters = {
   soldBy: string;
   paymentMethod: PaymentMethod | "all";
   invoiceNo: string;
-  /** Counter scope beside the receipt search — `any` or a register id. */
-  receiptCounterScope: string;
   channel: SalesChannelChip;
   registerId: string;
   tillId: string;
   shiftId: string;
   offlineSyncState: OfflineSaleSyncState | "all";
+  /** The tab; `needs-look` lists work records, so the sales query reads it as `all`. */
+  view: SalesHistoryView;
 };
 
 export type SalesQueuePage<T> = {
