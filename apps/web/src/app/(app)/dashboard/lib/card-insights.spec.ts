@@ -8,6 +8,7 @@ import {
   counterWaitingInsights,
   footfallInsights,
   loyaltyInsights,
+  counterSetupInsights,
   paymentMixInsights,
   receivingInsights,
   salesTargetInsights,
@@ -46,7 +47,7 @@ describe("gallery card insights", () => {
     expect(ids(notes)).toEqual(["cashiers.one-carries", "cashiers.small-sales"]);
     expect(notes[0].headline).toBe("Nimal took 95% of today's sales.");
     expect(cashierInsights([{ name: "Solo", sales: 10, transactions: 1 }])[0].id).toBe("cashiers.top");
-    expect(cashierInsights([])).toEqual([]);
+    expect(ids(cashierInsights([]))).toEqual(["cashiers.none"]);
   });
 
   it("top products: only a clear leader", () => {
@@ -84,6 +85,20 @@ describe("gallery card insights", () => {
     });
     expect(ids(notes)).toEqual(["loyalty.expiring", "loyalty.lapsing", "loyalty.joined"]);
     expect(notes[0].headline).toBe("9 members' points expire in 30 days.");
+  });
+
+  it("loyalty and counters: an empty card still gets a note (Dec 21)", () => {
+    expect(
+      ids(
+        loyaltyInsights({
+          members: { active: 0, joined: 0 },
+          lapsing: { total: 0, days: 60 },
+          expiringSoon: { points: 0, members: 0, days: 30 },
+        }),
+      ),
+    ).toEqual(["loyalty.empty"]);
+    expect(ids(counterSetupInsights(0))).toEqual(["counters.none"]);
+    expect(counterSetupInsights(2)).toEqual([]);
   });
 
   it("branch revenue: a branch with no sales comes before a leader", () => {

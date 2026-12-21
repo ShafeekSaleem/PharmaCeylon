@@ -19,6 +19,7 @@ import {
 } from "../lib/counter-status";
 import css from "../dashboard.module.css";
 import overview from "../components/branch-overview.module.css";
+import { counterSetupInsights } from "../lib/card-insights";
 
 export function CounterStatusWidget({ data }: { data: DashboardData }) {
   const { permissionKeys, accessResolved } = usePermissions();
@@ -48,6 +49,7 @@ export function CounterStatusWidget({ data }: { data: DashboardData }) {
       footerHref="/settings/counters"
       footerLabel="Manage counters"
       insight="counters"
+      insights={loaded && !loaded.failed && canManage ? counterSetupInsights(rows.length) : []}
     >
       {live?.state === "fallback" && live.fallback ? (
         <p className={css.muted} role="status" data-testid="fallback-active">
