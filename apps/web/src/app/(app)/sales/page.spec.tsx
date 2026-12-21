@@ -13,6 +13,10 @@ const replace = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId }) }));
+let mockPermissionKeys = ["sales.view", "customers.view"];
+jest.mock("@/lib/permissions", () => ({
+  usePermissions: () => ({ permissionKeys: mockPermissionKeys, loading: false, hasLoadedOnce: true }),
+}));
 
 function row(overrides: Partial<SaleListRow> = {}): SaleListRow {
   return {
@@ -104,6 +108,7 @@ function renderList(props: Partial<React.ComponentProps<typeof SalesHistory>> = 
 
 beforeEach(() => {
   branchId = "branch-a";
+  mockPermissionKeys = ["sales.view", "customers.view"];
   push.mockReset();
   replace.mockReset();
   jest.mocked(apiJson).mockClear();
@@ -337,7 +342,7 @@ it("searches by receipt once typing pauses, scoped to the chosen counter", async
 
     fireEvent.click(screen.getByRole("button", { name: /^Counter/ }));
     fireEvent.click(await screen.findByRole("option", { name: "Counter 1 Floor 2" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search sales by receipt or invoice number" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search sales" }), {
       target: { value: "186" },
     });
 
@@ -347,7 +352,7 @@ it("searches by receipt once typing pauses, scoped to the chosen counter", async
 
     await waitFor(() => {
       const query = lastHistoryQuery();
-      expect(query.get("invoiceNo")).toBe("186");
+      expect(query.get("q")).toBe("186");
       expect(query.get("registerId")).toBe("reg-1");
       // A receipt is found whatever day it was sold, not only today.
       expect(query.get("from")).toBeNull();
@@ -418,7 +423,10 @@ it("maps filters to query params", () => {
         ...DEFAULT_FILTERS,
         channel: "desktop_online",
         registerId: "reg-1",
-        invoiceNo: "186",
+        q: "AMX-2311",
+        minTotal: "1000",
+        maxTotal: "",
+        customerPhone: "071 482",
         soldBy: "user-cashier",
         paymentMethod: "cash",
         shiftId: "shift-1",
@@ -430,7 +438,10 @@ it("maps filters to query params", () => {
   );
   expect(query.get("channel")).toBe("desktop_online");
   expect(query.get("registerId")).toBe("reg-1");
-  expect(query.get("invoiceNo")).toBe("186");
+  expect(query.get("q")).toBe("AMX-2311");
+  expect(query.get("minTotal")).toBe("1000");
+  expect(query.has("maxTotal")).toBe(false);
+  expect(query.get("customerPhone")).toBe("071 482");
   expect(query.get("soldBy")).toBe("user-cashier");
   expect(query.get("shiftId")).toBe("shift-1");
   expect(query.get("offlineSyncState")).toBe("held");
@@ -530,4 +541,33 @@ it("routes receipt copy from the row menu", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Actions for INV-2610-000042/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Receipt copy" }));
   expect(push).toHaveBeenCalledWith("/sales/sale-1?receipt=1");
+});
+
+it("filters by amount and, for someone who may see customers, by phone under More filters", async () => {
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  fireEvent.click(screen.getByRole("button", { name: /More filters/ }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Lowest total" }), { target: { value: "5000" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Highest total" }), { target: { value: "100" } });
+  expect(screen.getByRole("alert")).toHaveTextContent("The lowest amount is more than the highest");
+  expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Highest total" }), { target: { value: "7000" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Customer phone" }), { target: { value: "071 482" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  await waitFor(() => {
+    const query = lastHistoryQuery();
+    expect(query.get("minTotal")).toBe("5000");
+    expect(query.get("maxTotal")).toBe("7000");
+    expect(query.get("customerPhone")).toBe("071 482");
+  });
+});
+
+it("doesn't offer a phone search without customers.view", async () => {
+  mockPermissionKeys = ["sales.view"];
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  fireEvent.click(screen.getByRole("button", { name: /More filters/ }));
+  expect(screen.getByRole("textbox", { name: "Lowest total" })).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Customer phone" })).not.toBeInTheDocument();
 });
