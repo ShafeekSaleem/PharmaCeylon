@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { IconAlertTriangle, IconCalendar, IconChevronDown, IconChevronUp, IconUsers } from "@/components/icons";
+import { IconAlertTriangle, IconCalendar, IconChevronDown, IconChevronUp } from "@/components/icons";
 import { formatMoney } from "@/app/(app)/inventory/utils";
 import { DashboardPanel } from "../components/dashboard-panel";
 import { salesTargetInsights } from "../lib/card-insights";
@@ -44,7 +44,6 @@ export function ManagerBranchSalesVsTargetWidget({ data }: { data: DashboardData
     <DashboardPanel
       title="Branch Sales vs Target"
       insights={salesTargetInsights(targetRows, expectedPace)}
-      icon={<IconUsers size={15} />}
       footerHref="/reports?category=sales&report=branch-sales"
       footerLabel="View branch sales →"
       footerMeta={

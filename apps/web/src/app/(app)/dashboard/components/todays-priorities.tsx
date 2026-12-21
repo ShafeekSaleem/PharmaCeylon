@@ -45,6 +45,7 @@ import {
 } from "../lib/work-groups";
 import { asOfLabel } from "../widgets/counter-waiting";
 import css from "./todays-priorities.module.css";
+import { WidgetTitleIcon } from "./widget-title-icon";
 
 type Props = {
   data: DashboardData;
@@ -411,7 +412,10 @@ export function TodaysPriorities({
   return (
     <section className={css.card} aria-labelledby="todays-priorities-title">
       <header className={css.header}>
-        <h2 id="todays-priorities-title">To do at this branch</h2>
+        <h2 id="todays-priorities-title">
+          <WidgetTitleIcon title="To do at this branch" spaced />
+          To do at this branch
+        </h2>
         <p>{subtitle}</p>
       </header>
       <div

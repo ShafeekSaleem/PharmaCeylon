@@ -340,3 +340,14 @@
     border-top: 1px solid var(--pc-border);
   }
 }
+
+/* Dec 21: the count of widgets added sits left of Done, so the gallery can stay open. */
+.footer {
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+.addedCount {
+  font-size: var(--dash-sub-size, 0.8125rem);
+  color: var(--pc-muted-fg);
+}

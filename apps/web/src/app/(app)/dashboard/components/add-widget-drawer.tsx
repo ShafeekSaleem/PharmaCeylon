@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { IconPlus, IconSearch } from "@/components/icons";
-import { Modal } from "@/components/ui";
+import { Modal, ModalButton, ModalFooter } from "@/components/ui";
 import type { WidgetDef } from "../widgets/types";
 import { WIDGET_INFO } from "../widgets/widget-info";
 import css from "./widget-gallery.module.css";
@@ -54,13 +54,21 @@ export function AddWidgetDrawer({
   const [group, setGroup] = useState(ALL);
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // Dec 21: the gallery stays open after each add, so several widgets go on in one visit.
+  const [added, setAdded] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) return;
     setGroup(ALL);
     setQuery("");
     setSelectedKey(null);
+    setAdded([]);
   }, [open]);
+
+  const add = (key: string) => {
+    onAdd(key);
+    setAdded((keys) => (keys.includes(key) ? keys : [...keys, key]));
+  };
 
   const groups = useMemo(() => {
     const byCategory = new Map<string, WidgetDef[]>();
@@ -107,6 +115,18 @@ export function AddWidgetDrawer({
       title="Add a widget"
       description={`${viewLabel} · pick a widget to see what it shows`}
       size="xl"
+      footer={
+        <ModalFooter className={css.footer}>
+          <span className={css.addedCount} role="status">
+            {added.length === 0
+              ? "Add as many widgets as you like, then press Done."
+              : `${added.length} ${added.length === 1 ? "widget" : "widgets"} added`}
+          </span>
+          <ModalButton variant="primary" onClick={onClose}>
+            Done
+          </ModalButton>
+        </ModalFooter>
+      }
     >
       {allOnPage ? (
         <p className={css.allOn}>Every available widget is already on your dashboard.</p>
@@ -176,7 +196,7 @@ export function AddWidgetDrawer({
                             type="button"
                             className={css.add}
                             aria-label={`Add ${def.title}`}
-                            onClick={() => onAdd(def.key)}
+                            onClick={() => add(def.key)}
                           >
                             <IconPlus size={13} strokeWidth={2} aria-hidden />
                             Add
@@ -217,7 +237,7 @@ export function AddWidgetDrawer({
             {activeKeys.has(selected.key) ? (
               <p className={css.detailOn}>Already on your dashboard</p>
             ) : (
-              <button type="button" className={css.detailAdd} onClick={() => onAdd(selected.key)}>
+              <button type="button" className={css.detailAdd} onClick={() => add(selected.key)}>
                 Add to dashboard
               </button>
             )}

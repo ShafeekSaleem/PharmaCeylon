@@ -14,6 +14,7 @@ import { SelectField } from "@/components/ui/select-field";
 import board from "./management.module.css";
 import css from "./sales-trend-card.module.css";
 import { InsightStrip } from "./insight-strip";
+import { WidgetTitleIcon } from "./widget-title-icon";
 
 export type TrendDays = 7 | 14 | 30;
 export type DailySales = {
@@ -386,7 +387,10 @@ export function SalesTrendCard({
     >
       <div className={css.head}>
         <div className={css.titleBlock}>
-          <h2 id={titleId}>Sales, last {days} days</h2>
+          <h2 id={titleId}>
+            <WidgetTitleIcon title="Sales trend" spaced />
+            Sales, last {days} days
+          </h2>
         </div>
         <div className={css.trendControls}>
           <div
@@ -444,6 +448,9 @@ export function SalesTrendCard({
               shortLabel: `${n} days`,
             }))}
           />
+          {reportHref && shown.length > 0 ? (
+            <DashboardWidgetLink href={reportHref}>Sales report</DashboardWidgetLink>
+          ) : null}
         </div>
         {branches && branches.length > 1 ? (
           <div className={css.headRow2}>
@@ -461,9 +468,9 @@ export function SalesTrendCard({
               ]}
             />
           </div>
-        ) : (
-          <p className={css.subtitle}>{quiet ?? "Net sales · today’s total is partial"}</p>
-        )}
+        ) : quiet ? (
+          <p className={css.subtitle}>{quiet}</p>
+        ) : null}
       </div>
       {branches?.length === 0 ? (
         <p className={css.empty}>No branches to show.</p>
@@ -572,8 +579,8 @@ export function SalesTrendCard({
               })}
             </ol>
           </div>
-          <div className={css.footRow}>
-            {hasComparison ? (
+          {hasComparison ? (
+            <div className={css.footRow}>
               <p
                 className={css.comparisonLegend}
                 title="The dotted line stops before today because today’s sales are partial"
@@ -581,13 +588,8 @@ export function SalesTrendCard({
                 <span aria-hidden="true" />
                 Previous {days} days
               </p>
-            ) : (
-              <span />
-            )}
-            {reportHref ? (
-              <DashboardWidgetLink href={reportHref}>Sales report</DashboardWidgetLink>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </>
       )}
       <InsightStrip widget="salesTrend" />

@@ -9,6 +9,7 @@ import { DashboardWidgetLink } from "./dashboard-panel";
 import css from "./branch-overview.module.css";
 import money from "./money-today.module.css";
 import { InsightStrip } from "./insight-strip";
+import { WidgetTitleIcon } from "./widget-title-icon";
 
 export type MoneyPayShare = { label: string; pct: number; value: number; color: string };
 
@@ -82,7 +83,10 @@ export function MoneyTodayCard({
     <section className={`${css.panel} ${money.card}`} aria-labelledby={titleId}>
       <header className={css.header}>
         <div>
-          <h2 id={titleId}>Money today</h2>
+          <h2 id={titleId}>
+            <WidgetTitleIcon title="Money today" spaced />
+            Money today
+          </h2>
           <p>
             {scopeLabel}
             {asOf ? ` · ${asOf}` : ""}

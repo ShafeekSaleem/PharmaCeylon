@@ -106,17 +106,16 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
       className={css.splitPanel}
       footerHref="/reports?category=sales&report=payment-methods"
       footerLabel="View details →"
+      headerRight={
+        <PeriodToggle
+          aria-label="Payment mix duration"
+          value={mixPeriod}
+          options={MIX_OPTIONS}
+          onChange={(v) => setMixPeriod(v as MixPeriod)}
+        />
+      }
     >
       <div className={css.cashFlowBody}>
-        <div className={css.subHeadingRow}>
-          <h3 className={css.subHeading}>Payment Mix</h3>
-          <PeriodToggle
-            aria-label="Payment mix duration"
-            value={mixPeriod}
-            options={MIX_OPTIONS}
-            onChange={(v) => setMixPeriod(v as MixPeriod)}
-          />
-        </div>
         {loading && slices.length === 0 ? (
           <p className={css.emptyState}>Loading payment mix…</p>
         ) : failed ? (
