@@ -81,31 +81,23 @@ export function WidgetFrame({
     };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    // Dec 21: a stretched frame keeps its cell's height, but the card inside can still outgrow it
-    // (a line that wraps, a strip that loads) with no element added or removed, and then it was
-    // drawn over the card below. Watching the card itself catches that growth.
-    const watched = new Set<Element>();
-    const watchCards = () => {
-      if (!stretch) return;
-      for (const card of el.querySelectorAll(`:scope > .${css.widgetFrameBody} > *`)) {
-        if (watched.has(card)) continue;
-        watched.add(card);
-        observer.observe(card);
-      }
-    };
-    watchCards();
     let frame = 0;
     const content =
       stretch && typeof MutationObserver !== "undefined"
         ? new MutationObserver(() => {
             cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(() => {
-              watchCards();
-              measure();
-            });
+            frame = requestAnimationFrame(measure);
           })
         : null;
-    content?.observe(el, { childList: true, subtree: true, characterData: true });
+    // Dec 21: a style change counts too (the sales chart grows by a style value when the screen has
+    // room to fill); without it a stretched card could outgrow its cell and spill over the card below.
+    content?.observe(el, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["style", "class"],
+    });
     measure();
     return () => {
       observer.disconnect();
