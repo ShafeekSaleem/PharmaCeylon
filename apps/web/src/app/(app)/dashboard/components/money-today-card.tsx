@@ -134,7 +134,7 @@ export function MoneyTodayCard({
           <span className={money.label}>Customers owe you</span>
           {moneyReady ? (
             <>
-              <Link className={money.valueLink} href="/customers">
+              <Link className={money.valueLink} href="/customers?status=owes">
                 <strong className={money.value}>{formatMoney(owedByCustomers)}</strong>
               </Link>
               <span className={`${money.line} ${money.wideOnly}`}>
@@ -173,7 +173,7 @@ export function MoneyTodayCard({
               {canViewInvoices ? (
                 <Link
                   className={money.valueLink}
-                  href="/purchasing/invoices"
+                  href="/purchasing/invoices?status=outstanding"
                   aria-label={`Review supplier payments, ${formatMoney(owedToSuppliers)} owed`}
                 >
                   <strong className={money.value}>{formatMoney(owedToSuppliers)}</strong>

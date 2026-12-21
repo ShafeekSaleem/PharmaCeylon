@@ -9,6 +9,7 @@ import { footfallInsights } from "../lib/card-insights";
 import { PeriodToggle } from "./period-toggle";
 import { FootfallIntensityChart, type FootfallPoint } from "./simple-charts";
 import css from "../dashboard.module.css";
+import { reportDaysFor } from "../lib/dashboard-links";
 
 type Period = "today" | "week";
 
@@ -75,7 +76,7 @@ export function FootfallPanel({ branchId, title = "Footfall" }: Props) {
       title={title}
       compact
       insights={data && period === "today" ? footfallInsights(data) : []}
-      footerHref="/reports?category=sales&report=sales-summary"
+      footerHref={`/reports?category=sales&report=sales-summary&days=${reportDaysFor(period)}`}
       footerLabel="View sales report →"
       headerRight={
         <PeriodToggle

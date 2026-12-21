@@ -55,6 +55,8 @@ type Props = {
   /** When the dashboard cannot reach the server, hide stale queue rows. */
   forceUnavailable?: boolean;
   overdueDeliveries?: boolean;
+  /** The filter a dashboard link asked for, e.g. `?filter=counter` (Dec 21). */
+  initialFilter?: PriorityFilterKey;
 };
 
 export function TodaysPriorities({
@@ -64,9 +66,12 @@ export function TodaysPriorities({
   showManagerStockChips = false,
   forceUnavailable = false,
   overdueDeliveries = false,
+  initialFilter,
 }: Props) {
   const branchId = data.branchId;
-  const [filter, setFilter] = useState<PriorityFilterKey>(overdueDeliveries ? "overdue_deliveries" : "all");
+  const [filter, setFilter] = useState<PriorityFilterKey>(
+    initialFilter ?? (overdueDeliveries ? "overdue_deliveries" : "all"),
+  );
   const [clientPage, setClientPage] = useState(1);
   const chipsRef = useRef<HTMLDivElement>(null);
   const [chipsOverflow, setChipsOverflow] = useState(false);
@@ -118,6 +123,7 @@ export function TodaysPriorities({
     return {
       all: w?.all,
       approvals: w?.approvals,
+      overdue: w?.overdue,
       counter: counterLive || workData?.counterLive ? w?.counter : undefined,
       overdue_deliveries: purchaseOrdersFailed
         ? 0
@@ -394,7 +400,7 @@ export function TodaysPriorities({
         key: s.productId,
         title: s.product.name,
         detail: `${s.availableQty} ${s.product.unit ?? "units"} available`,
-        href: `/inventory?product=${s.productId}`,
+        href: `/inventory?productId=${s.productId}`,
         action: "Open",
       });
     }
@@ -404,7 +410,7 @@ export function TodaysPriorities({
       title: b.product.name,
       reference: `Batch ${b.batchNo}`,
       detail: `Expires in ${b.daysToExpiry} day${b.daysToExpiry === 1 ? "" : "s"}`,
-      href: `/inventory/batches?batch=${b.id}`,
+      href: `/inventory/batches?batchId=${b.id}`,
       action: "Open",
     });
   }

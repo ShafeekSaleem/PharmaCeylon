@@ -20,7 +20,7 @@ export function ManagerTopProductsTodayWidget({ data }: { data: DashboardData })
     <DashboardPanel
       title="Top Products Today"
       insights={topProductsInsights(topProductsToday)}
-      footerHref="/reports?category=sales&report=product-sales"
+      footerHref="/reports?category=sales&report=product-sales&days=7"
       footerLabel="View product sales →"
     >
       {topProductsToday.length === 0 ? (

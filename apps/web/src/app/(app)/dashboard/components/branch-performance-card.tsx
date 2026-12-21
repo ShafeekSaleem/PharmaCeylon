@@ -122,7 +122,7 @@ export function BranchPerformanceCard({
             </Link>
           ) : null}
           {ownerReport ? (
-            <DashboardWidgetLink href="/reports?category=sales&report=branch-sales">
+            <DashboardWidgetLink href="/reports?category=sales&report=branch-sales&days=30">
               Compare branches
             </DashboardWidgetLink>
           ) : null}

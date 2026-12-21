@@ -78,7 +78,11 @@ function CustomersPageContent() {
   const managesCustomers = canAccess(["owner", "manager"]);
 
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState<CustomerStatusFilter>("all");
+  // Dec 21: a dashboard link can open the list already narrowed, e.g. `?status=owes`.
+  const [status, setStatus] = useState<CustomerStatusFilter>(() => {
+    const linked = searchParams.get("status");
+    return linked === "owes" || linked === "active" || linked === "inactive" ? linked : "all";
+  });
   const [page, setPage] = useState(1);
   const [loyalty, setLoyalty] = useState("");
   const [tiers, setTiers] = useState<LoyaltyTierView[]>([]);

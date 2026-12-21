@@ -86,7 +86,7 @@ export function DeliveriesCard({
     <DashboardPanel
       title="Deliveries this week"
       subtitle={subtitle}
-      footerHref="/purchasing"
+      footerHref="/purchasing?status=receivable"
       footerLabel="Purchasing"
       compact
       insight="deliveries"

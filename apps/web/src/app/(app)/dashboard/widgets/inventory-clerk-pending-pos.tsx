@@ -21,7 +21,7 @@ export function InventoryClerkPendingPosWidget({ data }: { data: DashboardData }
   return (
     <DashboardPanel
       title="Pending POs"
-      footerHref="/purchasing"
+      footerHref="/purchasing?status=receivable"
       footerLabel="Open purchasing →"
       footerMeta={openPos > 0 ? formatMoney(openPoValue) : undefined}
     >
