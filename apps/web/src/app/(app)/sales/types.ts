@@ -1,5 +1,4 @@
 import type { OfflineSaleSyncState, SaleChannel } from "@pharmaceylon/shared";
-import type { SalesWorkspaceView } from "./sales-views";
 
 export type { OfflineSaleSyncState };
 
@@ -61,6 +60,24 @@ export type SaleDisplayStatus =
 
 /** The Sales history tabs. "Needs a look" lists work records, not sales. */
 export type SalesHistoryView = "all" | "needs-look" | "refunds" | "voided" | "offline";
+
+/** What a "Needs a look" row is: the same records Daily work raises for the branch. */
+export type NeedsLookKind = "refund" | "payment_recovery" | "collected_money" | "incident_note";
+
+/** `GET /sales/history/needs-look` row. `reference` is the record the row opens. */
+export type NeedsLookItem = {
+  id: string;
+  kind: NeedsLookKind;
+  status: string;
+  detail: string;
+  reference: string;
+  branchId: string;
+  createdAt: string;
+  sale: { id: string; invoiceNo: string | null } | null;
+  amount: number | null;
+};
+
+export type NeedsLookPage = { items: NeedsLookItem[]; total: number };
 
 /** `GET /sales/history/views`: rows per tab under the page's filters. */
 export type SalesHistoryViewCounts = {
@@ -183,22 +200,12 @@ export type SalesFilters = {
   view: SalesHistoryView;
 };
 
-export type SalesQueuePage<T> = {
-  items: T[];
-  total: number;
-  page: number;
-  pageSize: number;
-  asOf: string;
-};
-
 /** W11 recovery queue rows — canonical shapes live in `@pharmaceylon/shared`. */
 export type {
   CollectedMoneyRow,
   PaymentRecoveryRow,
   SaleIncidentNoteRow,
 } from "@pharmaceylon/shared";
-
-export type SalesWorkspaceTab = SalesWorkspaceView | "history";
 
 type Person = { id: string; fullName: string } | null;
 

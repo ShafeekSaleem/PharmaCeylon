@@ -363,6 +363,16 @@ export class SalesController {
     return this.saleRead.historyViews(user, req.branchId, query);
   }
 
+  @ApiOperation({
+    summary:
+      "The Needs a look tab: refunds to approve, card payments to recover, card money no sale explains and incident notes, oldest first",
+  })
+  @RequirePermission("sales.view", "returns.approve", "tenant.management")
+  @Get("history/needs-look")
+  needsLook(@CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest) {
+    return this.saleRead.needsLook(user, req.branchId);
+  }
+
   @ApiOperation({ summary: "Branches and staff the sales history can be filtered by" })
   @RequirePermission("sales.view")
   @Get("history/options")

@@ -20,7 +20,7 @@ export const MOVED_DESTINATIONS: ReadonlyArray<{ href: string; label: string; de
     detail: "Every sale from the counters, with its receipt.",
   },
   {
-    href: "/sales?view=pending-approvals",
+    href: "/sales?tab=needs-look",
     label: "Approve refunds",
     detail: "Refunds are rung up at the counter and approved here.",
   },

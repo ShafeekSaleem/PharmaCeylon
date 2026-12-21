@@ -179,6 +179,37 @@ describe("sales history tabs", () => {
   });
 });
 
+describe("needs a look list", () => {
+  it("lists the records the tab counts, with the sale and amount, oldest first", async () => {
+    const page = await reads.needsLook(owner(fx), fx.mainBranchId);
+    const counts = await reads.historyViews(owner(fx), fx.mainBranchId, {});
+    expect(page.total).toBe(counts.needsLook);
+    expect(page.items).toEqual([
+      expect.objectContaining({
+        kind: "refund",
+        status: "prepared",
+        branchId: fx.mainBranchId,
+        sale: expect.objectContaining({ id: refundWaiting }),
+        amount: 100,
+        detail: expect.stringContaining("Wrong strength"),
+      }),
+    ]);
+    expect(page.items[0].id).toBe(`refund:${page.items[0].reference}`);
+  });
+
+  it("lists the whole pharmacy for an owner with no branch picked, never another pharmacy", async () => {
+    const page = await reads.needsLook(owner(fx), undefined);
+    expect(page.items.map((item) => item.sale?.id)).toEqual([refundWaiting]);
+  });
+
+  it("is empty for someone who can't approve refunds or manage the branch", async () => {
+    await expect(reads.needsLook(viewer(fx), fx.mainBranchId)).resolves.toEqual({
+      items: [],
+      total: 0,
+    });
+  });
+});
+
 describe("one status per sale row", () => {
   it("puts an open refund ahead of the sale's own status", async () => {
     const { items } = await reads.history(owner(fx), fx.mainBranchId, {});

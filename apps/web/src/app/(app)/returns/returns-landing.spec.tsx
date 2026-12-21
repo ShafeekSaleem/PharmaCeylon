@@ -17,7 +17,7 @@ it("points refunds at the counter and the refund approvals, never a web till", (
   expect(screen.getByText(/done at the counter in PharmaCeylon POS/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Refunds waiting for approval" })).toHaveAttribute(
     "href",
-    "/sales?view=pending-approvals",
+    "/sales?tab=needs-look",
   );
   for (const link of screen.getAllByRole("link")) {
     expect(link.getAttribute("href")).not.toMatch(/^\/pos/);

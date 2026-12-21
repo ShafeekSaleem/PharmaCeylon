@@ -49,7 +49,7 @@ it("says checkout has moved and offers the installer once it is published", asyn
   );
   expect(screen.getByRole("link", { name: "Approve refunds" })).toHaveAttribute(
     "href",
-    "/sales?view=pending-approvals",
+    "/sales?tab=needs-look",
   );
 });
 

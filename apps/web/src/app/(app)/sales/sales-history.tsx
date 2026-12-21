@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
@@ -41,6 +41,7 @@ import { useSalesHistory, useSalesHistoryOptions, useSalesHistoryViews } from ".
 import { useSaleDetail } from "./hooks/use-sale-detail";
 import { SaleDetails } from "./components/sale-details";
 import { SaleReceiptCopy } from "./components/sale-receipt-copy";
+import { NeedsLookDetails, NeedsLookTable, useNeedsLook } from "./components/needs-look";
 import { counterFilterOptions, registersForPicker, tillLabelForId } from "./register-options";
 import { shiftOptionLabel, shiftsForPicker } from "./shift-options";
 import type { SaleListRow, SalesFilters, SalesHistoryView, SalesHistoryViewCounts } from "./types";
@@ -116,8 +117,8 @@ type Props = {
   initialView?: SalesHistoryView;
   /** May see "Needs a look": approves refunds or manages the branch. */
   showNeedsLook: boolean;
-  /** What the "Needs a look" tab shows. */
-  needsLook?: ReactNode;
+  /** A Needs a look record to open, e.g. `refund:<id>` from an old queue link. */
+  initialItem?: string | null;
 };
 
 /**
@@ -125,7 +126,7 @@ type Props = {
  * header; five tabs split the list; one search box with Counter and Payment beside it, the rest
  * under More filters; and each row says in one word what state the sale is in.
  */
-export default function SalesHistory({ initialDate, initialView = "all", showNeedsLook, needsLook }: Props) {
+export default function SalesHistory({ initialDate, initialView = "all", showNeedsLook, initialItem = null }: Props) {
   const router = useRouter();
   const { branchId } = useAuth();
   const selectedView: SalesHistoryView = initialView === "needs-look" && !showNeedsLook ? "all" : initialView;
@@ -148,7 +149,11 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     [filters, searchingAllDates],
   );
   const history = useSalesHistory(queryFilters, page, branchId);
-  const counts = useSalesHistoryViews(queryFilters, branchId);
+  const [countsVersion, setCountsVersion] = useState(0);
+  const counts = useSalesHistoryViews(queryFilters, branchId, countsVersion);
+  const lookList = filters.view === "needs-look";
+  const needsLook = useNeedsLook(showNeedsLook && lookList, branchId);
+  const [lookItemId, setLookItemId] = useState<string | null>(lookList ? initialItem : null);
   const prevBranchId = useRef<string | null>(null);
   const zone = options.timezone;
 
@@ -156,7 +161,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = useSaleDetail(selectedId ?? undefined);
   const [receiptOpen, setReceiptOpen] = useState(false);
-  const panelOpen = selectedId !== null;
+  const panelOpen = lookList ? lookItemId !== null : selectedId !== null;
 
   const preset = customDates ? "custom" : presetFor(filters.from, filters.to, today);
 
@@ -216,28 +221,57 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [role='dialog'], [role='listbox']")) return;
       if (event.key === "Escape") {
-        setSelectedId(null);
+        if (lookList) selectLook(null);
+        else setSelectedId(null);
         return;
       }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      if (lookList) {
+        const index = needsLook.items.findIndex((item) => item.id === lookItemId);
+        const next = needsLook.items[index + step];
+        if (!next) return;
+        event.preventDefault();
+        selectLook(next.id);
+        return;
+      }
       const index = history.items.findIndex((row) => row.id === selectedId);
-      const next = history.items[index + (event.key === "ArrowDown" ? 1 : -1)];
+      const next = history.items[index + step];
       if (!next) return;
       event.preventDefault();
       setSelectedId(next.id);
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [panelOpen, history.items, selectedId]);
+    // selectLook only writes state and the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelOpen, history.items, selectedId, lookList, needsLook.items, lookItemId]);
 
   // The tab is part of the URL, so a link from Daily work or a notification lands on it.
   function changeView(view: SalesHistoryView) {
     setFilters((f) => ({ ...f, view }));
+    setLookItemId(null);
     const params = new URLSearchParams(window.location.search);
     if (view === "all") params.delete("tab");
     else params.set("tab", view);
+    params.delete("item");
     const query = params.toString();
     router.replace(query ? `/sales?${query}` : "/sales", { scroll: false });
+  }
+
+  /** The open Needs a look record is in the URL too, so a reload keeps it open. */
+  function selectLook(id: string | null) {
+    setLookItemId(id);
+    const params = new URLSearchParams(window.location.search);
+    if (id) params.set("item", id);
+    else params.delete("item");
+    const query = params.toString();
+    router.replace(query ? `/sales?${query}` : "/sales", { scroll: false });
+  }
+
+  function lookDecided() {
+    needsLook.reload();
+    setCountsVersion((v) => v + 1);
   }
 
   function choosePreset(id: Exclude<DatePreset, "custom">) {
@@ -517,8 +551,16 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
         </div>
 
         <div id="sales-view-panel" role="tabpanel" aria-labelledby={`sales-tab-${filters.view}`}>
-          {filters.view === "needs-look" ? (
-            <div className={css.needsLookPanel}>{needsLook}</div>
+          {lookList ? (
+            <NeedsLookTable
+              items={needsLook.items}
+              total={needsLook.total}
+              loading={needsLook.loading}
+              error={needsLook.error}
+              selectedId={lookItemId}
+              narrow={panelOpen}
+              onSelect={selectLook}
+            />
           ) : (
             <>
               <div className={css.listToolbar}>
@@ -617,7 +659,17 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
           )}
         </div>
       </section>
-      {panelOpen ? (
+      {lookList && lookItemId ? (
+        <aside className={css.detailsAside} aria-label="Needs a look details">
+          <NeedsLookDetails
+            itemId={lookItemId}
+            item={needsLook.items.find((item) => item.id === lookItemId)}
+            branchId={branchId}
+            onClose={() => selectLook(null)}
+            onDecided={lookDecided}
+          />
+        </aside>
+      ) : panelOpen ? (
         <aside className={css.detailsAside} aria-label="Sale details">
           {selected.data && selected.data.id === selectedId ? (
             <SaleDetails

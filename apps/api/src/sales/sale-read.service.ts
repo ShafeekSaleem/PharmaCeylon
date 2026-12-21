@@ -45,6 +45,41 @@ import {
 } from "./sales-recovery-work-sources";
 import { paymentRecoveryWhere } from "../terminals/support-queue-predicates";
 
+/** Rows the Needs a look tab shows at most; Daily work holds the rest. */
+const NEEDS_LOOK_LIMIT = 200;
+
+export type NeedsLookKind = "refund" | "payment_recovery" | "collected_money" | "incident_note";
+
+export type NeedsLookItem = {
+  /** `refund:<request id>`, `payment_recovery:<attempt id>`, `collected_money:<payment id>`, `incident:<record id>`. */
+  id: string;
+  kind: NeedsLookKind;
+  status: string;
+  detail: string;
+  /** The record the item opens: refund request, card attempt, collected payment or note. */
+  reference: string;
+  branchId: string;
+  createdAt: string;
+  sale: { id: string; invoiceNo: string | null } | null;
+  amount: number | null;
+};
+
+export type NeedsLookPage = { items: NeedsLookItem[]; total: number };
+
+type NeedsLookRow = {
+  id: string;
+  kind: string;
+  status: string;
+  detail: string;
+  reference: string;
+  branch_id: string;
+  created_at: Date;
+  sale_id: string | null;
+  invoice_no: string | null;
+  amount: Prisma.Decimal | null;
+  total: bigint;
+};
+
 const NO_SUCH_TILL = "00000000-0000-4000-8000-000000000000";
 const FALLBACK_AUDIT_EVENTS = [
   "branch.pos_fallback_started",
@@ -779,15 +814,70 @@ export class SaleReadService {
   }
 
   private async needsLookCount(user: RequestUser, branchIds: string[]): Promise<number> {
-    if (!branchIds.length) return 0;
+    const sources = await this.needsLookSources(user, branchIds);
+    if (!sources.length) return 0;
+    const [row] = await this.prisma.$queryRaw<{ count: bigint }[]>`
+      SELECT count(*)::bigint AS count FROM (${Prisma.join(sources, " UNION ALL ")}) needs_look`;
+    return Number(row?.count ?? 0);
+  }
+
+  /**
+   * The "Needs a look" tab: refunds over the counter limit, card payments that did not go
+   * through, card money no sale explains and incident notes, oldest first. The rows come from
+   * the same SQL as Daily work, so clearing one there clears it here. Each branch adds only the
+   * kinds the caller may act on there (`returns.approve`, `tenant.management`), so an approver
+   * without `sales.view` still sees their refunds.
+   */
+  async needsLook(user: RequestUser, activeBranchId: string | undefined): Promise<NeedsLookPage> {
+    const branchIds = activeBranchId
+      ? [activeBranchId]
+      : user.branchRoles.some((entry) => entry.role === RoleName.owner)
+        ? (
+            await this.prisma.branch.findMany({
+              where: { tenantId: user.tenantId, isActive: true },
+              select: { id: true },
+            })
+          ).map((branch) => branch.id)
+        : [...new Set(user.branchRoles.map((entry) => entry.branchId))];
+    const sources = await this.needsLookSources(user, branchIds);
+    if (!sources.length) return { items: [], total: 0 };
+    const rows = await this.prisma.$queryRaw<NeedsLookRow[]>`
+      SELECT n.*, count(*) OVER ()::bigint AS total
+      FROM (${Prisma.join(sources, " UNION ALL ")}) n
+      ORDER BY n.created_at ASC, n.id ASC
+      LIMIT ${NEEDS_LOOK_LIMIT}`;
+    return {
+      total: Number(rows[0]?.total ?? 0),
+      items: rows.map((row) => ({
+        id: row.id,
+        kind: row.kind as NeedsLookKind,
+        status: row.status,
+        detail: row.detail,
+        reference: row.reference,
+        branchId: row.branch_id,
+        createdAt: row.created_at.toISOString(),
+        sale: row.sale_id ? { id: row.sale_id, invoiceNo: row.invoice_no } : null,
+        amount: row.amount === null ? null : Number(row.amount),
+      })),
+    };
+  }
+
+  /** One SELECT per branch and kind, all with the same columns. */
+  private async needsLookSources(user: RequestUser, branchIds: string[]): Promise<Prisma.Sql[]> {
+    if (!branchIds.length) return [];
     const grants = await this.grantsByBranch(user);
     const has = (branchId: string, key: string) => grants === null || Boolean(grants.get(branchId)?.has(key));
     const sources: Prisma.Sql[] = [];
     for (const branchId of branchIds) {
       if (has(branchId, "returns.approve")) {
         sources.push(Prisma.sql`
-          SELECT r.id::text AS id
+          SELECT 'refund:' || r.id::text AS id, 'refund' AS kind, r.status::text AS status,
+            concat_ws(' · ', 'Asked by ' || u.full_name, NULLIF(r.reason, '')) AS detail,
+            r.id::text AS reference, r.branch_id::text AS branch_id, r.requested_at AS created_at,
+            s.id::text AS sale_id, s.invoice_no AS invoice_no, r.amount AS amount
           FROM sale_refund_request r
+            JOIN sale s ON s.id = r.sale_id AND s.tenant_id = r.tenant_id AND s.branch_id = r.branch_id
+            LEFT JOIN app_user u ON u.id = r.requested_by
             LEFT JOIN tenant_settings ts ON ts.tenant_id = r.tenant_id
             LEFT JOIN management_approval a
               ON a.tenant_id = r.tenant_id AND a.branch_id = r.branch_id AND a.id = r.execution_approval_id
@@ -795,17 +885,18 @@ export class SaleReadService {
             AND r.status IN ('prepared', 'approved') AND ${refundNeedsApprovalSql()}`);
       }
       if (has(branchId, "tenant.management")) {
+        const work = (kind: NeedsLookKind, source: Prisma.Sql) => Prisma.sql`
+          SELECT w.id, ${kind}::text AS kind, w.status::text, w.detail, w.reference, ${branchId}::text AS branch_id,
+            w.created_at, NULL::text AS sale_id, NULL::text AS invoice_no, NULL::numeric AS amount
+          FROM (${source}) w`;
         sources.push(
-          Prisma.sql`SELECT id FROM (${saleIncidentWorkSource(user.tenantId, branchId)}) w`,
-          Prisma.sql`SELECT id FROM (${paymentRecoveryWorkSource(user.tenantId, branchId)}) w`,
-          Prisma.sql`SELECT id FROM (${collectedMoneyWorkSource(user.tenantId, branchId)}) w`,
+          work("payment_recovery", paymentRecoveryWorkSource(user.tenantId, branchId)),
+          work("collected_money", collectedMoneyWorkSource(user.tenantId, branchId)),
+          work("incident_note", saleIncidentWorkSource(user.tenantId, branchId)),
         );
       }
     }
-    if (!sources.length) return 0;
-    const [row] = await this.prisma.$queryRaw<{ count: bigint }[]>`
-      SELECT count(*)::bigint AS count FROM (${Prisma.join(sources, " UNION ALL ")}) needs_look`;
-    return Number(row?.count ?? 0);
+    return sources;
   }
 
   /**

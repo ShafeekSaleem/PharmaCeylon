@@ -9,7 +9,7 @@ import type {
   SalesHistoryOptions,
   SalesHistoryPage,
   SalesHistoryViewCounts,
-  SalesQueuePage,
+  NeedsLookPage,
 } from "../types";
 
 /** Maps UI filters to `GET /sales/history` query params (PR #242). */
@@ -42,6 +42,11 @@ export function fetchSalesHistoryViews(filters: SalesFilters): Promise<SalesHist
   return apiJson<SalesHistoryViewCounts>(`/sales/history/views?${params.toString()}`);
 }
 
+/** The Needs a look tab's records at the selected branch, oldest first. */
+export function fetchNeedsLook(): Promise<NeedsLookPage> {
+  return apiJson<NeedsLookPage>("/sales/history/needs-look");
+}
+
 export function fetchSalesHistory(filters: SalesFilters, page: number): Promise<SalesHistoryPage> {
   return apiJson<SalesHistoryPage>(`/sales/history?${salesHistoryQuery(filters, page)}`);
 }
@@ -58,68 +63,17 @@ export function fetchSalesHistoryOptions(): Promise<SalesHistoryOptions> {
   }));
 }
 
-export type IncidentNotesQueueStatus = "open" | "held";
-
-export function fetchIncidentNotes(
-  page: number,
-  pageSize = PAGE_SIZE,
-  status: IncidentNotesQueueStatus = "open",
-  sort: "recordedAt" | "receivedAt" = "recordedAt",
-): Promise<SalesQueuePage<SaleIncidentNoteRow>> {
-  const params = new URLSearchParams({
-    page: String(page),
-    pageSize: String(pageSize),
-    status,
-    sort,
-  });
-  return apiJson(`/sales/incident-notes?${params}`);
-}
-
-export function fetchIncidentNotesTotal(
-  status: IncidentNotesQueueStatus = "open",
-): Promise<number> {
-  const params = new URLSearchParams({ page: "1", pageSize: "1", status });
-  return apiJson<SalesQueuePage<SaleIncidentNoteRow>>(`/sales/incident-notes?${params}`).then((p) => p.total);
-}
-
+/** One record each, for the Needs a look panel. */
 export function fetchIncidentNoteByRecordId(recordId: string): Promise<SaleIncidentNoteRow> {
   return apiJson<SaleIncidentNoteRow>(
     `/sales/incident-notes/${encodeURIComponent(recordId)}`,
   );
 }
 
-/** Refund requests waiting at this branch (the Daily work queue the approvals view reads). */
-export function fetchRefundApprovalsTotal(branchId: string): Promise<number> {
-  const params = new URLSearchParams({ page: "1", pageSize: "1", kind: "sale_refund.approve", filter: "all" });
-  return apiJson<{ total: number }>(`/dashboard/work?${params}`, {
-    headers: { "x-branch-id": branchId },
-  }).then((p) => p.total);
-}
-
-export function fetchPaymentRecovery(page: number, pageSize = PAGE_SIZE): Promise<SalesQueuePage<PaymentRecoveryRow>> {
-  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-  return apiJson(`/sales/payment-recovery?${params}`);
-}
-
-export function fetchPaymentRecoveryTotal(): Promise<number> {
-  const params = new URLSearchParams({ page: "1", pageSize: "1" });
-  return apiJson<SalesQueuePage<PaymentRecoveryRow>>(`/sales/payment-recovery?${params}`).then((p) => p.total);
-}
-
 export function fetchPaymentRecoveryByAttemptId(attemptId: string): Promise<PaymentRecoveryRow> {
   return apiJson<PaymentRecoveryRow>(
     `/sales/payment-recovery/${encodeURIComponent(attemptId)}`,
   );
-}
-
-export function fetchCollectedMoney(page: number, pageSize = PAGE_SIZE): Promise<SalesQueuePage<CollectedMoneyRow>> {
-  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-  return apiJson(`/sales/collected-money?${params}`);
-}
-
-export function fetchCollectedMoneyTotal(): Promise<number> {
-  const params = new URLSearchParams({ page: "1", pageSize: "1" });
-  return apiJson<SalesQueuePage<CollectedMoneyRow>>(`/sales/collected-money?${params}`).then((p) => p.total);
 }
 
 export function fetchCollectedMoneyByPaymentId(paymentId: string): Promise<CollectedMoneyRow> {
