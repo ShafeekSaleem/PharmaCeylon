@@ -402,3 +402,19 @@
 .head .subtitle {
   grid-row: 3;
 }
+/* Dec 21: on All branches the branch picker joins the chart type and range on the second line.
+   It narrows (long names end in "…") rather than wrapping onto a third line, so the card stays
+   as tall as it was and the page still fits one screen. */
+.head .trendControls {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.head .trendControls .modeToggle,
+.head .trendControls .rangeSelect {
+  flex: none;
+}
+.head .trendControls .branchSelect {
+  flex: 0 1 10rem;
+  width: auto;
+  min-width: 6rem;
+}
