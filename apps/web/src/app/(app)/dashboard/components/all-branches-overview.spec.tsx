@@ -178,7 +178,7 @@ it("titles a manager's view My branches and lists this week's deliveries across 
   ).toBe(false);
 });
 
-it("lets an owner pick key figures, add and hide cards, and saves them for All branches only", async () => {
+it("customises All branches like Current branch: key figures, the gallery and hiding, saved for this view only", async () => {
   const user = userEvent.setup();
   const saved = [{ key: "branch.sales-trend", x: 8, y: 0 }];
   request.mockImplementation(async (path, options) => {
@@ -193,9 +193,12 @@ it("lets an owner pick key figures, add and hide cards, and saves them for All b
   expect(screen.getByText(/the page never has gaps/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Key figure 4" }));
   await user.click(screen.getByRole("option", { name: "Completed sales" }));
-  await user.click(screen.getByRole("button", { name: "Show Branches and counters" }));
+  // Dec 21: the same gallery as Current branch, with this view's widgets to add.
+  await user.click(screen.getByRole("button", { name: "Add a widget" }));
+  await user.click(screen.getByRole("button", { name: "Add Branches and counters" }));
+  await user.click(screen.getByRole("button", { name: "Add Stock gaps by branch" }));
+  await user.click(screen.getByRole("button", { name: "Done" }));
   await user.click(screen.getByRole("button", { name: "Hide Branch performance" }));
-  expect(screen.getByRole("button", { name: "Show Branch performance" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Save layout" }));
 
   await waitFor(() =>
@@ -210,11 +213,14 @@ it("lets an owner pick key figures, add and hide cards, and saves them for All b
       "branch.sales-trend",
       "view:branches",
       "figure:branches:completed-sales",
-      "card:branches:counters",
-      "card:branches:sales-trend",
+      "canvas:branches",
+      "tile:branches:branches.counters",
+      "tile:branches:branches.stock",
+      "tile:branches:branch.sales-trend",
     ]),
   );
-  expect(keys).not.toContain("card:branches:performance");
+  expect(keys).not.toContain("tile:branches:branches.performance");
   expect(screen.queryByRole("heading", { name: "Branch performance" })).toBeNull();
   expect(screen.getByRole("heading", { name: "Branches and counters" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Stock gaps by branch" })).toBeInTheDocument();
 });

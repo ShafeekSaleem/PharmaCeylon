@@ -697,6 +697,100 @@ export function customerBreakdownInsights(activity: {
   return sorted(out);
 }
 
+// ── All branches cards (Dec 21) ───────────────────────────────────────────────────────────
+
+type Named = { name: string };
+
+/** Which branch is most short of stock, so the owner knows where to look first. */
+export function branchStockInsights(
+  rows: ReadonlyArray<Named & { out: number; low: number }>,
+): WidgetInsight[] {
+  if (!rows.length) return [];
+  const action = { label: "Stock health", href: "/reports?category=inventory&report=stock-health" };
+  const totalOut = rows.reduce((n, row) => n + row.out, 0);
+  const worst = [...rows].sort((a, b) => b.out - a.out || b.low - a.low)[0]!;
+  if (worst.out > 0) {
+    return [
+      note(
+        "branches-stock.out",
+        worst.out >= 10 ? "risk" : "attention",
+        `${worst.name} has ${plural(worst.out, "item", "items")} out of stock.`,
+        rows.length > 1
+          ? `${plural(totalOut, "item is", "items are")} out across ${plural(rows.length, "branch", "branches")}.`
+          : "",
+        action,
+      ),
+    ];
+  }
+  const low = [...rows].sort((a, b) => b.low - a.low)[0]!;
+  if (low.low > 0) {
+    return [
+      note(
+        "branches-stock.low",
+        "info",
+        `Nothing is out of stock. ${low.name} has the most running low, ${low.low}.`,
+        "Ordering now keeps the shelves full.",
+        action,
+      ),
+    ];
+  }
+  return [note("branches-stock.clear", "good", "No branch is short of stock.", "", action)];
+}
+
+/** Which branch has fallen behind on its work today. */
+export function branchWorkInsights(rows: ReadonlyArray<Named & { overdue: number }>): WidgetInsight[] {
+  if (!rows.length) return [];
+  const action = { label: "Open overdue tasks", href: "/dashboard?work=branches&filter=overdue" };
+  const total = rows.reduce((n, row) => n + row.overdue, 0);
+  const worst = [...rows].sort((a, b) => b.overdue - a.overdue)[0]!;
+  if (worst.overdue === 0) {
+    return [note("branches-work.clear", "good", "No branch has overdue work.", "", action)];
+  }
+  return [
+    note(
+      "branches-work.behind",
+      worst.overdue >= 5 ? "risk" : "attention",
+      `${worst.name} has ${plural(worst.overdue, "overdue task", "overdue tasks")}.`,
+      worst.overdue < total ? `${total} overdue across your branches.` : "Every overdue task is at this branch.",
+      action,
+    ),
+  ];
+}
+
+/** Where today's customers went, and a branch where few of them are on record. */
+export function branchVisitsInsights(
+  rows: ReadonlyArray<Named & { total: number; walkIn: number }>,
+): WidgetInsight[] {
+  const busy = rows.filter((row) => row.total > 0);
+  if (!busy.length) return [];
+  const action = { label: "View customers", href: "/customers" };
+  const walkIns = [...busy]
+    .filter((row) => row.total >= 10)
+    .sort((a, b) => pct(b.walkIn, b.total) - pct(a.walkIn, a.total))[0];
+  if (walkIns && pct(walkIns.walkIn, walkIns.total) >= 80) {
+    return [
+      note(
+        "branches-visits.walk-ins",
+        "attention",
+        `${pct(walkIns.walkIn, walkIns.total)}% of visits at ${walkIns.name} were walk-ins today.`,
+        "Taking a phone number at the counter lets those customers earn points.",
+        action,
+      ),
+    ];
+  }
+  const total = busy.reduce((n, row) => n + row.total, 0);
+  const top = [...busy].sort((a, b) => b.total - a.total)[0]!;
+  return [
+    note(
+      "branches-visits.busiest",
+      "info",
+      `${top.name} is busiest today with ${pct(top.total, total)}% of visits.`,
+      `${top.total} of ${total} visits so far.`,
+      action,
+    ),
+  ];
+}
+
 // ── Counter status ────────────────────────────────────────────────────────────────────────
 
 /** A branch with no counters yet: the card is empty, so say how to fill it (Dec 21 review). */

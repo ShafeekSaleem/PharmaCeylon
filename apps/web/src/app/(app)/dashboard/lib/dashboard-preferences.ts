@@ -9,7 +9,9 @@ import type { WidgetInstance } from "../widgets/types";
  *   view:<view>                 the view has been saved at least once
  *   figure:<view>:<id>          x = the figure's slot, 0 to 3
  *   signal-off:<view>:<key>     a hidden signal
- *   card:<view>:<key>           x = column (0 wide, 1 narrow), y = order in the column
+ *   card:<view>:<key>           x = column (0 wide, 1 narrow), y = order in the column (before Dec 21)
+ *   canvas:<view>               the view's widgets are saved as tiles (Dec 21)
+ *   tile:<view>:<key>           a widget's position on the view's canvas, as on Current branch
  */
 export type DashboardView = "branch" | "branches";
 
@@ -21,6 +23,8 @@ export type ViewPreferences = {
   figures: string[] | null;
   hiddenSignals: string[];
   cards: CardOrder | null;
+  /** All branches' own canvas (Dec 21), like Current branch's; left out until it is saved. */
+  tiles?: WidgetInstance[] | null;
 };
 
 export const EMPTY_PREFERENCES: ViewPreferences = {
@@ -43,12 +47,16 @@ export function readPreferences(
   const hiddenSignals: string[] = [];
   const wide: Array<{ key: string; y: number }> = [];
   const narrow: Array<{ key: string; y: number }> = [];
+  const tiles: WidgetInstance[] = [];
   let saved = false;
+  let canvas = false;
   for (const entry of entries) {
     const [kind, entryView, ...rest] = entry.key.split(":");
     if (entryView !== view) continue;
     const id = rest.join(":");
     if (kind === "view") saved = true;
+    else if (kind === "canvas") canvas = true;
+    else if (kind === "tile" && id) tiles.push({ key: id, x: entry.x, y: entry.y });
     else if (kind === "figure" && id) figures.push({ id, slot: entry.x });
     else if (kind === "signal-off" && id) hiddenSignals.push(id);
     else if (kind === "card" && id)
@@ -70,6 +78,7 @@ export function readPreferences(
         : saved
           ? { wide: [], narrow: [] }
           : null,
+    ...(canvas ? { tiles } : {}),
   };
 }
 
@@ -94,6 +103,12 @@ export function writePreferences(
       ? [
           ...prefs.cards.wide.map((key, y) => ({ key: `card:${view}:${key}`, x: 0, y })),
           ...prefs.cards.narrow.map((key, y) => ({ key: `card:${view}:${key}`, x: 1, y })),
+        ]
+      : []),
+    ...(prefs.tiles
+      ? [
+          { key: `canvas:${view}`, x: 0, y: 0 },
+          ...prefs.tiles.map(({ key, x, y }) => ({ key: `tile:${view}:${key}`, x, y })),
         ]
       : []),
   ];

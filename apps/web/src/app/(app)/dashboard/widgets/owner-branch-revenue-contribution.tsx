@@ -12,7 +12,19 @@ import css from "../dashboard.module.css";
 export function OwnerBranchRevenueContributionWidget({ data }: { data: DashboardData }) {
   // Always every branch: this is the one card on the dashboard that compares branches, and its
   // title says so; the rest of the page follows the top-bar branch (UI1 #205).
-  const { branchPerformance: teamRows, branchPerfYearMonth } = data;
+  return (
+    <BranchRevenueCard rows={data.branchPerformance} yearMonth={data.branchPerfYearMonth} />
+  );
+}
+
+/** Each branch's share of this month's sales; on All branches too (Dec 21). */
+export function BranchRevenueCard({
+  rows: teamRows,
+  yearMonth: branchPerfYearMonth,
+}: {
+  rows: DashboardData["branchPerformance"];
+  yearMonth?: string | null;
+}) {
   const yearMonth =
     branchPerfYearMonth ??
     `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;

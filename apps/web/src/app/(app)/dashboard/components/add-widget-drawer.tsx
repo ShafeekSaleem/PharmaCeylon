@@ -3,18 +3,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { IconPlus, IconSearch } from "@/components/icons";
 import { Modal, ModalButton, ModalFooter } from "@/components/ui";
-import type { WidgetDef } from "../widgets/types";
+import { VIEW_LABELS, widgetViews, type DashboardView, type WidgetDef } from "../widgets/types";
 import { WIDGET_INFO } from "../widgets/widget-info";
 import css from "./widget-gallery.module.css";
 
 type Props = {
   open: boolean;
   onClose: () => void;
+  /** Every widget the person can use, in either view; each says which views can show it. */
   catalog: WidgetDef[];
   activeKeys: Set<string>;
   onAdd: (key: string) => void;
-  /** Which view the widget goes to, for the line under the title. */
-  viewLabel?: string;
+  /** The view being customised: its widgets can be added, the other view's show greyed out. */
+  view?: DashboardView;
 };
 
 /** Groups show in this order; any other group follows them. */
@@ -36,7 +37,7 @@ function groupRank(category: string) {
   return index === -1 ? GROUP_ORDER.length : index;
 }
 
-const sizeLabel = (def: WidgetDef) => (def.width === "wide" ? "Wide" : "Narrow");
+const widthIn = (def: WidgetDef, view: DashboardView) => def.widths?.[view] ?? def.width;
 
 /**
  * Add a widget (Dec 20): a wide gallery in place of one long list. Groups run down the left, each
@@ -49,8 +50,14 @@ export function AddWidgetDrawer({
   catalog,
   activeKeys,
   onAdd,
-  viewLabel = "Current branch view",
+  view = "branch",
 }: Props) {
+  const viewLabel = `${VIEW_LABELS[view]} view`;
+  const usable = (def: WidgetDef) => widgetViews(def).includes(view);
+  const sizeLabel = (def: WidgetDef) => (widthIn(def, view) === "wide" ? "Wide" : "Narrow");
+  // Dec 21: one gallery for both views. Each widget carries the views it works in; this view
+  // counts and adds only its own, and lists the other view's greyed out.
+  const tagged = catalog.some((def) => widgetViews(def).includes("branches"));
   const [group, setGroup] = useState(ALL);
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -99,14 +106,26 @@ export function AddWidgetDrawer({
   const shown = shownGroups.flatMap(([, defs]) => defs);
   const selected =
     shown.find((def) => def.key === selectedKey) ??
-    shown.find((def) => !activeKeys.has(def.key)) ??
+    shown.find((def) => usable(def) && !activeKeys.has(def.key)) ??
     shown[0];
   const selectedInfo = selected ? WIDGET_INFO[selected.key] : undefined;
-  const allOnPage = catalog.every((def) => activeKeys.has(def.key));
+  const allOnPage = catalog.filter(usable).every((def) => activeKeys.has(def.key));
   const groupButtons: Array<[string, number]> = [
-    [ALL, catalog.length],
-    ...groups.map(([category, defs]): [string, number] => [category, defs.length]),
+    [ALL, catalog.filter(usable).length],
+    ...groups.map(([category, defs]): [string, number] => [category, defs.filter(usable).length]),
   ];
+  const tags = (def: WidgetDef) =>
+    tagged ? (
+      <span className={css.tags}>
+        {widgetViews(def).map((tag) => (
+          <span key={tag} className={css.tag} data-view={tag}>
+            {VIEW_LABELS[tag]}
+          </span>
+        ))}
+      </span>
+    ) : null;
+  const otherViewOnly = (def: WidgetDef) =>
+    `${widgetViews(def).map((tag) => VIEW_LABELS[tag]).join(" and ")} only`;
 
   return (
     <Modal
@@ -164,18 +183,20 @@ export function AddWidgetDrawer({
             shownGroups.map(([category, defs]) => (
               <section key={category} className={css.section} aria-label={category}>
                 <h3 className={css.sectionTitle}>
-                  {category} · {defs.length}
+                  {category} · {defs.filter(usable).length}
                 </h3>
                 <ul className={css.cards}>
                   {defs.map((def) => {
                     const onPage = activeKeys.has(def.key);
                     const isSelected = selected?.key === def.key;
                     const info = WIDGET_INFO[def.key];
+                    const fits = usable(def);
                     return (
                       <li
                         key={def.key}
                         className={css.card}
                         data-selected={isSelected ? "true" : undefined}
+                        data-other-view={fits ? undefined : "true"}
                       >
                         <button
                           type="button"
@@ -188,8 +209,11 @@ export function AddWidgetDrawer({
                             <span className={css.size}>{sizeLabel(def)}</span>
                           </span>
                           {info ? <span className={css.summary}>{info.summary}</span> : null}
+                          {tags(def)}
                         </button>
-                        {onPage ? (
+                        {!fits ? (
+                          <span className={css.onPage}>{otherViewOnly(def)}</span>
+                        ) : onPage ? (
                           <span className={css.onPage}>On your dashboard</span>
                         ) : (
                           <button
@@ -217,6 +241,7 @@ export function AddWidgetDrawer({
               {selected.category} · {sizeLabel(selected)}
             </span>
             <h3 className={css.detailTitle}>{selected.title}</h3>
+            {tags(selected)}
             {selectedInfo ? (
               <>
                 <p className={css.detailSummary}>{selectedInfo.summary}</p>
@@ -229,12 +254,17 @@ export function AddWidgetDrawer({
               </>
             ) : null}
             <p className={css.detailNote}>
-              {selected.width === "wide"
+              {widthIn(selected, view) === "wide"
                 ? "Takes 2 of the 3 parts of the page."
                 : "Takes 1 of the 3 parts of the page."}{" "}
               It goes to the shortest column, and you can move it after.
             </p>
-            {activeKeys.has(selected.key) ? (
+            {!usable(selected) ? (
+              <p className={css.detailOn}>
+                {otherViewOnly(selected)}. Add it from the{" "}
+                {VIEW_LABELS[widgetViews(selected)[0]!]} view.
+              </p>
+            ) : activeKeys.has(selected.key) ? (
               <p className={css.detailOn}>Already on your dashboard</p>
             ) : (
               <button type="button" className={css.detailAdd} onClick={() => add(selected.key)}>

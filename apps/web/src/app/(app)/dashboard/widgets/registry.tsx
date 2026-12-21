@@ -38,7 +38,7 @@ import { InventoryClerkAiInsightsWidget } from "./inventory-clerk-ai-insights";
 import { CounterWaitingWidget } from "./counter-waiting";
 import { CounterStatusWidget } from "./counter-status";
 import { DeliveriesThisWeekWidget } from "./deliveries-this-week";
-import type { WidgetDef } from "./types";
+import { widgetViews, type DashboardView, type WidgetDef } from "./types";
 import { isFixedWidget } from "../lib/fixed-layout";
 import type { DashboardRole } from "../lib/dashboard-role";
 
@@ -57,6 +57,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     category: "Overview",
     width: "narrow",
     rows: 14,
+    views: ["branch", "branches"],
   },
   {
     key: "branch.financial",
@@ -65,6 +66,63 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     category: "Overview",
     width: "wide",
     rows: 17,
+    views: ["branch", "branches"],
+    widths: { branches: "narrow" },
+  },
+  // ── All branches only (Dec 21): cards that compare branches, drawn by the All branches view ──
+  {
+    key: "branches.performance",
+    title: "Branch performance",
+    roles: ["owner", "manager"],
+    category: "Overview",
+    width: "wide",
+    rows: 20,
+    views: ["branches"],
+  },
+  {
+    key: "branches.counters",
+    title: "Branches and counters",
+    roles: ["owner", "manager"],
+    category: "Operations",
+    width: "wide",
+    rows: 16,
+    views: ["branches"],
+  },
+  {
+    key: "branches.expiring",
+    title: "Expiring soon",
+    roles: ["owner", "manager"],
+    category: "Inventory",
+    width: "narrow",
+    rows: 12,
+    views: ["branches"],
+  },
+  {
+    key: "branches.stock",
+    title: "Stock gaps by branch",
+    roles: ["owner", "manager"],
+    category: "Inventory",
+    width: "narrow",
+    rows: 12,
+    views: ["branches"],
+  },
+  {
+    key: "branches.work",
+    title: "Overdue work by branch",
+    roles: ["owner", "manager"],
+    category: "Operations",
+    width: "narrow",
+    rows: 12,
+    views: ["branches"],
+  },
+  {
+    key: "branches.customers",
+    title: "Visits by branch",
+    roles: ["owner", "manager"],
+    category: "Customers",
+    width: "narrow",
+    rows: 12,
+    views: ["branches"],
   },
   // ── Shared ──
   {
@@ -95,6 +153,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     category: "Purchasing",
     width: "narrow",
     rows: 12,
+    views: ["branch", "branches"],
     component: DeliveriesThisWeekWidget,
   },
 
@@ -131,6 +190,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     category: "Overview",
     width: "wide",
     rows: 23,
+    views: ["branch", "branches"],
     component: () => <BranchSalesTrendPanel />,
   },
   {
@@ -140,6 +200,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     category: "Purchasing",
     width: "narrow",
     rows: 17,
+    views: ["branch", "branches"],
     component: () => (
       <TopSuppliersPanel
         footerHref="/reports?category=purchasing&report=supplier-performance"
@@ -181,6 +242,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     category: "Overview",
     width: "narrow",
     rows: 14,
+    views: ["branch", "branches"],
     component: OwnerBranchRevenueContributionWidget,
   },
   {
@@ -502,7 +564,21 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
 ];
 
-export function catalogForRole(role: DashboardRole): WidgetDef[] {
+/** Every widget a role can use in any view, tagged with its views, for the gallery (Dec 21). */
+export function galleryForRole(role: DashboardRole): WidgetDef[] {
+  return [...catalogForRole(role), ...catalogForRole(role, "branches")].filter(
+    (def, index, all) => all.findIndex((other) => other.key === def.key) === index,
+  );
+}
+
+/** The widgets one view can show, each at its width in that view. */
+export function catalogForRole(role: DashboardRole, view: DashboardView = "branch"): WidgetDef[] {
+  return catalogForRoleAnyView(role)
+    .filter((def) => widgetViews(def).includes(view))
+    .map((def) => ({ ...def, width: def.widths?.[view] ?? def.width }));
+}
+
+function catalogForRoleAnyView(role: DashboardRole): WidgetDef[] {
   const unsupported = new Set([
     "pharmacist.prescription-queue",
     "pharmacist.drug-interaction",

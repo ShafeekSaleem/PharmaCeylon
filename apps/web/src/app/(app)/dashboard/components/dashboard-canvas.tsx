@@ -39,7 +39,8 @@ const MOBILE_BREAKPOINT = "sm";
 type Props = {
   catalog: WidgetDef[];
   layout: WidgetInstance[];
-  data: DashboardData;
+  /** The branch view's data; All branches draws every card itself through `bodies` (Dec 21). */
+  data?: DashboardData;
   isEditing: boolean;
   /** The user's saved arrangement hasn't loaded yet — until it has, `layout`
    * only holds the role's default arrangement, which may not match what
@@ -127,13 +128,13 @@ export function DashboardCanvas({
             measured !== undefined
               ? rowsForHeight(measured)
               : item.key.endsWith(".recent-transactions") &&
-                  data.todaySales.length === 0
+                  (data?.todaySales.length ?? 0) === 0
                 ? 7
                 : def.rows,
         };
       }),
     ],
-    [priorities, visibleLayout, catalogByKey, data.todaySales.length, heights],
+    [priorities, visibleLayout, catalogByKey, data?.todaySales.length, heights],
   );
   // On a wide screen, cards side by side whose heights are close are given one height; each card
   // still measures its own content, so the evening never feeds back into the measurement.
@@ -233,7 +234,7 @@ export function DashboardCanvas({
       onDragStop={priorities ? handleLayoutChange : undefined}
     >
       {priorities ? (
-        <div key={PRIORITIES_KEY} data-widget-key={PRIORITIES_KEY}>
+        <div key={PRIORITIES_KEY} data-widget-key={PRIORITIES_KEY} data-measured={Math.round(heights[PRIORITIES_KEY] ?? -1)} data-breakpoint={breakpoint}>
           <WidgetFrame
             widgetKey={PRIORITIES_KEY}
             title="Today’s priorities"
@@ -249,11 +250,11 @@ export function DashboardCanvas({
       {visibleLayout.map((item) => {
         const def = catalogByKey.get(item.key)!;
         const Body = def.component;
-        const unavailable = widgetDataSources(item.key).filter((source) =>
-          data.failedSections.has(source),
-        );
+        const unavailable = data
+          ? widgetDataSources(item.key).filter((source) => data.failedSections.has(source))
+          : [];
         return (
-          <div key={item.key} data-widget-key={item.key}>
+          <div key={item.key} data-widget-key={item.key} data-measured={Math.round(heights[item.key] ?? -1)}>
             <WidgetFrame
               widgetKey={item.key}
               title={def.title}
@@ -270,13 +271,13 @@ export function DashboardCanvas({
                     Couldn’t load {unavailable.join(", ").toLowerCase()}.
                     Refresh to try again.
                   </p>
-                  <button type="button" onClick={() => void data.reload()}>
+                  <button type="button" onClick={() => void data?.reload()}>
                     Retry
                   </button>
                 </div>
               ) : bodies && item.key in bodies ? (
                 bodies[item.key]
-              ) : Body ? (
+              ) : Body && data ? (
                 <Body data={data} />
               ) : null}
             </WidgetFrame>
