@@ -55,6 +55,9 @@ it("saves the All branches view without touching the Current branch layout", asy
       "figure:branches:completed-sales",
       "figure:branches:average-sale",
       "signal-off:branches:counters",
+      // Dec 21: All branches keeps its own canvas, saved with its settings (empty here, as this
+      // catalog has none of its widgets).
+      "canvas:branches",
     ].sort(),
   );
 });
