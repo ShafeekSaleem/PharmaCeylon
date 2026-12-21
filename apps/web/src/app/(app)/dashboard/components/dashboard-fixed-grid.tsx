@@ -32,7 +32,7 @@ import type { WidgetDef } from "../widgets/types";
 import type { UseDashboardLayoutResult } from "../hooks/use-dashboard-layout";
 import { DailyWorkQueue } from "./daily-work-queue";
 import { SalesTrendCard } from "./sales-trend-card";
-import { FILL_STEP_PX, useFillStepsContext } from "../hooks/use-fill-steps";
+import { fillPx, useFillStepsContext } from "../hooks/use-fill-steps";
 import { TodaysPriorities } from "./todays-priorities";
 import {
   CustomiseBanner,
@@ -250,7 +250,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       openHref="/dashboard?work=branch"
       unavailable={failed}
       onRetryUnavailable={() => void data.reload()}
-      extraRows={fill}
+      extraRows={Math.max(0, fill)}
     />
   );
   const salesTrend = (
@@ -259,7 +259,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
       analyticsBranchId={data.analyticsBranchId}
       fallback={data.salesTrend7d}
       compact
-      extraHeight={fill * FILL_STEP_PX}
+      extraHeight={fillPx(fill)}
     />
   );
   const salesToday = data.netSalesToday;

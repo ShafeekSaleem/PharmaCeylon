@@ -822,6 +822,12 @@ try {
           await page.getByRole("button", { name: `Add ${widget}`, exact: true }).click();
         }
         await page.getByText("4 widgets added", { exact: true }).waitFor();
+        // Dec 21: the Done bar sits inside the window, not below it.
+        {
+          const done = await page.getByRole("button", { name: "Done", exact: true }).boundingBox();
+          const viewport = page.viewportSize();
+          assert.ok(done && viewport && done.y + done.height <= viewport.height, "the gallery's Done button is on screen");
+        }
         await page.getByRole("button", { name: "Done", exact: true }).click();
         await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).waitFor();
         const counters = page.getByRole("list", { name: "Counter status" });
