@@ -11,7 +11,8 @@ let branchId: string | null = "branch-a";
 const push = jest.fn();
 const replace = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
-jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
+jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn(), apiFetch: jest.fn() }));
+import { apiFetch } from "@/lib/auth-client";
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId }) }));
 let mockPermissionKeys = ["sales.view", "customers.view"];
 jest.mock("@/lib/permissions", () => ({
@@ -570,4 +571,52 @@ it("doesn't offer a phone search without customers.view", async () => {
   fireEvent.click(screen.getByRole("button", { name: /More filters/ }));
   expect(screen.getByRole("textbox", { name: "Lowest total" })).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "Customer phone" })).not.toBeInTheDocument();
+});
+
+it("reads every branch at once and names the branch on each row", async () => {
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  expect(lastHistoryQuery().get("branchId")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Branch/ }));
+  fireEvent.click(screen.getByRole("option", { name: "All 2" }));
+  await waitFor(() => expect(lastHistoryQuery().get("branchId")).toBe("all"));
+  expect(viewCalls().at(-1)).toContain("branchId=all");
+  // Counters belong to one branch, so the Counter pick steps aside.
+  expect(screen.queryByRole("button", { name: /^Counter/ })).not.toBeInTheDocument();
+  expect(await screen.findByText("Colombo · Counter 1 Floor 2")).toBeInTheDocument();
+  expect(screen.getByText(/All branches · the 2 branches you can see/)).toBeInTheDocument();
+});
+
+function fakeResponse(status: number, body: string): Response {
+  return { ok: status < 400, status, text: async () => body } as unknown as Response;
+}
+
+it("exports the list for someone with sales.export, and says why an export was refused", async () => {
+  mockPermissionKeys = ["sales.view", "sales.export"];
+  const createObjectURL = jest.fn(() => "blob:x");
+  Object.assign(URL, { createObjectURL, revokeObjectURL: jest.fn() });
+  const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  jest
+    .mocked(apiFetch)
+    .mockResolvedValueOnce(fakeResponse(200, "Receipt\r\n"))
+    .mockResolvedValueOnce(
+      fakeResponse(400, JSON.stringify({ message: "These filters match 6,200 sales; one export holds 5,000." })),
+    );
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  await waitFor(() => expect(click).toHaveBeenCalled());
+  const path = String(jest.mocked(apiFetch).mock.calls[0]![0]);
+  expect(path.startsWith("/sales/history/export?")).toBe(true);
+  expect(path).not.toContain("page=");
+
+  fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  expect(await screen.findByText(/one export holds 5,000/)).toBeInTheDocument();
+  click.mockRestore();
+});
+
+it("doesn't offer Export without sales.export", async () => {
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
 });

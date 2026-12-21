@@ -38,6 +38,7 @@ import { channelWhere, fallbackWindowsFromAudit } from "./sale-fallback-windows.
 import { deriveOfflineSyncState, offlineSyncStateWhere } from "./offline-sync-state.util";
 import { refundNeedsApprovalSql } from "./refund-approval-queue";
 import { saleDisplayStatus, type SaleHistoryView } from "./sale-display-status";
+import { SALES_EXPORT_LIMIT, salesHistoryCsv } from "./sale-history-csv";
 import {
   collectedMoneyWorkSource,
   paymentRecoveryWorkSource,
@@ -737,29 +738,70 @@ export class SaleReadService {
       }),
       this.prisma.sale.count({ where }),
     ]);
-    const ctx = await this.attributionContext(user.tenantId, branchIds, rows);
-    const openCases = await this.openDiscrepancyCaseIds(
-      user.tenantId,
-      rows.map((row) => row.id),
-    );
-    const flags = await this.saleAttentionFlags(user.tenantId, rows);
     return {
-      items: rows.map((row) => {
-        const summary = toSaleSummary(row, ctx, openCases.get(row.id) ?? null);
-        return {
-          ...summary,
-          displayStatus: saleDisplayStatus({
-            status: row.status,
-            offlineSyncState: summary.offlineSyncState,
-            refundWaiting: flags.refundWaiting.has(row.id),
-            paymentIssue: flags.paymentIssue.has(row.id),
-          }),
-        };
-      }),
+      items: await this.historyItems(user.tenantId, branchIds, rows),
       total,
       page,
       pageSize,
     };
+  }
+
+  /** List rows with their one display status; shared by the page and the export. */
+  private async historyItems(tenantId: string, branchIds: string[], rows: SaleSummaryRow[]) {
+    const ctx = await this.attributionContext(tenantId, branchIds, rows);
+    const openCases = await this.openDiscrepancyCaseIds(
+      tenantId,
+      rows.map((row) => row.id),
+    );
+    const flags = await this.saleAttentionFlags(tenantId, rows);
+    return rows.map((row) => {
+      const summary = toSaleSummary(row, ctx, openCases.get(row.id) ?? null);
+      return {
+        ...summary,
+        displayStatus: saleDisplayStatus({
+          status: row.status,
+          offlineSyncState: summary.offlineSyncState,
+          refundWaiting: flags.refundWaiting.has(row.id),
+          paymentIssue: flags.paymentIssue.has(row.id),
+        }),
+      };
+    });
+  }
+
+  /**
+   * SH1 #530 PR 8: every sale the list's filters and tab match, as a CSV, newest first. More than
+   * {@link SALES_EXPORT_LIMIT} sales is refused rather than cut short, so an export is never
+   * silently incomplete. Customer columns need `customers.view` at every branch exported.
+   */
+  async historyExport(
+    user: RequestUser,
+    activeBranchId: string | undefined,
+    filters: SaleHistoryFilters,
+  ): Promise<{ csv: string; count: number }> {
+    const scoped = await this.historyWhere(user, activeBranchId, filters);
+    const { branchIds } = scoped;
+    const where: Prisma.SaleWhereInput = {
+      ...scoped.where,
+      ...historyViewWhere(filters.view ?? "all"),
+    };
+    const count = await this.prisma.sale.count({ where });
+    if (count > SALES_EXPORT_LIMIT) {
+      throw new BadRequestException(
+        `These filters match ${count.toLocaleString("en")} sales; one export holds ${SALES_EXPORT_LIMIT.toLocaleString("en")}. Pick shorter dates or one branch.`,
+      );
+    }
+    const [rows, timeZone, withCustomers] = await Promise.all([
+      this.prisma.sale.findMany({
+        where,
+        orderBy: [{ soldAt: "desc" }, { id: "desc" }],
+        take: SALES_EXPORT_LIMIT,
+        select: SALE_SUMMARY_SELECT,
+      }),
+      this.tenantZone(user.tenantId),
+      this.hasAtAll(user, branchIds, "customers.view"),
+    ]);
+    const items = await this.historyItems(user.tenantId, branchIds, rows);
+    return { csv: salesHistoryCsv(items, timeZone, withCustomers), count: items.length };
   }
 
   /**

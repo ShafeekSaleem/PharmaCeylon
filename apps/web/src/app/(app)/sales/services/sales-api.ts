@@ -1,4 +1,5 @@
-import { apiJson } from "@/lib/auth-client";
+import { apiFetch, apiJson } from "@/lib/auth-client";
+import { parseApiError } from "@/lib/api-error";
 import { PAGE_SIZE } from "../constants";
 import type {
   CollectedMoneyRow,
@@ -38,6 +39,7 @@ export function salesHistoryQuery(filters: SalesFilters, page: number): string {
     params.set("offlineSyncState", filters.offlineSyncState);
   }
   if (filters.view !== "all" && filters.view !== "needs-look") params.set("view", filters.view);
+  if (filters.branchScope === "all") params.set("branchId", "all");
   return params.toString();
 }
 
@@ -105,4 +107,23 @@ export function addSaleNote(id: string, body: string): Promise<SaleActivityEntry
     method: "POST",
     body: JSON.stringify({ body }),
   });
+}
+
+/**
+ * SH1 #530 PR 8: the list under these filters and this tab, as a CSV file the browser saves.
+ * The API refuses more than 5,000 sales rather than cut the file short.
+ */
+export async function downloadSalesExport(filters: SalesFilters, today: string): Promise<void> {
+  const params = new URLSearchParams(salesHistoryQuery(filters, 1));
+  params.delete("page");
+  params.delete("pageSize");
+  const res = await apiFetch(`/sales/history/export?${params.toString()}`);
+  const text = await res.text();
+  if (!res.ok) throw new Error(parseApiError(text, `Export failed (${res.status})`));
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `sales-${filters.from || today}${filters.to && filters.to !== filters.from ? `-to-${filters.to}` : ""}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }

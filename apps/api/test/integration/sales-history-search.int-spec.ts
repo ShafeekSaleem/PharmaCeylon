@@ -194,3 +194,30 @@ describe("one search box", () => {
     expect(counts.all).toBe(1);
   });
 });
+
+describe("export (SH1 PR 8)", () => {
+  it("exports exactly the sales the list shows, with customers for someone who may see them", async () => {
+    const { csv, count } = await reads.historyExport(owner(fx), fx.mainBranchId, { q: "ruwan" });
+    expect(count).toBe(1);
+    const lines = csv.trim().split("\r\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("Customer phone");
+    expect(lines[1]).toContain("Ruwan Jayawardena");
+    expect(lines[1]).toContain(",75.00,");
+  });
+
+  it("leaves customer columns out without customers.view", async () => {
+    const { csv, count } = await reads.historyExport(cashier(fx), fx.mainBranchId, {});
+    expect(count).toBe(5);
+    expect(csv).not.toContain("Customer");
+    expect(csv).not.toContain("Ruwan");
+  });
+
+  it("never exports another pharmacy's sales", async () => {
+    const { csv } = await reads.historyExport(owner(fx), fx.mainBranchId, {
+      branchId: "all",
+      q: "amx-2311",
+    });
+    expect(csv.trim().split("\r\n")).toHaveLength(2);
+  });
+});

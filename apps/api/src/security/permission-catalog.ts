@@ -584,6 +584,17 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
     defaultRoles: [owner, manager, pharmacist, inventory_clerk, cashier],
   },
   {
+    // SH1 #530 PR 8: a whole range of sales leaves the system as a file, so it is narrower
+    // than reading the list.
+    key: "sales.export",
+    module: "sales",
+    label: "Export sales history",
+    description:
+      "Download the Sales list as a CSV, for the dates, branches and filters shown. Customer columns also need \"View customers\".",
+    defaultRoles: [owner, manager],
+    dependencies: ["sales.view"],
+  },
+  {
     key: "sales.approve_controlled",
     module: "sales",
     label: "Approve controlled substance sales",

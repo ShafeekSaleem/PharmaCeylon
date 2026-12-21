@@ -12,6 +12,7 @@ import {
   Post,
   Query,
   Req,
+  StreamableFile,
 } from "@nestjs/common";
 import { CounterWork } from "../security/decorators/counter-work.decorator";
 import { ApiBody, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
@@ -352,6 +353,24 @@ export class SalesController {
     @Query() query: SalesHistoryQueryDto,
   ) {
     return this.saleRead.history(user, req.branchId, query);
+  }
+
+  @ApiOperation({
+    summary:
+      "The Sales list under these filters and tab as a CSV, newest first; refused past 5,000 sales",
+  })
+  @RequirePermission("sales.export")
+  @Get("history/export")
+  async historyExport(
+    @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: SalesHistoryQueryDto,
+  ): Promise<StreamableFile> {
+    const { csv } = await this.saleRead.historyExport(user, req.branchId, query);
+    return new StreamableFile(Buffer.from(csv, "utf-8"), {
+      type: "text/csv; charset=utf-8",
+      disposition: 'attachment; filename="sales-export.csv"',
+    });
   }
 
   @ApiOperation({

@@ -204,6 +204,8 @@ export type SalesFilters = {
   offlineSyncState: OfflineSaleSyncState | "all";
   /** The tab; `needs-look` lists work records, so the sales query reads it as `all`. */
   view: SalesHistoryView;
+  /** `current`: the branch in the top bar. `all`: every branch the caller can view (SH1 PR 8). */
+  branchScope: "current" | "all";
 };
 
 /** W11 recovery queue rows — canonical shapes live in `@pharmaceylon/shared`. */

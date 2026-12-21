@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
-import { IconCalendar, IconReceipt, IconSearch } from "@/components/icons";
+import { IconCalendar, IconDownload, IconReceipt, IconSearch } from "@/components/icons";
 import {
   ActiveFilterBanner,
   DataTable,
@@ -40,6 +40,7 @@ import { EllipsisTip } from "./ellipsis-tip";
 import { rowDisplayStatus, saleDisplayStatusBadge, saleWhere } from "./sale-row-display";
 import { useSalesHistory, useSalesHistoryOptions, useSalesHistoryViews } from "./hooks/use-sales-history";
 import { useSaleDetail } from "./hooks/use-sale-detail";
+import { downloadSalesExport } from "./services/sales-api";
 import { SaleDetails } from "./components/sale-details";
 import { SaleReceiptCopy } from "./components/sale-receipt-copy";
 import { NeedsLookDetails, NeedsLookTable, useNeedsLook } from "./components/needs-look";
@@ -141,6 +142,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const selectedView: SalesHistoryView = initialView === "needs-look" && !showNeedsLook ? "all" : initialView;
   // The device's day until the options say which timezone the API counts days in.
   const [today, setToday] = useState(() => branchDateKey(undefined));
+
+  const mayExport = permissionKeys.includes("sales.export");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [filters, setFilters] = useState<SalesFilters>(() => ({
     ...DEFAULT_FILTERS,
     ...(initialDate ? { from: initialDate, to: initialDate } : presetRange("today", today)),
@@ -173,6 +178,29 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const panelOpen = lookList ? lookItemId !== null : selectedId !== null;
 
   const preset = customDates ? "custom" : presetFor(filters.from, filters.to, today);
+  // SH1 PR 8: with more than one branch, the list can read them all at once.
+  const allBranches = filters.branchScope === "all";
+  const branchCount = options.branches.length;
+  const branchOptions = useMemo(
+    () => [
+      { value: "current", label: options.branches.find((b) => b.id === branchId)?.name ?? "This branch" },
+      { value: "all", label: `All ${branchCount}` },
+    ],
+    [options.branches, branchId, branchCount],
+  );
+
+  async function exportList() {
+    if (exporting) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      await downloadSalesExport(queryFilters, today);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Couldn't export these sales");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const registerPicks = useMemo(
     () => registersForPicker(options.registers, branchId, options.branches),
@@ -359,6 +387,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
       from: f.from,
       to: f.to,
       view: f.view,
+      branchScope: f.branchScope,
     }));
   }
 
@@ -412,13 +441,17 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     },
     {
       key: "counter",
-      header: "Counter · sold by",
+      header: allBranches ? "Branch · sold by" : "Counter · sold by",
       width: "11rem",
       render: (row) => {
         const where = saleWhere(row);
         return (
           <span className={css.cellStack}>
-            <span title={row.shift ? formatShiftDetail(row.shift) : undefined}>{where.main}</span>
+            {allBranches ? (
+              <EllipsisTip text={`${row.branch.name} · ${where.main}`} className={css.cellOneLine} />
+            ) : (
+              <span title={row.shift ? formatShiftDetail(row.shift) : undefined}>{where.main}</span>
+            )}
             <EllipsisTip text={row.sellerName} className={css.cellSub} />
           </span>
         );
@@ -466,7 +499,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
             {formatTime(row.soldAt)}
             {preset === "today" || preset === "yesterday" ? "" : ` · ${formatDate(row.soldAt)}`}
           </span>
-          <EllipsisTip text={`${saleWhere(row).main} · ${row.sellerName}`} className={css.cellSub} />
+          <EllipsisTip
+            text={`${allBranches ? `${row.branch.name} · ` : ""}${saleWhere(row).main} · ${row.sellerName}`}
+            className={css.cellSub}
+          />
         </span>
       ),
     },
@@ -503,7 +539,11 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     <div className={css.page}>
       <PageHeader
         subtitleOnly
-        description="Find a sale, see exactly what happened, and deal with what needs a look."
+        description={
+          allBranches
+            ? `All branches · the ${branchCount} branches you can see.`
+            : "Find a sale, see exactly what happened, and deal with what needs a look."
+        }
         actions={
           <div className={css.dateControls}>
             <div className={css.dateSeg} role="group" aria-label="Dates">
@@ -525,6 +565,18 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                 onFromChange={(from) => setFilters((f) => ({ ...f, from }))}
                 onToChange={(to) => setFilters((f) => ({ ...f, to }))}
               />
+            ) : null}
+            {mayExport && !lookList ? (
+              <button
+                type="button"
+                className={css.secondaryButton}
+                onClick={() => void exportList()}
+                disabled={exporting}
+                title="Download these sales as a CSV file"
+              >
+                <IconDownload size={15} aria-hidden />
+                {exporting ? "Exporting…" : "Export"}
+              </button>
             ) : null}
           </div>
         }
@@ -595,13 +647,30 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                     </span>
                   ) : null}
                 </div>
-                <InventoryFilterSelect
-                  label="Counter"
-                  value={filters.registerId}
-                  options={counterOptions}
-                  className={css.quickFilter}
-                  onChange={(v) => setFilters((f) => ({ ...f, registerId: v || "all", tillId: "all" }))}
-                />
+                {branchCount > 1 ? (
+                  <InventoryFilterSelect
+                    label="Branch"
+                    value={filters.branchScope}
+                    options={branchOptions}
+                    className={css.quickFilter}
+                    onChange={(v) =>
+                      setFilters((f) => ({
+                        ...f,
+                        ...BRANCH_SCOPED_FILTER_DEFAULTS,
+                        branchScope: v === "all" ? "all" : "current",
+                      }))
+                    }
+                  />
+                ) : null}
+                {allBranches ? null : (
+                  <InventoryFilterSelect
+                    label="Counter"
+                    value={filters.registerId}
+                    options={counterOptions}
+                    className={css.quickFilter}
+                    onChange={(v) => setFilters((f) => ({ ...f, registerId: v || "all", tillId: "all" }))}
+                  />
+                )}
                 <InventoryFilterSelect
                   label="Payment"
                   value={filters.paymentMethod}
@@ -624,6 +693,8 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                   mayViewCustomers={mayViewCustomers}
                 />
               </div>
+
+              {exportError ? <Alert variant="error">{exportError}</Alert> : null}
 
               <ActiveFilterBanner
                 active={filtered}
