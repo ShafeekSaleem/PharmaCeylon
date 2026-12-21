@@ -5094,3 +5094,11 @@ a.alertItem:hover {
 .panelIcon[data-title-icon="spaced"] {
   margin-right: 0.4rem;
 }
+/* The icon never makes a heading's line taller than its text. */
+.panelIcon[data-title-icon] {
+  line-height: 0;
+}
+.panelIcon[data-title-icon="spaced"] {
+  display: inline-flex;
+  vertical-align: -0.125em;
+}
