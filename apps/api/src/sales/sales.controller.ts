@@ -418,6 +418,7 @@ export class SalesController {
 
   @ApiOperation({ summary: "What happened to one sale, newest first: audit events and notes" })
   @RequirePermission("sales.view")
+  @CounterRoute()
   @Get("history/:id/activity")
   historyActivity(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
     return this.activity.activity(user, id);
@@ -425,6 +426,7 @@ export class SalesController {
 
   @ApiOperation({ summary: "Add a note to a finished sale; notes are never edited or deleted" })
   @RequirePermission("sales.view")
+  @CounterRoute()
   @Post(":id/notes")
   addNote(
     @CurrentUser() user: RequestUser,

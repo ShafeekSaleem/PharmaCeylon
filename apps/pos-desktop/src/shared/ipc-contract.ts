@@ -1283,6 +1283,36 @@ export const saleFoundSchema = z.object({
 });
 export type SaleFound = z.infer<typeof saleFoundSchema>;
 
+/** SH1 #530: one row of the Sales page (this shift, or the whole branch today). */
+export const counterSaleRowSchema = z.object({
+  saleId: uuid,
+  invoiceNo: z.string(),
+  soldAt: z.string(),
+  grandTotal: z.string(),
+  itemCount: z.number().int(),
+  summary: z.string(),
+  paymentMethods: z.array(z.string()),
+  sellerName: z.string().nullable(),
+  customerName: z.string().nullable(),
+  /** The one status the server shows: paid, part_refunded, refunded, voided, refund_waiting, … */
+  displayStatus: z.string(),
+  counterLabel: z.string().nullable(),
+});
+export type CounterSaleRow = z.infer<typeof counterSaleRowSchema>;
+
+/** A line of a sale's "What happened": an audit event or a note the team added. */
+export const saleActivitySchema = z.object({
+  id: z.string(),
+  /** `sale.posted`, `sale.receipt_reprinted`, `sale.note`, … */
+  kind: z.string(),
+  at: z.string(),
+  actorName: z.string().nullable(),
+  body: z.string().nullable(),
+  /** Payload fields worth reading: count, counterLabel, reason, amount, requestNumber. */
+  details: z.record(z.string(), z.unknown()),
+});
+export type SaleActivity = z.infer<typeof saleActivitySchema>;
+
 export const refundTodaySchema = z.object({
   returnNumber: z.string(),
   invoiceNo: z.string().nullable(),
@@ -2081,6 +2111,49 @@ export const ipcContract = {
       paymentMethod: paymentMethodSchema.optional(),
     }),
     output: result(z.array(saleFoundSchema)),
+  },
+  /** SH1 #530: the Sales page. This shift's sales, or every sale at the branch today. */
+  salesList: {
+    channel: "pos:sales:list",
+    input: z.object({
+      scope: z.enum(["shift", "today"]),
+      q: z.string().trim().max(100).optional(),
+    }),
+    output: result(
+      z.object({
+        sales: z.array(counterSaleRowSchema),
+        total: z.number().int(),
+        shiftNumber: z.string().nullable(),
+      }),
+    ),
+  },
+  /** One sale at this branch, as its receipt prints, with what happened to it since. */
+  saleDetail: {
+    channel: "pos:sales:detail",
+    input: z.object({ invoiceNo: z.string().trim().min(1).max(64) }),
+    output: result(
+      z.object({
+        sale: completedSaleSchema,
+        status: z.string(),
+        customerName: z.string().nullable(),
+        activity: z.array(saleActivitySchema),
+      }),
+    ),
+  },
+  /** Prints any sale's receipt again, marked REPRINT, and records the reprint on the sale. */
+  reprintSale: {
+    channel: "pos:sales:reprint",
+    input: z.object({
+      invoiceNo: z.string().trim().min(1).max(64),
+      printerName: z.string().min(1).max(260),
+    }),
+    output: printResultSchema,
+  },
+  /** A note for the team on a sale; notes are never edited or deleted. */
+  addSaleNote: {
+    channel: "pos:sales:note",
+    input: z.object({ saleId: uuid, body: z.string().trim().min(1).max(1000) }),
+    output: result(saleActivitySchema),
   },
   returnsToday: {
     channel: "pos:returns:today",

@@ -30,6 +30,8 @@ import {
 import { OfflineCounter } from "./OfflineCounter";
 import { Returns } from "./Returns";
 import { installReturnsFixture, returnsShotState, type ReturnsShotState } from "./ScreenshotReturns";
+import { Sales } from "./Sales";
+import { installSalesFixture, salesShot } from "./ScreenshotSales";
 import { installStockFixture, stockShot } from "./ScreenshotStock";
 import {
   CounterTestShot,
@@ -199,6 +201,9 @@ if (cashShot) installCashFixture();
 const returnsShot = returnsShotState(window.location.search);
 if (returnsShot) installReturnsFixture();
 
+const salesShotOn = salesShot(window.location.search);
+if (salesShotOn) installSalesFixture();
+
 const stockShotOn = stockShot(window.location.search);
 if (stockShotOn) installStockFixture();
 
@@ -210,6 +215,7 @@ export function ScreenshotShell() {
   if (offline) return <OfflineShot otherTill={offline.otherTill} />;
   if (cashShot) return <CashShot state={cashShot} />;
   if (returnsShot) return <ReturnsShot state={returnsShot} />;
+  if (salesShotOn) return <SalesShot />;
   if (stockShotOn) return <StockShot />;
   if (workShot) return <WorkShot state={workShot} />;
   if (sellShot) return <SellShot state={sellShot} />;
@@ -398,6 +404,47 @@ function ReturnsShot({ state: shot }: { state: ReturnsShotState }) {
               <div className={shell.page}>
                 <KeyScope active>
                   <Returns />
+                </KeyScope>
+              </div>
+            </main>
+          </div>
+          <StatusBar
+            state={state}
+            api={api}
+            journal={journal}
+            offlineBackup={readyUntilBackup()}
+            printer={printer}
+            info={info}
+            shift={shift}
+          />
+        </div>
+      </div>
+    </KeyMapProvider>
+  );
+}
+
+/** The shell around the real Sales page, with fixture data (SH1 #530). */
+function SalesShot() {
+  return (
+    <KeyMapProvider map={screenshotKeys}>
+      <div className={shell.win} data-screenshot-shell data-screenshot-sales>
+        <TitleBar state={state} api={api} journal={journal} />
+        <div className={shell.work}>
+          <div className={shell.frame}>
+            <Rail
+              page="sales"
+              onPage={() => undefined}
+              workCount={0}
+              showWork
+              session={session}
+              personOpen={false}
+              onPerson={() => undefined}
+              onLock={() => undefined}
+            />
+            <main className={shell.content}>
+              <div className={shell.page}>
+                <KeyScope active>
+                  <Sales hasShift onReturn={() => undefined} />
                 </KeyScope>
               </div>
             </main>
