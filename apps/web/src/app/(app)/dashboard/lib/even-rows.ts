@@ -49,9 +49,11 @@ export function evenRowHeights(
     const tallestSize = Math.max(...row.map(size));
     // Three narrow cards in a row: the close ones match the tallest, a clearly smaller one keeps
     // its own height.
-    const close = row.filter((item) => item.h < tallest && size(item) >= ratio * tallestSize);
-    if (!close.length) continue;
-    for (const item of close) target.set(item.i, tallest);
+    // Cards on the same row count can still differ by a few px of content (272 vs 277), so
+    // closeness is by measured size, and a card already at the tallest row count counts too.
+    const close = row.filter((item) => size(item) >= ratio * tallestSize);
+    if (close.length < 2) continue;
+    for (const item of close) if (item.h < tallest) target.set(item.i, tallest);
     // The tallest card fills its cell too: a cell can be up to one row step taller than the card's
     // content, and the cards should end on the same line.
     for (const item of row) if (item.h === tallest || target.has(item.i)) stretched.add(item.i);

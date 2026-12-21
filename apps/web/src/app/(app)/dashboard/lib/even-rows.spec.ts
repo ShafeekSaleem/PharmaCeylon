@@ -40,6 +40,14 @@ describe("evenRowHeights", () => {
     expect(evenRowHeights(rows, undefined, { a: 320, b: 290 }).stretched.size).toBe(2);
   });
 
+  it("stretches cards on the same row count whose content differs by a few px", () => {
+    // Money today 272 px beside Stock health 277 px: same 11 rows, different frames.
+    const rows = [card("a", 0, 0, 8, 11), card("b", 8, 0, 4, 11)];
+    const { layout, stretched } = evenRowHeights(rows, undefined, { a: 272, b: 277 });
+    expect(layout.map((item) => item.h)).toEqual([11, 11]);
+    expect([...stretched].sort()).toEqual(["a", "b"]);
+  });
+
   it("in a row of three, matches the two close cards and leaves the small one", () => {
     const { layout } = evenRowHeights(
       [card("a", 0, 0, 4, 13), card("b", 4, 0, 4, 12), card("c", 8, 0, 4, 6)],
