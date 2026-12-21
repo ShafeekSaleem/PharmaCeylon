@@ -89,7 +89,15 @@ export function WidgetFrame({
             frame = requestAnimationFrame(measure);
           })
         : null;
-    content?.observe(el, { childList: true, subtree: true, characterData: true });
+    // Dec 21: a style change counts too (the sales chart grows by a style value when the screen has
+    // room to fill); without it a stretched card could outgrow its cell and spill over the card below.
+    content?.observe(el, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["style", "class"],
+    });
     measure();
     return () => {
       observer.disconnect();
