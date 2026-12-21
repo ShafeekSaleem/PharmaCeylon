@@ -42,7 +42,7 @@ import { DayChange, Figure } from "./dashboard-figure";
 import type { CustomerBreakdown } from "../hooks/use-customer-breakdown";
 import type { PurchaseOrderListItem } from "@/app/(app)/purchasing/types";
 import { SalesTrendCard } from "./sales-trend-card";
-import { FILL_STEP_PX, useFillStepsContext } from "../hooks/use-fill-steps";
+import { fillPx, useFillStepsContext } from "../hooks/use-fill-steps";
 import {
   DeliveriesCard,
   upcomingDeliveries,
@@ -644,7 +644,7 @@ export function AllBranchesOverview() {
           branches={rows}
           fallback={[]}
           refresh={refresh}
-          extraHeight={fill * FILL_STEP_PX}
+          extraHeight={fillPx(fill)}
         />
       ) : null,
     "branch.financial": ownerReport ? (
@@ -836,7 +836,7 @@ export function AllBranchesOverview() {
             onOpenItem={(item) => switchTo(item.branchId)}
             subtitleNote={(response) => (covered(response) ? "" : "Some branches missing")}
             onData={onWorkData}
-            extraRows={fill}
+            extraRows={Math.max(0, fill)}
           />
         }
         bodies={bodies}

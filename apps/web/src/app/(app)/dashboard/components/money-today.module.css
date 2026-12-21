@@ -244,3 +244,33 @@
     column-gap: 1rem;
   }
 }
+
+/* Dec 21 (live data): on All branches the narrow card ran the page past one screen. There the
+   payment label shares a line with its bar, the legend keeps to one line, and the scope line under
+   the title is left out, since the page heading already names the branches and the update time. */
+@container (max-width: 39.99rem) {
+  .card > header p {
+    display: none;
+  }
+  .pay {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.75rem;
+    row-gap: 0.35rem;
+    margin-top: 0.55rem;
+    padding: 0.45rem 0 0.6rem;
+  }
+  .pay dt {
+    white-space: nowrap;
+  }
+  .pay dd {
+    display: contents;
+  }
+  .pay dd.line {
+    display: block;
+  }
+  .payLegend {
+    grid-column: 1 / -1;
+    gap: 0.15rem 0.6rem;
+  }
+}

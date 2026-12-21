@@ -161,4 +161,15 @@
   .count {
     display: none;
   }
+  /* Dec 21 (live data): with the arrows and a long button beside it, the note still ran out of
+     room ("December ends at…"). On a narrow card the button's words may take two short lines, so
+     the note gets the width it needs; the strip is no taller than a two-line note already makes it. */
+  .action {
+    max-width: 6.75rem;
+    padding: 0.1rem 0.55rem;
+    border-radius: 0.75rem;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.05rem;
+  }
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { IconPlus, IconSearch } from "@/components/icons";
 import { Modal, ModalButton, ModalFooter } from "@/components/ui";
 import { VIEW_LABELS, widgetViews, type DashboardView, type WidgetDef } from "../widgets/types";
@@ -127,7 +128,10 @@ export function AddWidgetDrawer({
   const otherViewOnly = (def: WidgetDef) =>
     `${widgetViews(def).map((tag) => VIEW_LABELS[tag]).join(" and ")} only`;
 
-  return (
+  // Dec 21: drawn at the end of the page's body. Inside the All branches view a parent that
+  // measures its own width became the frame for the dialog, so the dialog was sized to the page
+  // instead of the window and its Done bar fell below the screen.
+  const dialog = (
     <Modal
       open={open}
       onClose={onClose}
@@ -276,4 +280,5 @@ export function AddWidgetDrawer({
       </div>
     </Modal>
   );
+  return typeof document === "undefined" ? dialog : createPortal(dialog, document.body);
 }
