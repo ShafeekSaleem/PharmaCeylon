@@ -159,6 +159,7 @@ export type SaleDetail = SaleAttribution & {
   offlineSyncState?: OfflineSaleSyncState | null;
   reconciliationCaseId?: string | null;
   offlineReceipt?: { receiptNumber: string; recordedAt: string; syncedAt: string } | null;
+  displayStatus?: SaleDisplayStatus;
 };
 
 export type SalesChannelChip = "all" | SaleChannel;

@@ -469,11 +469,57 @@ it("reads a status from the sale itself when the API sends none", async () => {
   expect(await screen.findByText("Not yet sent")).toBeInTheDocument();
 });
 
-it("opens a sale from its row", async () => {
+function detailFor(id: string, invoiceNo: string) {
+  return {
+    ...row({ id, invoiceNo }),
+    subtotal: "1250.00",
+    discountTotal: "0.00",
+    taxTotal: "0.00",
+    amountPaid: "1250.00",
+    changeDue: "0.00",
+    costTotal: null,
+    notes: null,
+    customer: null,
+    prescription: null,
+    seller: { id: "user-cashier", fullName: "Nimal Perera" },
+    dispenser: null,
+    items: [],
+    payments: [],
+    refunds: [],
+  };
+}
+
+it("opens a sale in the panel beside the list, and keeps its full page a link away", async () => {
+  historyPages = [
+    {
+      items: [row(), row({ id: "sale-2", invoiceNo: "INV-2610-000043", summary: "1× Vitamin C" })],
+      total: 2,
+      page: 1,
+      pageSize: 25,
+    },
+  ];
+  const base = jest.mocked(apiJson).getMockImplementation()!;
+  jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
+    if (path === "/sales/history/sale-1") return detailFor("sale-1", "INV-2610-000042");
+    if (path === "/sales/history/sale-2") return detailFor("sale-2", "INV-2610-000043");
+    return base(path, init as never);
+  });
   renderList();
   fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
-  expect(push).toHaveBeenCalledWith("/sales/sale-1");
+  expect(push).not.toHaveBeenCalled();
+
+  const panel = await screen.findByRole("region", { name: "Sale INV-2610-000042" });
+  expect(within(panel).getByRole("link", { name: "Open full page" })).toHaveAttribute("href", "/sales/sale-1");
+  // The list folds to four columns while the panel is open.
+  expect(screen.getByRole("columnheader", { name: "Time · where" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "INV-2610-000042" })).toHaveAttribute("href", "/sales/sale-1");
+
+  fireEvent.keyDown(document.body, { key: "ArrowDown" });
+  expect(await screen.findByRole("region", { name: "Sale INV-2610-000043" })).toBeInTheDocument();
+
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("region", { name: /^Sale INV/ })).not.toBeInTheDocument());
+  expect(screen.getByRole("columnheader", { name: "Payment" })).toBeInTheDocument();
 });
 
 it("routes receipt copy from the row menu", async () => {

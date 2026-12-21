@@ -100,7 +100,7 @@ beforeEach(() => {
   document.body.className = "";
 });
 
-it("shows the sale's items, payments, customer and prescription", async () => {
+it("shows the sale's items, payments, customer and prescription, a tab at a time", async () => {
   mockApi(sale());
   render(<SaleDetailPage />);
 
@@ -108,46 +108,43 @@ it("shows the sale's items, payments, customer and prescription", async () => {
   expect(apiJson).toHaveBeenCalledWith("/sales/history/sale-1");
   expect(setLastSegmentLabel).toHaveBeenCalledWith("INV-2610-000042");
 
-  const details = screen.getByRole("region", { name: "Sale details" });
-  expect(within(details).getByText("Partly refunded")).toBeInTheDocument();
-  expect(within(details).getByText("Desktop")).toBeInTheDocument();
-  expect(within(details).getByText("Counter 1")).toBeInTheDocument();
-  expect(within(screen.getByRole("region", { name: "Receipt" })).getByText(
-    "Receipt and invoice use the same number.",
-  )).toBeInTheDocument();
-  expect(within(details).getByText("Nimal Perera")).toBeInTheDocument();
+  const details = screen.getByRole("region", { name: "Sale INV-2610-000042" });
+  expect(within(details).getByText("Part refunded")).toBeInTheDocument();
+  expect(within(details).getByText("Counter 1 · sold by Nimal Perera · Shift S-0042")).toBeInTheDocument();
+  expect(within(details).getByText("Amoxicillin 500mg")).toBeInTheDocument();
+  expect(within(details).getByText("Batch B-77 · expires 06/2027")).toBeInTheDocument();
   expect(within(details).getByText("Ruwan Jayasuriya")).toBeInTheDocument();
-  expect(within(details).getByRole("link", { name: "Kamala Silva" })).toHaveAttribute(
-    "href",
-    "/customers/customer-1",
-  );
-  expect(within(details).getByRole("link", { name: "RX-17" })).toHaveAttribute("href", "/prescriptions?q=RX-17");
+  expect(within(details).getByRole("link", { name: "Kamala Silva" })).toHaveAttribute("href", "/customers/customer-1");
+  expect(within(details).getByRole("link", { name: "Rx RX-17" })).toHaveAttribute("href", "/prescriptions?q=RX-17");
+  expect(within(details).getByText("Refunded").nextSibling).toHaveTextContent("LKR 237.50");
 
-  const items = screen.getByRole("region", { name: "Items" });
-  expect(within(items).getByText("Amoxicillin 500mg")).toBeInTheDocument();
-  expect(within(items).getByText("Exp 06/2027")).toBeInTheDocument();
+  fireEvent.click(within(details).getByRole("tab", { name: "Payments" }));
+  expect(within(details).getByText("Refund to cash")).toBeInTheDocument();
+  expect(within(details).getByText(/POS refund RET-2026-00003/)).toBeInTheDocument();
 
-  const payments = screen.getByRole("region", { name: "Payments" });
-  expect(within(payments).getByText("Refund to cash")).toBeInTheDocument();
-  expect(within(payments).getByText(/POS refund RET-2026-00003/)).toBeInTheDocument();
-
-  expect(within(screen.getByRole("region", { name: "Refunds" })).getByText("RET-2026-00003")).toBeInTheDocument();
+  fireEvent.click(within(details).getByRole("tab", { name: /Returns/ }));
+  expect(within(details).getByText("RET-2026-00003")).toBeInTheDocument();
+  expect(within(details).getByText(/scan this receipt on the desktop app/)).toBeInTheDocument();
 });
 
-it("shows a dash for costs the API withheld, and the figure when it didn't", async () => {
+it("uses the list's one status when the API sends it", async () => {
+  mockApi(sale({ displayStatus: "refund_waiting" }));
+  render(<SaleDetailPage />);
+  expect(await screen.findByText("Refund waiting")).toBeInTheDocument();
+});
+
+it("shows costs only when the API sends them", async () => {
   mockApi(sale());
   const { unmount } = render(<SaleDetailPage />);
-  const totals = await screen.findByRole("region", { name: "Totals" });
-  expect(within(totals).getByText("Cost of goods").nextSibling).toHaveTextContent("—");
-  expect(within(totals).getByText(/Historical cost is unavailable because unit costs were not saved/)).toBeInTheDocument();
+  await screen.findByRole("heading", { name: "INV-2610-000042" });
+  expect(screen.queryByText("Cost of goods")).not.toBeInTheDocument();
+  expect(screen.queryByText(/cost LKR/)).not.toBeInTheDocument();
   unmount();
 
-  mockApi(
-    sale({ costTotal: "482.00", items: [{ ...sale().items[0]!, unitCost: "120.50" }] }),
-  );
+  mockApi(sale({ costTotal: "482.00", items: [{ ...sale().items[0]!, unitCost: "120.50" }] }));
   render(<SaleDetailPage />);
   expect(await screen.findByText("LKR 482.00")).toBeInTheDocument();
-  expect(screen.getByText("LKR 120.50")).toBeInTheDocument();
+  expect(screen.getByText(/cost LKR 120\.50 each/)).toBeInTheDocument();
 });
 
 it("opens a receipt copy that is marked as a copy and prints only the receipt", async () => {
@@ -180,38 +177,11 @@ it("opens a receipt copy that is marked as a copy and prints only the receipt", 
   expect(document.body.classList.length).toBe(0);
 });
 
-it("shows a C1R receipt without the same-number line and no Till row without a till name", async () => {
+it("shows the counter receipt and when it reached the server", async () => {
   mockApi(
     sale({
       invoiceNo: "INV-2610-000186",
       status: "posted",
-      offlineReceipt: {
-        receiptNumber: "C1R-000186",
-        recordedAt: "2026-10-20T03:48:00.000Z",
-      },
-      register: { id: "reg-1", tillId: "till-1", label: "Counter 1" },
-      shift: {
-        id: "shift-1",
-        shiftNumber: "S-0042",
-        openedAt: "2026-10-20T08:14:00.000Z",
-        closedAt: null,
-      },
-    }),
-  );
-  render(<SaleDetailPage />);
-  expect(await screen.findByRole("heading", { name: "INV-2610-000186" })).toBeInTheDocument();
-  const receipt = screen.getByRole("region", { name: "Receipt" });
-  expect(within(receipt).getByText("C1R-000186")).toBeInTheDocument();
-  expect(within(receipt).getByText(/Recorded .+ 09:18 Asia\/Colombo/)).toBeInTheDocument();
-  expect(within(receipt).getByText("Invoice INV-2610-000186")).toBeInTheDocument();
-  const details = screen.getByRole("region", { name: "Sale details" });
-  expect(within(details).queryByText("Till", { selector: "dt" })).not.toBeInTheDocument();
-});
-
-it("shows syncedAt on the receipt card when the API provides it", async () => {
-  mockApi(
-    sale({
-      invoiceNo: "INV-2610-000186",
       offlineReceipt: {
         receiptNumber: "C1R-000186",
         recordedAt: "2026-10-20T03:48:00.000Z",
@@ -220,51 +190,26 @@ it("shows syncedAt on the receipt card when the API provides it", async () => {
     }),
   );
   render(<SaleDetailPage />);
-  const receipt = await screen.findByRole("region", { name: "Receipt" });
-  expect(within(receipt).getByText(/Synced .+ 10:00 Asia\/Colombo/)).toBeInTheDocument();
+  await screen.findByRole("heading", { name: "INV-2610-000186" });
+  fireEvent.click(screen.getByRole("tab", { name: "Payments" }));
+  expect(screen.getByText("C1R-000186")).toBeInTheDocument();
+  expect(screen.getByText("Reached the server").nextSibling).toHaveTextContent(/10:00/);
 });
 
-it("shows the held reconciliation note whenever offlineSyncState is held", async () => {
-  mockApi(
-    sale({
-      status: "posted",
-      offlineSyncState: "held",
-      reconciliationCaseId: null,
-      offlineReceipt: null,
-    }),
-  );
-  render(<SaleDetailPage />);
-  const details = await screen.findByRole("region", { name: "Sale details" });
-  expect(within(details).getByText("Held")).toBeInTheDocument();
-  expect(
-    screen.getByText(/This sale is synced\. Stock posting is waiting on an open reconciliation case\./),
-  ).toBeInTheDocument();
-  expect(screen.queryByText(/read only/)).not.toBeInTheDocument();
-});
+it("explains an offline sale whose stock waits on a case, and links the case", async () => {
+  mockApi(sale({ status: "posted", offlineSyncState: "held", reconciliationCaseId: null, offlineReceipt: null }));
+  const { unmount } = render(<SaleDetailPage />);
+  expect(await screen.findByText(/Its stock waits on an open stock case/)).toBeInTheDocument();
+  expect(screen.getByText("Not yet sent")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "open the case" })).not.toBeInTheDocument();
+  unmount();
 
-it("links the reconciliation case when reconciliationCaseId is set", async () => {
-  mockApi(
-    sale({
-      status: "posted",
-      offlineSyncState: "held",
-      reconciliationCaseId: "case-2148",
-      offlineReceipt: {
-        receiptNumber: "C1R-000186",
-        recordedAt: "2026-10-20T03:48:00.000Z",
-        syncedAt: "2026-10-20T04:30:00.000Z",
-      },
-    }),
-  );
+  mockApi(sale({ status: "posted", offlineSyncState: "held", reconciliationCaseId: "case-2148" }));
   render(<SaleDetailPage />);
-  const details = await screen.findByRole("region", { name: "Sale details" });
-  expect(within(details).getByText("Completed")).toBeInTheDocument();
-  expect(within(details).getByText("Held")).toBeInTheDocument();
-  expect(screen.getByText(/Reconciliation case/)).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "case-2148" })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: "open the case" })).toHaveAttribute(
     "href",
     "/inventory/stock-cases?caseId=case-2148",
   );
-  expect(screen.getByText(/\(read only\)\./)).toBeInTheDocument();
 });
 
 it("opens receipt copy from a list deep link", async () => {
