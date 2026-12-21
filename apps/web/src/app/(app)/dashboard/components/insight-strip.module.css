@@ -144,3 +144,21 @@
   padding: 0.05rem 0.6rem;
   line-height: 1.15rem;
 }
+
+/* Dec 21 review: on a narrow card one line cut the note to a few words ("4 controlle…"). There the
+   note may take a second line, and the pager keeps its arrows but drops "1 of 6", so the note
+   reads in full. Wide cards keep the single line. */
+.strip {
+  container-type: inline-size;
+}
+@container (max-width: 460px) {
+  .text {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .count {
+    display: none;
+  }
+}

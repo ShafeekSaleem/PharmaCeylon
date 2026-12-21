@@ -85,6 +85,8 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
     [paymentMixTotal],
   );
 
+  const slicesTotal = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
+
   const periodLabel =
     MIX_OPTIONS.find((o) => o.value === mixPeriod)?.label ?? "This month";
 
@@ -96,9 +98,11 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
         failed
           ? []
           : paymentMixInsights(
+              // Dec 21: shares of the tenders the chart shows, so the note matches the legend
+              // (the centre total also counts money the chart has no slice for).
               slices.map((slice) => ({
                 ...slice,
-                pct: paymentMixTotal > 0 ? (slice.value / paymentMixTotal) * 100 : 0,
+                pct: slicesTotal > 0 ? (slice.value / slicesTotal) * 100 : 0,
               })),
               periodLabel,
             )

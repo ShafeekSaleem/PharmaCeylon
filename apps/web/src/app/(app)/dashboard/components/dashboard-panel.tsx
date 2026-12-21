@@ -86,7 +86,7 @@ export function DashboardPanel({
           <span className={css.panelFooterMeta}>{footerMeta}</span>
         </footer>
       ) : null}
-      {insight ? <InsightStrip widget={insight} /> : null}
+      {insight ? <InsightStrip widget={insight} fallback={insights} /> : null}
       {!insight && insights?.length ? <InsightStrip widget="card" items={insights} /> : null}
     </section>
   );
