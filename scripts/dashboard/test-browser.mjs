@@ -690,17 +690,44 @@ try {
         await page.getByRole("option", { name: label, exact: true }).click();
       };
       const firstDay = salesTrend.locator("li[aria-label]").first();
-      // Dec 21: print where each card sits on the grid and how tall its content is, so a card
-      // drawn over another can be traced from the log.
-      for (const line of await page.evaluate(() =>
-        [...document.querySelectorAll("[data-widget-key]")].map((item) => {
-          const box = item.getBoundingClientRect();
-          const inner = item.firstElementChild;
-          const content = inner ? inner.getBoundingClientRect().height : 0;
-          return `${item.getAttribute("data-widget-key")} top ${Math.round(box.top)} grid ${Math.round(box.height)} content ${Math.round(content)} scroll ${inner ? inner.scrollHeight : 0}`;
-        }),
-      ))
-        console.log(`[layout] ${line}`);
+      // Dec 21: while the cards load, a card can grow before the grid has made room for it, and
+      // for a moment it reaches under the card below. Wait for the grid to settle (no card's
+      // content over another card), then go on; if it never settles, fail with where each card is.
+      const overlaps = () =>
+        page.evaluate(() => {
+          const items = [...document.querySelectorAll("[data-widget-key]")].map((item) => {
+            const cell = item.getBoundingClientRect();
+            const content = item.firstElementChild?.getBoundingClientRect() ?? cell;
+            return { key: item.getAttribute("data-widget-key"), cell, bottom: content.bottom };
+          });
+          const found = [];
+          for (const a of items)
+            for (const b of items)
+              if (
+                a !== b &&
+                a.cell.left < b.cell.right - 1 &&
+                b.cell.left < a.cell.right - 1 &&
+                b.cell.top >= a.cell.top + 1 &&
+                a.bottom > b.cell.top + 1
+              )
+                found.push(`${a.key} reaches ${Math.round(a.bottom - b.cell.top)}px under ${b.key}`);
+          return {
+            found,
+            layout: items.map(
+              (i) => `${i.key} top ${Math.round(i.cell.top)} cell ${Math.round(i.cell.height)} content ends ${Math.round(i.bottom)}`,
+            ),
+          };
+        });
+      {
+        let state = await overlaps();
+        const until = Date.now() + 20_000;
+        while (state.found.length && Date.now() < until) {
+          await delay(250);
+          state = await overlaps();
+        }
+        if (state.found.length) for (const line of state.layout) console.log(`[layout] ${line}`);
+        assert.deepEqual(state.found, [], "no dashboard card is drawn over another");
+      }
       await firstDay.hover();
       const tip = firstDay.locator("[data-side]");
       await tip.waitFor({ state: "visible" });
