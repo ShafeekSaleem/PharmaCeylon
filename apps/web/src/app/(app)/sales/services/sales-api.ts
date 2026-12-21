@@ -10,6 +10,7 @@ import type {
   SalesHistoryPage,
   SalesHistoryViewCounts,
   NeedsLookPage,
+  SaleActivityEntry,
 } from "../types";
 
 /** Maps UI filters to `GET /sales/history` query params (PR #242). */
@@ -92,3 +93,16 @@ export function fetchSaleDetail(id: string): Promise<SaleDetail> {
   return apiJson<SaleDetail>(`/sales/history/${encodeURIComponent(id)}`);
 }
 
+
+/** SH1 #530 PR 7: what happened to one sale, newest first. */
+export function fetchSaleActivity(id: string): Promise<SaleActivityEntry[]> {
+  return apiJson<SaleActivityEntry[]>(`/sales/history/${encodeURIComponent(id)}/activity`);
+}
+
+/** Adds a note for the team to a sale. Notes can't be edited or removed. */
+export function addSaleNote(id: string, body: string): Promise<SaleActivityEntry> {
+  return apiJson<SaleActivityEntry>(`/sales/${encodeURIComponent(id)}/notes`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+}

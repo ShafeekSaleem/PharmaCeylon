@@ -245,3 +245,14 @@ export type SaleRefundRequest = {
   cancelledBy: Person;
   cancelledAt: string | null;
 };
+
+/** One line of a sale's Activity tab (SH1 #530 PR 7): an audit event or a team note. */
+export type SaleActivityEntry = {
+  id: string;
+  /** An audit event name (`sale.posted`, `sale.refund_approved`, …) or `sale.note`. */
+  kind: string;
+  at: string;
+  actor: { id: string; fullName: string } | null;
+  body?: string;
+  details: Record<string, unknown>;
+};

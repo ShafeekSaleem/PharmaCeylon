@@ -585,6 +585,7 @@ model Tenant {
   pushTickets             PushTicket[]
   approvalCovers          ApprovalCover[]
   dailyWorkOverdueCounts  DailyWorkOverdueCount[]
+  saleNotes               SaleNote[]
   notificationRefreshes   NotificationRefresh[]
   notificationDigests     NotificationDigest[]
   emailOutbox             EmailOutbox[]
@@ -1722,6 +1723,8 @@ model AppUser {
   loyaltyRedemptionCodes   LoyaltyRedemptionCode[]  @relation("LoyaltyRedemptionRequester")
   dataImportsCreated       DataImport[]             @relation("DataImportCreator")
   openingBalancesCreated   CustomerOpeningBalance[] @relation("CustomerOpeningBalanceCreator")
+
+  saleNotes SaleNote[] @relation("SaleNoteAuthor")
 
   @@unique([tenantId, id])
   @@unique([tenantId, practiceOfUserId])
@@ -3301,6 +3304,7 @@ model Sale {
   loyaltyRedemptionCode      LoyaltyRedemptionCode?
   loyaltySale                LoyaltySale?
   customerPaymentAllocations CustomerPaymentAllocation[]
+  saleNotes                  SaleNote[]
 
   @@unique([tenantId, branchId, invoiceNo])
   @@index([tenantId, branchId, soldAt(sort: Desc)])
@@ -5095,4 +5099,23 @@ model DailyWorkOverdueCount {
 
   @@id([tenantId, branchId, userId, day])
   @@map("daily_work_overdue_count")
+}
+
+/// A note a person adds to a finished sale (SH1 #530): what they checked, what the customer said.
+/// Notes are never edited or deleted; they read as part of the sale's activity.
+model SaleNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  saleId    String   @map("sale_id") @db.Uuid
+  body      String   @db.VarChar(1000)
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sale   Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  author AppUser @relation("SaleNoteAuthor", fields: [createdBy], references: [id])
+
+  @@index([tenantId, saleId, createdAt])
+  @@map("sale_note")
 }

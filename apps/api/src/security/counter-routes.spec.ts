@@ -57,6 +57,8 @@ describe("routes a PIN-opened counter login may call", () => {
         "getReturnable",
         "history",
         "listRefunds",
+        // SH1 #530: a reprint at the counter is recorded on the sale.
+        "recordReprint",
       ],
     ],
     // `approve` takes the approver co-sign on the counter (P2b #103); `prepare` is the Returns page.

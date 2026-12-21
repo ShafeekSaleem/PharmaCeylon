@@ -32,6 +32,9 @@ import { ClearPosPinDto, SetPosPinDto } from "./dto/pharmacist-approval.dto";
 import { RefundSaleDto } from "./dto/refund-sale.dto";
 import { SalesHistoryQueryDto } from "./dto/sales-history-query.dto";
 import { VoidSaleDto } from "./dto/void-sale.dto";
+import { ReceiptReprintDto } from "./dto/receipt-reprint.dto";
+import { SaleNoteDto } from "./dto/sale-note.dto";
+import { SaleActivityService } from "./sale-activity.service";
 import { HeldSalesService } from "./held-sales.service";
 import { PharmacistApprovalService } from "./pharmacist-approval.service";
 import { PosService } from "./pos.service";
@@ -51,6 +54,7 @@ export class SalesController {
     private readonly pharmacistApproval: PharmacistApprovalService,
     private readonly access: AccessService,
     private readonly resolution: CheckoutResolutionService,
+    private readonly activity: SaleActivityService,
   ) {}
 
   @ApiOperation({ summary: "Sellable products with FEFO batches for the POS screen" })
@@ -378,6 +382,38 @@ export class SalesController {
   @Get("history/options")
   historyOptions(@CurrentUser() user: RequestUser) {
     return this.saleRead.historyOptions(user);
+  }
+
+  @ApiOperation({ summary: "What happened to one sale, newest first: audit events and notes" })
+  @RequirePermission("sales.view")
+  @Get("history/:id/activity")
+  historyActivity(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
+    return this.activity.activity(user, id);
+  }
+
+  @ApiOperation({ summary: "Add a note to a finished sale; notes are never edited or deleted" })
+  @RequirePermission("sales.view")
+  @Post(":id/notes")
+  addNote(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: SaleNoteDto,
+  ) {
+    return this.activity.addNote(user, id, dto.body);
+  }
+
+  @ApiOperation({ summary: "Record that a counter printed a sale's receipt again" })
+  @RequirePermission("sales.pos_use")
+  @CounterRoute()
+  @HttpCode(HttpStatus.OK)
+  @Post(":id/receipt-reprints")
+  recordReprint(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: ReceiptReprintDto,
+  ) {
+    return this.activity.recordReprint(user, branchId, id, dto.counterLabel?.trim() || null);
   }
 
   @ApiOperation({

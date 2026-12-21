@@ -15,15 +15,17 @@ import {
   formatExpiry,
   formatShiftDetail,
 } from "../utils";
+import { SaleActivity } from "./sale-activity";
 import { SaleRefundPanel } from "./sale-refund-panel";
 import css from "../sales.module.css";
 
-export type SaleDetailsTab = "items" | "payments" | "returns";
+export type SaleDetailsTab = "items" | "payments" | "returns" | "activity";
 
 const TABS: { id: SaleDetailsTab; label: string }[] = [
   { id: "items", label: "Items" },
   { id: "payments", label: "Payments" },
   { id: "returns", label: "Returns" },
+  { id: "activity", label: "Activity" },
 ];
 
 function paymentLabel(payment: SaleDetail["payments"][number]): string {
@@ -304,6 +306,8 @@ export function SaleDetails({ sale, mode, onClose, onReceiptCopy }: Props) {
               </dl>
             ) : null}
           </>
+        ) : tab === "activity" ? (
+          <SaleActivity saleId={sale.id} />
         ) : (
           <>
             {sale.refunds.length > 0 ? (

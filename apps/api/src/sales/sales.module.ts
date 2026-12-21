@@ -11,6 +11,7 @@ import { RefundRequestsService } from "./refund-requests.service";
 import { SalesQueuesService } from "./sales-queues.service";
 import { SalesRecoveryResolutionService } from "./sales-recovery-resolution.service";
 import { SaleReadService } from "./sale-read.service";
+import { SaleActivityService } from "./sale-activity.service";
 import { SalesController } from "./sales.controller";
 import { SalesService } from "./sales.service";
 import { CheckoutResolutionService } from "./checkout-resolution.service";
@@ -28,6 +29,7 @@ import { LoyaltyModule } from "../loyalty/loyalty.module";
     CheckoutResolutionService,
     PosService,
     SaleReadService,
+    SaleActivityService,
     HeldSalesService,
     PharmacistApprovalService,
     ApproverCoSignService,
