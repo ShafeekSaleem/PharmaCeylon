@@ -234,7 +234,7 @@ export function DashboardCanvas({
       onDragStop={priorities ? handleLayoutChange : undefined}
     >
       {priorities ? (
-        <div key={PRIORITIES_KEY} data-widget-key={PRIORITIES_KEY}>
+        <div key={PRIORITIES_KEY} data-widget-key={PRIORITIES_KEY} data-measured={Math.round(heights[PRIORITIES_KEY] ?? -1)} data-breakpoint={breakpoint}>
           <WidgetFrame
             widgetKey={PRIORITIES_KEY}
             title="Today’s priorities"
@@ -254,7 +254,7 @@ export function DashboardCanvas({
           ? widgetDataSources(item.key).filter((source) => data.failedSections.has(source))
           : [];
         return (
-          <div key={item.key} data-widget-key={item.key}>
+          <div key={item.key} data-widget-key={item.key} data-measured={Math.round(heights[item.key] ?? -1)}>
             <WidgetFrame
               widgetKey={item.key}
               title={def.title}

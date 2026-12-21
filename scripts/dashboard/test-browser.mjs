@@ -704,7 +704,11 @@ try {
                 (el) => el.getBoundingClientRect().bottom,
               ),
             );
-            return { key: item.getAttribute("data-widget-key"), cell, bottom };
+            return {
+              key: `${item.getAttribute("data-widget-key")} (measured ${item.getAttribute("data-measured")}, ${item.getAttribute("data-breakpoint") ?? ""} ${window.innerWidth}px)`,
+              cell,
+              bottom,
+            };
           });
           const found = [];
           for (const a of items)
