@@ -34,6 +34,6 @@ describe("All branches canvas", () => {
       ]),
     );
     expect(readPreferences(entries, "branches").tiles).toEqual(tiles);
-    expect(readPreferences(entries, "branch").tiles).toBeNull();
+    expect(readPreferences(entries, "branch").tiles).toBeUndefined();
   });
 });

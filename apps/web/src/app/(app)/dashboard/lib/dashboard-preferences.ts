@@ -23,8 +23,8 @@ export type ViewPreferences = {
   figures: string[] | null;
   hiddenSignals: string[];
   cards: CardOrder | null;
-  /** All branches' own canvas (Dec 21), like Current branch's; null until it is saved. */
-  tiles: WidgetInstance[] | null;
+  /** All branches' own canvas (Dec 21), like Current branch's; left out until it is saved. */
+  tiles?: WidgetInstance[] | null;
 };
 
 export const EMPTY_PREFERENCES: ViewPreferences = {
@@ -32,7 +32,6 @@ export const EMPTY_PREFERENCES: ViewPreferences = {
   figures: null,
   hiddenSignals: [],
   cards: null,
-  tiles: null,
 };
 
 export function isPreferenceEntry(key: string): boolean {
@@ -79,7 +78,7 @@ export function readPreferences(
         : saved
           ? { wide: [], narrow: [] }
           : null,
-    tiles: canvas ? tiles : null,
+    ...(canvas ? { tiles } : {}),
   };
 }
 
