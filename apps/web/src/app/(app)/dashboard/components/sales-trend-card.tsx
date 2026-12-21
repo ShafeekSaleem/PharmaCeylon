@@ -392,6 +392,13 @@ export function SalesTrendCard({
             Sales, last {days} days
           </h2>
         </div>
+        {/* Dec 21: the report link sits top right like every other widget; the chart type,
+            range and branch pickers take the line the subtitle used to. */}
+        {reportHref && shown.length > 0 ? (
+          <span className={css.reportLink}>
+            <DashboardWidgetLink href={reportHref}>Sales report</DashboardWidgetLink>
+          </span>
+        ) : null}
         <div className={css.trendControls}>
           <div
             className={css.modeToggle}
@@ -448,12 +455,7 @@ export function SalesTrendCard({
               shortLabel: `${n} days`,
             }))}
           />
-          {reportHref && shown.length > 0 ? (
-            <DashboardWidgetLink href={reportHref}>Sales report</DashboardWidgetLink>
-          ) : null}
-        </div>
-        {branches && branches.length > 1 ? (
-          <div className={css.headRow2}>
+          {branches && branches.length > 1 ? (
             <SelectField
               compact
               hideLabel
@@ -467,10 +469,9 @@ export function SalesTrendCard({
                 ...branches.map(({ id, name }) => ({ value: id, label: name })),
               ]}
             />
-          </div>
-        ) : quiet ? (
-          <p className={css.subtitle}>{quiet}</p>
-        ) : null}
+          ) : null}
+        </div>
+        {!branches && quiet ? <p className={css.subtitle}>{quiet}</p> : null}
       </div>
       {branches?.length === 0 ? (
         <p className={css.empty}>No branches to show.</p>

@@ -384,3 +384,21 @@
 .footRow .comparisonLegend {
   margin: 0;
 }
+
+/* Dec 21: the title and Sales report link share the first line, as on every other widget; the
+   chart type, range and branch pickers take the second line, where the subtitle was. A note
+   about missing sales, when there is one, comes under them. */
+.head .reportLink {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  white-space: nowrap;
+}
+.head .trendControls {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  flex-wrap: wrap;
+}
+.head .subtitle {
+  grid-row: 3;
+}
