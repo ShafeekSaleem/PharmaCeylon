@@ -18,10 +18,17 @@ import {
   type SalesWorkspaceView,
 } from "./sales-views";
 import SalesHistory from "./sales-history";
+import type { SalesHistoryView } from "./types";
+
+const HISTORY_VIEWS: readonly SalesHistoryView[] = ["all", "needs-look", "refunds", "voided", "offline"];
+
+function isSalesHistoryView(raw: string | null): raw is SalesHistoryView {
+  return HISTORY_VIEWS.includes(raw as SalesHistoryView);
+}
 import css from "./sales.module.css";
 
 const VIEW_DESCRIPTIONS: Record<SalesWorkspaceView | "history", string> = {
-  history: "Every sale at this branch, newest first. Open one for its items, payments and a receipt copy.",
+  history: "Find a sale, see exactly what happened, and deal with what needs a look.",
   "pending-approvals":
     "Refunds over the counter limit wait here. Review the request; an approved refund is paid out at the counter.",
   "payment-recovery": "Card payments that did not go through at the counter. Read-only until manager actions ship.",
@@ -78,6 +85,21 @@ function SalesWorkspace() {
       ? dateParam
       : undefined;
 
+  if (view === "history" && mayViewSales) {
+    const tab = params.get("tab");
+    return (
+      <SalesHistory
+        key={date}
+        initialDate={date}
+        initialView={isSalesHistoryView(tab) ? tab : "all"}
+        showNeedsLook={mayApprove || mayManage}
+        needsLook={
+          <SalesNeedsAction counts={queueCounts} mayApprove={mayApprove} mayManage={mayManage} view={view} />
+        }
+      />
+    );
+  }
+
   return (
     <div className={css.page}>
       <PageHeader subtitleOnly description={VIEW_DESCRIPTIONS[view]} />
@@ -95,8 +117,6 @@ function SalesWorkspace() {
         <SalesPaymentRecovery />
       ) : view === "unresolved-money" ? (
         <SalesCollectedMoney />
-      ) : mayViewSales ? (
-        <SalesHistory key={date} initialDate={date} />
       ) : (
         <p>You don&apos;t have access to sales or refund approvals at this branch.</p>
       )}

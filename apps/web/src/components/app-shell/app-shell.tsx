@@ -113,7 +113,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         href: "/sales",
-        label: "Sales",
+        label: "Sales history",
         icon: <IconReceipt size={18} />,
         roles: SALES_ROLES,
         permission: ["sales.view", "returns.approve"],

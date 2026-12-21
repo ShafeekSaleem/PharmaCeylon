@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchSalesHistory, fetchSalesHistoryOptions } from "../services/sales-api";
-import type { SaleListRow, SalesFilters, SalesHistoryOptions } from "../types";
+import { fetchSalesHistory, fetchSalesHistoryOptions, fetchSalesHistoryViews } from "../services/sales-api";
+import type { SaleListRow, SalesFilters, SalesHistoryOptions, SalesHistoryViewCounts } from "../types";
 
 /**
  * One page of sales history. `branchId` is the branch picked in the top bar: with the branch
@@ -68,4 +68,27 @@ export function useSalesHistoryOptions() {
   }, []);
 
   return options;
+}
+
+/**
+ * Counts for the tabs under the page's filters. The tab itself doesn't change them, so switching
+ * tabs doesn't refetch; `null` until the first answer (or if it fails), and the tabs show no count.
+ */
+export function useSalesHistoryViews(filters: SalesFilters, branchId: string | null) {
+  const [counts, setCounts] = useState<SalesHistoryViewCounts | null>(null);
+  const requestIdRef = useRef(0);
+  const key = JSON.stringify({ ...filters, view: "all" });
+
+  useEffect(() => {
+    const requestId = ++requestIdRef.current;
+    fetchSalesHistoryViews(JSON.parse(key) as SalesFilters)
+      .then((next) => {
+        if (requestId === requestIdRef.current) setCounts(next);
+      })
+      .catch(() => {
+        if (requestId === requestIdRef.current) setCounts(null);
+      });
+  }, [key, branchId]);
+
+  return counts;
 }

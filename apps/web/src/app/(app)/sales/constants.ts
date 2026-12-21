@@ -7,7 +7,13 @@ import type { OfflineSyncStateOption, PaymentMethod, SalesChannelChip, SalesFilt
 
 export const PAGE_SIZE = 25;
 
-export const CHANNEL_CHIP_ORDER: readonly SalesChannelChip[] = ["all", ...SALE_CHANNELS];
+export const CHANNEL_OPTIONS: { value: SalesChannelChip; label: string }[] = [
+  { value: "all", label: "Anywhere" },
+  ...SALE_CHANNELS.map((channel) => ({
+    value: channel as SalesChannelChip,
+    label: { desktop_online: "Desktop", offline: "Offline", web_legacy: "Web", fallback: "Fallback" }[channel],
+  })),
+];
 
 export const CHANNEL_LABELS: Record<SaleChannel, string> = {
   desktop_online: "Desktop",
@@ -28,6 +34,7 @@ export const DEFAULT_FILTERS: SalesFilters = {
   tillId: "all",
   shiftId: "all",
   offlineSyncState: "all",
+  view: "all",
 };
 
 /** Matches `offlineSyncStates` on `GET /sales/history/options` (merged #247 / shared catalog). */

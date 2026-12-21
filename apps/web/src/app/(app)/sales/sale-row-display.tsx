@@ -1,5 +1,5 @@
-import type { SaleListRow } from "./types";
-import { offlineSyncBadge, saleStatusBadge } from "./sync-badges";
+import { StatusBadge, type BadgeVariant } from "@/components/ui";
+import type { SaleDisplayStatus, SaleListRow } from "./types";
 import { saleTillLabel } from "./till-display";
 import { channelLabel, formatShiftRange } from "./utils";
 import css from "./sales.module.css";
@@ -20,18 +20,42 @@ export function saleWhere(row: SaleListRow): { main: string; sub: string } {
   return { main, sub: parts.join(" · ") };
 }
 
-/** Only what needs a second look: a refund, a void, or an offline sale not yet fully posted. */
-export function saleExceptionBadges(row: SaleListRow) {
-  const status = row.status === "posted" ? null : saleStatusBadge(row.status);
-  const sync =
-    row.offlineSyncState && row.offlineSyncState !== "accepted"
-      ? offlineSyncBadge(row.offlineSyncState, "list")
-      : null;
-  if (!status && !sync) return null;
-  return (
-    <span className={css.badgeRow}>
-      {status}
-      {sync}
-    </span>
-  );
+const DISPLAY_STATUS: Record<
+  Exclude<SaleDisplayStatus, "paid">,
+  { label: string; variant: BadgeVariant }
+> = {
+  refund_waiting: { label: "Refund waiting", variant: "warning" },
+  payment_issue: { label: "Card not paid", variant: "danger" },
+  not_sent: { label: "Not yet sent", variant: "warning" },
+  part_refunded: { label: "Part refunded", variant: "info" },
+  refunded: { label: "Refunded", variant: "muted" },
+  voided: { label: "Voided", variant: "muted" },
+};
+
+/** The row's one status; an API without `displayStatus` reads it from the sale's own status. */
+export function rowDisplayStatus(row: SaleListRow): SaleDisplayStatus {
+  if (row.displayStatus) return row.displayStatus;
+  if (row.status === "voided") return "voided";
+  if (row.offlineSyncState === "held" || row.offlineSyncState === "pending_stock_posting") return "not_sent";
+  if (row.status === "refunded") return "refunded";
+  if (row.status === "partially_refunded") return "part_refunded";
+  return "paid";
+}
+
+/**
+ * The Status cell (SH1 #530): one word per sale in the theme's tag colours. Paid is a quiet
+ * green dot, so the rows that need a look are the ones with a tag.
+ */
+export function saleDisplayStatusBadge(row: SaleListRow) {
+  const status = rowDisplayStatus(row);
+  if (status === "paid") {
+    return (
+      <span className={css.paidStatus}>
+        <span className={css.paidDot} aria-hidden />
+        Paid
+      </span>
+    );
+  }
+  const { label, variant } = DISPLAY_STATUS[status];
+  return <StatusBadge status={status} label={label} variant={variant} />;
 }

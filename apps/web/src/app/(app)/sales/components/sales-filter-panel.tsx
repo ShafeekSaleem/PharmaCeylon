@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { DateRangeField, FilterPopover, FilterRow } from "@/components/ui";
+import { FilterPopover, FilterRow } from "@/components/ui";
 import { InventoryFilterSelect } from "../../inventory/components/inventory-filter-select";
-import { DEFAULT_FILTERS, offlineSyncFilterOptions, PAYMENT_METHOD_OPTIONS } from "../constants";
+import { CHANNEL_OPTIONS, DEFAULT_FILTERS, offlineSyncFilterOptions } from "../constants";
 import { shiftOptionLabel, shiftsForPicker } from "../shift-options";
 import {
-  counterFilterOptions,
   hasTillFilterOptions,
   tillFilterOptions,
   type RegisterPickOption,
@@ -14,17 +13,19 @@ import {
 import type { SalesFilters, SalesHistoryOptions, SalesHistoryShiftOption } from "../types";
 import css from "../sales.module.css";
 
+/**
+ * "More filters" (SH1 #530): what people reach for less often. Dates, counter and payment sit on
+ * the page itself.
+ */
 export type SalesPanelFilters = Pick<
   SalesFilters,
-  "from" | "to" | "soldBy" | "paymentMethod" | "registerId" | "tillId" | "shiftId" | "offlineSyncState"
+  "soldBy" | "tillId" | "shiftId" | "offlineSyncState" | "channel"
 >;
 
 export function salesPanelFiltersAreActive(filters: SalesPanelFilters): boolean {
   return (
-    Boolean(filters.from || filters.to) ||
     filters.soldBy !== "all" ||
-    filters.paymentMethod !== "all" ||
-    filters.registerId !== "all" ||
+    filters.channel !== "all" ||
     filters.tillId !== "all" ||
     filters.shiftId !== "all" ||
     filters.offlineSyncState !== "all"
@@ -33,11 +34,8 @@ export function salesPanelFiltersAreActive(filters: SalesPanelFilters): boolean 
 
 export function salesPanelFiltersFrom(filters: SalesFilters): SalesPanelFilters {
   return {
-    from: filters.from,
-    to: filters.to,
     soldBy: filters.soldBy,
-    paymentMethod: filters.paymentMethod,
-    registerId: filters.registerId,
+    channel: filters.channel,
     tillId: filters.tillId,
     shiftId: filters.shiftId,
     offlineSyncState: filters.offlineSyncState,
@@ -75,11 +73,6 @@ export function SalesFilterPanel({
     [options.sellers],
   );
 
-  const counterOptions = useMemo(
-    () => counterFilterOptions(registerPicks, "All counters"),
-    [registerPicks],
-  );
-
   const tillOptions = useMemo(() => tillFilterOptions(registerPicks), [registerPicks]);
   const showTillFilter = hasTillFilterOptions(registerPicks);
 
@@ -108,37 +101,10 @@ export function SalesFilterPanel({
   return (
     <FilterPopover
       active={active}
-      triggerLabel="Filters"
-      panelTitle="Filters"
+      triggerLabel="More filters"
+      panelTitle="More filters"
       panelAriaLabel="Sales filters"
     >
-      <FilterRow
-        label="Sale dates"
-        hasSelection={Boolean(draft.from || draft.to)}
-        onClear={() => setDraft((d) => ({ ...d, from: "", to: "" }))}
-      >
-        <DateRangeField
-          label="Sale dates"
-          from={draft.from}
-          to={draft.to}
-          onFromChange={(from) => setDraft((d) => ({ ...d, from }))}
-          onToChange={(to) => setDraft((d) => ({ ...d, to }))}
-        />
-      </FilterRow>
-
-      <FilterRow
-        label="Counter"
-        hasSelection={draft.registerId !== "all"}
-        onClear={() => setDraft((d) => ({ ...d, registerId: "all" }))}
-      >
-        <InventoryFilterSelect
-          label="Counter"
-          value={draft.registerId}
-          options={counterOptions}
-          onChange={(v) => setDraft((d) => ({ ...d, registerId: v || "all" }))}
-        />
-      </FilterRow>
-
       {showTillFilter ? (
         <FilterRow
           label="Till"
@@ -185,19 +151,16 @@ export function SalesFilterPanel({
       </FilterRow>
 
       <FilterRow
-        label="Payment"
-        hasSelection={draft.paymentMethod !== "all"}
-        onClear={() => setDraft((d) => ({ ...d, paymentMethod: "all" }))}
+        label="Sold from"
+        hasSelection={draft.channel !== "all"}
+        onClear={() => setDraft((d) => ({ ...d, channel: "all" }))}
       >
         <InventoryFilterSelect
-          label="Payment"
-          value={draft.paymentMethod}
-          options={PAYMENT_METHOD_OPTIONS}
+          label="Sold from"
+          value={draft.channel}
+          options={CHANNEL_OPTIONS}
           onChange={(v) =>
-            setDraft((d) => ({
-              ...d,
-              paymentMethod: (v || "all") as SalesFilters["paymentMethod"],
-            }))
+            setDraft((d) => ({ ...d, channel: (v || "all") as SalesFilters["channel"] }))
           }
         />
       </FilterRow>

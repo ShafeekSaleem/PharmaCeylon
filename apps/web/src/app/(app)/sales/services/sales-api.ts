@@ -1,4 +1,3 @@
-import { SALE_CHANNELS } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
 import { PAGE_SIZE } from "../constants";
 import type {
@@ -6,10 +5,10 @@ import type {
   PaymentRecoveryRow,
   SaleDetail,
   SaleIncidentNoteRow,
-  SalesChannelChip,
   SalesFilters,
   SalesHistoryOptions,
   SalesHistoryPage,
+  SalesHistoryViewCounts,
   SalesQueuePage,
 } from "../types";
 
@@ -41,18 +40,20 @@ export function salesHistoryQuery(filters: SalesFilters, page: number): string {
   if (filters.offlineSyncState !== "all") {
     params.set("offlineSyncState", filters.offlineSyncState);
   }
+  if (filters.view !== "all" && filters.view !== "needs-look") params.set("view", filters.view);
   return params.toString();
+}
+
+/** Rows per tab for the same filters; the API ignores the page's own tab. */
+export function fetchSalesHistoryViews(filters: SalesFilters): Promise<SalesHistoryViewCounts> {
+  const params = new URLSearchParams(salesHistoryQuery({ ...filters, view: "all" }, 1));
+  params.delete("page");
+  params.delete("pageSize");
+  return apiJson<SalesHistoryViewCounts>(`/sales/history/views?${params.toString()}`);
 }
 
 export function fetchSalesHistory(filters: SalesFilters, page: number): Promise<SalesHistoryPage> {
   return apiJson<SalesHistoryPage>(`/sales/history?${salesHistoryQuery(filters, page)}`);
-}
-
-export function fetchSalesHistoryTotal(filters: SalesFilters, channel: SalesChannelChip): Promise<number> {
-  const withChannel: SalesFilters = channel === "all" ? filters : { ...filters, channel };
-  const params = new URLSearchParams(salesHistoryQuery(withChannel, 1));
-  params.set("pageSize", "1");
-  return apiJson<SalesHistoryPage>(`/sales/history?${params.toString()}`).then((page) => page.total);
 }
 
 export function fetchSalesHistoryOptions(): Promise<SalesHistoryOptions> {
@@ -140,18 +141,3 @@ export function fetchSaleDetail(id: string): Promise<SaleDetail> {
   return apiJson<SaleDetail>(`/sales/history/${encodeURIComponent(id)}`);
 }
 
-export type SaleChannelCounts = Record<SalesChannelChip, number | null>;
-
-export function fetchSalesChannelCounts(filters: SalesFilters): Promise<SaleChannelCounts> {
-  const base: SalesFilters = { ...filters, channel: "all" };
-  const chips: SalesChannelChip[] = ["all", ...SALE_CHANNELS];
-  return Promise.all(
-    chips.map(async (chip) => {
-      try {
-        return [chip, await fetchSalesHistoryTotal(base, chip)] as const;
-      } catch {
-        return [chip, null] as const;
-      }
-    }),
-  ).then((entries) => Object.fromEntries(entries) as SaleChannelCounts);
-}
