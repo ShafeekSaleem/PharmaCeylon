@@ -690,6 +690,17 @@ try {
         await page.getByRole("option", { name: label, exact: true }).click();
       };
       const firstDay = salesTrend.locator("li[aria-label]").first();
+      // Dec 21: print where each card sits on the grid and how tall its content is, so a card
+      // drawn over another can be traced from the log.
+      for (const line of await page.evaluate(() =>
+        [...document.querySelectorAll("[data-widget-key]")].map((item) => {
+          const box = item.getBoundingClientRect();
+          const inner = item.firstElementChild;
+          const content = inner ? inner.getBoundingClientRect().height : 0;
+          return `${item.getAttribute("data-widget-key")} top ${Math.round(box.top)} grid ${Math.round(box.height)} content ${Math.round(content)} scroll ${inner ? inner.scrollHeight : 0}`;
+        }),
+      ))
+        console.log(`[layout] ${line}`);
       await firstDay.hover();
       const tip = firstDay.locator("[data-side]");
       await tip.waitFor({ state: "visible" });
