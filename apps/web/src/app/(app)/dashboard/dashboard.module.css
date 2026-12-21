@@ -5074,7 +5074,10 @@ a.alertItem:hover {
 /* A card evened to a taller neighbour's height (Dec 20 review) fills its grid cell; the card itself
    grows, so the extra space sits inside its own border. */
 .widgetFrame[data-stretch="true"] {
-  height: 100%;
+  /* Dec 21: at least the cell's height, not exactly it. A card that outgrows its cell (a fill step,
+     a longer note) then makes its frame taller too, the frame's own size watcher sees it and the
+     grid makes room, instead of the card being drawn over the one below. */
+  min-height: 100%;
 }
 .widgetFrame[data-stretch="true"] > .widgetFrameBody {
   display: flex;
