@@ -106,6 +106,8 @@ export type OfflineSyncStateOption = { value: OfflineSaleSyncState; label: strin
 
 export type SalesHistoryOptions = {
   branches: { id: string; name: string }[];
+  /** The tenant's timezone, which the API reads `from`/`to` in. */
+  timezone?: string;
   sellers: { id: string; fullName: string }[];
   registers: SalesHistoryRegisterOption[];
   terminals: SalesHistoryTerminalOption[];
@@ -171,8 +173,6 @@ export type SalesFilters = {
   soldBy: string;
   paymentMethod: PaymentMethod | "all";
   invoiceNo: string;
-  /** Counter scope beside the receipt search — `any` or a register id. */
-  receiptCounterScope: string;
   channel: SalesChannelChip;
   registerId: string;
   tillId: string;

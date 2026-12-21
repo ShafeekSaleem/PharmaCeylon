@@ -5,6 +5,7 @@ import { salesHistoryQuery } from "./services/sales-api";
 import type { SaleListRow, SalesHistoryPage, SalesHistoryViewCounts } from "./types";
 import { DEFAULT_FILTERS } from "./constants";
 import { registersForPicker } from "./register-options";
+import { branchDateKey } from "@/lib/branch-date";
 
 let branchId: string | null = "branch-a";
 const push = jest.fn();
@@ -182,6 +183,41 @@ it("opens on the tab a link asked for", async () => {
   expect(screen.getByRole("tab", { name: /Voided/ })).toHaveAttribute("aria-selected", "true");
 });
 
+it("follows the tab in the URL after the page has opened", async () => {
+  const view = renderList({ initialView: "refunds" });
+  await screen.findByText("INV-2610-000042");
+  expect(screen.getByRole("tab", { name: /Refunds/ })).toHaveAttribute("aria-selected", "true");
+
+  // The sidebar link drops ?tab=, so the page is given "all" again.
+  view.rerender(<SalesHistory showNeedsLook needsLook={<p>Queue cards</p>} initialView="all" />);
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: /All sales/ })).toHaveAttribute("aria-selected", "true"),
+  );
+  await waitFor(() => expect(lastHistoryQuery().get("view")).toBeNull());
+
+  view.rerender(<SalesHistory showNeedsLook needsLook={<p>Queue cards</p>} initialView="needs-look" />);
+  expect(await screen.findByText("Queue cards")).toBeInTheDocument();
+});
+
+it("counts today in the timezone the API reads dates in", async () => {
+  const zone = "Pacific/Kiritimati";
+  jest.mocked(apiJson).mockImplementation(async (path: string) => {
+    if (path === "/sales/history/options") return { ...OPTIONS, timezone: zone };
+    if (path.startsWith("/sales/history/views")) return viewCounts;
+    return { items: [row()], total: 1, page: 1, pageSize: 25 };
+  });
+  renderList();
+  await screen.findByText("INV-2610-000042");
+
+  const today = branchDateKey(zone);
+  await waitFor(() => expect(lastHistoryQuery().get("to")).toBe(today));
+  expect(lastHistoryQuery().get("from")).toBe(today);
+  expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+
+  fireEvent.click(screen.getByRole("button", { name: "Yesterday" }));
+  await waitFor(() => expect(lastHistoryQuery().get("to")).toBe(presetRange("yesterday", today).to));
+});
+
 it("moves the dates with the presets and offers a custom range", async () => {
   renderList();
   await screen.findByText("INV-2610-000042");
@@ -311,7 +347,11 @@ it("searches by receipt once typing pauses, scoped to the chosen counter", async
       const query = lastHistoryQuery();
       expect(query.get("invoiceNo")).toBe("186");
       expect(query.get("registerId")).toBe("reg-1");
+      // A receipt is found whatever day it was sold, not only today.
+      expect(query.get("from")).toBeNull();
+      expect(query.get("to")).toBeNull();
     });
+    expect(screen.getByText("Searching all dates")).toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }
@@ -377,7 +417,6 @@ it("maps filters to query params", () => {
         channel: "desktop_online",
         registerId: "reg-1",
         invoiceNo: "186",
-        receiptCounterScope: "any",
         soldBy: "user-cashier",
         paymentMethod: "cash",
         shiftId: "shift-1",

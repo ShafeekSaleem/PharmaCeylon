@@ -12,14 +12,6 @@ import type {
   SalesQueuePage,
 } from "../types";
 
-function counterScopeRegisterId(filters: SalesFilters): string | undefined {
-  const invoice = filters.invoiceNo.trim();
-  if (!invoice) return undefined;
-  if (filters.registerId !== "all") return filters.registerId;
-  if (filters.receiptCounterScope !== "any") return filters.receiptCounterScope;
-  return undefined;
-}
-
 /** Maps UI filters to `GET /sales/history` query params (PR #242). */
 export function salesHistoryQuery(filters: SalesFilters, page: number): string {
   const params = new URLSearchParams();
@@ -32,9 +24,7 @@ export function salesHistoryQuery(filters: SalesFilters, page: number): string {
   const invoiceNo = filters.invoiceNo.trim();
   if (invoiceNo) params.set("invoiceNo", invoiceNo);
   if (filters.channel !== "all") params.set("channel", filters.channel);
-  const scopedRegister = counterScopeRegisterId(filters);
-  const registerFilter = filters.registerId !== "all" ? filters.registerId : scopedRegister;
-  if (registerFilter) params.set("registerId", registerFilter);
+  if (filters.registerId !== "all") params.set("registerId", filters.registerId);
   if (filters.tillId !== "all") params.set("tillId", filters.tillId);
   if (filters.shiftId !== "all") params.set("shiftId", filters.shiftId);
   if (filters.offlineSyncState !== "all") {
@@ -59,6 +49,7 @@ export function fetchSalesHistory(filters: SalesFilters, page: number): Promise<
 export function fetchSalesHistoryOptions(): Promise<SalesHistoryOptions> {
   return apiJson<SalesHistoryOptions>("/sales/history/options").then((options) => ({
     branches: options.branches ?? [],
+    timezone: options.timezone,
     sellers: options.sellers ?? [],
     registers: options.registers ?? [],
     terminals: options.terminals ?? [],

@@ -28,7 +28,6 @@ export const DEFAULT_FILTERS: SalesFilters = {
   soldBy: "all",
   paymentMethod: "all",
   invoiceNo: "",
-  receiptCounterScope: "any",
   channel: "all",
   registerId: "all",
   tillId: "all",
@@ -52,12 +51,11 @@ export function offlineSyncFilterOptions(
 /** Branch-only attribution filters to reset when the top-bar branch changes. */
 export const BRANCH_SCOPED_FILTER_DEFAULTS: Pick<
   SalesFilters,
-  "registerId" | "tillId" | "shiftId" | "receiptCounterScope" | "offlineSyncState"
+  "registerId" | "tillId" | "shiftId" | "offlineSyncState"
 > = {
   registerId: "all",
   tillId: "all",
   shiftId: "all",
-  receiptCounterScope: "any",
   offlineSyncState: "all",
 };
 

@@ -125,19 +125,29 @@ type Props = {
 export default function SalesHistory({ initialDate, initialView = "all", showNeedsLook, needsLook }: Props) {
   const router = useRouter();
   const { branchId } = useAuth();
-  const today = useMemo(() => branchDateKey(undefined), []);
+  const selectedView: SalesHistoryView = initialView === "needs-look" && !showNeedsLook ? "all" : initialView;
+  // The device's day until the options say which timezone the API counts days in.
+  const [today, setToday] = useState(() => branchDateKey(undefined));
   const [filters, setFilters] = useState<SalesFilters>(() => ({
     ...DEFAULT_FILTERS,
     ...(initialDate ? { from: initialDate, to: initialDate } : presetRange("today", today)),
-    view: initialView === "needs-look" && !showNeedsLook ? "all" : initialView,
+    view: selectedView,
   }));
   const [customDates, setCustomDates] = useState(false);
   const [invoiceInput, setInvoiceInput] = useState("");
   const [page, setPage] = useState(1);
   const options = useSalesHistoryOptions();
-  const history = useSalesHistory(filters, page, branchId);
-  const counts = useSalesHistoryViews(filters, branchId);
+  // A receipt number is looked up on every date: last week's receipt is the usual refund or
+  // reprint, and it must not hide behind the Today preset.
+  const searchingAllDates = Boolean(filters.invoiceNo.trim());
+  const queryFilters = useMemo(
+    () => (searchingAllDates ? { ...filters, from: "", to: "" } : filters),
+    [filters, searchingAllDates],
+  );
+  const history = useSalesHistory(queryFilters, page, branchId);
+  const counts = useSalesHistoryViews(queryFilters, branchId);
   const prevBranchId = useRef<string | null>(null);
+  const zone = options.timezone;
 
   const preset = customDates ? "custom" : presetFor(filters.from, filters.to, today);
 
@@ -170,6 +180,25 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     setPage(1);
   }, [filters]);
 
+  // The tab follows the URL, so the sidebar link or a Daily work link works while on the page.
+  useEffect(() => {
+    setFilters((f) => (f.view === selectedView ? f : { ...f, view: selectedView }));
+  }, [selectedView]);
+
+  // Once the tenant's timezone is known, count "today" there, as the API does, and move a
+  // preset range that was counted from the device's day.
+  useEffect(() => {
+    if (!zone) return;
+    const next = branchDateKey(zone);
+    if (next === today) return;
+    const current = customDates ? "custom" : presetFor(filters.from, filters.to, today);
+    const fromLink = Boolean(initialDate) && filters.from === initialDate && filters.to === initialDate;
+    setToday(next);
+    if (current !== "custom" && !fromLink) setFilters((f) => ({ ...f, ...presetRange(current, next) }));
+    // Runs when the zone arrives; the rest is read as it stands then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zone]);
+
   // The tab is part of the URL, so a link from Daily work or a notification lands on it.
   function changeView(view: SalesHistoryView) {
     setFilters((f) => ({ ...f, view }));
@@ -181,8 +210,11 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   }
 
   function choosePreset(id: Exclude<DatePreset, "custom">) {
+    // Worked out again on each click, so a page left open past midnight moves to the new day.
+    const now = branchDateKey(zone);
+    setToday(now);
     setCustomDates(false);
-    setFilters((f) => ({ ...f, ...presetRange(id, today) }));
+    setFilters((f) => ({ ...f, ...presetRange(id, now) }));
   }
 
   const shiftOptions = useMemo(
@@ -435,6 +467,11 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                       aria-label="Search sales by receipt or invoice number"
                     />
                   </div>
+                  {searchingAllDates ? (
+                    <span className={css.searchScope} role="status">
+                      Searching all dates
+                    </span>
+                  ) : null}
                 </div>
                 <InventoryFilterSelect
                   label="Counter"
@@ -494,7 +531,9 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                     emptyIcon={<IconReceipt size={40} />}
                     emptyTitle={emptyTitle}
                     emptyDescription={
-                      filtered
+                      searchingAllDates
+                        ? "No sale on any date has this receipt number with these filters."
+                        : filtered
                         ? "Try other dates, or clear the filters."
                         : "Sales rung up at the counter appear here."
                     }

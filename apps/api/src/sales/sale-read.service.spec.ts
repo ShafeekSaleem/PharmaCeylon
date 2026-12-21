@@ -612,6 +612,14 @@ describe("SaleReadService.historyOptions", () => {
     });
     expect(options.sellers.map((s) => s.fullName)).toEqual(["Amara", "Sunil"]);
   });
+
+  it("says which timezone dates are read in", async () => {
+    const { service } = setup();
+
+    const options = await service.historyOptions(multiBranch);
+
+    expect(options.timezone).toBe("Asia/Colombo");
+  });
 });
 
 describe("SaleReadService.detail", () => {

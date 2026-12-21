@@ -19,13 +19,13 @@ import {
 } from "./sales-views";
 import SalesHistory from "./sales-history";
 import type { SalesHistoryView } from "./types";
+import css from "./sales.module.css";
 
 const HISTORY_VIEWS: readonly SalesHistoryView[] = ["all", "needs-look", "refunds", "voided", "offline"];
 
 function isSalesHistoryView(raw: string | null): raw is SalesHistoryView {
   return HISTORY_VIEWS.includes(raw as SalesHistoryView);
 }
-import css from "./sales.module.css";
 
 const VIEW_DESCRIPTIONS: Record<SalesWorkspaceView | "history", string> = {
   history: "Find a sale, see exactly what happened, and deal with what needs a look.",

@@ -864,6 +864,8 @@ export class SaleReadService {
     });
     return {
       branches,
+      // The zone `from`/`to` are read in, so the web's "Today" is the same day as the API's.
+      timezone: await this.tenantZone(user.tenantId),
       sellers: sellers
         .map((row) => row.seller)
         .sort((a, b) => a.fullName.localeCompare(b.fullName)),
