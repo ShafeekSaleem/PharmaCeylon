@@ -176,6 +176,12 @@ function setup() {
     tillShift: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    saleRefundRequest: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    offlineSupportRecord: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
   const permissions = {
@@ -293,6 +299,47 @@ describe("SaleReadService.history — filters and pagination", () => {
 
     expect(prisma.sale.findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 0, take: 100 }));
     expect(result).toMatchObject({ page: 1, pageSize: 100 });
+  });
+
+  it("narrows to a tab's rows", async () => {
+    const { prisma, service } = setup();
+
+    await service.history(owner, "branch-a", { view: "refunds" });
+    expect(lastWhere(prisma.sale.findMany)).toMatchObject({
+      status: { in: ["refunded", "partially_refunded"] },
+    });
+    await service.history(owner, "branch-a", { view: "voided" });
+    expect(lastWhere(prisma.sale.findMany)).toMatchObject({ status: "voided" });
+    await service.history(owner, "branch-a", { view: "offline" });
+    expect(lastWhere(prisma.sale.findMany)).toMatchObject({ offlineCommandId: { not: null } });
+  });
+
+  it("gives each row one display status from its open refund and held card payment", async () => {
+    const { prisma, service } = setup();
+    const offline = { ...summaryRow("000062"), offlineCommandId: "cmd-62" };
+    const offlineOtherBranch = { ...summaryRow("000063", "branch-b"), offlineCommandId: "cmd-62" };
+    prisma.sale.findMany.mockResolvedValue([summaryRow("000061"), offline, offlineOtherBranch, summaryRow("000064")]);
+    prisma.saleRefundRequest.findMany.mockResolvedValue([{ saleId: "000061" }]);
+    prisma.offlineSupportRecord.findMany.mockResolvedValue([{ branchId: "branch-a", saleCommandId: "cmd-62" }]);
+
+    const result = await service.history(owner, "branch-a", { branchId: "all" });
+
+    expect(result.items.map((row) => row.displayStatus)).toEqual([
+      "refund_waiting",
+      "payment_issue",
+      "paid",
+      "paid",
+    ]);
+    expect(prisma.saleRefundRequest.findMany.mock.calls[0][0].where).toMatchObject({
+      tenantId: "tenant-1",
+      status: { in: ["prepared", "approved"] },
+    });
+    const held = prisma.offlineSupportRecord.findMany.mock.calls[0][0].where.OR;
+    expect(held).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ tenantId: "tenant-1", branchId: "branch-a", kind: "external_card_attempt" }),
+      ]),
+    );
   });
 
   it("applies staff, payment method and invoice filters", async () => {

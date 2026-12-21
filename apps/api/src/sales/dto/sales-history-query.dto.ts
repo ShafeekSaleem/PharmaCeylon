@@ -6,6 +6,7 @@ import {
   type SaleChannel,
 } from "@pharmaceylon/shared";
 import { Type } from "class-transformer";
+import { SALE_HISTORY_VIEWS, type SaleHistoryView } from "../sale-display-status";
 import {
   IsEnum,
   IsIn,
@@ -120,4 +121,12 @@ export class SalesHistoryQueryDto {
   @IsOptional()
   @IsIn([...OFFLINE_SALE_SYNC_STATES])
   offlineSyncState?: OfflineSaleSyncState;
+
+  /**
+   * The Sales tab: `all` (default), `refunds` (refunded or part refunded), `voided`, or
+   * `offline` (sent from an offline counter). Ignored by `GET /sales/history/views`.
+   */
+  @IsOptional()
+  @IsIn([...SALE_HISTORY_VIEWS])
+  view?: SaleHistoryView;
 }

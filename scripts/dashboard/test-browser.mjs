@@ -25,6 +25,26 @@ const MODULE_FILTER_LABELS = {
 
 /** Phase-2 non-v6 queue: table rows in [data-testid=daily-work-queue]. */
 
+async function waitForSettledCards(page) {
+  const snapshot = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("main [data-widget-key]")]
+        .map((cell) => {
+          const frame = cell.firstElementChild?.getBoundingClientRect();
+          const box = cell.getBoundingClientRect();
+          return `${cell.dataset.widgetKey}:${Math.round(box.top)}:${Math.round(box.height)}:${Math.round(frame?.height ?? -1)}`;
+        })
+        .join("|"),
+    );
+  let previous = await snapshot();
+  for (let n = 0; n < 20; n++) {
+    await page.waitForTimeout(250);
+    const next = await snapshot();
+    if (next === previous) return;
+    previous = next;
+  }
+}
+
 /** Dec 19: prints how tall the page and each default card are at a laptop size (1440 × 900), so a
  * reviewer can check from the job log that the default dashboard fits one screen. */
 async function reportFit(page, label, size = { width: 1440, height: 900 }) {
@@ -32,6 +52,9 @@ async function reportFit(page, label, size = { width: 1440, height: 900 }) {
   await page.setViewportSize(size);
   // The fill rows settle a moment after the layout does (Dec 20).
   await page.waitForTimeout(900);
+  // A resize or a branch switch re-measures the cards and the grid animates them to their new
+  // heights, so read only once every card's frame and cell have stopped moving.
+  await waitForSettledCards(page);
   const report = await page.evaluate(() => {
     const box = (el) => {
       const r = el.getBoundingClientRect();

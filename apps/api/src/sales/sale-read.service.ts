@@ -36,6 +36,14 @@ import { POS_ROLLOUT_SELECT } from "../tenant/pos-rollout";
 import { invoiceNoWhere } from "./invoice-no-search.util";
 import { channelWhere, fallbackWindowsFromAudit } from "./sale-fallback-windows.util";
 import { deriveOfflineSyncState, offlineSyncStateWhere } from "./offline-sync-state.util";
+import { refundNeedsApprovalSql } from "./refund-approval-queue";
+import { saleDisplayStatus, type SaleHistoryView } from "./sale-display-status";
+import {
+  collectedMoneyWorkSource,
+  paymentRecoveryWorkSource,
+  saleIncidentWorkSource,
+} from "./sales-recovery-work-sources";
+import { paymentRecoveryWhere } from "../terminals/support-queue-predicates";
 
 const NO_SUCH_TILL = "00000000-0000-4000-8000-000000000000";
 const FALLBACK_AUDIT_EVENTS = [
@@ -71,6 +79,23 @@ export const SALE_INCLUDE = {
  * branches the caller may view sales at, which can be several.
  */
 export type SaleBranchScope = string | readonly string[];
+
+/** A refund request still in flight: prepared, or approved and waiting at the counter. */
+const OPEN_REFUND_REQUEST_STATUSES = ["prepared", "approved"] as const;
+
+/** The rows a Sales tab shows, on top of the page's filters. */
+function historyViewWhere(view: SaleHistoryView): Prisma.SaleWhereInput {
+  switch (view) {
+    case "refunds":
+      return { status: { in: ["refunded", "partially_refunded"] } };
+    case "voided":
+      return { status: "voided" };
+    case "offline":
+      return { offlineCommandId: { not: null } };
+    default:
+      return {};
+  }
+}
 
 function branchWhere(scope: SaleBranchScope): Prisma.SaleWhereInput {
   return typeof scope === "string" ? { branchId: scope } : { branchId: { in: [...scope] } };
@@ -298,6 +323,8 @@ export type SaleHistoryFilters = {
   shiftId?: string;
   channel?: SaleChannel;
   offlineSyncState?: OfflineSaleSyncState;
+  /** The Sales tab: `all` (default), `refunds`, `voided` or `offline`. */
+  view?: SaleHistoryView;
 };
 
 /**
@@ -545,8 +572,15 @@ export class SaleReadService {
     return [target];
   }
 
-  /** Back-office Sales list: newest first, paged on the server. */
-  async history(user: RequestUser, activeBranchId: string | undefined, filters: SaleHistoryFilters) {
+  /**
+   * The Sales list's filters as one `where`, plus the branches it reads. The list and the tab
+   * counts share it, so a tab's count is always the rows that tab would show.
+   */
+  private async historyWhere(
+    user: RequestUser,
+    activeBranchId: string | undefined,
+    filters: SaleHistoryFilters,
+  ): Promise<{ where: Prisma.SaleWhereInput; branchIds: string[] }> {
     for (const key of ["from", "to"] as const) {
       const value = filters[key];
       if (value !== undefined && !isDateKey(value)) {
@@ -566,8 +600,6 @@ export class SaleReadService {
       throw new BadRequestException("Enter at least 4 digits of the phone number");
     }
 
-    const page = Math.max(filters.page ?? 1, 1);
-    const pageSize = Math.min(Math.max(filters.pageSize ?? DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
     const branchIds = await this.historyScope(user, activeBranchId, filters.branchId);
     const invoiceNo = filters.invoiceNo?.trim().replace(/\s+/g, "");
     const counterScoped = Boolean(invoiceNo && (filters.registerId || filters.terminalId));
@@ -631,6 +663,19 @@ export class SaleReadService {
         ? offlineSyncStateWhere(filters.offlineSyncState)
         : {}),
     };
+    return { where, branchIds };
+  }
+
+  /** Back-office Sales list: newest first, paged on the server. */
+  async history(user: RequestUser, activeBranchId: string | undefined, filters: SaleHistoryFilters) {
+    const page = Math.max(filters.page ?? 1, 1);
+    const pageSize = Math.min(Math.max(filters.pageSize ?? DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
+    const scoped = await this.historyWhere(user, activeBranchId, filters);
+    const { branchIds } = scoped;
+    const where: Prisma.SaleWhereInput = {
+      ...scoped.where,
+      ...historyViewWhere(filters.view ?? "all"),
+    };
 
     const [rows, total] = await Promise.all([
       this.prisma.sale.findMany({
@@ -647,12 +692,120 @@ export class SaleReadService {
       user.tenantId,
       rows.map((row) => row.id),
     );
+    const flags = await this.saleAttentionFlags(user.tenantId, rows);
     return {
-      items: rows.map((row) => toSaleSummary(row, ctx, openCases.get(row.id) ?? null)),
+      items: rows.map((row) => {
+        const summary = toSaleSummary(row, ctx, openCases.get(row.id) ?? null);
+        return {
+          ...summary,
+          displayStatus: saleDisplayStatus({
+            status: row.status,
+            offlineSyncState: summary.offlineSyncState,
+            refundWaiting: flags.refundWaiting.has(row.id),
+            paymentIssue: flags.paymentIssue.has(row.id),
+          }),
+        };
+      }),
       total,
       page,
       pageSize,
     };
+  }
+
+  /**
+   * Which of these sales have something open: a refund prepared and not yet paid out or
+   * cancelled, or an offline card payment held for a manager. Two queries for the whole page.
+   */
+  private async saleAttentionFlags(
+    tenantId: string,
+    rows: Array<Pick<SaleSummaryRow, "id" | "offlineCommandId" | "branch">>,
+  ): Promise<{ refundWaiting: Set<string>; paymentIssue: Set<string> }> {
+    if (!rows.length) return { refundWaiting: new Set(), paymentIssue: new Set() };
+    const offline = rows.filter((row) => row.offlineCommandId);
+    const [refunds, held] = await Promise.all([
+      this.prisma.saleRefundRequest.findMany({
+        where: {
+          tenantId,
+          saleId: { in: rows.map((row) => row.id) },
+          status: { in: [...OPEN_REFUND_REQUEST_STATUSES] },
+        },
+        select: { saleId: true },
+      }),
+      offline.length
+        ? this.prisma.offlineSupportRecord.findMany({
+            where: {
+              OR: [...new Set(offline.map((row) => row.branch.id))].map((branchId) => ({
+                ...paymentRecoveryWhere(tenantId, branchId),
+                saleCommandId: {
+                  in: offline
+                    .filter((row) => row.branch.id === branchId)
+                    .map((row) => row.offlineCommandId as string),
+                },
+              })),
+            },
+            select: { branchId: true, saleCommandId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const heldKeys = new Set(held.map((record) => `${record.branchId}:${record.saleCommandId}`));
+    return {
+      refundWaiting: new Set(refunds.map((request) => request.saleId)),
+      paymentIssue: new Set(
+        offline
+          .filter((row) => heldKeys.has(`${row.branch.id}:${row.offlineCommandId}`))
+          .map((row) => row.id),
+      ),
+    };
+  }
+
+  /**
+   * How many rows each Sales tab holds under the same filters (the page's `view` is ignored),
+   * and how many records wait in "Needs a look" at the branches in scope: refunds over the
+   * approval line for someone who may approve them, and for managers the counters' held card
+   * payments, incident notes and collected card money — the same rows Daily work shows.
+   */
+  async historyViews(user: RequestUser, activeBranchId: string | undefined, filters: SaleHistoryFilters) {
+    const { where, branchIds } = await this.historyWhere(user, activeBranchId, filters);
+    const count = (view: SaleHistoryView) =>
+      this.prisma.sale.count({ where: { ...where, ...historyViewWhere(view) } });
+    const [all, refunds, voided, offline, needsLook] = await Promise.all([
+      count("all"),
+      count("refunds"),
+      count("voided"),
+      count("offline"),
+      this.needsLookCount(user, branchIds),
+    ]);
+    return { all, refunds, voided, offline, needsLook };
+  }
+
+  private async needsLookCount(user: RequestUser, branchIds: string[]): Promise<number> {
+    if (!branchIds.length) return 0;
+    const grants = await this.grantsByBranch(user);
+    const has = (branchId: string, key: string) => grants === null || Boolean(grants.get(branchId)?.has(key));
+    const sources: Prisma.Sql[] = [];
+    for (const branchId of branchIds) {
+      if (has(branchId, "returns.approve")) {
+        sources.push(Prisma.sql`
+          SELECT r.id::text AS id
+          FROM sale_refund_request r
+            LEFT JOIN tenant_settings ts ON ts.tenant_id = r.tenant_id
+            LEFT JOIN management_approval a
+              ON a.tenant_id = r.tenant_id AND a.branch_id = r.branch_id AND a.id = r.execution_approval_id
+          WHERE r.tenant_id = ${user.tenantId}::uuid AND r.branch_id = ${branchId}::uuid
+            AND r.status IN ('prepared', 'approved') AND ${refundNeedsApprovalSql()}`);
+      }
+      if (has(branchId, "tenant.management")) {
+        sources.push(
+          Prisma.sql`SELECT id FROM (${saleIncidentWorkSource(user.tenantId, branchId)}) w`,
+          Prisma.sql`SELECT id FROM (${paymentRecoveryWorkSource(user.tenantId, branchId)}) w`,
+          Prisma.sql`SELECT id FROM (${collectedMoneyWorkSource(user.tenantId, branchId)}) w`,
+        );
+      }
+    }
+    if (!sources.length) return 0;
+    const [row] = await this.prisma.$queryRaw<{ count: bigint }[]>`
+      SELECT count(*)::bigint AS count FROM (${Prisma.join(sources, " UNION ALL ")}) needs_look`;
+    return Number(row?.count ?? 0);
   }
 
   /**

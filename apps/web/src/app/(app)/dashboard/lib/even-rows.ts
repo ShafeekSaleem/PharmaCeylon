@@ -34,30 +34,33 @@ export function evenRowHeights(
   /** Each card's measured height in px, where known; the comparison uses it over the row count. */
   natural: Readonly<Record<string, number>> = {},
 ): { layout: Layout[]; stretched: Set<string> } {
-  const tops = compactedTops(layout);
-  const rows = new Map<number, Layout[]>();
-  for (const item of layout) {
-    const top = tops.get(item.i)!;
-    rows.set(top, [...(rows.get(top) ?? []), item]);
-  }
-  const target = new Map<string, number>();
+  // Rows are taken top to bottom, and the tops are found again after each row is evened: a row
+  // that grows moves the cards under it, which can bring two of them level (Dec 21: Branch
+  // performance under Today's priorities, Money today under a shorter Sales card).
+  let current = layout;
   const stretched = new Set<string>();
-  for (const row of rows.values()) {
+  let done = -1;
+  for (;;) {
+    const tops = compactedTops(current);
+    const next = Math.min(...[...tops.values()].filter((top) => top > done));
+    if (!Number.isFinite(next)) break;
+    done = next;
+    const row = current.filter((item) => tops.get(item.i) === next);
     if (row.length < 2) continue;
     const tallest = Math.max(...row.map((item) => item.h));
     const size = (item: Layout) => natural[item.i] ?? px(item.h);
     const tallestSize = Math.max(...row.map(size));
     // Three narrow cards in a row: the close ones match the tallest, a clearly smaller one keeps
     // its own height.
-    const close = row.filter((item) => item.h < tallest && size(item) >= ratio * tallestSize);
-    if (!close.length) continue;
-    for (const item of close) target.set(item.i, tallest);
+    // Cards on the same row count can still differ by a few px of content (272 vs 277), so
+    // closeness is by measured size, and a card already at the tallest row count counts too.
+    const close = row.filter((item) => size(item) >= ratio * tallestSize);
+    if (close.length < 2) continue;
+    const grow = new Set(close.filter((item) => item.h < tallest).map((item) => item.i));
     // The tallest card fills its cell too: a cell can be up to one row step taller than the card's
     // content, and the cards should end on the same line.
-    for (const item of row) if (item.h === tallest || target.has(item.i)) stretched.add(item.i);
+    for (const item of row) if (item.h === tallest || grow.has(item.i)) stretched.add(item.i);
+    if (grow.size) current = current.map((item) => (grow.has(item.i) ? { ...item, h: tallest } : item));
   }
-  return {
-    layout: layout.map((item) => (target.has(item.i) ? { ...item, h: target.get(item.i)! } : item)),
-    stretched,
-  };
+  return { layout: current, stretched };
 }
