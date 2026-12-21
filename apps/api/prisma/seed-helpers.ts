@@ -186,6 +186,36 @@ export async function syncSeedStock(prisma: PrismaClient, tenantId: string): Pro
   await rebuildBatchStock(prisma, tenantId);
   await syncSupplierPrices(prisma, tenantId);
   await syncSupplierLedger(prisma, tenantId);
+  await syncSaleRefundStatus(prisma, tenantId);
+}
+
+/**
+ * Seeds write finished customer returns straight into `goods_return`, but a refund at the till
+ * also moves the sale to `partially_refunded` or `refunded` (`SalesService` refund). Without
+ * that, Sales history shows a refunded sale as paid. This gives every seeded sale with a finished
+ * customer return the status the till would have left, by the same rule: refunded once nothing
+ * sold is left to return. Voided sales are left alone. Idempotent.
+ */
+export async function syncSaleRefundStatus(prisma: PrismaClient, tenantId: string): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE sale s
+    SET status = (CASE WHEN returned.qty >= sold.qty THEN 'refunded' ELSE 'partially_refunded' END)::"SaleStatus"
+    FROM (
+      SELECT g.sale_id, SUM(gi.qty) AS qty
+      FROM goods_return g
+      JOIN goods_return_item gi ON gi.return_id = g.id AND gi.tenant_id = g.tenant_id
+      WHERE g.tenant_id = ${tenantId}::uuid
+        AND g.type = 'customer' AND g.status = 'completed' AND g.sale_id IS NOT NULL
+      GROUP BY g.sale_id
+    ) AS returned,
+    (
+      SELECT sale_id, SUM(qty) AS qty FROM sale_item WHERE tenant_id = ${tenantId}::uuid GROUP BY sale_id
+    ) AS sold
+    WHERE s.tenant_id = ${tenantId}::uuid
+      AND s.id = returned.sale_id AND s.id = sold.sale_id
+      AND s.status IN ('posted', 'partially_refunded')
+      AND s.status::text <> (CASE WHEN returned.qty >= sold.qty THEN 'refunded' ELSE 'partially_refunded' END)
+  `;
 }
 
 /**
