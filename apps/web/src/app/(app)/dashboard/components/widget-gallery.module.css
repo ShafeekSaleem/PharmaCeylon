@@ -351,3 +351,31 @@
   font-size: var(--dash-sub-size, 0.8125rem);
   color: var(--pc-muted-fg);
 }
+
+/* Dec 21: one gallery for both views. Tags say where a widget works; the other view's widgets
+   stay listed but greyed out, with no Add button. */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.35rem;
+}
+.tag {
+  font-size: var(--dash-micro-size, 0.6875rem);
+  line-height: 1.2;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--pc-border);
+  color: var(--pc-muted-fg);
+  background: var(--pc-card-bg);
+}
+.tag[data-view="branches"] {
+  color: var(--pc-primary);
+  border-color: color-mix(in srgb, var(--pc-primary) 35%, var(--pc-border));
+}
+.card[data-other-view="true"] {
+  opacity: 0.55;
+}
+.card[data-other-view="true"] .onPage {
+  font-style: normal;
+}

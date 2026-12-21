@@ -7,6 +7,7 @@ import { apiJson } from "@/lib/auth-client";
 import type { DashboardRole } from "../lib/dashboard-role";
 import { isFixedWidget } from "../lib/fixed-layout";
 import { DEFAULT_LAYOUTS } from "../widgets/default-layouts";
+import { defaultBranchesLayout, layoutFromCards } from "../lib/branches-layout";
 import type { WidgetDef, WidgetInstance } from "../widgets/types";
 import {
   EMPTY_PREFERENCES,
@@ -42,13 +43,21 @@ function sameLayout(a: WidgetInstance[], b: WidgetInstance[]): boolean {
  *
  * `view` says which dashboard view is being customised. Each view keeps its own key figures,
  * hidden signals and card order (see dashboard-preferences.ts); saving one view keeps the other
- * view's settings as they are. The canvas belongs to the Current branch view. */
+ * view's settings as they are. Each view has its own canvas (Dec 21): Current branch's is saved as
+ * plain entries, All branches' as tiles among its settings. */
 export function useDashboardLayout(
   role: DashboardRole,
   catalog: WidgetDef[],
   view: DashboardView = "branch",
 ) {
-  const defaultLayout = useMemo(() => DEFAULT_LAYOUTS[role] ?? [], [role]);
+  const defaultLayout = useMemo(
+    () =>
+      view === "branches"
+        ? defaultBranchesLayout(role).filter(({ key }) => catalog.some((w) => w.key === key))
+        : (DEFAULT_LAYOUTS[role] ?? []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [role, view],
+  );
   const catalogKeys = useMemo(
     () => new Set(catalog.map((w) => w.key)),
     [catalog],
@@ -77,6 +86,19 @@ export function useDashboardLayout(
         setSavedEntries(entries);
         setSavedPrefs(prefs);
         setDraftPrefs(prefs);
+        if (view === "branches") {
+          const tiles =
+            prefs.tiles ?? (prefs.cards ? layoutFromCards(prefs.cards, role) : null);
+          const seenTiles = new Set<string>();
+          const resolved = (tiles ?? defaultLayout).filter(({ key }) => {
+            if (seenTiles.has(key) || !catalogKeys.has(key)) return false;
+            seenTiles.add(key);
+            return true;
+          });
+          setSavedLayout(resolved);
+          setDraftLayout(resolved);
+          return;
+        }
         const canvas = entries.filter((entry) => !isPreferenceEntry(entry.key));
         const seen = new Set<string>();
         const widgets = (canvas.length || readPreferences(entries, "branch").saved
@@ -121,7 +143,7 @@ export function useDashboardLayout(
 
   const isDirty = useMemo(
     () =>
-      (view === "branch" && !sameLayout(draftLayout, savedLayout)) ||
+      !sameLayout(draftLayout, savedLayout) ||
       !samePreferences(draftPrefs, savedPrefs),
     [draftLayout, savedLayout, draftPrefs, savedPrefs, view],
   );
@@ -132,7 +154,12 @@ export function useDashboardLayout(
       ...(view === "branch"
         ? (canvas ?? [])
         : savedEntries.filter((entry) => !isPreferenceEntry(entry.key))),
-      ...(prefs ? writePreferences(prefs, view) : []),
+      ...(prefs
+        ? writePreferences(
+            view === "branches" ? { ...prefs, cards: null, tiles: canvas ?? [] } : prefs,
+            view,
+          )
+        : []),
       ...otherViewEntries(savedEntries, view),
     ],
     [savedEntries, view],
@@ -213,15 +240,12 @@ export function useDashboardLayout(
           }),
         },
       );
-      applySaved(
-        res.widgets,
-        view === "branch" ? draftLayout : savedLayout,
-      );
+      applySaved(res.widgets, draftLayout);
       setIsEditing(false);
     } finally {
       setSaving(false);
     }
-  }, [applySaved, draftLayout, draftPrefs, entriesFor, savedLayout, view]);
+  }, [applySaved, draftLayout, draftPrefs, entriesFor]);
 
   const discard = useCallback(() => {
     setDraftLayout(savedLayout);
@@ -243,15 +267,15 @@ export function useDashboardLayout(
             body: JSON.stringify({ widgets: rest }),
           },
         );
-        applySaved(res.widgets, view === "branch" ? defaultLayout : savedLayout);
+        applySaved(res.widgets, defaultLayout);
       } else {
         await apiJson("/dashboard/layout", { method: "DELETE" });
-        applySaved([], view === "branch" ? defaultLayout : savedLayout);
+        applySaved([], defaultLayout);
       }
     } finally {
       setSaving(false);
     }
-  }, [applySaved, defaultLayout, entriesFor, savedLayout, view]);
+  }, [applySaved, defaultLayout, entriesFor]);
 
   return {
     layout: draftLayout,

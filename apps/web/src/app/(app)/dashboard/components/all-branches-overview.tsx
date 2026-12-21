@@ -1,7 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useEvenColumns } from "../hooks/use-even-columns";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { PerformanceFigures } from "./performance-figures";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,6 +25,7 @@ import { formatMoney } from "@/app/(app)/inventory/utils";
 import {
   IconBarChart,
   IconMapPin,
+  IconPlus,
   IconRefresh,
   IconUsers,
 } from "@/components/icons";
@@ -67,18 +67,16 @@ import {
 } from "./dashboard-header";
 import { DashboardPanel } from "./dashboard-panel";
 import { useDashboardLayout } from "../hooks/use-dashboard-layout";
-import {
-  resolveFigures,
-  type CardOrder,
-} from "../lib/dashboard-preferences";
-import type { WidgetDef } from "../widgets/types";
-import {
-  CustomiseBanner,
-  EditableCard,
-  FigureSlots,
-  LayoutNote,
-  HiddenCards,
-} from "./customise-controls";
+import { resolveFigures } from "../lib/dashboard-preferences";
+import { CustomiseBanner, FigureSlots, LayoutNote } from "./customise-controls";
+import { DashboardCanvas } from "./dashboard-canvas";
+import { AddWidgetDrawer } from "./add-widget-drawer";
+import { OverdueWorkCard, StockGapsCard, VisitsCard } from "./branch-list-cards";
+import { BranchSalesTrendPanel } from "./branch-sales-trend-panel";
+import { TopSuppliersPanel } from "./top-suppliers-panel";
+import { BranchRevenueCard } from "../widgets/owner-branch-revenue-contribution";
+import { catalogForRole, galleryForRole } from "../widgets/registry";
+import { galleryFilter } from "../lib/gallery-filter";
 import dash from "../dashboard.module.css";
 import css from "./branch-overview.module.css";
 import layout from "./all-branches.module.css";
@@ -89,8 +87,6 @@ const PAGE_SIZE = 4;
 /** Rows per page in the narrow cards. */
 const NARROW_PAGE_SIZE = 3;
 
-/** This view has no canvas, so its layout hook needs no widget catalog. */
-const NO_CANVAS: WidgetDef[] = [];
 
 /** Key figures until someone picks others in Customise. */
 export const DEFAULT_BRANCHES_FIGURES = [
@@ -100,13 +96,6 @@ export const DEFAULT_BRANCHES_FIGURES = [
   "branches-at-target",
 ];
 
-/** Card order until someone changes it (Dec 19): four cards that fit one screen. Today's priorities
- * is always first and is not listed; Branches and counters and Deliveries this week are added in
- * Customise. */
-export const DEFAULT_BRANCHES_CARDS: CardOrder = {
-  wide: ["performance"],
-  narrow: ["sales-trend", "money"],
-};
 
 type Sales = {
   sales: number;
@@ -304,16 +293,24 @@ export function AllBranchesOverview() {
     user?.branchRoles.every((entry) => assigned.has(entry.branchId));
   const showDeliveries = permissionKeys.includes("purchasing.view");
   const canReadMonth = permissionKeys.includes("analytics.view");
-  const custom = useDashboardLayout(
-    ownerReport ? "owner" : "manager",
-    NO_CANVAS,
-    "branches",
+  const role = ownerReport ? "owner" : "manager";
+  const allowed = galleryFilter(role, permissionKeys);
+  // Money today on this view is the business-wide figure, for owners only.
+  const fitsView = (key: string) => key !== "branch.financial" || Boolean(ownerReport);
+  const catalog = useMemo(
+    () =>
+      catalogForRole(role, "branches").filter((def) => allowed(def) && fitsView(def.key)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [role, permissionKeys, ownerReport],
   );
+  const gallery = useMemo(
+    () => galleryForRole(role).filter((def) => allowed(def) && fitsView(def.key)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [role, permissionKeys, ownerReport],
+  );
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const custom = useDashboardLayout(role, catalog, "branches");
   const editing = custom.isEditing;
-  // Dec 20 review: cards level across the two columns and close in height end on one line.
-  const wideColumn = useRef<HTMLDivElement>(null);
-  const narrowColumn = useRef<HTMLDivElement>(null);
-  useEvenColumns(wideColumn, narrowColumn, !editing);
   // On a tall screen the default view fills the window instead of ending in empty page (Dec 20).
   const fillSteps = useFillStepsContext();
   const fill = editing ? 0 : fillSteps;
@@ -605,161 +602,118 @@ export function AllBranchesOverview() {
     figureOptions.map(({ id }) => id),
   );
 
-  const cards: Record<
-    string,
-    { title: string; width: "wide" | "narrow"; node: ReactNode }
-  > = {
-    performance: {
-      title: "Branch performance",
-      width: "wide",
-      node: (
-        <BranchPerformanceCard
-          rows={rows.map((row) => ({
-            id: row.id,
-            name: row.name,
-            timezone: row.timezone,
-            sales: row.sales,
-            stockouts: row.stock?.out ?? null,
-            overdueWork:
-              workByBranch.get(row.id)?.status === "ok"
-                ? workByBranch.get(row.id)!.counts.overdue
-                : null,
-            lastCheckIn: row.counters?.length
-              ? Math.max(0, ...row.counters.map((counter) => counter.lastSyncAt ?? 0)) || null
+  // Dec 21: every card of this view is a widget on the same canvas as Current branch, so both
+  // views are customised the same way. This view draws each card itself, from every branch.
+  const bodies: Record<string, ReactNode> = {
+    "branches.performance": (
+      <BranchPerformanceCard
+        rows={rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          timezone: row.timezone,
+          sales: row.sales,
+          stockouts: row.stock?.out ?? null,
+          overdueWork:
+            workByBranch.get(row.id)?.status === "ok"
+              ? workByBranch.get(row.id)!.counts.overdue
               : null,
-          }))}
-          month={month}
-          ownerReport={Boolean(ownerReport)}
-          canSetTargets={Boolean(ownerReport) && permissionKeys.includes("tenant.management")}
-          onOpenBranch={openBranch}
-          onSwitchBranch={switchTo}
+          lastCheckIn: row.counters?.length
+            ? Math.max(0, ...row.counters.map((counter) => counter.lastSyncAt ?? 0)) || null
+            : null,
+        }))}
+        month={month}
+        ownerReport={Boolean(ownerReport)}
+        canSetTargets={Boolean(ownerReport) && permissionKeys.includes("tenant.management")}
+        onOpenBranch={openBranch}
+        onSwitchBranch={switchTo}
+      />
+    ),
+    "branches.counters": (
+      <BranchesCountersCard
+        rows={ranked}
+        canManage={permissionKeys.includes("tenant.management")}
+      />
+    ),
+    "branch.sales-trend":
+      rows.length > 0 ? (
+        <SalesTrendCard
+          compact
+          onOverviewSeries={setSeries}
+          branchReport={ownerReport}
+          analyticsBranchId={null}
+          branches={rows}
+          fallback={[]}
+          refresh={refresh}
+          extraHeight={fill * FILL_STEP_PX}
         />
-      ),
-    },
-    counters: {
-      title: "Branches and counters",
-      width: "wide",
-      node: (
-        <BranchesCountersCard
-          rows={ranked}
-          canManage={permissionKeys.includes("tenant.management")}
-        />
-      ),
-    },
-    "sales-trend": {
-      title: "Sales, last 7 days",
-      width: "narrow",
-      node: (
-        rows.length > 0 ? (
-            <SalesTrendCard
-              compact
-              onOverviewSeries={setSeries}
-              branchReport={ownerReport}
-              analyticsBranchId={null}
-              branches={rows}
-              fallback={[]}
-              refresh={refresh}
-              extraHeight={fill * FILL_STEP_PX}
-            />
-          ) : null
-      ),
-    },
-    money: {
-      title: ownerReport ? "Money today" : "Expiring soon",
-      width: "narrow",
-      node: (
-        ownerReport ? (
-            <MoneyTodayCard
-              titleId="branches-money-title"
-              scopeLabel={branchesText(rows.length).replace("Across ", "")}
-              asOf={latestAsOf ? `as of ${formatDisplayTime(latestAsOf, { timeZone: rows[0]?.timezone })}` : null}
-              sales={sales.length ? { today: sum("sales"), yesterday: sum("previousSales") } : null}
-              margin={margin}
-              financial={payables}
-              financialFailed={payablesFailed}
-              payShares={paymentMixShares(
-                (pulse?.paymentMix ?? []).map(({ method, value }) => ({
-                  label: paymentMethodLabel(method),
-                  value,
-                  color: paymentMixColor(method),
-                })),
-              )}
-              payPeriod={
-                pulse?.paymentMixScope === "this_week"
-                  ? "This week"
-                  : pulse?.paymentMixScope === "this_month"
-                    ? "This month"
-                    : "Today"
-              }
-              reportsHref="/reports?category=profitability&report=gross-profit"
-              canViewInvoices={
-                permissionKeys.includes("purchasing.invoice") ||
-                permissionKeys.includes("suppliers.pay")
-              }
-              loading={moneyLoading}
-            />
-          ) : (
-            <ExpiringSoonCard rows={ranked} onOpen={switchTo} />
-          )
-      ),
-    },
-    ...(showDeliveries
-      ? {
-          deliveries: {
-            title: "Deliveries this week",
-            width: "narrow" as const,
-            node: (
-        showDeliveries ? (
-            <DeliveriesCard
-              subtitle={`Purchase orders across ${title.toLowerCase()}`}
-              loading={loading}
-              unavailable={!loading && rows.length > 0 && rows.every((row) => row.orders === null)}
-              rows={deliveryRows}
-            />
-          ) : null
-      ),
-          },
+      ) : null,
+    "branch.financial": ownerReport ? (
+      <MoneyTodayCard
+        titleId="branches-money-title"
+        scopeLabel={branchesText(rows.length).replace("Across ", "")}
+        asOf={latestAsOf ? `as of ${formatDisplayTime(latestAsOf, { timeZone: rows[0]?.timezone })}` : null}
+        sales={sales.length ? { today: sum("sales"), yesterday: sum("previousSales") } : null}
+        margin={margin}
+        financial={payables}
+        financialFailed={payablesFailed}
+        payShares={paymentMixShares(
+          (pulse?.paymentMix ?? []).map(({ method, value }) => ({
+            label: paymentMethodLabel(method),
+            value,
+            color: paymentMixColor(method),
+          })),
+        )}
+        payPeriod={
+          pulse?.paymentMixScope === "this_week"
+            ? "This week"
+            : pulse?.paymentMixScope === "this_month"
+              ? "This month"
+              : "Today"
         }
-      : {}),
+        reportsHref="/reports?category=profitability&report=gross-profit"
+        canViewInvoices={
+          permissionKeys.includes("purchasing.invoice") ||
+          permissionKeys.includes("suppliers.pay")
+        }
+        loading={moneyLoading}
+      />
+    ) : null,
+    "branches.expiring": <ExpiringSoonCard rows={ranked} onOpen={switchTo} />,
+    "branches.stock": <StockGapsCard rows={rows} onOpen={switchTo} />,
+    "branches.work": (
+      <OverdueWorkCard
+        rows={rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          overdue:
+            workByBranch.get(row.id)?.status === "ok"
+              ? workByBranch.get(row.id)!.counts.overdue
+              : null,
+        }))}
+        onOpen={switchTo}
+      />
+    ),
+    "branches.customers": <VisitsCard rows={rows} onOpen={switchTo} />,
+    "branch.deliveries": showDeliveries ? (
+      <DeliveriesCard
+        subtitle={`Purchase orders across ${title.toLowerCase()}`}
+        loading={loading}
+        unavailable={!loading && rows.length > 0 && rows.every((row) => row.orders === null)}
+        rows={deliveryRows}
+      />
+    ) : null,
+    "owner.branch-sales-trend": <BranchSalesTrendPanel />,
+    "owner.branch-revenue-contribution": (
+      <BranchRevenueCard rows={month ? [...month.values()] : []} />
+    ),
+    "owner.top-suppliers": (
+      <TopSuppliersPanel
+        footerHref="/reports?category=purchasing&report=supplier-performance"
+        footerLabel="View supplier performance →"
+      />
+    ),
   };
-  const order = prefs.cards ?? DEFAULT_BRANCHES_CARDS;
-  const column = (width: "wide" | "narrow") =>
-    order[width].filter((key) => cards[key]?.width === width);
-  const hiddenCards = Object.entries(cards)
-    .filter(([key]) => !order.wide.includes(key) && !order.narrow.includes(key))
-    .map(([key, card]) => ({ key, title: card.title, width: card.width }));
-  const setOrder = (next: CardOrder) =>
-    custom.updatePreferences({ ...prefs, cards: next });
-  const moveCard = (width: "wide" | "narrow", key: string, step: -1 | 1) => {
-    const list = column(width);
-    const index = list.indexOf(key);
-    const target = index + step;
-    if (index < 0 || target < 0 || target >= list.length) return;
-    const next = [...list];
-    [next[index], next[target]] = [next[target]!, next[index]!];
-    setOrder({ ...order, [width]: next });
-  };
-  const renderColumn = (width: "wide" | "narrow") =>
-    column(width).map((key, index, list) => {
-      const card = cards[key]!;
-      return editing ? (
-        <EditableCard
-          key={key}
-          title={card.title}
-          width={width}
-          first={index === 0}
-          last={index === list.length - 1}
-          onMove={(step) => moveCard(width, key, step)}
-          onHide={() =>
-            setOrder({ ...order, [width]: order[width].filter((k) => k !== key) })
-          }
-        >
-          {card.node}
-        </EditableCard>
-      ) : (
-        <Fragment key={key}>{card.node}</Fragment>
-      );
-    });
+  const activeKeys = new Set(custom.layout.map(({ key }) => key));
 
   return (
     <div className={layout.view}>
@@ -789,6 +743,14 @@ export function AllBranchesOverview() {
         <div className={dash.customizeBar}>
           {editing ? (
             <>
+              <button
+                type="button"
+                className={dash.customizeBtn}
+                onClick={() => setGalleryOpen(true)}
+              >
+                <IconPlus size={13} strokeWidth={1.75} aria-hidden />
+                Add a widget
+              </button>
               <button
                 type="button"
                 className={dash.customizeBtn}
@@ -858,8 +820,14 @@ export function AllBranchesOverview() {
           ))}
         </section>
       )}
-      <div className={layout.columns}>
-        <div className={layout.wide} ref={wideColumn}>
+      <DashboardCanvas
+        catalog={catalog}
+        layout={custom.layout}
+        isEditing={editing}
+        loading={custom.loading}
+        onLayoutChange={custom.updateLayout}
+        onRemoveWidget={custom.removeWidget}
+        priorities={
           <PrioritiesPanel
             branchId={branchId}
             refreshKey={String(refresh)}
@@ -870,20 +838,18 @@ export function AllBranchesOverview() {
             onData={onWorkData}
             extraRows={fill}
           />
-          {renderColumn("wide")}
-        </div>
-        <div className={layout.narrow} ref={narrowColumn}>{renderColumn("narrow")}</div>
-      </div>
+        }
+        bodies={bodies}
+      />
       {editing ? <LayoutNote /> : null}
-      {editing ? (
-        <HiddenCards
-          cards={hiddenCards}
-          onShow={(key) => {
-            const width = cards[key]!.width;
-            setOrder({ ...order, [width]: [...order[width], key] });
-          }}
-        />
-      ) : null}
+      <AddWidgetDrawer
+        open={galleryOpen}
+        onClose={() => setGalleryOpen(false)}
+        catalog={gallery}
+        activeKeys={activeKeys}
+        onAdd={custom.addWidget}
+        view="branches"
+      />
     </div>
   );
 }

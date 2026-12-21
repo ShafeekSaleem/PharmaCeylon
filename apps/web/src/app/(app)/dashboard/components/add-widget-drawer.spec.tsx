@@ -73,4 +73,23 @@ describe("AddWidgetDrawer gallery", () => {
     expect(screen.getByText("2 widgets added")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
   });
+
+  it("lists both views' widgets with tags, counting and adding only this view's", () => {
+    const tagged: WidgetDef[] = [
+      { ...catalog[0]!, views: ["branch", "branches"], widths: { branches: "narrow" } },
+      { key: "branches.stock", title: "Stock gaps by branch", roles: ["owner"], category: "Inventory", width: "narrow", rows: 10, views: ["branches"] },
+      catalog[3]!,
+    ];
+    const onAdd = jest.fn();
+    render(
+      <AddWidgetDrawer open onClose={() => undefined} catalog={tagged} activeKeys={new Set()} onAdd={onAdd} view="branch" />,
+    );
+    const groups = screen.getByRole("navigation", { name: "Widget groups" });
+    expect(within(groups).getByRole("button", { name: /All widgets\s*2/ })).toBeTruthy();
+    expect(screen.getByText("All branches only")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add Stock gaps by branch" })).toBeNull();
+    expect(screen.getAllByText("Current branch").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Add Money today" }));
+    expect(onAdd).toHaveBeenCalledWith("branch.financial");
+  });
 });

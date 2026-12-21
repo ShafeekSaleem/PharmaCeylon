@@ -30,7 +30,8 @@ import { InventoryClerkDashboard } from "./roles/inventory-clerk-dashboard";
 import { ManagerDashboard } from "./roles/manager-dashboard";
 import { OwnerDashboard } from "./roles/owner-dashboard";
 import { PharmacistDashboard } from "./roles/pharmacist-dashboard";
-import { catalogForRole } from "./widgets/registry";
+import { catalogForRole, galleryForRole } from "./widgets/registry";
+import { galleryFilter } from "./lib/gallery-filter";
 import css from "./dashboard.module.css";
 import { FirstStepsCard } from "./components/first-steps-card";
 import { WidgetInsightsProvider } from "./hooks/use-widget-insights";
@@ -281,16 +282,8 @@ function DashboardWorkspace() {
       <AddWidgetDrawer
         open={addWidgetOpen}
         onClose={() => setAddWidgetOpen(false)}
-        catalog={catalog.filter(({ key, category }) => {
-          // Dec 20: insights will sit inside each owner and manager widget, so the gallery
-          // doesn't offer a separate AI Insights card to them.
-          if (category === "Insights" && isV6DashboardRole(viewRole)) return false;
-          if (key === "owner.loyalty") {
-            return permissionKeys.includes("reports.view") || permissionKeys.includes("loyalty.configure");
-          }
-          if (key === "owner.supplier-payments-due") return permissionKeys.includes("reports.view");
-          return !["owner.pending-approvals", "manager.pending-approvals", "owner.business-overview", "manager.business-overview"].includes(key);
-        })}
+        catalog={galleryForRole(viewRole).filter(galleryFilter(viewRole, permissionKeys))}
+        view="branch"
         activeKeys={activeKeys}
         onAdd={(key) => layout.addWidget(key)}
       />

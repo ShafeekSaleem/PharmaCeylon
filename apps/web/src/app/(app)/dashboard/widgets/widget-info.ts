@@ -6,6 +6,30 @@
 export type WidgetInfo = { summary: string; shows: string[] };
 
 export const WIDGET_INFO: Record<string, WidgetInfo> = {
+  "branches.performance": {
+    summary: "Every branch side by side: sales today, this month against target, and visits.",
+    shows: ["Net sales today against yesterday", "This month against each branch's target", "Stockouts, overdue work and last counter check-in"],
+  },
+  "branches.counters": {
+    summary: "Every branch's counters, so a quiet one stands out.",
+    shows: ["Counters checked in, delayed or needing a look", "Sales waiting to sync", "Each branch's last check-in"],
+  },
+  "branches.expiring": {
+    summary: "Batches expiring within 30 days, one line for each branch.",
+    shows: ["Branches with the most batches near expiry first", "Open a branch's near-expiry batches"],
+  },
+  "branches.stock": {
+    summary: "Items out of stock and running low at each branch.",
+    shows: ["Branches with the most stockouts first", "Out of stock and low stock counts", "Open a branch's out-of-stock list"],
+  },
+  "branches.work": {
+    summary: "Tasks past their due time at each branch.",
+    shows: ["Branches with the most overdue work first", "Open a branch's overdue tasks"],
+  },
+  "branches.customers": {
+    summary: "Customer visits today at each branch.",
+    shows: ["Busiest branches first", "Visits so far today", "A note when most visits go unrecorded"],
+  },
   "branch.sales-trend": {
     summary: "Daily sales for the past week, with the week before to compare.",
     shows: ["Sales for each of the last 7 days", "Today's sales so far", "The week before, for comparison"],
@@ -23,7 +47,7 @@ export const WIDGET_INFO: Record<string, WidgetInfo> = {
     shows: ["Each counter's health, such as online or check-in delayed", "When each counter last synced", "A note when web checkout fallback is on"],
   },
   "branch.deliveries": {
-    summary: "Purchase orders expected at this branch this week.",
+    summary: "Purchase orders expected this week, at this branch or across every branch.",
     shows: ["Deliveries by day", "Supplier for each order", "Orders that are late"],
   },
   "owner.business-overview": {

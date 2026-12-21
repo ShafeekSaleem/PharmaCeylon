@@ -13,6 +13,9 @@ import {
   salesTargetInsights,
   supplierPaymentInsights,
   topProductsInsights,
+  branchStockInsights,
+  branchVisitsInsights,
+  branchWorkInsights,
 } from "./card-insights";
 
 const ids = (list: { id: string }[]) => list.map((item) => item.id);
@@ -193,5 +196,38 @@ describe("gallery card insights", () => {
     expect(customerBreakdownInsights({ total: 5, newCustomers: 1, walkIn: 3 })[0].headline).toBe(
       "40% of today's 5 visits were from registered customers.",
     );
+  });
+});
+
+describe("All branches cards (Dec 21)", () => {
+  it("names the branch most out of stock", () => {
+    const [first] = branchStockInsights([
+      { name: "Kandy", out: 12, low: 3 },
+      { name: "Colombo", out: 2, low: 9 },
+    ]);
+    expect(first!.headline).toBe("Kandy has 12 items out of stock.");
+    expect(first!.tone).toBe("risk");
+    expect(branchStockInsights([{ name: "Kandy", out: 0, low: 0 }])[0]!.tone).toBe("good");
+  });
+
+  it("names the branch furthest behind on its work", () => {
+    const [first] = branchWorkInsights([
+      { name: "Kandy", overdue: 2 },
+      { name: "Galle", overdue: 0 },
+    ]);
+    expect(first!.headline).toBe("Kandy has 2 overdue tasks.");
+    expect(first!.action.href).toBe("/dashboard?work=branches&filter=overdue");
+  });
+
+  it("points out a branch where most visits are walk-ins, otherwise the busiest", () => {
+    expect(
+      branchVisitsInsights([{ name: "Kandy", total: 20, walkIn: 18 }])[0]!.id,
+    ).toBe("branches-visits.walk-ins");
+    expect(
+      branchVisitsInsights([
+        { name: "Kandy", total: 30, walkIn: 5 },
+        { name: "Galle", total: 10, walkIn: 2 },
+      ])[0]!.headline,
+    ).toBe("Kandy is busiest today with 75% of visits.");
   });
 });

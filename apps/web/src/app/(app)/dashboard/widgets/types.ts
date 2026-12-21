@@ -2,6 +2,14 @@ import type { ComponentType } from "react";
 import type { DashboardData } from "../hooks/use-dashboard-data";
 import type { DashboardRole } from "../lib/dashboard-role";
 
+/** The two owner and manager dashboard views: one branch, or every branch they run (Dec 21). */
+export type DashboardView = "branch" | "branches";
+
+export const VIEW_LABELS: Record<DashboardView, string> = {
+  branch: "Current branch",
+  branches: "All branches",
+};
+
 /** Grid is 12 columns wide at desktop; `md`/`sm` breakpoints scale down
  * automatically (see dashboard-canvas.tsx). A widget is either one narrow
  * column or spans two ("wide") — width is not user-controlled. */
@@ -31,4 +39,13 @@ export type WidgetDef = {
    * the card has been measured; after that the canvas sizes it from its content (UI1 #205). */
   rows: number;
   component?: ComponentType<{ data: DashboardData }>;
+  /** Which views can show it (Dec 21); Current branch alone when left out. A widget for both
+   * views reads one branch on Current branch and every branch on All branches. */
+  views?: DashboardView[];
+  /** A different width in one view, e.g. Money today is narrow on All branches. */
+  widths?: Partial<Record<DashboardView, WidgetWidth>>;
 };
+
+export function widgetViews(def: WidgetDef): DashboardView[] {
+  return def.views ?? ["branch"];
+}

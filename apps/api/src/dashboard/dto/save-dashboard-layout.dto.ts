@@ -34,7 +34,7 @@ export class WidgetInstanceDto {
 
 export class SaveDashboardLayoutDto {
   @IsArray()
-  @ArrayMaxSize(60)
+  @ArrayMaxSize(120)
   @ValidateNested({ each: true })
   @Type(() => WidgetInstanceDto)
   widgets!: WidgetInstanceDto[];
