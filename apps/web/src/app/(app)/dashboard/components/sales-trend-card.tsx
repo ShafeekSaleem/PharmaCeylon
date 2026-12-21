@@ -381,7 +381,7 @@ export function SalesTrendCard({
   }
   return (
     <section
-      className={`${css.card} ${compact ? css.compact : ""}`}
+      className={`${css.card} ${compact ? css.compact : ""} ${branches ? "" : css.oneBranch}`}
       aria-labelledby={titleId}
       style={extraHeight ? ({ "--plot-extra": `${extraHeight}px` } as CSSProperties) : undefined}
     >
