@@ -87,7 +87,9 @@ export function cashierInsights(
   rows: ReadonlyArray<{ name: string; sales: number; transactions: number }>,
 ): WidgetInsight[] {
   const active = rows.filter((row) => row.transactions > 0);
-  if (!active.length) return [];
+  // Dec 21 review: an empty card still says where things stand.
+  if (!active.length)
+    return [note("cashiers.none", "info", "No counter sales yet today.", "", CASHIER_REPORT)];
   const out: WidgetInsight[] = [];
   const total = active.reduce((sum, row) => sum + row.sales, 0);
   const top = [...active].sort((a, b) => b.sales - a.sales)[0];
@@ -236,6 +238,18 @@ export function loyaltyInsights(report: {
   expiringSoon: { points: number; members: number; days: number };
 }): WidgetInsight[] {
   const out: WidgetInsight[] = [];
+  // Dec 21 review: a programme nobody has joined yet gets a note too.
+  if (report.members.active === 0) {
+    return [
+      note(
+        "loyalty.empty",
+        "attention",
+        "No customer has joined the rewards programme yet.",
+        "Offer it at the counter when a customer pays.",
+        { label: "Rewards settings", href: "/settings/loyalty" },
+      ),
+    ];
+  }
   if (report.expiringSoon.points > 0) {
     out.push(
       note(
@@ -681,4 +695,20 @@ export function customerBreakdownInsights(activity: {
     );
   }
   return sorted(out);
+}
+
+// ── Counter status ────────────────────────────────────────────────────────────────────────
+
+/** A branch with no counters yet: the card is empty, so say how to fill it (Dec 21 review). */
+export function counterSetupInsights(counters: number): WidgetInsight[] {
+  if (counters > 0) return [];
+  return [
+    note(
+      "counters.none",
+      "attention",
+      "No counters are set up at this branch yet.",
+      "Add one so sales at the counter reach the dashboard.",
+      { label: "Set up counters", href: "/settings/counters" },
+    ),
+  ];
 }

@@ -769,16 +769,13 @@ try {
           path: resolve(out, "owner-add-widget-gallery.png"),
           animations: "disabled",
         });
-        await page
-          .getByRole("button", { name: "Add Payment mix", exact: true })
-          .click();
-        await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).waitFor();
-        for (const widget of ["Cashier performance", "Counters", "Supplier payments"]) {
-          await page
-            .getByRole("button", { name: "Add a widget", exact: true })
-            .click();
+        // Dec 21: the gallery stays open, so several widgets go on in one visit and Done closes it.
+        for (const widget of ["Payment mix", "Cashier performance", "Counters", "Supplier payments"]) {
           await page.getByRole("button", { name: `Add ${widget}`, exact: true }).click();
         }
+        await page.getByText("4 widgets added", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Done", exact: true }).click();
+        await page.locator('[data-widget-key="owner.payment-mix"]').getByText("How customers paid", { exact: true }).waitFor();
         const counters = page.getByRole("list", { name: "Counter status" });
         await counters.getByText("Check-in delayed", { exact: true }).waitFor();
         assert.equal(await counters.getByRole("listitem").count(), 3);

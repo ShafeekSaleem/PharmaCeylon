@@ -18,6 +18,7 @@ import { ProgressBar } from "./progress-bar";
 import panel from "./branch-overview.module.css";
 import css from "./branch-performance.module.css";
 import { InsightStrip } from "./insight-strip";
+import { WidgetTitleIcon } from "./widget-title-icon";
 
 /** Branch rows a page, so the default All branches view fits one screen (Dec 19). */
 export const BRANCH_PERFORMANCE_PAGE_SIZE = 4;
@@ -107,7 +108,10 @@ export function BranchPerformanceCard({
     <section className={`${panel.panel} ${css.card}`} aria-labelledby="branch-performance">
       <header className={panel.header}>
         <div>
-          <h2 id="branch-performance">Branch performance</h2>
+          <h2 id="branch-performance">
+            <WidgetTitleIcon title="Branch performance" spaced />
+            Branch performance
+          </h2>
           <p>Net sales today against yesterday · this month against target</p>
         </div>
         <div className={css.headerActions}>

@@ -15,6 +15,7 @@ import { PaginationControls } from "./pagination-controls";
 import panel from "./branch-overview.module.css";
 import css from "./branches-counters.module.css";
 import { InsightStrip } from "./insight-strip";
+import { WidgetTitleIcon } from "./widget-title-icon";
 
 /** Branch rows a page. */
 const PAGE_SIZE = 4;
@@ -80,7 +81,10 @@ export function BranchesCountersCard({
     >
       <header className={panel.header}>
         <div>
-          <h2 id="branches-counters-title">Branches and counters</h2>
+          <h2 id="branches-counters-title">
+            <WidgetTitleIcon title="Branches and counters" spaced />
+            Branches and counters
+          </h2>
           <p>
             {unsynced
               ? `${unsynced.count} offline ${unsynced.count === 1 ? "sale" : "sales"} (${formatMoney(unsynced.totalMinor / 100)}) waiting to sync`

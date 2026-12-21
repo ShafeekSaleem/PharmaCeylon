@@ -482,6 +482,8 @@ try {
       await page.getByRole("button", { name: "Customise", exact: true }).click();
       await page.getByRole("button", { name: "Add a widget", exact: true }).click();
       await page.getByRole("button", { name: "Add Counters", exact: true }).click();
+      // Dec 21: the gallery stays open after an add, so Done closes it before the save.
+      await page.getByRole("button", { name: "Done", exact: true }).click();
       await page.getByRole("button", { name: "Save layout", exact: true }).click();
       await page.getByRole("button", { name: "Customise", exact: true }).waitFor();
       // Counter problems: all counters are available across the widget pages.

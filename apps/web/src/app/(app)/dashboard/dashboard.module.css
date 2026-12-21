@@ -5085,3 +5085,20 @@ a.alertItem:hover {
 .widgetFrame[data-stretch="true"] > .widgetFrameBody > * {
   flex: 1 1 auto;
 }
+
+/* Dec 21: the title icon on cards whose heading isn't a flex row. */
+.panelIcon {
+  flex: none;
+  vertical-align: -0.15em;
+}
+.panelIcon[data-title-icon="spaced"] {
+  margin-right: 0.4rem;
+}
+/* The icon never makes a heading's line taller than its text. */
+.panelIcon[data-title-icon] {
+  line-height: 0;
+}
+.panelIcon[data-title-icon="spaced"] {
+  display: inline-flex;
+  vertical-align: -0.125em;
+}

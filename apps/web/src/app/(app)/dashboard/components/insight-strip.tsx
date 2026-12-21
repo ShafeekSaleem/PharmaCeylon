@@ -58,14 +58,17 @@ function ActionLink({ insight, className }: { insight: WidgetInsight; className:
 export function InsightStrip({
   widget,
   items,
+  fallback,
 }: {
   /** The widget whose server notes to show, or a name for notes passed in `items`. */
   widget: WidgetInsightWidget | string;
   /** Notes the card works out itself from the figures it already shows (gallery widgets, Dec 20). */
   items?: WidgetInsight[];
+  /** Notes to show when the server has none for this widget (Dec 21). */
+  fallback?: WidgetInsight[];
 }) {
   const loaded = useWidgetInsights(widget as WidgetInsightWidget);
-  const insights = items ?? loaded;
+  const insights = items ?? (loaded.length ? loaded : (fallback ?? []));
   const [index, setIndex] = useState(0);
   const spacer = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLElement>(null);
@@ -131,7 +134,7 @@ export function InsightStrip({
             <button type="button" className={css.iconButton} onClick={() => step(-1)} aria-label="Previous insight">
               <IconChevronLeft size={14} aria-hidden />
             </button>
-            <span>
+            <span className={css.count}>
               {position + 1} of {insights.length}
             </span>
             <button type="button" className={css.iconButton} onClick={() => step(1)} aria-label="Next insight">

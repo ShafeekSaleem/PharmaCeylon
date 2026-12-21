@@ -384,3 +384,37 @@
 .footRow .comparisonLegend {
   margin: 0;
 }
+
+/* Dec 21: the title and Sales report link share the first line, as on every other widget; the
+   chart type, range and branch pickers take the second line, where the subtitle was. A note
+   about missing sales, when there is one, comes under them. */
+.head .reportLink {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  white-space: nowrap;
+}
+.head .trendControls {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  flex-wrap: wrap;
+}
+.head .subtitle {
+  grid-row: 3;
+}
+/* Dec 21: on All branches the branch picker joins the chart type and range on the second line.
+   It narrows (long names end in "…") rather than wrapping onto a third line, so the card stays
+   as tall as it was and the page still fits one screen. */
+.head .trendControls {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.head .trendControls .modeToggle,
+.head .trendControls .rangeSelect {
+  flex: none;
+}
+.head .trendControls .branchSelect {
+  flex: 0 1 10rem;
+  width: auto;
+  min-width: 6rem;
+}

@@ -63,4 +63,14 @@ describe("AddWidgetDrawer gallery", () => {
     });
     expect(screen.getByText(/No widgets match/)).toBeTruthy();
   });
+
+  it("stays open after an add, so several widgets go on in one visit", () => {
+    const { onAdd } = setup();
+    expect(screen.getByText("Add as many widgets as you like, then press Done.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add Counters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Stock health" }));
+    expect(onAdd).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("2 widgets added")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+  });
 });

@@ -86,6 +86,8 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
     [paymentMixTotal],
   );
 
+  const slicesTotal = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
+
   const periodLabel =
     MIX_OPTIONS.find((o) => o.value === mixPeriod)?.label ?? "This month";
 
@@ -97,9 +99,11 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
         failed
           ? []
           : paymentMixInsights(
+              // Dec 21: shares of the tenders the chart shows, so the note matches the legend
+              // (the centre total also counts money the chart has no slice for).
               slices.map((slice) => ({
                 ...slice,
-                pct: paymentMixTotal > 0 ? (slice.value / paymentMixTotal) * 100 : 0,
+                pct: slicesTotal > 0 ? (slice.value / slicesTotal) * 100 : 0,
               })),
               periodLabel,
             )
@@ -107,17 +111,16 @@ export function CashFlowPanel({ analyticsBranchId = null }: Props) {
       className={css.splitPanel}
       footerHref={`/reports?category=sales&report=payment-methods&days=${reportDaysFor(mixPeriod)}`}
       footerLabel="View details →"
+      headerRight={
+        <PeriodToggle
+          aria-label="Payment mix duration"
+          value={mixPeriod}
+          options={MIX_OPTIONS}
+          onChange={(v) => setMixPeriod(v as MixPeriod)}
+        />
+      }
     >
       <div className={css.cashFlowBody}>
-        <div className={css.subHeadingRow}>
-          <h3 className={css.subHeading}>Payment Mix</h3>
-          <PeriodToggle
-            aria-label="Payment mix duration"
-            value={mixPeriod}
-            options={MIX_OPTIONS}
-            onChange={(v) => setMixPeriod(v as MixPeriod)}
-          />
-        </div>
         {loading && slices.length === 0 ? (
           <p className={css.emptyState}>Loading payment mix…</p>
         ) : failed ? (

@@ -292,10 +292,7 @@ function DashboardWorkspace() {
           return !["owner.pending-approvals", "manager.pending-approvals", "owner.business-overview", "manager.business-overview"].includes(key);
         })}
         activeKeys={activeKeys}
-        onAdd={(key) => {
-          layout.addWidget(key);
-          setAddWidgetOpen(false);
-        }}
+        onAdd={(key) => layout.addWidget(key)}
       />
     </div>
     </FillStepsContext.Provider>

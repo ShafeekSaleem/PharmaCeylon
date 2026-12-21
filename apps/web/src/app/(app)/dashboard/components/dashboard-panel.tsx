@@ -6,6 +6,7 @@ import Link from "next/link";
 import { dashboardHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 import { InsightStrip } from "./insight-strip";
+import { WidgetTitleIcon } from "./widget-title-icon";
 import { useScopedHref } from "../hooks/use-widget-insights";
 
 /** Use one affordance for the primary destination of dashboard widgets. */
@@ -66,7 +67,7 @@ export function DashboardPanel({
       <header className={css.panelHeader}>
         <div className={css.panelTitleBlock}>
           <h2 className={css.panelTitle}>
-            {icon ? <span className={css.panelIcon}>{icon}</span> : null}
+            <WidgetTitleIcon title={title} icon={icon} />
             {title}
           </h2>
           {subtitle ? <p className={css.panelSubtitle}>{subtitle}</p> : null}
@@ -87,7 +88,7 @@ export function DashboardPanel({
           <span className={css.panelFooterMeta}>{footerMeta}</span>
         </footer>
       ) : null}
-      {insight ? <InsightStrip widget={insight} /> : null}
+      {insight ? <InsightStrip widget={insight} fallback={insights} /> : null}
       {!insight && insights?.length ? <InsightStrip widget="card" items={insights} /> : null}
     </section>
   );

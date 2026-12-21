@@ -11,6 +11,7 @@ import { dashboardHref } from "../lib/pos-links";
 import { workLateness } from "../lib/work-groups";
 import css from "./branch-overview.module.css";
 import { InsightStrip } from "./insight-strip";
+import { WidgetTitleIcon } from "./widget-title-icon";
 
 const TABS = [
   ["due", "Due now"],
@@ -101,7 +102,10 @@ export function PrioritiesPanel({
       aria-labelledby={titleId}
     >
       <header className={`${css.header} ${css.prioritiesHeader}`}>
-        <h2 id={titleId}>Today’s priorities</h2>
+        <h2 id={titleId}>
+          <WidgetTitleIcon title="Today’s priorities" spaced />
+          Today’s priorities
+        </h2>
         <DashboardWidgetLink href={openHref}>Open Daily work</DashboardWidgetLink>
         <div role="group" aria-label="Filter priorities" className={css.tabs}>
           {TABS.map(([key, label]) => (

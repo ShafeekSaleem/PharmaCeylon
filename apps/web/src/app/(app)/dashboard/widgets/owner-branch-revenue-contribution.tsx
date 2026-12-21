@@ -36,7 +36,6 @@ export function OwnerBranchRevenueContributionWidget({ data }: { data: Dashboard
     <DashboardPanel
       title="All branches · revenue"
       subtitle={`Share of ${formatYearMonth(yearMonth)} sales`}
-      icon={<IconUsers size={15} />}
       compact
       insights={branchRevenueInsights(teamRows)}
       footerHref="/reports?category=sales&report=branch-sales&days=30"
