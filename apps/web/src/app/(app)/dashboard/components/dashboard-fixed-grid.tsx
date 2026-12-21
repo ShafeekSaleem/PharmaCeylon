@@ -42,6 +42,7 @@ import {
 import { PrioritiesPanel } from "./priorities-panel";
 import { resolveFigures } from "../lib/dashboard-preferences";
 import css from "./branch-overview.module.css";
+import { priorityFilterFromLink } from "../lib/priority-filters";
 
 type Props = {
   role: "owner" | "manager";
@@ -187,6 +188,7 @@ function BranchOverview({ role, data, refreshKey, catalog, layout }: Props) {
               <Figure
                 title="Owed by customers"
                 icon={<IconUsers size={16} />}
+                href="/customers?status=owes"
                 value={financial ? formatMoney(financial.receivablesOutstanding) : "—"}
                 detail={
                   financial
@@ -365,6 +367,7 @@ export function DashboardFixedGrid(props: Props) {
           <TodaysPriorities
             key={filter ?? "all"}
             overdueDeliveries={filter === "overdue_deliveries"}
+            initialFilter={priorityFilterFromLink(filter)}
             data={props.data}
             refreshKey={props.refreshKey}
             counterLive={props.counterLive}

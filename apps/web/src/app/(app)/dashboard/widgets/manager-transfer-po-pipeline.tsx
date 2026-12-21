@@ -50,7 +50,9 @@ export function ManagerTransferPoPipelineWidget({ data }: { data: DashboardData 
   return (
     <DashboardPanel
       title="Receiving & transfers"
-      footerHref="/transfers"
+      footerHref={
+        transfers.some((t) => t.status === "in_transit") ? "/transfers?status=in_transit" : "/transfers"
+      }
       footerLabel="Open transfers"
       insights={receivingInsights({
         overdue,

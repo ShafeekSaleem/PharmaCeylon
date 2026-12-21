@@ -6,6 +6,7 @@ import Link from "next/link";
 import { dashboardHref } from "../lib/pos-links";
 import css from "../dashboard.module.css";
 import { InsightStrip } from "./insight-strip";
+import { useScopedHref } from "../hooks/use-widget-insights";
 
 /** Use one affordance for the primary destination of dashboard widgets. */
 export function DashboardWidgetLink({
@@ -15,8 +16,9 @@ export function DashboardWidgetLink({
   href: string;
   children: string;
 }) {
+  const scoped = useScopedHref();
   return (
-    <Link href={href} className={css.panelFooterLink}>
+    <Link href={scoped(href)} className={css.panelFooterLink}>
       {children.trim().replace(/\s*→$/, "")} <span aria-hidden="true">→</span>
     </Link>
   );

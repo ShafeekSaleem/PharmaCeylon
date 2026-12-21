@@ -11,6 +11,8 @@ import { PeriodToggle } from "./period-toggle";
 import { SimpleGroupedBarChart } from "./simple-charts";
 import css from "../dashboard.module.css";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
+import { branchDateKey } from "@/lib/branch-date";
+import { periodStart } from "../lib/dashboard-links";
 
 type Period = "today" | "week" | "month";
 
@@ -82,7 +84,7 @@ export function StockMovementTrendPanel({ branchId }: Props) {
           onChange={(v) => setPeriod(v as Period)}
         />
       }
-      footerHref="/inventory/movements"
+      footerHref={`/inventory/movements?from=${periodStart(period, branchDateKey(undefined))}`}
       footerLabel="View all movements →"
     >
       {loading && !data ? (

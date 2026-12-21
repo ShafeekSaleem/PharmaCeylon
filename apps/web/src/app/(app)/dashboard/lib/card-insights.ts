@@ -1,5 +1,6 @@
 import { DISPLAY_LOCALE, type WidgetInsight, type WidgetInsightTone } from "@pharmaceylon/shared";
 import { formatMoney } from "@/lib/money";
+import { reportDaysFor } from "./dashboard-links";
 
 /**
  * Widget insights for gallery cards (Dec 20 review): notes each card works out from the figures it
@@ -35,6 +36,8 @@ export function paymentMixInsights(
 ): WidgetInsight[] {
   const out: WidgetInsight[] = [];
   const when = period.toLowerCase();
+  // The report opens on the range nearest the card's period (Dec 21).
+  const days = /month/i.test(period) ? 30 : 7;
   const credit = shares.find((s) => /credit|account/i.test(s.label));
   if (credit && credit.pct >= 20) {
     out.push(
@@ -55,7 +58,7 @@ export function paymentMixInsights(
         "info",
         `${Math.round(cash.pct)}% of payments ${when} were cash.`,
         `${formatMoney(cash.value)} in cash, worth banking before the day ends.`,
-        { label: "Shift cash", href: "/reports?category=sales&report=shift-cash" },
+        { label: "Shift cash", href: `/reports?category=sales&report=shift-cash&days=${days}` },
       ),
     );
   }
@@ -68,7 +71,7 @@ export function paymentMixInsights(
         "info",
         `${leader.label} leads with ${Math.round(leader.pct)}% of ${when === "today" ? "today's" : `${when}'s`} payments.`,
         `${formatMoney(leader.value)} paid by ${leader.label.toLowerCase()}.`,
-        { label: "Payment methods", href: "/reports?category=sales&report=payment-methods" },
+        { label: "Payment methods", href: `/reports?category=sales&report=payment-methods&days=${days}` },
       ),
     );
   }
@@ -77,7 +80,7 @@ export function paymentMixInsights(
 
 // ── Cashier performance ────────────────────────────────────────────────────────────────────
 
-const CASHIER_REPORT = { label: "Cashier report", href: "/reports?category=sales&report=cashier-performance" };
+const CASHIER_REPORT = { label: "Cashier report", href: "/reports?category=sales&report=cashier-performance&days=7" };
 
 /** One person carrying the counter, or a cashier whose sales are much smaller than the rest. */
 export function cashierInsights(
@@ -204,7 +207,7 @@ export function receivingInsights(input: {
         "info",
         `${plural(input.transfersOnTheWay, "transfer is", "transfers are")} on the way.`,
         "Receive each one when it arrives so both branches' stock stays right.",
-        { label: "See transfers", href: "/transfers" },
+        { label: "See transfers", href: "/transfers?status=in_transit" },
       ),
     );
   }
@@ -271,7 +274,7 @@ export function loyaltyInsights(report: {
 
 // ── All branches · revenue ─────────────────────────────────────────────────────────────────
 
-const BRANCH_SALES = { label: "Branch sales", href: "/reports?category=sales&report=branch-sales" };
+const BRANCH_SALES = { label: "Branch sales", href: "/reports?category=sales&report=branch-sales&days=30" };
 
 export function branchRevenueInsights(
   rows: ReadonlyArray<{ name: string; monthSales: number }>,
@@ -317,7 +320,10 @@ export function supplierPaymentInsights(input: {
   canViewInvoices: boolean;
 }): WidgetInsight[] {
   const action = input.canViewInvoices
-    ? { label: "Pay invoices", href: "/purchasing/invoices" }
+    ? {
+        label: "Pay invoices",
+        href: `/purchasing/invoices?status=${input.overdue > 0 ? "overdue" : "outstanding"}`,
+      }
     : { label: "Spend by supplier", href: "/reports?category=purchasing&report=supplier-spend" };
   const out: WidgetInsight[] = [];
   if (input.overdue > 0) {
@@ -411,7 +417,7 @@ export function counterWaitingInsights(
   now = new Date(),
 ): WidgetInsight[] {
   if (!items.length) return [];
-  const action = { label: "Today's priorities", href: "/dashboard?work=branch" };
+  const action = { label: "Today's priorities", href: "/dashboard?work=branch&filter=counter" };
   const ages = items
     .map((item) => (now.getTime() - new Date(item.createdAt).getTime()) / 86_400_000)
     .filter((days) => Number.isFinite(days));
@@ -457,7 +463,7 @@ export function footfallInsights(input: {
     actual += value;
     usual += input.reference[i] ?? 0;
   });
-  const action = { label: "Sales report", href: "/reports?category=sales&report=sales-summary" };
+  const action = { label: "Sales report", href: "/reports?category=sales&report=sales-summary&days=7" };
   if (usual >= 10) {
     const change = Math.round(((actual - usual) / usual) * 100);
     const detail = `${actual} so far, against about ${Math.round(usual)} (${input.referenceLabel}).`;
@@ -504,7 +510,11 @@ export function businessOverviewInsights(input: {
   periodLabel: string;
 }): WidgetInsight[] {
   const when = input.periodLabel.toLowerCase();
-  const action = { label: "Purchase summary", href: "/reports?category=purchasing&report=purchase-summary" };
+  const days = reportDaysFor(input.periodLabel);
+  const action = {
+    label: "Purchase summary",
+    href: `/reports?category=purchasing&report=purchase-summary&days=${days}`,
+  };
   if (input.revenue <= 0) return [];
   if (input.purchases > input.revenue) {
     return [
@@ -523,7 +533,7 @@ export function businessOverviewInsights(input: {
       "info",
       `Sales are ${formatMoney(input.revenue - input.purchases)} ahead of purchases ${when}.`,
       `${formatMoney(input.revenue)} sold against ${formatMoney(input.purchases)} ordered.`,
-      { label: "Sales report", href: "/reports?category=sales&report=sales-summary" },
+      { label: "Sales report", href: `/reports?category=sales&report=sales-summary&days=${days}` },
     ),
   ];
 }
@@ -540,7 +550,10 @@ export function compareBranchesInsights(
       ...branch,
       change: Math.round(((branch.total - branch.previousTotal) / branch.previousTotal) * 100),
     }));
-  const action = BRANCH_SALES;
+  const action = {
+    ...BRANCH_SALES,
+    href: `/reports?category=sales&report=branch-sales&days=${reportDaysFor(days)}`,
+  };
   const down = changes.filter((branch) => branch.change <= -20).sort((a, b) => a.change - b.change)[0];
   if (down) {
     return [

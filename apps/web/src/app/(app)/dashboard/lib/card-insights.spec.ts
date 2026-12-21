@@ -103,6 +103,13 @@ describe("gallery card insights", () => {
     expect(ids(notes)).toEqual(["supplier-payments.overdue", "supplier-payments.week"]);
     expect(notes[0].tone).toBe("risk");
     expect(notes[0].action.href).toBe("/reports?category=purchasing&report=supplier-spend");
+    // Dec 21: with invoices open to them, the link opens on the overdue invoices alone.
+    expect(
+      supplierPaymentInsights({ overdue: 12_000, nextSevenDays: 0, canViewInvoices: true })[0].action.href,
+    ).toBe("/purchasing/invoices?status=overdue");
+    expect(
+      supplierPaymentInsights({ overdue: 0, nextSevenDays: 4_000, canViewInvoices: true })[0].action.href,
+    ).toBe("/purchasing/invoices?status=outstanding");
   });
 
   it("sales vs target: names the branch furthest behind, or says all are on pace", () => {
