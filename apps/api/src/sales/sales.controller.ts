@@ -350,6 +350,19 @@ export class SalesController {
     return this.saleRead.history(user, req.branchId, query);
   }
 
+  @ApiOperation({
+    summary: "How many sales each Sales tab holds under these filters, and the Needs a look count",
+  })
+  @RequirePermission("sales.view")
+  @Get("history/views")
+  historyViews(
+    @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: SalesHistoryQueryDto,
+  ) {
+    return this.saleRead.historyViews(user, req.branchId, query);
+  }
+
   @ApiOperation({ summary: "Branches and staff the sales history can be filtered by" })
   @RequirePermission("sales.view")
   @Get("history/options")
