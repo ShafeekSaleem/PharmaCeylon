@@ -774,6 +774,9 @@ export function branchVisitsInsights(
       `${top.name} is busiest today with ${pct(top.total, total)}% of visits.`,
       `${top.total} of ${total} visits so far.`,
       action,
+    ),
+  ];
+}
 
 // ── Counter status ────────────────────────────────────────────────────────────────────────
 
