@@ -542,6 +542,11 @@
       "path": "src/dashboard/widget-insights.service.ts",
       "mode": "tenant-filtered-read-model",
       "reason": "Widget insights (Dec 20, 2026): two reads, units sold in 28 days by out-of-stock items and the cost of stock expiring within 30 days. Both join sale_item to sale and batch_stock to batch on id, filter every table by the caller's own tenant_id from the authenticated request, and limit to branch ids already resolved under that tenant. They write nothing."
+    },
+    {
+      "path": "src/sales/sale-activity.service.ts",
+      "mode": "scoped-domain-lock",
+      "reason": "SH1 #530: locks one sale row by id and the caller's tenant_id (FOR UPDATE) before counting its recorded receipt reprints, so two counters reprinting at once get consecutive copy numbers. No other raw SQL."
     }
   ]
 }

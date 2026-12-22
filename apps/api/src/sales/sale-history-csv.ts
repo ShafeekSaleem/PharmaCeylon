@@ -48,13 +48,14 @@ export type SaleExportRow = {
 
 /**
  * A cell as a spreadsheet will read it. Text that starts like a formula (`=`, `+`, `-`, `@`, tab
- * or carriage return) gets a leading apostrophe, so a product or customer name can't run as one.
+ * carriage return or line feed) gets a leading apostrophe, so a product or customer name can't run as one.
  */
 export function csvCell(value: string | number | null | undefined, text = true): string {
   if (value === null || value === undefined) return "";
   let cell = String(value);
-  if (text && /^[=+\-@\t\r]/.test(cell)) cell = `'${cell}`;
-  return /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+  if (text && /^[=+\-@\t\r\n]/.test(cell)) cell = `'${cell}`;
+  // Quoted on `;` too: a spreadsheet set to a semicolon separator would split the cell there.
+  return /[",;\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
 }
 
 function localParts(iso: string, timeZone: string): { date: string; time: string } {

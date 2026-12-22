@@ -56,6 +56,18 @@ describe("activity labels", () => {
     ).toBe("“Wrong item”");
     expect(activityDetail(entry())).toBeNull();
   });
+
+  it("shows a till refund's total and where it went, from the real payload", () => {
+    const refunded = (refundedTo: unknown) =>
+      activityDetail(entry({ kind: "sale.refunded", details: { refundTotal: "60.00", refundedTo } }));
+    expect(refunded([{ method: "cash", amount: "60.00" }])).toMatch(/60\.00 · to cash$/);
+    expect(
+      refunded([
+        { method: "cash", amount: "40.00" },
+        { method: "card", amount: "20.00" },
+      ]),
+    ).toMatch(/60\.00 · to cash .*40\.00 \+ card .*20\.00$/);
+  });
 });
 
 describe("SaleActivity", () => {

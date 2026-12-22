@@ -50,5 +50,7 @@ describe("salesHistoryCsv", () => {
     expect(csvCell('Say "hi", then')).toBe('"Say ""hi"", then"');
     expect(csvCell("-5", false)).toBe("-5");
     expect(csvCell(null)).toBe("");
+    expect(csvCell("\n=1+1")).toBe(`"'\n=1+1"`);
+    expect(csvCell("Panadol; 500mg")).toBe('"Panadol; 500mg"');
   });
 });

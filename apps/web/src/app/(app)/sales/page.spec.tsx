@@ -118,7 +118,7 @@ beforeEach(() => {
   jest.mocked(apiJson).mockImplementation(async (path: string) => {
     if (path === "/sales/history/options") return OPTIONS;
     if (path.startsWith("/sales/history/views")) return viewCounts;
-    if (path === "/sales/history/needs-look") return { items: [], total: 0 };
+    if (path.startsWith("/sales/history/needs-look")) return { items: [], total: 0 };
     if (path.startsWith("/sales/history?")) {
       return historyPages.shift() ?? { items: [row()], total: 1, page: 1, pageSize: 25 };
     }
@@ -635,7 +635,8 @@ it("reads every branch at once and names the branch on each row", async () => {
 });
 
 function fakeResponse(status: number, body: string): Response {
-  return { ok: status < 400, status, text: async () => body } as unknown as Response;
+  const blob = new Blob([body], { type: "text/csv" });
+  return { ok: status < 400, status, text: async () => body, blob: async () => blob } as unknown as Response;
 }
 
 it("exports the list for someone with sales.export, and says why an export was refused", async () => {
@@ -653,6 +654,8 @@ it("exports the list for someone with sales.export, and says why an export was r
   await screen.findByText("INV-2610-000042");
   fireEvent.click(screen.getByRole("button", { name: "Export" }));
   await waitFor(() => expect(click).toHaveBeenCalled());
+  // The bytes as sent (with Excel's byte-order mark), not re-encoded text.
+  expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
   const path = String(jest.mocked(apiFetch).mock.calls[0]![0]);
   expect(path.startsWith("/sales/history/export?")).toBe(true);
   expect(path).not.toContain("page=");

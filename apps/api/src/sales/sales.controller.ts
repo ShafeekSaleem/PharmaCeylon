@@ -31,7 +31,7 @@ import { CheckoutResolutionService } from "./checkout-resolution.service";
 import { HoldSaleDto } from "./dto/hold-sale.dto";
 import { ClearPosPinDto, SetPosPinDto } from "./dto/pharmacist-approval.dto";
 import { RefundSaleDto } from "./dto/refund-sale.dto";
-import { SalesHistoryQueryDto } from "./dto/sales-history-query.dto";
+import { NeedsLookQueryDto, SalesHistoryQueryDto } from "./dto/sales-history-query.dto";
 import { VoidSaleDto } from "./dto/void-sale.dto";
 import { ReceiptReprintDto } from "./dto/receipt-reprint.dto";
 import { SaleNoteDto } from "./dto/sale-note.dto";
@@ -369,7 +369,8 @@ export class SalesController {
     @Req() req: AuthenticatedRequest,
     @Query() query: SalesHistoryQueryDto,
   ): Promise<StreamableFile> {
-    const { csv } = await this.saleRead.historyExport(user, req.branchId, query);
+    const { csv, count, branchIds } = await this.saleRead.historyExport(user, req.branchId, query);
+    await this.activity.recordExport(user, branchIds, count, { ...query });
     return new StreamableFile(Buffer.from(csv, "utf-8"), {
       type: "text/csv; charset=utf-8",
       disposition: 'attachment; filename="sales-export.csv"',
@@ -395,8 +396,13 @@ export class SalesController {
   })
   @RequirePermission("sales.view", "returns.approve", "tenant.management")
   @Get("history/needs-look")
-  needsLook(@CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest) {
-    return this.saleRead.needsLook(user, req.branchId);
+  needsLook(
+    @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: NeedsLookQueryDto,
+  ) {
+    // `branchId=all` reads every branch, as the list's All branches does, so the count matches.
+    return this.saleRead.needsLook(user, req.branchId, query.branchId);
   }
 
   @ApiOperation({

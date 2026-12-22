@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatMoney } from "@/lib/money";
+import { PAYMENT_METHOD_LABELS } from "../constants";
 import { addSaleNote, fetchSaleActivity } from "../services/sales-api";
 import type { SaleActivityEntry } from "../types";
 import { formatDateTime } from "../utils";
@@ -53,16 +54,39 @@ export function activityTitle(entry: SaleActivityEntry): string {
   return title;
 }
 
+/**
+ * Where a refund went: a till refund logs `[{ method, amount }]`, one part per way it was paid
+ * back ("cash Rs 40.00 + card Rs 20.00"); one part reads as just the method.
+ */
+function refundedToWords(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return null;
+  const parts = value.filter(
+    (part): part is { method: string; amount?: string | number } =>
+      Boolean(part) && typeof part === "object" && typeof (part as { method?: unknown }).method === "string",
+  );
+  if (!parts.length) return null;
+  const label = (method: string) =>
+    (PAYMENT_METHOD_LABELS[method as keyof typeof PAYMENT_METHOD_LABELS] ?? method).toLowerCase();
+  if (parts.length === 1) return label(parts[0].method);
+  return parts
+    .map((part) => (part.amount !== undefined ? `${label(part.method)} ${formatMoney(part.amount)}` : label(part.method)))
+    .join(" + ");
+}
+
 /** The second line: who, where and the one detail worth reading. */
 export function activityDetail(entry: SaleActivityEntry): string | null {
   const parts: string[] = [];
-  const { amount, reason, requestNumber, counterLabel, refundedTo } =
+  const { amount, refundTotal, reason, requestNumber, counterLabel, refundedTo } =
     entry.details;
   if (typeof requestNumber === "string") parts.push(requestNumber);
-  if (typeof amount === "string" || typeof amount === "number") {
-    parts.push(formatMoney(amount));
+  // A till refund logs `refundTotal`; requests and returns log `amount`.
+  const money = amount ?? refundTotal;
+  if (typeof money === "string" || typeof money === "number") {
+    parts.push(formatMoney(money));
   }
-  if (typeof refundedTo === "string") parts.push(`to ${refundedTo}`);
+  const to = refundedToWords(refundedTo);
+  if (to) parts.push(`to ${to}`);
   if (typeof counterLabel === "string" && counterLabel)
     parts.push(`at ${counterLabel}`);
   if (typeof reason === "string" && reason) parts.push(`“${reason}”`);

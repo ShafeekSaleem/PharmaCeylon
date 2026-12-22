@@ -139,3 +139,9 @@ export class SalesHistoryQueryDto {
   @IsIn([...SALE_HISTORY_VIEWS])
   view?: SaleHistoryView;
 }
+/** `GET /sales/history/needs-look`: `all` reads every branch, as the list's All branches does. */
+export class NeedsLookQueryDto {
+  @ValidateIf((query: NeedsLookQueryDto) => query.branchId !== undefined && query.branchId !== "all")
+  @IsUUID()
+  branchId?: string;
+}

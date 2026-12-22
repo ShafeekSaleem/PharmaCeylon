@@ -3502,6 +3502,10 @@ model SaleItem {
   product Product @relation(fields: [productId], references: [id])
   batch   Batch   @relation(fields: [batchId], references: [id])
 
+  /// SH1: Sales search and the batch trace look sales up by their lines.
+  @@index([tenantId, saleId])
+  @@index([tenantId, productId])
+  @@index([tenantId, batchId])
   @@map("sale_item")
 }
 
