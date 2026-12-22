@@ -33,7 +33,9 @@ const DISPLAY_STATUS: Record<
 };
 
 /** The row's one status; an API without `displayStatus` reads it from the sale's own status. */
-export function rowDisplayStatus(row: SaleListRow): SaleDisplayStatus {
+type StatusSource = Pick<SaleListRow, "status" | "offlineSyncState" | "displayStatus">;
+
+export function rowDisplayStatus(row: StatusSource): SaleDisplayStatus {
   if (row.displayStatus) return row.displayStatus;
   if (row.status === "voided") return "voided";
   if (row.offlineSyncState === "held" || row.offlineSyncState === "pending_stock_posting") return "not_sent";
@@ -46,7 +48,7 @@ export function rowDisplayStatus(row: SaleListRow): SaleDisplayStatus {
  * The Status cell (SH1 #530): one word per sale in the theme's tag colours. Paid is a quiet
  * green dot, so the rows that need a look are the ones with a tag.
  */
-export function saleDisplayStatusBadge(row: SaleListRow) {
+export function saleDisplayStatusBadge(row: StatusSource) {
   const status = rowDisplayStatus(row);
   if (status === "paid") {
     return (

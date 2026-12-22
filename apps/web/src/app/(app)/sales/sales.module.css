@@ -696,8 +696,16 @@
   outline-offset: -2px;
 }
 
+.historyWork {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
 .historyCard {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
   border: 1px solid var(--pc-border);
@@ -828,4 +836,280 @@
   color: var(--pc-muted-fg);
   font-size: 0.75rem;
   white-space: nowrap;
+}
+
+/* ── Sale details: the panel beside the list and the full page (SH1 #530, board 3) ── */
+
+.detailsAside {
+  position: sticky;
+  top: 1rem;
+  flex: 0 0 420px;
+  max-width: 100%;
+  max-height: calc(100vh - 6rem);
+  display: flex;
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .historyWork {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .detailsAside {
+    position: static;
+    flex-basis: auto;
+    max-height: none;
+  }
+}
+
+.salePage {
+  max-width: 46rem;
+}
+
+.rowSelected td {
+  background: var(--pc-primary-soft);
+}
+
+.saleDetails {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md);
+  background: var(--pc-card-bg);
+}
+
+.saleDetailsHead {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 1rem 1.1rem 0.65rem;
+}
+
+.saleDetailsTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.saleDetailsTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  height: 2.25rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.secondaryLink:hover {
+  background: var(--pc-hover-overlay);
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: var(--pc-radius-sm);
+  background: none;
+  color: var(--pc-muted-fg);
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  background: var(--pc-hover-overlay);
+  color: var(--pc-foreground);
+}
+
+.iconButton:focus-visible {
+  outline: 2px solid var(--pc-primary);
+  outline-offset: 1px;
+}
+
+.saleDetailsMeta {
+  margin: 0;
+  color: var(--pc-muted-fg);
+  font-size: 0.8125rem;
+}
+
+.detailTabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--pc-border);
+}
+
+.saleDetailsBody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-height: 0;
+  padding: 0.9rem 1.1rem;
+  overflow: auto;
+}
+
+.saleDetailsBody > section {
+  border: 0;
+  padding: 0;
+}
+
+.itemList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.itemRow {
+  display: flex;
+  gap: 0.75rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--pc-border);
+}
+
+.itemMain {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.itemName {
+  font-weight: 600;
+}
+
+.itemBatch {
+  color: var(--pc-foreground);
+  font-size: 0.8125rem;
+}
+
+.itemAmount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.totals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.totalsRow,
+.totalsGrand {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.totalsRow > span:first-child {
+  color: var(--pc-muted-fg);
+}
+
+.totalsGrand {
+  margin-top: 0.25rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--pc-border);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.saleFacts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 0.9rem;
+  margin: 0;
+  padding: 0.75rem;
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-muted-bg);
+  font-size: 0.8125rem;
+}
+
+.saleFacts dt {
+  color: var(--pc-muted-fg);
+}
+
+.saleFacts dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.rxFact a {
+  color: var(--pc-tone-violet-strong);
+  font-weight: 600;
+}
+
+.saleDetailsFoot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 1.1rem;
+  border-top: 1px solid var(--pc-border);
+  background: var(--pc-muted-bg);
+}
+
+.primaryButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.25rem;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-primary);
+  color: var(--pc-btn-primary-text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primaryButton:hover {
+  background: var(--pc-primary-hover);
+}
+
+.primaryButton:focus-visible {
+  outline: 2px solid var(--pc-primary);
+  outline-offset: 2px;
+}
+
+/* Loading or error inside the details panel: still closable. */
+.panelPending {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  width: 100%;
 }

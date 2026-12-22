@@ -914,12 +914,19 @@ export class SaleReadService {
       sale.branchId,
       sale.offlineCommandId,
     );
-    return toSaleDetail(
-      sale,
-      ctx,
-      openCases.get(sale.id) ?? null,
-      offlineReceipt,
-    );
+    const detail = toSaleDetail(sale, ctx, openCases.get(sale.id) ?? null, offlineReceipt);
+    const flags = await this.saleAttentionFlags(user.tenantId, [
+      { id: sale.id, offlineCommandId: sale.offlineCommandId, branch: sale.branch },
+    ]);
+    return {
+      ...detail,
+      displayStatus: saleDisplayStatus({
+        status: sale.status,
+        offlineSyncState: detail.offlineSyncState,
+        refundWaiting: flags.refundWaiting.has(sale.id),
+        paymentIssue: flags.paymentIssue.has(sale.id),
+      }),
+    };
   }
 
   private async openDiscrepancyCaseIds(

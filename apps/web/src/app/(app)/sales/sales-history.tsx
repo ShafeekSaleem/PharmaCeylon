@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
-import { IconCalendar, IconReceipt, IconSearch } from "@/components/icons";
+import { IconCalendar, IconReceipt, IconSearch, IconX } from "@/components/icons";
 import {
   ActiveFilterBanner,
   DataTable,
@@ -38,6 +38,9 @@ import {
 import { EllipsisTip } from "./ellipsis-tip";
 import { rowDisplayStatus, saleDisplayStatusBadge, saleWhere } from "./sale-row-display";
 import { useSalesHistory, useSalesHistoryOptions, useSalesHistoryViews } from "./hooks/use-sales-history";
+import { useSaleDetail } from "./hooks/use-sale-detail";
+import { SaleDetails } from "./components/sale-details";
+import { SaleReceiptCopy } from "./components/sale-receipt-copy";
 import { counterFilterOptions, registersForPicker, tillLabelForId } from "./register-options";
 import { shiftOptionLabel, shiftsForPicker } from "./shift-options";
 import type { SaleListRow, SalesFilters, SalesHistoryView, SalesHistoryViewCounts } from "./types";
@@ -45,6 +48,9 @@ import { DASH, formatDate, formatShiftDetail, formatTime, paymentMethodsLabel } 
 import css from "./sales.module.css";
 
 export type DatePreset = "today" | "yesterday" | "7d" | "30d" | "custom";
+
+/** Matches the CSS breakpoint where the details panel would stack under the list. */
+const NARROW_SCREEN = "(max-width: 1100px)";
 
 const DATE_PRESETS: { id: Exclude<DatePreset, "custom">; label: string }[] = [
   { id: "today", label: "Today" },
@@ -149,6 +155,12 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const prevBranchId = useRef<string | null>(null);
   const zone = options.timezone;
 
+  // The details panel (board 3): a row click opens the sale beside the list, which keeps its place.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = useSaleDetail(selectedId ?? undefined);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const panelOpen = selectedId !== null;
+
   const preset = customDates ? "custom" : presetFor(filters.from, filters.to, today);
 
   const registerPicks = useMemo(
@@ -178,6 +190,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
 
   useEffect(() => {
     setPage(1);
+    setSelectedId(null);
   }, [filters]);
 
   // The tab follows the URL, so the sidebar link or a Daily work link works while on the page.
@@ -198,6 +211,47 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     // Runs when the zone arrives; the rest is read as it stands then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zone]);
+
+  // Esc closes the panel; up and down move to the next sale while it stays open.
+  useEffect(() => {
+    if (!panelOpen) return;
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      // Leave keys to open menus, pickers and dialogs, and arrows to the panel so it scrolls.
+      if (
+        target?.closest(
+          "input, textarea, select, [role='dialog'], [role='listbox'], [role='menu'], [aria-expanded='true']",
+        )
+      ) {
+        return;
+      }
+      if (event.key === "Escape") {
+        setSelectedId(null);
+        return;
+      }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      if (target?.closest("aside")) return;
+      const index = history.items.findIndex((row) => row.id === selectedId);
+      const next = history.items[index + (event.key === "ArrowDown" ? 1 : -1)];
+      if (!next) return;
+      event.preventDefault();
+      setSelectedId(next.id);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [panelOpen, history.items, selectedId]);
+
+  /**
+   * Beside the list on a wide screen. Below 1100px the panel would land under the whole list,
+   * out of sight, so the row opens the sale's own page instead.
+   */
+  function openSale(id: string) {
+    if (typeof window !== "undefined" && window.matchMedia?.(NARROW_SCREEN).matches) {
+      router.push(`/sales/${id}`);
+      return;
+    }
+    setSelectedId(id);
+  }
 
   // The tab is part of the URL, so a link from Daily work or a notification lands on it.
   function changeView(view: SalesHistoryView) {
@@ -293,7 +347,8 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   }
 
   const rowActions = (row: SaleListRow): RowMenuAction[] => [
-    { label: "View sale", onClick: () => router.push(`/sales/${row.id}`) },
+    { label: "View sale", onClick: () => setSelectedId(row.id) },
+    { label: "Open full page", onClick: () => router.push(`/sales/${row.id}`) },
     { label: "Receipt copy", onClick: () => router.push(`/sales/${row.id}?receipt=1`) },
   ];
 
@@ -374,6 +429,40 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     rowMenuColumn(rowActions, (row) => row.invoiceNo),
   ];
 
+  // With the panel open the list folds to four columns, so both fit side by side.
+  const narrowColumns: Column<SaleListRow>[] = [
+    columns[0]!,
+    {
+      key: "where",
+      header: "Time · where",
+      width: "9.5rem",
+      render: (row) => (
+        <span className={css.cellStack}>
+          <span>
+            {formatTime(row.soldAt)}
+            {preset === "today" || preset === "yesterday" ? "" : ` · ${formatDate(row.soldAt)}`}
+          </span>
+          <EllipsisTip text={`${saleWhere(row).main} · ${row.sellerName}`} className={css.cellSub} />
+        </span>
+      ),
+    },
+    {
+      key: "grandTotal",
+      header: "Total",
+      width: "8rem",
+      align: "right",
+      render: (row) => (
+        <span className={css.cellStack}>
+          <span className={`${css.amount}${rowDisplayStatus(row) === "voided" ? ` ${css.amountVoided}` : ""}`}>
+            {formatMoney(row.grandTotal)}
+          </span>
+          <span className={css.cellSub}>{paymentMethodsLabel(row.paymentMethods)}</span>
+        </span>
+      ),
+    },
+    columns[5]!,
+  ];
+
   const tabs = VIEW_TABS.filter((tab) => tab.id !== "needs-look" || showNeedsLook);
   const rangeWords = preset === "custom" ? "in these dates" : RANGE_WORDS[preset];
   const emptyTitle = filtered
@@ -417,6 +506,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
         }
       />
 
+      <div className={css.historyWork}>
       <section className={css.historyCard} aria-label="Sales">
         <div className={css.viewTabs} role="tablist" aria-label="Views">
           {tabs.map((tab) => {
@@ -516,8 +606,8 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                 {history.error ? null : (
                   <DataTable
                     variant="list"
-                    minTableWidth="860px"
-                    columns={columns}
+                    minTableWidth={panelOpen ? "560px" : "860px"}
+                    columns={panelOpen ? narrowColumns : columns}
                     data={history.items}
                     rowKey={(row) => row.id}
                     loading={history.loading}
@@ -525,7 +615,8 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                     pageSize={PAGE_SIZE}
                     total={history.total}
                     onPageChange={setPage}
-                    onRowClick={(row) => router.push(`/sales/${row.id}`)}
+                    onRowClick={(row) => openSale(row.id)}
+                    rowClassName={(row) => (row.id === selectedId ? css.rowSelected : undefined)}
                     fixedLayout
                     stickyHeader
                     emptyIcon={<IconReceipt size={40} />}
@@ -549,6 +640,45 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
           )}
         </div>
       </section>
+      {panelOpen ? (
+        <aside className={css.detailsAside} aria-label="Sale details">
+          {selected.data && selected.data.id === selectedId ? (
+            <SaleDetails
+              key={selectedId}
+              sale={selected.data}
+              mode="panel"
+              onClose={() => setSelectedId(null)}
+              onReceiptCopy={() => setReceiptOpen(true)}
+              onChanged={() => {
+                selected.reload();
+                void history.reload();
+              }}
+            />
+          ) : (
+            <div className={css.panelPending}>
+              <button
+                type="button"
+                className={css.iconButton}
+                aria-label="Close details"
+                onClick={() => setSelectedId(null)}
+              >
+                <IconX size={18} />
+              </button>
+              {selected.error ? (
+                <Alert variant="error">{selected.error}</Alert>
+              ) : (
+                <p className={css.notice} role="status">
+                  Loading sale…
+                </p>
+              )}
+            </div>
+          )}
+        </aside>
+      ) : null}
+      </div>
+      {selected.data && receiptOpen ? (
+        <SaleReceiptCopy sale={selected.data} open={receiptOpen} onClose={() => setReceiptOpen(false)} />
+      ) : null}
     </div>
   );
 }

@@ -662,6 +662,16 @@ describe("SaleReadService.detail", () => {
     expect(await service.detail(multiBranch, "sale-1")).toEqual(sale);
   });
 
+  it("gives the sale the same one status the list shows", async () => {
+    const { prisma, service } = setup();
+    prisma.sale.findFirst.mockResolvedValue(detailRow("branch-b"));
+
+    expect((await service.detail(owner, "sale-1")).displayStatus).toBe("part_refunded");
+
+    prisma.saleRefundRequest.findMany.mockResolvedValue([{ saleId: "sale-1" }]);
+    expect((await service.detail(owner, "sale-1")).displayStatus).toBe("refund_waiting");
+  });
+
   it("returns items, payments, customer, prescription and refunds", async () => {
     const { prisma, service } = setup();
     prisma.sale.findFirst.mockResolvedValue(detailRow("branch-b"));
