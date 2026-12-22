@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchSaleDetail } from "../services/sales-api";
 import type { SaleDetail } from "../types";
 
@@ -8,6 +8,9 @@ export function useSaleDetail(id: string | undefined) {
   const [data, setData] = useState<SaleDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Bumped after a refund is prepared, approved or cancelled, so the status re-reads.
+  const [version, setVersion] = useState(0);
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
     if (!id) return;
@@ -29,7 +32,7 @@ export function useSaleDetail(id: string | undefined) {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, version]);
 
-  return { data, loading, error };
+  return { data, loading, error, reload };
 }
