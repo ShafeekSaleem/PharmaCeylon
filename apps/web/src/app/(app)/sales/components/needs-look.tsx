@@ -113,7 +113,11 @@ export function needsLookItemFromLegacy(
   return null;
 }
 
-export function useNeedsLook(enabled: boolean, branchId: string | null) {
+export function useNeedsLook(
+  enabled: boolean,
+  branchId: string | null,
+  allBranches = false,
+) {
   const [items, setItems] = useState<NeedsLookItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(enabled);
@@ -125,7 +129,7 @@ export function useNeedsLook(enabled: boolean, branchId: string | null) {
     const mine = ++requestId.current;
     setLoading(true);
     setError(null);
-    fetchNeedsLook()
+    fetchNeedsLook(allBranches)
       .then((page) => {
         if (mine !== requestId.current) return;
         setItems(page.items);
@@ -144,7 +148,7 @@ export function useNeedsLook(enabled: boolean, branchId: string | null) {
       .finally(() => {
         if (mine === requestId.current) setLoading(false);
       });
-  }, [enabled]);
+  }, [enabled, allBranches]);
 
   useEffect(() => {
     reload();

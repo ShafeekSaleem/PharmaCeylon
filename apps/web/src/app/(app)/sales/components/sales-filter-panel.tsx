@@ -64,6 +64,8 @@ type Props = {
   onClear: () => void;
   /** Phone search needs `customers.view`; without it the row isn't offered. */
   mayViewCustomers?: boolean;
+  /** Under All branches the tills and shifts on offer are this branch's, so they're hidden. */
+  allBranches?: boolean;
 };
 
 export function SalesFilterPanel({
@@ -74,6 +76,7 @@ export function SalesFilterPanel({
   onApply,
   onClear,
   mayViewCustomers = false,
+  allBranches = false,
 }: Props) {
   const [draft, setDraft] = useState(applied);
 
@@ -90,7 +93,7 @@ export function SalesFilterPanel({
   );
 
   const tillOptions = useMemo(() => tillFilterOptions(registerPicks), [registerPicks]);
-  const showTillFilter = hasTillFilterOptions(registerPicks);
+  const showTillFilter = !allBranches && hasTillFilterOptions(registerPicks);
 
   const shiftOptions: SalesHistoryShiftOption[] = useMemo(
     () => shiftsForPicker(options.shifts ?? [], branchId),
@@ -106,7 +109,7 @@ export function SalesFilterPanel({
     ],
     [shiftOptions, branchId, options.branches],
   );
-  const showShiftFilter = shiftOptions.length > 0;
+  const showShiftFilter = !allBranches && shiftOptions.length > 0;
   const syncOptions = useMemo(
     () => offlineSyncFilterOptions(options.offlineSyncStates),
     [options.offlineSyncStates],

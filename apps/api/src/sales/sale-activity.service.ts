@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -202,6 +204,33 @@ export class SaleActivityService {
       );
       return { count };
     });
+  }
+
+  /**
+   * An export took sales (and maybe customer phone numbers) out of the system: record who, how
+   * many, from which branches and under which filters, once per branch in the file.
+   */
+  async recordExport(
+    user: RequestUser,
+    branchIds: string[],
+    count: number,
+    filters: Record<string, unknown>,
+  ): Promise<void> {
+    const exportId = randomUUID();
+    const shown = Object.fromEntries(
+      Object.entries(filters).filter(([, value]) => value !== undefined && value !== ""),
+    );
+    for (const branchId of branchIds) {
+      await this.audit.log({
+        tenantId: user.tenantId,
+        branchId,
+        actorUserId: user.userId,
+        eventName: "sales.exported",
+        entityName: "sales_export",
+        entityId: exportId,
+        payload: { count, branchCount: branchIds.length, filters: shown } as Prisma.InputJsonObject,
+      });
+    }
   }
 }
 

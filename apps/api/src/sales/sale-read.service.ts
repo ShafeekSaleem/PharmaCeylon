@@ -777,11 +777,21 @@ export class SaleReadService {
     user: RequestUser,
     activeBranchId: string | undefined,
     filters: SaleHistoryFilters,
-  ): Promise<{ csv: string; count: number }> {
+  ): Promise<{ csv: string; count: number; branchIds: string[] }> {
     const scoped = await this.historyWhere(user, activeBranchId, filters);
-    const { branchIds } = scoped;
+    // The guard checked `sales.export` at the header's branch only. Export just the branches
+    // that grant it, and refuse a branch picked by name (or a scope with none) that doesn't.
+    const grants = await this.grantsByBranch(user);
+    const branchIds =
+      grants === null
+        ? scoped.branchIds
+        : scoped.branchIds.filter((id) => grants.get(id)?.has("sales.export"));
+    const allBranches = filters.branchId === "all" || (!filters.branchId && !activeBranchId);
+    if (!branchIds.length || (!allBranches && branchIds.length < scoped.branchIds.length)) {
+      throw new ForbiddenException("You can't export sales at that branch");
+    }
     const where: Prisma.SaleWhereInput = {
-      ...scoped.where,
+      AND: [scoped.where, { branchId: { in: branchIds } }],
       ...historyViewWhere(filters.view ?? "all"),
     };
     const count = await this.prisma.sale.count({ where });
@@ -801,7 +811,11 @@ export class SaleReadService {
       this.hasAtAll(user, branchIds, "customers.view"),
     ]);
     const items = await this.historyItems(user.tenantId, branchIds, rows);
-    return { csv: salesHistoryCsv(items, timeZone, withCustomers), count: items.length };
+    return {
+      csv: salesHistoryCsv(items, timeZone, withCustomers),
+      count: items.length,
+      branchIds,
+    };
   }
 
   /**
@@ -857,7 +871,9 @@ export class SaleReadService {
    * payments, incident notes and collected card money — the same rows Daily work shows.
    */
   async historyViews(user: RequestUser, activeBranchId: string | undefined, filters: SaleHistoryFilters) {
-    const { where, branchIds } = await this.historyWhere(user, activeBranchId, filters);
+    const { where } = await this.historyWhere(user, activeBranchId, filters);
+    // Counted over the branches the Needs a look list reads, so the badge matches the list.
+    const lookBranches = await this.lookBranchIds(user, activeBranchId, filters.branchId);
     const count = (view: SaleHistoryView) =>
       this.prisma.sale.count({ where: { ...where, ...historyViewWhere(view) } });
     const [all, refunds, voided, offline, needsLook] = await Promise.all([
@@ -865,7 +881,7 @@ export class SaleReadService {
       count("refunds"),
       count("voided"),
       count("offline"),
-      this.needsLookCount(user, branchIds),
+      this.needsLookCount(user, lookBranches),
     ]);
     return { all, refunds, voided, offline, needsLook };
   }
@@ -885,17 +901,12 @@ export class SaleReadService {
    * kinds the caller may act on there (`returns.approve`, `tenant.management`), so an approver
    * without `sales.view` still sees their refunds.
    */
-  async needsLook(user: RequestUser, activeBranchId: string | undefined): Promise<NeedsLookPage> {
-    const branchIds = activeBranchId
-      ? [activeBranchId]
-      : user.branchRoles.some((entry) => entry.role === RoleName.owner)
-        ? (
-            await this.prisma.branch.findMany({
-              where: { tenantId: user.tenantId, isActive: true },
-              select: { id: true },
-            })
-          ).map((branch) => branch.id)
-        : [...new Set(user.branchRoles.map((entry) => entry.branchId))];
+  async needsLook(
+    user: RequestUser,
+    activeBranchId: string | undefined,
+    requested?: string,
+  ): Promise<NeedsLookPage> {
+    const branchIds = await this.lookBranchIds(user, activeBranchId, requested);
     const sources = await this.needsLookSources(user, branchIds);
     if (!sources.length) return { items: [], total: 0 };
     const rows = await this.prisma.$queryRaw<NeedsLookRow[]>`
@@ -917,6 +928,28 @@ export class SaleReadService {
         amount: row.amount === null ? null : Number(row.amount),
       })),
     };
+  }
+
+  /**
+   * The branches Needs a look reads: the one asked for (else the header's), or with `all` every
+   * branch the caller holds a role at (every active branch for an owner). Each branch then adds
+   * only the kinds the caller may act on there, so a branch they have no say at adds nothing.
+   */
+  private async lookBranchIds(
+    user: RequestUser,
+    activeBranchId: string | undefined,
+    requested: string | undefined,
+  ): Promise<string[]> {
+    const target = requested === "all" ? undefined : (requested ?? activeBranchId);
+    if (target) return [target];
+    if (user.branchRoles.some((entry) => entry.role === RoleName.owner)) {
+      const branches = await this.prisma.branch.findMany({
+        where: { tenantId: user.tenantId, isActive: true },
+        select: { id: true },
+      });
+      return branches.map((branch) => branch.id);
+    }
+    return [...new Set(user.branchRoles.map((entry) => entry.branchId))];
   }
 
   /** One SELECT per branch and kind, all with the same columns. */

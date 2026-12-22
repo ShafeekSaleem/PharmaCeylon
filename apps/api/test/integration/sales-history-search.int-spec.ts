@@ -20,7 +20,13 @@ import {
 const prisma: PrismaClient = createPrisma();
 const proxy = createTenantAwarePrismaProxy(prisma);
 let grants = new Set(["sales.view"]);
-const permissions = { resolveGrantedKeys: async () => grants };
+/** Grants at branches other than the main one, for mixed-role tests. */
+let elsewhere = new Set(["sales.view"]);
+let mainBranchId = "";
+const permissions = {
+  resolveGrantedKeys: async (entries: Array<{ branchId: string }>) =>
+    entries.every((entry) => entry.branchId === mainBranchId) ? grants : elsewhere,
+};
 const reads = new SaleReadService(proxy as never, permissions as never);
 const stock = new StockService();
 
@@ -150,6 +156,8 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   grants = new Set(["sales.view"]);
+  elsewhere = new Set(["sales.view"]);
+  mainBranchId = fx.mainBranchId;
 });
 afterAll(() => prisma.$disconnect());
 
@@ -228,8 +236,9 @@ describe("export (SH1 PR 8)", () => {
   });
 
   it("leaves customer columns out without customers.view", async () => {
+    grants = new Set(["sales.view", "sales.export"]);
     const { csv, count } = await reads.historyExport(cashier(fx), fx.mainBranchId, {});
-    expect(count).toBe(5);
+    expect(count).toBe((await reads.history(cashier(fx), fx.mainBranchId, {})).total);
     expect(csv).not.toContain("Customer");
     expect(csv).not.toContain("Ruwan");
   });
@@ -240,5 +249,39 @@ describe("export (SH1 PR 8)", () => {
       q: "amx-2311",
     });
     expect(csv.trim().split("\r\n")).toHaveLength(2);
+  });
+
+  it("exports only the branches where the caller holds sales.export", async () => {
+    const second = await prisma.branch.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `EXP${randomUUID().slice(0, 4)}`,
+        name: "Export Two",
+        timezone: "Asia/Colombo",
+      },
+    });
+    const mixed: RequestUser = {
+      ...cashier(fx),
+      branchRoles: [
+        { branchId: fx.mainBranchId, role: RoleName.manager },
+        { branchId: second.id, role: RoleName.cashier },
+      ],
+    };
+    grants = new Set(["sales.view", "sales.export"]);
+    elsewhere = new Set(["sales.view"]);
+    const all = await reads.historyExport(mixed, fx.mainBranchId, { branchId: "all" });
+    expect(all.branchIds).toEqual([fx.mainBranchId]);
+    expect(all.count).toBe((await reads.history(mixed, fx.mainBranchId, {})).total);
+    await expect(
+      reads.historyExport(mixed, fx.mainBranchId, { branchId: second.id }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(reads.historyExport(mixed, second.id, {})).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    grants = new Set(["sales.view"]);
+    await expect(
+      reads.historyExport(mixed, fx.mainBranchId, { branchId: "all" }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await prisma.branch.update({ where: { id: second.id }, data: { isActive: false } });
   });
 });

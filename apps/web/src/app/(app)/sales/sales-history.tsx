@@ -169,7 +169,11 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const [countsVersion, setCountsVersion] = useState(0);
   const counts = useSalesHistoryViews(queryFilters, branchId, countsVersion);
   const lookList = filters.view === "needs-look";
-  const needsLook = useNeedsLook(showNeedsLook && lookList, branchId);
+  const needsLook = useNeedsLook(
+    showNeedsLook && lookList,
+    branchId,
+    filters.branchScope === "all",
+  );
   const [lookItemId, setLookItemId] = useState<string | null>(lookList ? initialItem : null);
   const prevBranchId = useRef<string | null>(null);
   const zone = options.timezone;
@@ -725,6 +729,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                   onApply={applyPanel}
                   onClear={clearPanel}
                   mayViewCustomers={mayViewCustomers}
+                  allBranches={allBranches}
                 />
               </div>
 

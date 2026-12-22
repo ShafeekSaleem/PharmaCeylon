@@ -52,8 +52,11 @@ export function fetchSalesHistoryViews(filters: SalesFilters): Promise<SalesHist
 }
 
 /** The Needs a look tab's records at the selected branch, oldest first. */
-export function fetchNeedsLook(): Promise<NeedsLookPage> {
-  return apiJson<NeedsLookPage>("/sales/history/needs-look");
+/** `allBranches` reads every branch, matching the list's All branches and its count. */
+export function fetchNeedsLook(allBranches = false): Promise<NeedsLookPage> {
+  return apiJson<NeedsLookPage>(
+    `/sales/history/needs-look${allBranches ? "?branchId=all" : ""}`,
+  );
 }
 
 export function fetchSalesHistory(filters: SalesFilters, page: number): Promise<SalesHistoryPage> {
@@ -118,9 +121,12 @@ export async function downloadSalesExport(filters: SalesFilters, today: string):
   params.delete("page");
   params.delete("pageSize");
   const res = await apiFetch(`/sales/history/export?${params.toString()}`);
-  const text = await res.text();
-  if (!res.ok) throw new Error(parseApiError(text, `Export failed (${res.status})`));
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  if (!res.ok) {
+    throw new Error(parseApiError(await res.text(), `Export failed (${res.status})`));
+  }
+  // The bytes as sent: `res.text()` would drop the byte-order mark that tells Excel the file
+  // is UTF-8, and Sinhala and Tamil names would open garbled.
+  const url = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");
   link.href = url;
   link.download = `sales-${filters.from || today}${filters.to && filters.to !== filters.from ? `-to-${filters.to}` : ""}.csv`;
