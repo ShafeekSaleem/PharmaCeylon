@@ -14,7 +14,13 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/lib/page-chrome-context", () => ({ usePageChrome: () => ({ setLastSegmentLabel }) }));
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 // The refund panel has its own spec.
-jest.mock("../components/sale-refund-panel", () => ({ SaleRefundPanel: () => null }));
+jest.mock("../components/sale-refund-panel", () => {
+  const { createElement } = jest.requireActual<typeof import("react")>("react");
+  return {
+    SaleRefundPanel: ({ onChanged }: { onChanged?: () => void }) =>
+      createElement("button", { type: "button", onClick: onChanged }, "Refund changed"),
+  };
+});
 
 function sale(overrides: Partial<SaleDetail> = {}): SaleDetail {
   return {
@@ -217,6 +223,20 @@ it("opens receipt copy from a list deep link", async () => {
   mockApi(sale());
   render(<SaleDetailPage />);
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
+});
+
+it("stays on the Returns tab when a refund action re-reads the sale", async () => {
+  jest.mocked(apiJson).mockImplementation(async (path: string) => {
+    if (path.startsWith("/sales/history/")) return sale();
+    return SETTINGS;
+  });
+  render(<SaleDetailPage />);
+  fireEvent.click(await screen.findByRole("tab", { name: /Returns/ }));
+  const calls = jest.mocked(apiJson).mock.calls.length;
+  fireEvent.click(screen.getByRole("button", { name: "Refund changed" }));
+  await waitFor(() => expect(jest.mocked(apiJson).mock.calls.length).toBeGreaterThan(calls));
+  expect(screen.queryByText("Loading sale…")).not.toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: /Returns/ })).toHaveAttribute("aria-selected", "true");
 });
 
 it("explains a sale it can't show", async () => {
