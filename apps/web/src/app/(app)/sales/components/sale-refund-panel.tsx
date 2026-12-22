@@ -32,7 +32,7 @@ const STATUS_LABELS: Record<SaleRefundRequest["status"], string> = {
  * threshold, approve it. Neither moves stock or money — the refund waits at the counter, where
  * PharmaCeylon POS executes it. There is deliberately no "refund now" button here.
  */
-export function SaleRefundPanel({ sale }: { sale: SaleDetail }) {
+export function SaleRefundPanel({ sale, onChanged }: { sale: SaleDetail; onChanged?: () => void }) {
   const { branchId, user } = useAuth();
   const { permissionKeys, canSelfApprove } = usePermissions();
   const mayPrepare = permissionKeys.includes("sales.refund");
@@ -77,6 +77,8 @@ export function SaleRefundPanel({ sale }: { sale: SaleDetail }) {
       });
       setPreparing(false);
       await load();
+      // The sale's status (refund waiting, refunded) changed too: let the page re-read it.
+      onChanged?.();
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Action failed");
