@@ -121,7 +121,8 @@ function salesFiltersAreActive(filters: SalesFilters): boolean {
     salesPanelFiltersAreActive(salesPanelFiltersFrom(filters)) ||
     filters.registerId !== "all" ||
     filters.paymentMethod !== "all" ||
-    Boolean(filters.q.trim())
+    Boolean(filters.q.trim()) ||
+    Boolean(filters.batch)
   );
 }
 
@@ -187,7 +188,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const panelOpen = lookList ? lookItemId !== null : selectedId !== null;
 
   const preset = customDates ? "custom" : presetFor(filters.from, filters.to, today);
-  const traces = useBatchTrace(filters.q);
+  const batchTrace = useBatchTrace(filters.batch?.batchNo ?? filters.q);
+  const traces = filters.batch
+    ? batchTrace.batches.filter((trace) => trace.product.id === filters.batch?.productId)
+    : batchTrace.batches;
   // SH1 PR 8: with more than one branch, the list can read them all at once.
   const allBranches = filters.branchScope === "all";
   const branchCount = options.branches.length;
@@ -224,7 +228,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setFilters((f) => (f.q === searchInput ? f : { ...f, q: searchInput }));
+      // A new search replaces a batch's "Show every sale"; the two would narrow each other.
+      setFilters((f) =>
+        f.q === searchInput ? f : { ...f, q: searchInput, batch: searchInput.trim() ? null : f.batch },
+      );
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
@@ -424,6 +431,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
       : []),
     ...(filters.customerPhone.trim() ? [{ key: "phone", label: `Phone: ${filters.customerPhone.trim()}` }] : []),
     ...(filters.q.trim() ? [{ key: "search", label: `Search: ${filters.q.trim()}` }] : []),
+    ...(filters.batch ? [{ key: "batch", label: filters.batch.label }] : []),
   ];
   const filtered = salesFiltersAreActive(filters);
 
@@ -744,22 +752,39 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
 
               {traces.map((trace) => {
                 const range = traceRange(trace);
+                // "Show every sale" lists the batch's sales by the batch itself, not by the
+                // search text, which would also match receipts and other products' batches.
+                const target: SalesFilters = {
+                  ...DEFAULT_FILTERS,
+                  ...range,
+                  batch: {
+                    batchNo: trace.batchNo,
+                    productId: trace.product.id,
+                    label: `Batch ${trace.batchNo} · ${trace.product.name}`,
+                  },
+                };
                 const showingAll =
-                  (searchingAllDates ||
-                    ((!filters.from || filters.from <= range.from) && (!filters.to || filters.to >= range.to))) &&
+                  filters.batch?.productId === trace.product.id &&
+                  filters.batch.batchNo === trace.batchNo &&
+                  (!filters.from || filters.from <= range.from) &&
+                  (!filters.to || filters.to >= range.to) &&
                   filters.branchScope === range.branchScope;
                 return (
                   <BatchTraceStrip
                     key={trace.product.id}
                     trace={trace}
                     showingAll={showingAll}
+                    truncated={batchTrace.truncated}
                     onShowAll={() => {
+                      setSearchInput("");
                       setCustomDates(true);
-                      setFilters((f) => ({ ...f, ...BRANCH_SCOPED_FILTER_DEFAULTS, ...range }));
+                      setPage(1);
+                      setFilters((f) => ({
+                        ...target,
+                        view: f.view === "needs-look" ? "all" : f.view,
+                      }));
                     }}
-                    onExport={
-                      mayExport ? () => void exportList({ ...filters, ...BRANCH_SCOPED_FILTER_DEFAULTS, ...range }) : null
-                    }
+                    onExport={mayExport ? () => void exportList(target) : null}
                     exporting={exporting}
                   />
                 );

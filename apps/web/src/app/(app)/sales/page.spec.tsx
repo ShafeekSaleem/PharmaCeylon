@@ -711,10 +711,16 @@ it("shows where a batch went when the search is a batch number, and widens the l
   fireEvent.click(within(strip).getByRole("button", { name: "Show every sale" }));
   await waitFor(() => {
     const query = lastHistoryQuery();
-    // A search already covers every date; widening adds every branch.
-    expect(query.get("from")).toBeNull();
+    // The batch's own sales from its first sale to today at every branch: by batch and
+    // product, not by the search text, which would also match receipts and other products.
+    expect(query.get("from")).toBe("2026-09-02");
     expect(query.get("branchId")).toBe("all");
-    expect(query.get("q")).toBe("AMX-2311");
+    expect(query.get("q")).toBeNull();
+    expect(query.get("batchNo")).toBe("AMX-2311");
+    expect(query.get("productId")).toBe("p1");
   });
-  expect(within(strip).queryByRole("button", { name: "Show every sale" })).not.toBeInTheDocument();
+  expect(screen.getByRole("searchbox", { name: "Search sales" })).toHaveValue("");
+  expect(screen.getByText("Batch AMX-2311 · Amoxil 500 mg capsules")).toBeInTheDocument();
+  const widened = screen.getByRole("region", { name: "Batch AMX-2311" });
+  expect(within(widened).queryByRole("button", { name: "Show every sale" })).not.toBeInTheDocument();
 });

@@ -26,6 +26,10 @@ export function salesHistoryQuery(filters: SalesFilters, page: number): string {
   if (filters.paymentMethod !== "all") params.set("paymentMethod", filters.paymentMethod);
   const q = filters.q.trim();
   if (q) params.set("q", q);
+  if (filters.batch) {
+    params.set("batchNo", filters.batch.batchNo);
+    params.set("productId", filters.batch.productId);
+  }
   const minTotal = filters.minTotal.trim();
   if (minTotal) params.set("minTotal", minTotal);
   const maxTotal = filters.maxTotal.trim();
@@ -52,8 +56,8 @@ export function fetchSalesHistoryViews(filters: SalesFilters): Promise<SalesHist
   return apiJson<SalesHistoryViewCounts>(`/sales/history/views?${params.toString()}`);
 }
 
-/** The Needs a look tab's records at the selected branch, oldest first. */
-/** `allBranches` reads every branch, matching the list's All branches and its count. */
+/**
+ * The Needs a look tab's records, refunds first then oldest first. `allBranches` reads every branch, matching the list's All branches and its count. */
 export function fetchNeedsLook(allBranches = false): Promise<NeedsLookPage> {
   return apiJson<NeedsLookPage>(
     `/sales/history/needs-look${allBranches ? "?branchId=all" : ""}`,

@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { SaleStatus } from "@prisma/client";
+import { GoodsReturnStatus, GoodsReturnType, SaleStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { SaleReadService } from "./sale-read.service";
@@ -12,11 +12,14 @@ export type BatchTrace = {
   product: { id: string; name: string; genericName: string | null };
   /** The earliest expiry among the batch's rows (they normally agree). */
   expiryDate: string;
-  /** Every unit of the batch is held at every branch that has it. */
+  /** Units are on hand and every one of them is held in quarantine (from `batch_stock`). */
   quarantined: boolean;
   sales: number;
   branches: number;
+  /** Units still with customers: sold less those brought back on a completed customer return. */
   units: number;
+  /** Units brought back on completed customer returns of these sales. */
+  returnedUnits: number;
   namedCustomers: number;
   walkIn: number;
   firstSoldAt: string | null;
@@ -37,10 +40,15 @@ export class SaleBatchTraceService {
     private readonly reads: SaleReadService,
   ) {}
 
-  async trace(user: RequestUser, batchNo: string): Promise<{ batches: BatchTrace[]; truncated: boolean }> {
+  async trace(
+    user: RequestUser,
+    batchNo: string,
+  ): Promise<{ batches: BatchTrace[]; truncated: boolean }> {
     const text = batchNo.trim();
     if (text.length < 2) return { batches: [], truncated: false };
-    const branchIds = (await this.reads.viewableBranches(user)).map((branch) => branch.id);
+    const branchIds = (await this.reads.viewableBranches(user)).map(
+      (branch) => branch.id,
+    );
     if (!branchIds.length) return { batches: [], truncated: false };
 
     const batches = await this.prisma.batch.findMany({
@@ -53,7 +61,7 @@ export class SaleBatchTraceService {
         id: true,
         batchNo: true,
         expiryDate: true,
-        isQuarantined: true,
+        stock: { select: { onHandQty: true, quarantinedQty: true } },
         product: { select: { id: true, name: true, genericName: true } },
       },
     });
@@ -72,18 +80,40 @@ export class SaleBatchTraceService {
       select: {
         qty: true,
         batchId: true,
-        sale: { select: { id: true, branchId: true, customerId: true, soldAt: true } },
+        sale: {
+          select: { id: true, branchId: true, customerId: true, soldAt: true },
+        },
       },
       take: TRACE_LINE_CAP + 1,
     });
     const truncated = lines.length > TRACE_LINE_CAP;
+    const returned = await this.prisma.goodsReturnItem.groupBy({
+      by: ["batchId"],
+      where: {
+        tenantId: user.tenantId,
+        batchId: { in: batches.map((batch) => batch.id) },
+        goodsReturn: {
+          tenantId: user.tenantId,
+          type: GoodsReturnType.customer,
+          status: GoodsReturnStatus.completed,
+          sale: {
+            branchId: { in: branchIds },
+            status: { not: SaleStatus.voided },
+          },
+        },
+      },
+      _sum: { qty: true },
+    });
 
     // One trace per product: the same batch number on two products is two different batches.
-    const groupOf = new Map(batches.map((batch) => [batch.id, batch.product.id]));
+    const groupOf = new Map(
+      batches.map((batch) => [batch.id, batch.product.id]),
+    );
     type Group = {
       rows: typeof batches;
       sales: Map<string, { branchId: string; customerId: string | null }>;
       units: number;
+      returned: number;
       first: Date | null;
       last: Date | null;
     };
@@ -93,6 +123,7 @@ export class SaleBatchTraceService {
         rows: [],
         sales: new Map(),
         units: 0,
+        returned: 0,
         first: null,
         last: null,
       };
@@ -107,13 +138,22 @@ export class SaleBatchTraceService {
         branchId: line.sale.branchId,
         customerId: line.sale.customerId,
       });
-      if (!group.first || line.sale.soldAt < group.first) group.first = line.sale.soldAt;
-      if (!group.last || line.sale.soldAt > group.last) group.last = line.sale.soldAt;
+      if (!group.first || line.sale.soldAt < group.first)
+        group.first = line.sale.soldAt;
+      if (!group.last || line.sale.soldAt > group.last)
+        group.last = line.sale.soldAt;
+    }
+
+    for (const row of returned) {
+      const group = groups.get(groupOf.get(row.batchId ?? "") ?? "");
+      if (group) group.returned += row._sum.qty ?? 0;
     }
 
     const traces: BatchTrace[] = [...groups.values()].map((group) => {
       const sales = [...group.sales.values()];
-      const named = new Set(sales.map((sale) => sale.customerId).filter(Boolean));
+      const named = new Set(
+        sales.map((sale) => sale.customerId).filter(Boolean),
+      );
       const head = group.rows[0]!;
       const expiry = group.rows.reduce(
         (min, row) => (row.expiryDate < min ? row.expiryDate : min),
@@ -123,17 +163,37 @@ export class SaleBatchTraceService {
         batchNo: head.batchNo,
         product: head.product,
         expiryDate: expiry.toISOString().slice(0, 10),
-        quarantined: group.rows.every((row) => row.isQuarantined),
+        quarantined: heldInFull(group.rows),
         sales: sales.length,
         branches: new Set(sales.map((sale) => sale.branchId)).size,
-        units: group.units,
+        units: Math.max(group.units - group.returned, 0),
+        returnedUnits: group.returned,
         namedCustomers: named.size,
         walkIn: sales.filter((sale) => !sale.customerId).length,
         firstSoldAt: group.first?.toISOString() ?? null,
         lastSoldAt: group.last?.toISOString() ?? null,
       };
     });
-    traces.sort((a, b) => b.sales - a.sales || a.product.name.localeCompare(b.product.name));
+    traces.sort(
+      (a, b) =>
+        b.sales - a.sales || a.product.name.localeCompare(b.product.name),
+    );
     return { batches: traces, truncated };
   }
+}
+
+/**
+ * Held when there is stock and all of it sits in quarantine, summed over every branch's row.
+ * `Batch.isQuarantined` alone misses a part-held batch and calls a sold-out one held.
+ */
+function heldInFull(
+  rows: Array<{ stock: { onHandQty: number; quarantinedQty: number } | null }>,
+): boolean {
+  let onHand = 0;
+  let held = 0;
+  for (const row of rows) {
+    onHand += row.stock?.onHandQty ?? 0;
+    held += row.stock?.quarantinedQty ?? 0;
+  }
+  return onHand > 0 && held >= onHand;
 }

@@ -206,6 +206,11 @@ export type SalesFilters = {
   view: SalesHistoryView;
   /** `current`: the branch in the top bar. `all`: every branch the caller can view (SH1 PR 8). */
   branchScope: "current" | "all";
+  /**
+   * The batch trace's "Show every sale": sales with a line from this batch of this product,
+   * voids left out. Unlike the search box it matches nothing else (SH1 PR 9).
+   */
+  batch?: { batchNo: string; productId: string; label: string } | null;
 };
 
 /** W11 recovery queue rows — canonical shapes live in `@pharmaceylon/shared`. */
@@ -267,7 +272,9 @@ export type BatchTrace = {
   quarantined: boolean;
   sales: number;
   branches: number;
+  /** Still with customers: sold less what came back on completed customer returns. */
   units: number;
+  returnedUnits?: number;
   namedCustomers: number;
   walkIn: number;
   firstSoldAt: string | null;

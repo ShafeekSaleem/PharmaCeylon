@@ -358,6 +358,12 @@ export type SaleHistoryFilters = {
   q?: string;
   /** Part of the customer's phone; only digits count. Needs `customers.view`. */
   customerPhone?: string;
+  /**
+   * Sales with a line from this batch (exact, case ignored), voids left out: the batch trace's
+   * "Show every sale". `productId` narrows it to one product's batch of that number.
+   */
+  batchNo?: string;
+  productId?: string;
   /** Sale total bounds, both inclusive. */
   minTotal?: string;
   maxTotal?: string;
@@ -652,6 +658,7 @@ export class SaleReadService {
     const q = filters.q?.trim().replace(/\s+/g, " ") ?? "";
     const search = q ? await this.searchWhere(user.tenantId, branchIds, q, mayViewCustomers) : null;
     const invoiceNo = filters.invoiceNo?.trim().replace(/\s+/g, "");
+    const batchNo = filters.batchNo?.trim();
     const counterScoped = Boolean(invoiceNo && (filters.registerId || filters.terminalId));
     const zone = filters.from || filters.to ? await this.tenantZone(user.tenantId) : null;
     const customerIds = phoneDigits ? await this.customersByPhone(user.tenantId, phoneDigits) : null;
@@ -694,7 +701,14 @@ export class SaleReadService {
         : {}),
       ...(invoiceNo ? invoiceNoWhere(invoiceNo, counterScoped) : {}),
       ...(customerIds ? { customerId: { in: customerIds } } : {}),
-      ...(search ? { AND: [search] } : {}),
+      ...(search || batchNo
+        ? {
+            AND: [
+              ...(search ? [search] : []),
+              ...(batchNo ? batchSalesWhere(batchNo, filters.productId) : []),
+            ],
+          }
+        : {}),
       ...(minTotal || maxTotal
         ? { grandTotal: { ...(minTotal ? { gte: minTotal } : {}), ...(maxTotal ? { lte: maxTotal } : {}) } }
         : {}),
@@ -1260,4 +1274,19 @@ export class SaleReadService {
       fallbackByBranch: fallbackWindowsFromAudit(auditRows),
     };
   }
+}
+
+/** A batch's sales for the batch trace: a line from the batch, and never a voided sale. */
+function batchSalesWhere(batchNo: string, productId: string | undefined): Prisma.SaleWhereInput[] {
+  return [
+    { status: { not: SaleStatus.voided } },
+    {
+      items: {
+        some: {
+          ...(productId ? { productId } : {}),
+          batch: { is: { batchNo: { equals: batchNo, mode: "insensitive" } } },
+        },
+      },
+    },
+  ];
 }
