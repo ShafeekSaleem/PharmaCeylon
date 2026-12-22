@@ -31,7 +31,9 @@ export default function SaleDetailPage() {
     return () => setLastSegmentLabel(null);
   }, [sale?.invoiceNo, setLastSegmentLabel]);
 
-  if (loading) return <div className={css.notice}>Loading sale…</div>;
+  // Only before this sale has loaded: a re-read after a refund action keeps the page (and its
+  // tab) in place instead of flashing back to Items.
+  if (loading && sale?.id !== params?.id) return <div className={css.notice}>Loading sale…</div>;
   if (error || !sale) {
     return (
       <div className={css.page}>
