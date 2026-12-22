@@ -88,6 +88,17 @@ export class SalesHistoryQueryDto {
   @Matches(/(?:\D*\d){4}/, { message: "customerPhone needs at least 4 digits" })
   customerPhone?: string;
 
+  /** Sales with a line from this batch number (exact, case ignored), voids left out. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  batchNo?: string;
+
+  /** With `batchNo`: only that product's batch of the number. */
+  @IsOptional()
+  @IsUUID()
+  productId?: string;
+
   /** Lowest sale total, inclusive. */
   @IsOptional()
   @Matches(MONEY, { message: "minTotal must be an amount like 1250.00" })
@@ -138,4 +149,10 @@ export class SalesHistoryQueryDto {
   @IsOptional()
   @IsIn([...SALE_HISTORY_VIEWS])
   view?: SaleHistoryView;
+}
+/** `GET /sales/history/needs-look`: `all` reads every branch, as the list's All branches does. */
+export class NeedsLookQueryDto {
+  @ValidateIf((query: NeedsLookQueryDto) => query.branchId !== undefined && query.branchId !== "all")
+  @IsUUID()
+  branchId?: string;
 }

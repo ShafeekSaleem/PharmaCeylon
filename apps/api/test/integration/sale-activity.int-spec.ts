@@ -133,3 +133,45 @@ it("never reads, notes or reprints another pharmacy's sale", async () => {
     NotFoundException,
   );
 });
+
+it("shows how much a refund paid out and to what, from the payload the till writes", async () => {
+  const refundedSale = await sale(fx);
+  await prisma.auditEvent.create({
+    data: {
+      tenantId: fx.tenantId,
+      branchId: fx.mainBranchId,
+      actorUserId: fx.clerkId,
+      eventName: "sale.refunded",
+      entityName: "sale",
+      entityId: refundedSale,
+      // As `SalesService` logs it: refundTotal, and refundedTo as {method, amount} parts.
+      payload: {
+        refundTotal: "60.00",
+        refundedTo: [
+          { method: "cash", amount: "40.00" },
+          { method: "card", amount: "20.00" },
+        ],
+        returnNumber: "hidden",
+      },
+    },
+  });
+  const [latest] = await activity.activity(owner(fx), refundedSale);
+  expect(latest).toMatchObject({
+    kind: "sale.refunded",
+    details: {
+      refundTotal: "60.00",
+      refundedTo: [
+        { method: "cash", amount: "40.00" },
+        { method: "card", amount: "20.00" },
+      ],
+    },
+  });
+});
+
+it("gives reprints at the same instant consecutive copy numbers", async () => {
+  const busySale = await sale(fx);
+  const counts = await Promise.all(
+    [1, 2, 3].map(() => activity.recordReprint(owner(fx), fx.mainBranchId, busySale, null)),
+  );
+  expect(counts.map((c) => c.count).sort()).toEqual([1, 2, 3]);
+});

@@ -118,7 +118,7 @@ beforeEach(() => {
   jest.mocked(apiJson).mockImplementation(async (path: string) => {
     if (path === "/sales/history/options") return OPTIONS;
     if (path.startsWith("/sales/history/views")) return viewCounts;
-    if (path === "/sales/history/needs-look") return { items: [], total: 0 };
+    if (path.startsWith("/sales/history/needs-look")) return { items: [], total: 0 };
     if (path.startsWith("/sales/history?")) {
       return historyPages.shift() ?? { items: [row()], total: 1, page: 1, pageSize: 25 };
     }
@@ -635,7 +635,8 @@ it("reads every branch at once and names the branch on each row", async () => {
 });
 
 function fakeResponse(status: number, body: string): Response {
-  return { ok: status < 400, status, text: async () => body } as unknown as Response;
+  const blob = new Blob([body], { type: "text/csv" });
+  return { ok: status < 400, status, text: async () => body, blob: async () => blob } as unknown as Response;
 }
 
 it("exports the list for someone with sales.export, and says why an export was refused", async () => {
@@ -653,6 +654,8 @@ it("exports the list for someone with sales.export, and says why an export was r
   await screen.findByText("INV-2610-000042");
   fireEvent.click(screen.getByRole("button", { name: "Export" }));
   await waitFor(() => expect(click).toHaveBeenCalled());
+  // The bytes as sent (with Excel's byte-order mark), not re-encoded text.
+  expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
   const path = String(jest.mocked(apiFetch).mock.calls[0]![0]);
   expect(path.startsWith("/sales/history/export?")).toBe(true);
   expect(path).not.toContain("page=");
@@ -708,10 +711,16 @@ it("shows where a batch went when the search is a batch number, and widens the l
   fireEvent.click(within(strip).getByRole("button", { name: "Show every sale" }));
   await waitFor(() => {
     const query = lastHistoryQuery();
-    // A search already covers every date; widening adds every branch.
-    expect(query.get("from")).toBeNull();
+    // The batch's own sales from its first sale to today at every branch: by batch and
+    // product, not by the search text, which would also match receipts and other products.
+    expect(query.get("from")).toBe("2026-09-02");
     expect(query.get("branchId")).toBe("all");
-    expect(query.get("q")).toBe("AMX-2311");
+    expect(query.get("q")).toBeNull();
+    expect(query.get("batchNo")).toBe("AMX-2311");
+    expect(query.get("productId")).toBe("p1");
   });
-  expect(within(strip).queryByRole("button", { name: "Show every sale" })).not.toBeInTheDocument();
+  expect(screen.getByRole("searchbox", { name: "Search sales" })).toHaveValue("");
+  expect(screen.getByText("Batch AMX-2311 · Amoxil 500 mg capsules")).toBeInTheDocument();
+  const widened = screen.getByRole("region", { name: "Batch AMX-2311" });
+  expect(within(widened).queryByRole("button", { name: "Show every sale" })).not.toBeInTheDocument();
 });

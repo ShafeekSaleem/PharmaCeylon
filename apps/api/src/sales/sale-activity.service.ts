@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -15,6 +17,7 @@ const SHOWN_PAYLOAD_KEYS = [
   "reason",
   "requestNumber",
   "refundedTo",
+  "refundTotal",
   "selfApproved",
   "count",
   "counterLabel",
@@ -34,7 +37,8 @@ export type SaleActivityEntry = {
 /**
  * SH1 #530 PR 7: what happened to one sale, newest first — its own audit events, those of its
  * refund requests and goods returns, and the notes people added. Notes are append-only; a
- * reprint at a counter is recorded so a second receipt for the same sale is never silent.
+ * reprint at a counter is recorded so a second counter receipt for the same sale is never silent
+ * (the web's "Receipt copy" is marked COPY on the paper and is not counted here).
  */
 @Injectable()
 export class SaleActivityService {
@@ -173,8 +177,10 @@ export class SaleActivityService {
     });
     if (!sale) throw new NotFoundException("Sale not found");
     return this.prisma.$transaction(async (tx) => {
-      // Two counters reprinting the same sale in the same instant may both say "2nd copy"; both
-      // copies are still recorded, which is what matters.
+      // Lock the sale first, so two counters reprinting it in the same instant count 2nd and
+      // 3rd copy rather than both saying 2nd.
+      await tx.$queryRaw`
+        SELECT id FROM sale WHERE id = ${sale.id}::uuid AND tenant_id = ${user.tenantId}::uuid FOR UPDATE`;
       const before = await tx.auditEvent.count({
         where: {
           tenantId: user.tenantId,
@@ -198,6 +204,33 @@ export class SaleActivityService {
       );
       return { count };
     });
+  }
+
+  /**
+   * An export took sales (and maybe customer phone numbers) out of the system: record who, how
+   * many, from which branches and under which filters, once per branch in the file.
+   */
+  async recordExport(
+    user: RequestUser,
+    branchIds: string[],
+    count: number,
+    filters: Record<string, unknown>,
+  ): Promise<void> {
+    const exportId = randomUUID();
+    const shown = Object.fromEntries(
+      Object.entries(filters).filter(([, value]) => value !== undefined && value !== ""),
+    );
+    for (const branchId of branchIds) {
+      await this.audit.log({
+        tenantId: user.tenantId,
+        branchId,
+        actorUserId: user.userId,
+        eventName: "sales.exported",
+        entityName: "sales_export",
+        entityId: exportId,
+        payload: { count, branchCount: branchIds.length, filters: shown } as Prisma.InputJsonObject,
+      });
+    }
   }
 }
 

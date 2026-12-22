@@ -41,3 +41,9 @@ it("says where the batch went in one line", () => {
     "Not sold yet at the branches you can see.",
   );
 });
+
+it("counts units brought back on returns apart", () => {
+  expect(batchTraceSummary(trace({ units: 8, returnedUnits: 2 }))).toBe(
+    "Sold in 4 sales at 2 branches since 2 Nov 2026 · 8 units out (2 brought back) · 1 named customer, 2 walk-in",
+  );
+});

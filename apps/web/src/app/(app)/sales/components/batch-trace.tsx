@@ -46,34 +46,43 @@ export function batchTraceSummary(trace: BatchTrace): string {
   ]
     .filter(Boolean)
     .join(", ");
-  return [`${where}${since}`, plural(trace.units, "unit"), buyers]
+  const units = trace.returnedUnits
+    ? `${plural(trace.units, "unit")} out (${trace.returnedUnits.toLocaleString(DISPLAY_LOCALE)} brought back)`
+    : plural(trace.units, "unit");
+  return [`${where}${since}`, units, buyers]
     .filter(Boolean)
     .join(" · ");
 }
 
 /** The batch traces for the search text, or none while it isn't one word. */
-export function useBatchTrace(query: string) {
+export function useBatchTrace(query: string): { batches: BatchTrace[]; truncated: boolean } {
   const [batches, setBatches] = useState<BatchTrace[]>([]);
+  const [truncated, setTruncated] = useState(false);
   useEffect(() => {
     const text = query.trim();
     if (!looksLikeBatch(text)) {
       setBatches([]);
+      setTruncated(false);
       return;
     }
     let cancelled = false;
     fetchBatchTrace(text)
       .then((res) => {
-        if (!cancelled) setBatches(res.batches);
+        if (cancelled) return;
+        setBatches(res.batches);
+        setTruncated(res.truncated);
       })
       .catch(() => {
         // The list below still answers the search; the strip is a summary on top of it.
-        if (!cancelled) setBatches([]);
+        if (cancelled) return;
+        setBatches([]);
+        setTruncated(false);
       });
     return () => {
       cancelled = true;
     };
   }, [query]);
-  return batches;
+  return { batches, truncated };
 }
 
 type Props = {
@@ -83,6 +92,8 @@ type Props = {
   onShowAll: () => void;
   onExport: (() => void) | null;
   exporting: boolean;
+  /** The API counted only the first 20,000 sale lines: the figures are a floor. */
+  truncated?: boolean;
 };
 
 /**
@@ -95,6 +106,7 @@ export function BatchTraceStrip({
   onShowAll,
   onExport,
   exporting,
+  truncated = false,
 }: Props) {
   return (
     <section className={css.traceStrip} aria-label={`Batch ${trace.batchNo}`}>
@@ -107,7 +119,10 @@ export function BatchTraceStrip({
             <span className={css.traceHeld}>Held</span>
           ) : null}
         </span>
-        <span className={css.panelNote}>{batchTraceSummary(trace)}</span>
+        <span className={css.panelNote}>
+          {truncated ? "At least: " : ""}
+          {batchTraceSummary(trace)}
+        </span>
       </div>
       <div className={css.traceActions}>
         {trace.sales > 0 && !showingAll ? (
