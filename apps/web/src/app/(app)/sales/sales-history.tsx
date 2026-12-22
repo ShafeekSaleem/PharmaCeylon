@@ -225,9 +225,13 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   useEffect(() => {
     if (prevBranchId.current !== null && prevBranchId.current !== branchId) {
       setFilters((f) => ({ ...f, ...BRANCH_SCOPED_FILTER_DEFAULTS }));
+      // The open Needs a look record belonged to the old branch's list.
+      if (lookItemId) selectLook(null);
     }
     prevBranchId.current = branchId;
     setPage(1);
+    // Runs on a branch switch only; the rest is read as it stands then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId]);
 
   useEffect(() => {

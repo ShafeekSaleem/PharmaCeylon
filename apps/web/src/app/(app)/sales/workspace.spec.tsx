@@ -47,6 +47,7 @@ it("doesn't offer Needs a look to a history-only role", () => {
 
 it.each([
   ["view=pending-approvals&request=r-1", "/sales?tab=needs-look&item=refund%3Ar-1"],
+  ["request=r-2", "/sales?tab=needs-look&item=refund%3Ar-2"],
   ["view=payment-recovery&attemptId=a-1", "/sales?tab=needs-look&item=payment_recovery%3Aa-1"],
   ["view=unresolved-money&paymentId=p-1", "/sales?tab=needs-look&item=collected_money%3Ap-1"],
   ["view=incident-notes&recordId=n-1&status=held", "/sales?tab=needs-look&item=incident%3An-1"],
