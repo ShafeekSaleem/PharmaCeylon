@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
-import { IconCalendar, IconReceipt, IconSearch } from "@/components/icons";
+import { IconCalendar, IconReceipt, IconSearch, IconX } from "@/components/icons";
 import {
   ActiveFilterBanner,
   DataTable,
@@ -48,6 +48,9 @@ import { DASH, formatDate, formatShiftDetail, formatTime, paymentMethodsLabel } 
 import css from "./sales.module.css";
 
 export type DatePreset = "today" | "yesterday" | "7d" | "30d" | "custom";
+
+/** Matches the CSS breakpoint where the details panel would stack under the list. */
+const NARROW_SCREEN = "(max-width: 1100px)";
 
 const DATE_PRESETS: { id: Exclude<DatePreset, "custom">; label: string }[] = [
   { id: "today", label: "Today" },
@@ -214,12 +217,20 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     if (!panelOpen) return;
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [role='dialog'], [role='listbox']")) return;
+      // Leave keys to open menus, pickers and dialogs, and arrows to the panel so it scrolls.
+      if (
+        target?.closest(
+          "input, textarea, select, [role='dialog'], [role='listbox'], [role='menu'], [aria-expanded='true']",
+        )
+      ) {
+        return;
+      }
       if (event.key === "Escape") {
         setSelectedId(null);
         return;
       }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      if (target?.closest("aside")) return;
       const index = history.items.findIndex((row) => row.id === selectedId);
       const next = history.items[index + (event.key === "ArrowDown" ? 1 : -1)];
       if (!next) return;
@@ -229,6 +240,18 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [panelOpen, history.items, selectedId]);
+
+  /**
+   * Beside the list on a wide screen. Below 1100px the panel would land under the whole list,
+   * out of sight, so the row opens the sale's own page instead.
+   */
+  function openSale(id: string) {
+    if (typeof window !== "undefined" && window.matchMedia?.(NARROW_SCREEN).matches) {
+      router.push(`/sales/${id}`);
+      return;
+    }
+    setSelectedId(id);
+  }
 
   // The tab is part of the URL, so a link from Daily work or a notification lands on it.
   function changeView(view: SalesHistoryView) {
@@ -592,7 +615,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                     pageSize={PAGE_SIZE}
                     total={history.total}
                     onPageChange={setPage}
-                    onRowClick={(row) => setSelectedId(row.id)}
+                    onRowClick={(row) => openSale(row.id)}
                     rowClassName={(row) => (row.id === selectedId ? css.rowSelected : undefined)}
                     fixedLayout
                     stickyHeader
@@ -626,13 +649,29 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
               mode="panel"
               onClose={() => setSelectedId(null)}
               onReceiptCopy={() => setReceiptOpen(true)}
+              onChanged={() => {
+                selected.reload();
+                void history.reload();
+              }}
             />
-          ) : selected.error ? (
-            <Alert variant="error">{selected.error}</Alert>
           ) : (
-            <p className={css.notice} role="status">
-              Loading sale…
-            </p>
+            <div className={css.panelPending}>
+              <button
+                type="button"
+                className={css.iconButton}
+                aria-label="Close details"
+                onClick={() => setSelectedId(null)}
+              >
+                <IconX size={18} />
+              </button>
+              {selected.error ? (
+                <Alert variant="error">{selected.error}</Alert>
+              ) : (
+                <p className={css.notice} role="status">
+                  Loading sale…
+                </p>
+              )}
+            </div>
           )}
         </aside>
       ) : null}

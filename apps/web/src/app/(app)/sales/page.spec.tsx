@@ -522,6 +522,53 @@ it("opens a sale in the panel beside the list, and keeps its full page a link aw
   expect(screen.getByRole("columnheader", { name: "Payment" })).toBeInTheDocument();
 });
 
+it("opens the sale's own page on a narrow screen, where the panel would sit under the list", async () => {
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({ ...original(query), matches: query === "(max-width: 1100px)" })) as never;
+  try {
+    renderList();
+    fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
+    expect(push).toHaveBeenCalledWith("/sales/sale-1");
+    expect(screen.queryByRole("complementary", { name: "Sale details" })).not.toBeInTheDocument();
+  } finally {
+    window.matchMedia = original;
+  }
+});
+
+it("shows the offline counter's receipt number in the header when it differs", async () => {
+  const base = jest.mocked(apiJson).getMockImplementation()!;
+  jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
+    if (path === "/sales/history/sale-1") {
+      return {
+        ...detailFor("sale-1", "INV-2610-000042"),
+        offlineReceipt: { receiptNumber: "C2-0187", recordedAt: "2026-10-20T04:00:00.000Z", syncedAt: "2026-10-20T05:00:00.000Z" },
+      };
+    }
+    return base(path, init as never);
+  });
+  renderList();
+  fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
+  const panel = await screen.findByRole("region", { name: "Sale INV-2610-000042" });
+  expect(within(panel).getByText("Counter receipt C2-0187")).toBeInTheDocument();
+});
+
+it("leaves Esc and arrows to an open row menu while the panel is open", async () => {
+  const base = jest.mocked(apiJson).getMockImplementation()!;
+  jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
+    if (path === "/sales/history/sale-1") return detailFor("sale-1", "INV-2610-000042");
+    return base(path, init as never);
+  });
+  renderList();
+  fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
+  await screen.findByRole("region", { name: "Sale INV-2610-000042" });
+  const menu = document.createElement("div");
+  menu.setAttribute("role", "menu");
+  document.body.appendChild(menu);
+  fireEvent.keyDown(menu, { key: "Escape" });
+  expect(screen.getByRole("region", { name: "Sale INV-2610-000042" })).toBeInTheDocument();
+  menu.remove();
+});
+
 it("routes receipt copy from the row menu", async () => {
   renderList();
   await screen.findByText("INV-2610-000042");
