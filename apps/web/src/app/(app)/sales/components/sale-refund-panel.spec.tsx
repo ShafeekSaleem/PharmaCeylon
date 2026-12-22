@@ -55,11 +55,11 @@ function request(overrides: Partial<SaleRefundRequest> = {}): SaleRefundRequest 
   };
 }
 
-function setup(keys: string[], rows: SaleRefundRequest[], branchId = "branch-a") {
+function setup(keys: string[], rows: SaleRefundRequest[], branchId = "branch-a", onChanged?: () => void) {
   jest.mocked(useAuth).mockReturnValue({ branchId, user: { id: "user-manager" } } as never);
   jest.mocked(usePermissions).mockReturnValue({ permissionKeys: keys, canSelfApprove: true } as never);
   jest.mocked(apiJson).mockImplementation(async (path: string) => (path.startsWith("/sales/refund-requests?") ? rows : {}) as never);
-  render(<SaleRefundPanel sale={sale} />);
+  render(<SaleRefundPanel sale={sale} onChanged={onChanged} />);
 }
 
 beforeEach(() => {
@@ -84,6 +84,15 @@ describe("SaleRefundPanel", () => {
       reasonCode: "damaged",
     });
     expect(screen.queryByRole("button", { name: /refund now|execute/i })).toBeNull();
+  });
+
+  it("tells the page to re-read the sale once a refund is prepared", async () => {
+    const onChanged = jest.fn();
+    setup(["sales.refund"], [], "branch-a", onChanged);
+    fireEvent.click(await screen.findByRole("button", { name: "Prepare a refund" }));
+    fireEvent.change(screen.getByLabelText("Units of Amoxicillin coming back"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Prepare refund" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
   });
 
   it("approves the exact prepared content over the threshold", async () => {

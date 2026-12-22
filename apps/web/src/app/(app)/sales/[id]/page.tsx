@@ -18,7 +18,7 @@ import css from "../sales.module.css";
 export default function SaleDetailPage() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
-  const { data: sale, loading, error } = useSaleDetail(params?.id);
+  const { data: sale, loading, error, reload } = useSaleDetail(params?.id);
   const { setLastSegmentLabel } = usePageChrome();
   const [receiptOpen, setReceiptOpen] = useState(false);
 
@@ -47,7 +47,7 @@ export default function SaleDetailPage() {
         <IconChevronLeft size={16} aria-hidden /> Sales history
       </Link>
       <div className={css.salePage}>
-        <SaleDetails sale={sale} mode="page" onReceiptCopy={() => setReceiptOpen(true)} />
+        <SaleDetails sale={sale} mode="page" onReceiptCopy={() => setReceiptOpen(true)} onChanged={reload} />
       </div>
 
       <SaleReceiptCopy sale={sale} open={receiptOpen} onClose={() => setReceiptOpen(false)} />
