@@ -20,6 +20,7 @@ import type {
   SaleIncidentNoteRow,
 } from "../types";
 import { DASH } from "../utils";
+import { SUPPORT_HELD_REASON_LABELS } from "../support-labels";
 import {
   CollectedMoneyFacts,
   IncidentNoteFacts,
@@ -49,6 +50,20 @@ const KIND: Record<
   },
   incident_note: { title: "Incident note", action: "Read", tone: "muted" },
 };
+
+/**
+ * The row's detail line is shared with Daily work, which shows held-reason codes as they are
+ * ("card_not_used"). Spell those as words; the panel gives the full explanation.
+ */
+export function needsLookDetail(detail: string | null | undefined): string {
+  if (!detail) return DASH;
+  return detail
+    .split(" · ")
+    .map((part) =>
+      SUPPORT_HELD_REASON_LABELS[part] ? part.charAt(0).toUpperCase() + part.slice(1).replaceAll("_", " ") : part,
+    )
+    .join(" · ");
+}
 
 export function needsLookTitle(
   item: Pick<NeedsLookItem, "kind" | "status">,
@@ -93,6 +108,8 @@ export function needsLookItemFromLegacy(
   if (view === "payment-recovery") return pick("attemptId", "payment_recovery");
   if (view === "unresolved-money") return pick("paymentId", "collected_money");
   if (view === "incident-notes") return pick("recordId", "incident");
+  // `/sales?request=<id>` from web notifications and mobile approvals.
+  if (!view) return pick("request", "refund");
   return null;
 }
 
@@ -133,6 +150,13 @@ export function useNeedsLook(enabled: boolean, branchId: string | null) {
     reload();
   }, [reload, branchId]);
 
+  // Records clear at the counter or in Daily work: re-read when someone comes back to the tab.
+  useEffect(() => {
+    if (!enabled) return;
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [enabled, reload]);
+
   return { items, total, loading, error, reload };
 }
 
@@ -167,7 +191,7 @@ export function NeedsLookTable({
         />
         <div className={css.lookText}>
           <span className={css.lookTitle}>{needsLookTitle(item)}</span>
-          <span className={css.cellSub}>{item.detail || DASH}</span>
+          <span className={css.cellSub}>{needsLookDetail(item.detail)}</span>
         </div>
       </div>
     ),
@@ -420,8 +444,9 @@ function CounterRecord({
         ) : null}
         {record ? (
           <p className={css.panelNote} role="note">
-            Read-only for now: it clears when the counter sends the missing
-            record, and actions from the web come later.
+            {record.kind === "incident_note"
+              ? "Read-only for now: it clears once the note is reviewed, and actions from the web come later."
+              : "Read-only for now: it clears when the counter sends the missing record, and actions from the web come later."}
           </p>
         ) : null}
       </div>

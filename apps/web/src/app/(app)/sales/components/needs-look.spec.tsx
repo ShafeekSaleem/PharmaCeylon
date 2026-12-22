@@ -8,6 +8,7 @@ import type {
 import {
   NeedsLookDetails,
   NeedsLookTable,
+  needsLookDetail,
   needsLookItemFromLegacy,
   waitingFor,
 } from "./needs-look";
@@ -173,6 +174,13 @@ describe("Needs a look list", () => {
     );
     expect(legacy("view=incident-notes&recordId=n-1")).toBe("incident:n-1");
     expect(legacy("view=incident-notes")).toBeNull();
+    // Web notifications and mobile approvals link `/sales?request=<id>`.
+    expect(legacy("request=r-2")).toBe("refund:r-2");
+  });
+
+  it("spells held-reason codes as words in the row", () => {
+    expect(needsLookDetail("Front desk · card_not_used · REF-9")).toBe("Front desk · Card not used · REF-9");
+    expect(needsLookDetail(null)).toBe("—");
   });
 });
 

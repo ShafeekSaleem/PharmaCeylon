@@ -838,7 +838,7 @@ export class SaleReadService {
 
   /**
    * The "Needs a look" tab: refunds over the counter limit, card payments that did not go
-   * through, card money no sale explains and incident notes, oldest first. The rows come from
+   * through, card money no sale explains and incident notes: refunds first (a backlog of card records must not push them past the cap), then oldest first. The rows come from
    * the same SQL as Daily work, so clearing one there clears it here. Each branch adds only the
    * kinds the caller may act on there (`returns.approve`, `tenant.management`), so an approver
    * without `sales.view` still sees their refunds.
@@ -859,7 +859,7 @@ export class SaleReadService {
     const rows = await this.prisma.$queryRaw<NeedsLookRow[]>`
       SELECT n.*, count(*) OVER ()::bigint AS total
       FROM (${Prisma.join(sources, " UNION ALL ")}) n
-      ORDER BY n.created_at ASC, n.id ASC
+      ORDER BY (n.kind = 'refund') DESC, n.created_at ASC, n.id ASC
       LIMIT ${NEEDS_LOOK_LIMIT}`;
     return {
       total: Number(rows[0]?.total ?? 0),
@@ -906,8 +906,9 @@ export class SaleReadService {
           FROM (${source}) w`;
         sources.push(
           work("payment_recovery", paymentRecoveryWorkSource(user.tenantId, branchId)),
-          work("collected_money", collectedMoneyWorkSource(user.tenantId, branchId)),
-          work("incident_note", saleIncidentWorkSource(user.tenantId, branchId)),
+          // No age window here: this tab replaced the queue pages, which had none.
+          work("collected_money", collectedMoneyWorkSource(user.tenantId, branchId, { fresh: false })),
+          work("incident_note", saleIncidentWorkSource(user.tenantId, branchId, { fresh: false })),
         );
       }
     }
@@ -922,10 +923,11 @@ export class SaleReadService {
   }
 
   /**
-   * What the search box matches, as one OR. Each reading of the text is a bounded probe on an
-   * indexed column or a capped id lookup, never a scan of every sale: a receipt number, a batch
-   * number at these branches, a barcode, a phone or customer name (only with `customers.view`),
-   * an exact total, a card's last 4 or reference, and product or generic names.
+   * What the search box matches, as one OR: a receipt number, a batch number at these branches,
+   * a barcode, a phone or customer name (only with `customers.view`), an exact total, a card's
+   * last 4 or reference, and product or generic names. Names are matched through the sale's own
+   * lines and customer, not a capped id list, so thousands of never-sold register products
+   * matching "para" can't crowd out the ones that were sold.
    */
   private async searchWhere(
     tenantId: string,
@@ -941,7 +943,7 @@ export class SaleReadService {
 
     if (/\d/.test(compact) && compact.length >= 3) or.push(invoiceNoWhere(compact, false));
 
-    const [batches, barcodeProducts, products, phoneCustomers, namedCustomers] = await Promise.all([
+    const [batches, barcodeProducts, phoneCustomers] = await Promise.all([
       compact.length >= 3
         ? this.prisma.batch.findMany({
             where: { tenantId, branchId: { in: branchIds }, batchNo: { equals: compact, mode: "insensitive" } },
@@ -956,36 +958,21 @@ export class SaleReadService {
             take: SEARCH_ID_CAP,
           })
         : Promise.resolve([]),
-      hasLetters && q.length >= 3
-        ? this.prisma.product.findMany({
-            where: {
-              tenantId,
-              OR: [
-                { name: { contains: q, mode: "insensitive" } },
-                { genericName: { contains: q, mode: "insensitive" } },
-              ],
-            },
-            select: { id: true },
-            take: SEARCH_ID_CAP,
-          })
-        : Promise.resolve([]),
+      // "+94 71 482 0937" and "071 482 0937" read as the same line, as the phone filter does.
       mayViewCustomers && !hasLetters && digits.length >= 7
-        ? this.customersByPhone(tenantId, digits)
-        : Promise.resolve([]),
-      mayViewCustomers && hasLetters && q.length >= 3
-        ? this.prisma.customer.findMany({
-            where: { tenantId, fullName: { contains: q, mode: "insensitive" } },
-            select: { id: true },
-            take: SEARCH_ID_CAP,
-          })
+        ? this.customersByPhone(tenantId, phoneSearchDigits(compact))
         : Promise.resolve([]),
     ]);
 
     if (batches.length) or.push({ items: { some: { batchId: { in: batches.map((b) => b.id) } } } });
-    const productIds = [...barcodeProducts, ...products].map((product) => product.id);
+    const productIds = barcodeProducts.map((product) => product.id);
     if (productIds.length) or.push({ items: { some: { productId: { in: productIds } } } });
-    const customerIds = [...phoneCustomers, ...namedCustomers.map((customer) => customer.id)];
-    if (customerIds.length) or.push({ customerId: { in: customerIds } });
+    if (hasLetters && q.length >= 3) {
+      const name = { contains: q, mode: "insensitive" as const };
+      or.push({ items: { some: { product: { is: { OR: [{ name }, { genericName: name }] } } } } });
+      if (mayViewCustomers) or.push({ customer: { is: { fullName: name } } });
+    }
+    if (phoneCustomers.length) or.push({ customerId: { in: phoneCustomers } });
     if (/^\d{1,10}(\.\d{1,2})?$/.test(amount)) or.push({ grandTotal: new Prisma.Decimal(amount) });
     // A card's last 4, or a longer terminal reference, on a payment taken (not a refund row).
     if (/^\d{4}$/.test(compact)) {
