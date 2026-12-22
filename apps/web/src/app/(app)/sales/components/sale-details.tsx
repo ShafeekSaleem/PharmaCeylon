@@ -55,6 +55,8 @@ type Props = {
   mode: "panel" | "page";
   onClose?: () => void;
   onReceiptCopy: () => void;
+  /** A refund was prepared, approved or cancelled: re-read the sale (and the list). */
+  onChanged?: () => void;
 };
 
 /**
@@ -62,7 +64,7 @@ type Props = {
  * whether anything came back. The same body serves the panel beside the list and the full page,
  * so a sale reads the same wherever it is opened. Refunds and voids happen at a counter.
  */
-export function SaleDetails({ sale, mode, onClose, onReceiptCopy }: Props) {
+export function SaleDetails({ sale, mode, onClose, onReceiptCopy, onChanged }: Props) {
   const [tab, setTab] = useState<SaleDetailsTab>("items");
   const refunded = sale.refunds.reduce(
     (sum, refund) => sum + Number(refund.amount),
@@ -91,6 +93,10 @@ export function SaleDetails({ sale, mode, onClose, onReceiptCopy }: Props) {
             </button>
           ) : null}
         </div>
+        {sale.offlineReceipt && sale.offlineReceipt.receiptNumber !== sale.invoiceNo ? (
+          // The number on the customer's paper receipt from an offline counter.
+          <p className={css.saleDetailsMeta}>Counter receipt {sale.offlineReceipt.receiptNumber}</p>
+        ) : null}
         <p className={css.saleDetailsMeta}>
           {formatDateTime(sale.soldAt)} {BUSINESS_TIME_ZONE} ·{" "}
           {sale.branch.name}
@@ -333,7 +339,7 @@ export function SaleDetails({ sale, mode, onClose, onReceiptCopy }: Props) {
                 Nothing has come back from this sale.
               </p>
             )}
-            <SaleRefundPanel sale={sale} />
+            <SaleRefundPanel sale={sale} onChanged={onChanged} />
             <p className={css.cellSub}>
               Refunds are paid out and sales voided at a counter: scan this
               receipt on the desktop app&apos;s Returns page.
