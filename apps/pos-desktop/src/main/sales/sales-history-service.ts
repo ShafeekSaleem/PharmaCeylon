@@ -64,7 +64,12 @@ export class SalesHistoryService {
       openShift: () => { workSessionId: string; shiftNumber: string | null } | null;
       /** This counter's label, printed on the reprint record. */
       counterLabel: () => string | null;
-      print: (sale: CompletedSale, printerName: string) => Promise<{ ok: boolean; error: string | null }>;
+      print: (
+        sale: CompletedSale,
+        printerName: string,
+        /** The sale's status now, printed on the copy (voided, refunded). */
+        status: string,
+      ) => Promise<{ ok: boolean; error: string | null }>;
       now?: () => Date;
     },
   ) {}
@@ -88,12 +93,14 @@ export class SalesHistoryService {
     const shift = input.scope === "shift" ? this.deps.openShift() : null;
     const today = localDateKey((this.deps.now ?? (() => new Date()))());
     const params = new URLSearchParams({ pageSize: String(PAGE_SIZE) });
-    if (shift) params.set("shiftId", shift.workSessionId);
+    // A search looks at every day at this branch: last week's receipt is the usual return or
+    // reprint, and it must not hide behind This shift or Today.
+    if (input.q) params.set("q", input.q);
+    else if (shift) params.set("shiftId", shift.workSessionId);
     else {
       params.set("from", today);
       params.set("to", today);
     }
-    if (input.q) params.set("q", input.q);
     const page = await this.request<{ items: RawHistoryRow[]; total: number }>("GET", `/sales/history?${params}`);
     const sales: CounterSaleRow[] = page.items.map((row) => ({
       saleId: row.id,
@@ -145,7 +152,7 @@ export class SalesHistoryService {
    */
   async reprint(invoiceNo: string, printerName: string): Promise<{ ok: boolean; error: string | null }> {
     const sale = await this.byInvoice(invoiceNo);
-    const printed = await this.deps.print(toSale(sale), printerName);
+    const printed = await this.deps.print(toSale(sale), printerName, sale.status);
     if (!printed.ok) return printed;
     try {
       await this.request("POST", `/sales/${sale.id}/receipt-reprints`, {

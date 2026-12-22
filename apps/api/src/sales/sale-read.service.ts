@@ -587,10 +587,14 @@ export class SaleReadService {
 
   /**
    * The branches whose sales the caller may read: every active branch for an owner, otherwise
-   * those where one of their roles grants `sales.view`. A role elsewhere doesn't widen it.
+   * those where one of their roles grants `sales.view`. A role elsewhere doesn't widen it, and
+   * a counter login is held to the counter's branch.
    */
   async viewableBranches(user: RequestUser) {
-    return this.branchesWithSalesView(user, await this.grantsByBranch(user));
+    const branches = await this.branchesWithSalesView(user, await this.grantsByBranch(user));
+    // A counter login reaches only its own branch, whatever the person's roles elsewhere: the
+    // list, a sale's activity and its notes at the till never show another branch's sales.
+    return user.counter ? branches.filter((branch) => branch.id === user.counter!.branchId) : branches;
   }
 
   private branchesWithSalesView(

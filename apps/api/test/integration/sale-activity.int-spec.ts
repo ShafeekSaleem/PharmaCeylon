@@ -175,3 +175,28 @@ it("gives reprints at the same instant consecutive copy numbers", async () => {
   );
   expect(counts.map((c) => c.count).sort()).toEqual([1, 2, 3]);
 });
+
+it("holds a counter login to the counter's branch, whatever the person's roles elsewhere", async () => {
+  // A manager at both branches, signed in at a counter of the other branch.
+  const atCounter: RequestUser = {
+    ...owner(fx),
+    userId: fx.clerkId,
+    branchRoles: [
+      { branchId: fx.mainBranchId, role: RoleName.manager },
+      { branchId: fx.otherBranchId, role: RoleName.manager },
+    ],
+    counter: { workSessionId: randomUUID(), branchId: fx.otherBranchId },
+  };
+  await expect(activity.activity(atCounter, saleId)).rejects.toBeInstanceOf(NotFoundException);
+  await expect(activity.addNote(atCounter, saleId, "Not this branch")).rejects.toBeInstanceOf(
+    NotFoundException,
+  );
+  const page = await reads.history(atCounter, fx.otherBranchId, { branchId: "all" });
+  expect(page.items.map((row) => row.id)).not.toContain(saleId);
+  await expect(reads.history(atCounter, fx.otherBranchId, { branchId: fx.mainBranchId })).rejects.toThrow(
+    "You can't view sales at that branch",
+  );
+  // The same person in the back office still sees both branches.
+  const { counter: _counter, ...backOffice } = atCounter;
+  expect(await activity.activity(backOffice, saleId)).not.toHaveLength(0);
+});

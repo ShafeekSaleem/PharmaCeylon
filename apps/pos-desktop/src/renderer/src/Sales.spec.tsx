@@ -131,4 +131,46 @@ describe("Sales page", () => {
     expect(pos.salesList).toHaveBeenCalledWith({ scope: "today" });
     expect((screen.getByRole("button", { name: /This shift/ }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("shows the sale asked for last when answers arrive out of order", async () => {
+    const second: CounterSaleRow = { ...row, saleId: id(2), invoiceNo: "INV-MAIN-12748" };
+    pos.salesList!.mockImplementation(async () => ({
+      ok: true,
+      value: { sales: [row, second], total: 2, shiftNumber: "S-0215" },
+    }));
+    const answers: Record<string, (value: unknown) => void> = {};
+    pos.saleDetail!.mockImplementation(
+      ((input: { invoiceNo: string }) =>
+        new Promise((resolve) => {
+          answers[input.invoiceNo] = resolve;
+        })) as never,
+    );
+    await renderSales();
+    fireEvent.click(screen.getByText("INV-MAIN-12747"));
+    fireEvent.click(screen.getByText("INV-MAIN-12748"));
+    const secondDetail = {
+      ...detail,
+      sale: { ...detail.sale, saleId: id(2), invoiceNo: "INV-MAIN-12748", lines: [{ ...detail.sale.lines[0]!, name: "Panadol" }] },
+    };
+    await act(async () => {
+      answers["INV-MAIN-12748"]!({ ok: true, value: secondDetail });
+    });
+    await act(async () => {
+      answers["INV-MAIN-12747"]!({ ok: true, value: detail });
+    });
+    expect(screen.getByText("Panadol")).toBeTruthy();
+    expect(screen.queryByText("Digital thermometer")).toBeNull();
+  });
+
+  it("offers no return for a refunded sale, on the button or F8", async () => {
+    pos.saleDetail!.mockImplementation(async () => ({ ok: true, value: { ...detail, status: "refunded" } }));
+    const onReturn = await renderSales();
+    fireEvent.click(screen.getByText("INV-MAIN-12747"));
+    await act(async () => {});
+    expect((screen.getByRole("button", { name: /Return items/ }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      press("F8");
+    });
+    expect(onReturn).not.toHaveBeenCalled();
+  });
 });

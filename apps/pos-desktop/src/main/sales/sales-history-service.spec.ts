@@ -10,6 +10,7 @@ const shiftId = randomUUID();
 type Sent = { method: string; path: string; body: any; branchId?: string };
 let sent: Sent[];
 let printed: { ok: boolean; error: string | null };
+let printedStatus: string | null = null;
 let reprintFails: boolean;
 let openShift: { workSessionId: string; shiftNumber: string | null } | null;
 
@@ -78,7 +79,10 @@ function service() {
     terminal,
     openShift: () => openShift,
     counterLabel: () => "Counter 2",
-    print: async () => printed,
+    print: async (_sale, _printer, status) => {
+      printedStatus = status;
+      return printed;
+    },
     now: () => new Date(2026, 11, 21, 15, 0),
   });
 }
@@ -101,8 +105,8 @@ describe("SalesHistoryService", () => {
     expect(page.sales[0]).toMatchObject({ displayStatus: "paid", counterLabel: "Counter 2" });
   });
 
-  it("reads the whole branch today, with the search, when asked or with no shift open", async () => {
-    await service().list({ scope: "today", q: "0771234567" });
+  it("reads the whole branch today when asked or with no shift open", async () => {
+    await service().list({ scope: "today" });
     openShift = null;
     await service().list({ scope: "shift" });
     for (const call of sent) {
@@ -111,7 +115,14 @@ describe("SalesHistoryService", () => {
       expect(params.get("to")).toBe("2026-12-21");
       expect(params.get("shiftId")).toBeNull();
     }
-    expect(new URLSearchParams(sent[0]!.path.split("?")[1]).get("q")).toBe("0771234567");
+  });
+
+  it("searches every day at the branch, not only this shift or today", async () => {
+    await service().list({ scope: "shift", q: "0771234567" });
+    const params = new URLSearchParams(sent[0]!.path.split("?")[1]);
+    expect(params.get("q")).toBe("0771234567");
+    expect(params.get("shiftId")).toBeNull();
+    expect(params.get("from")).toBeNull();
   });
 
   it("opens a sale with what happened to it", async () => {
@@ -124,6 +135,8 @@ describe("SalesHistoryService", () => {
 
   it("records a reprint only after the receipt printed, with this counter's name", async () => {
     expect(await service().reprint("INV-MAIN-12747", "EPSON")).toEqual({ ok: true, error: null });
+    // The copy carries the sale's status now, so a voided sale's copy says so.
+    expect(printedStatus).toBe("posted");
     const record = sent.find((call) => call.path.endsWith("/receipt-reprints"))!;
     expect(record.body).toEqual({ counterLabel: "Counter 2" });
 

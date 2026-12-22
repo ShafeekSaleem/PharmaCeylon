@@ -152,6 +152,12 @@ export function App() {
   const sessionId = session?.workSessionId;
   const pinReady = Boolean(device?.pin?.prepared);
   const unlocked = Boolean(sessionId) && !device?.locked;
+
+  // A sale handed to Returns belongs to whoever opened it: the next person to sign in or unlock
+  // starts Returns empty.
+  useEffect(() => {
+    if (!unlocked) setReturnInvoice(null);
+  }, [unlocked]);
   // N1 #391: the counter's notifications, for whoever is signed in (online, or during an outage).
   const notificationsActive = unlocked || offlineMode?.mode === "offline";
   const notices = useCounterNotifications(notificationsActive);

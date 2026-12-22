@@ -1838,7 +1838,7 @@ async function start(): Promise<void> {
         : null;
     },
     counterLabel: () => (store ? new DeviceStore(store.db).read()?.counterLabel ?? null : null),
-    print: (sale, printerName) => {
+    print: (sale, printerName, status) => {
       const device = store ? new DeviceStore(store.db).read() : null;
       if (!device)
         return Promise.resolve({ ok: false, error: "This counter isn't set up yet." });
@@ -1851,7 +1851,10 @@ async function start(): Promise<void> {
             counterLabel: device.counterLabel,
             accent: counterBrand.receiptAccent(),
           },
-          { reprint: true },
+          {
+            reprint: true,
+            status: status as "posted" | "voided" | "refunded" | "partially_refunded",
+          },
         ),
       );
     },

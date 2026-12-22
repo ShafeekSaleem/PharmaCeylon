@@ -61,6 +61,8 @@ export function Sales({
   const [busy, setBusy] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
+  // Arrowing down the list opens sale after sale; only the last one asked for may land.
+  const detailGeneration = useRef(0);
 
   useEffect(() => {
     if (!hasShift && scope === "shift") setScope("today");
@@ -108,15 +110,31 @@ export function Sales({
   }, [active]);
 
   const open = useCallback(async (row: CounterSaleRow) => {
+    const mine = ++detailGeneration.current;
     setSelected(row.saleId);
     setDetail(null);
     setDetailError(null);
     setMessage(null);
     setNote("");
     const result = await invoke(() => window.pos.saleDetail({ invoiceNo: row.invoiceNo }));
+    if (mine !== detailGeneration.current) return;
     if (result.ok) setDetail(result.value);
     else setDetailError(result.error.message);
   }, []);
+
+  /** Reads the open sale again (after a reprint, or coming back from a return). */
+  const refreshOpen = useCallback(async (invoiceNo: string) => {
+    const mine = detailGeneration.current;
+    const again = await invoke(() => window.pos.saleDetail({ invoiceNo }));
+    if (mine === detailGeneration.current && again.ok) setDetail(again.value);
+  }, []);
+
+  // Back from Returns: the sale may be refunded now, so its status and activity are read again.
+  const openInvoice = useRef<string | null>(null);
+  openInvoice.current = detail?.sale.invoiceNo ?? null;
+  useEffect(() => {
+    if (active && openInvoice.current) void refreshOpen(openInvoice.current);
+  }, [active, refreshOpen]);
 
   const index = rows?.findIndex((row) => row.saleId === selected) ?? -1;
 
@@ -142,24 +160,26 @@ export function Sales({
   useKeyBinding("F8", () => {
     if (detail) onReturn(detail.sale.invoiceNo);
   }, {
-    enabled: active && Boolean(detail) && detail?.status !== "voided",
+    enabled: active && Boolean(detail) && detail?.status !== "voided" && detail?.status !== "refunded",
   });
 
   async function reprint() {
     if (!detail || !printer || busy) return;
+    const mine = detailGeneration.current;
     setBusy(true);
     setMessage(null);
     const result = await window.pos
       .reprintSale({ invoiceNo: detail.sale.invoiceNo, printerName: printer })
       .catch(() => ({ ok: false, error: "The receipt did not print." }));
     setBusy(false);
+    // Another sale was opened while this one printed: its panel isn't this result's.
+    if (mine !== detailGeneration.current) return;
     if (!result.ok) {
       setMessage({ text: result.error ?? "The receipt did not print.", bad: true });
       return;
     }
     setMessage({ text: result.error ?? "Receipt printed again, marked REPRINT.", bad: Boolean(result.error) });
-    const again = await invoke(() => window.pos.saleDetail({ invoiceNo: detail.sale.invoiceNo }));
-    if (again.ok) setDetail(again.value);
+    await refreshOpen(detail.sale.invoiceNo);
   }
 
   async function addNote(event: FormEvent) {
