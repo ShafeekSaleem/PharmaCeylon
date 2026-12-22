@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
@@ -38,7 +38,9 @@ function SalesWorkspace() {
   const { permissionKeys, loading, hasLoadedOnce } = usePermissions();
   const mayViewSales = permissionKeys.includes("sales.view");
   const mayLook = permissionKeys.includes("returns.approve") || permissionKeys.includes("tenant.management");
-  const legacy = LEGACY_QUEUE_VIEWS.includes(params.get("view") ?? "");
+  // `/sales?request=<id>` (web notifications, mobile approvals) names a refund request too.
+  const legacy =
+    LEGACY_QUEUE_VIEWS.includes(params.get("view") ?? "") || (params.has("request") && !params.get("tab"));
 
   // `/sales?view=pending-approvals&request=…` (Daily work, notifications, bookmarks) becomes
   // `/sales?tab=needs-look&item=refund:…`, so the old links keep opening the same record.
@@ -86,6 +88,15 @@ function NeedsLookOnly({ initialItem }: { initialItem: string | null }) {
   const { branchId } = useAuth();
   const needsLook = useNeedsLook(true, branchId);
   const [itemId, setItemId] = useState<string | null>(initialItem);
+  const prevBranchId = useRef(branchId);
+
+  // Another branch's list: the open record belonged to the old one.
+  useEffect(() => {
+    if (prevBranchId.current !== branchId && prevBranchId.current !== null) select(null);
+    prevBranchId.current = branchId;
+    // select only writes state and the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId]);
 
   function select(id: string | null) {
     setItemId(id);

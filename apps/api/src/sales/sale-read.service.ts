@@ -838,7 +838,7 @@ export class SaleReadService {
 
   /**
    * The "Needs a look" tab: refunds over the counter limit, card payments that did not go
-   * through, card money no sale explains and incident notes, oldest first. The rows come from
+   * through, card money no sale explains and incident notes: refunds first (a backlog of card records must not push them past the cap), then oldest first. The rows come from
    * the same SQL as Daily work, so clearing one there clears it here. Each branch adds only the
    * kinds the caller may act on there (`returns.approve`, `tenant.management`), so an approver
    * without `sales.view` still sees their refunds.
@@ -859,7 +859,7 @@ export class SaleReadService {
     const rows = await this.prisma.$queryRaw<NeedsLookRow[]>`
       SELECT n.*, count(*) OVER ()::bigint AS total
       FROM (${Prisma.join(sources, " UNION ALL ")}) n
-      ORDER BY n.created_at ASC, n.id ASC
+      ORDER BY (n.kind = 'refund') DESC, n.created_at ASC, n.id ASC
       LIMIT ${NEEDS_LOOK_LIMIT}`;
     return {
       total: Number(rows[0]?.total ?? 0),
@@ -906,8 +906,9 @@ export class SaleReadService {
           FROM (${source}) w`;
         sources.push(
           work("payment_recovery", paymentRecoveryWorkSource(user.tenantId, branchId)),
-          work("collected_money", collectedMoneyWorkSource(user.tenantId, branchId)),
-          work("incident_note", saleIncidentWorkSource(user.tenantId, branchId)),
+          // No age window here: this tab replaced the queue pages, which had none.
+          work("collected_money", collectedMoneyWorkSource(user.tenantId, branchId, { fresh: false })),
+          work("incident_note", saleIncidentWorkSource(user.tenantId, branchId, { fresh: false })),
         );
       }
     }
