@@ -171,10 +171,12 @@ type TableProps = {
   error: string | null;
   selectedId: string | null;
   narrow: boolean;
+  /** Under All branches: names each row's branch. */
+  branchNames?: ReadonlyMap<string, string>;
   onSelect: (id: string) => void;
 };
 
-/** The Needs a look tab: one row per record, oldest first, the same records as Daily work. */
+/** The Needs a look tab: one row per record, refunds then oldest first, as Daily work. */
 export function NeedsLookTable({
   items,
   total,
@@ -182,6 +184,7 @@ export function NeedsLookTable({
   error,
   selectedId,
   narrow,
+  branchNames,
   onSelect,
 }: TableProps) {
   const what: Column<NeedsLookItem> = {
@@ -195,7 +198,12 @@ export function NeedsLookTable({
         />
         <div className={css.lookText}>
           <span className={css.lookTitle}>{needsLookTitle(item)}</span>
-          <span className={css.cellSub}>{needsLookDetail(item.detail)}</span>
+          <span className={css.cellSub}>
+            {branchNames?.has(item.branchId)
+              ? `${branchNames.get(item.branchId)} · `
+              : ""}
+            {needsLookDetail(item.detail)}
+          </span>
         </div>
       </div>
     ),
@@ -268,10 +276,10 @@ export function NeedsLookTable({
   return (
     <>
       <p className={css.lookIntro}>
-        The same items as Daily work. Clear one here and it clears there. Oldest
-        first.
+        The same items as Daily work. Clear one here and it clears there.
+        Refunds first, then oldest.
         {total > items.length
-          ? ` Showing the oldest ${items.length} of ${total}.`
+          ? ` Showing ${items.length} of ${total}.`
           : ""}
       </p>
       {error ? <Alert variant="error">{error}</Alert> : null}
@@ -349,6 +357,7 @@ export function NeedsLookDetails({
       key={itemId}
       kind={kind}
       reference={reference}
+      branchId={item?.branchId ?? branchId}
       onClose={onClose}
     />
   );
@@ -362,10 +371,12 @@ type CounterRecordRow =
 function CounterRecord({
   kind,
   reference,
+  branchId,
   onClose,
 }: {
   kind: Exclude<NeedsLookKind, "refund">;
   reference: string;
+  branchId: string | null;
   onClose: () => void;
 }) {
   const [record, setRecord] = useState<CounterRecordRow | null>(null);
@@ -377,16 +388,16 @@ function CounterRecord({
     setError(null);
     const load: Promise<CounterRecordRow> =
       kind === "payment_recovery"
-        ? fetchPaymentRecoveryByAttemptId(reference).then((row) => ({
+        ? fetchPaymentRecoveryByAttemptId(reference, branchId).then((row) => ({
             kind,
             row,
           }))
         : kind === "collected_money"
-          ? fetchCollectedMoneyByPaymentId(reference).then((row) => ({
+          ? fetchCollectedMoneyByPaymentId(reference, branchId).then((row) => ({
               kind,
               row,
             }))
-          : fetchIncidentNoteByRecordId(reference).then((row) => ({
+          : fetchIncidentNoteByRecordId(reference, branchId).then((row) => ({
               kind,
               row,
             }));
@@ -403,7 +414,7 @@ function CounterRecord({
     return () => {
       cancelled = true;
     };
-  }, [kind, reference]);
+  }, [kind, reference, branchId]);
 
   const title =
     record?.kind === "incident_note" && record.row.status === "held"
