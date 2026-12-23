@@ -21,6 +21,7 @@ const SHOWN_PAYLOAD_KEYS = [
   "selfApproved",
   "count",
   "counterLabel",
+  "approverName",
 ] as const;
 
 export type SaleActivityEntry = {

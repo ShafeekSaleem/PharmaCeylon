@@ -183,6 +183,7 @@ const TABS: { tab: WorkTab; label: string }[] = [
 /** Signed operations in words, for actions sent from here that are waiting to be confirmed. */
 const OPERATIONS: Record<string, string> = {
   "POST /api/v1/sales/refund-requests/:id/execute": "Refund",
+  "POST /api/v1/sales/:id/void": "Void sale",
   "POST /api/v1/purchasing/prepared-receipts/:id/post": "Receive goods",
   "POST /api/v1/purchasing/held-deliveries/:id/post": "Held delivery",
   "POST /api/v1/transfers/:id/ship": "Transfer out",

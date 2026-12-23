@@ -2137,6 +2137,33 @@ export const ipcContract = {
         status: z.string(),
         customerName: z.string().nullable(),
         activity: z.array(saleActivitySchema),
+        /** Sold in the shift open on this till, and nothing refunded: it may still be voided. */
+        canVoid: z.boolean(),
+      }),
+    ),
+  },
+  /** Who may approve voiding a sale here: people with `sales.void`, the one signed in included
+   * when their role may approve their own. */
+  listVoidApprovers: {
+    channel: "pos:sales:void-approvers",
+    input: noInput,
+    output: result(z.array(approverSchema)),
+  },
+  /** Voids a sale from this shift with a manager's PIN, sent once and never stored here. */
+  voidSale: {
+    channel: "pos:sales:void",
+    input: z.object({
+      saleId: uuid,
+      reason: z.string().trim().min(3).max(500),
+      /** The card or wallet payment was already reversed on its own machine. */
+      reversalConfirmed: z.boolean(),
+      coSign: coSignSchema,
+    }),
+    output: result(
+      z.object({
+        invoiceNo: z.string(),
+        approverName: z.string(),
+        paidBack: z.array(z.object({ method: z.string(), amountMinor: z.number().int() })),
       }),
     ),
   },

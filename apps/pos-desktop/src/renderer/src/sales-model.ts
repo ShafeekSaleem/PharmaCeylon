@@ -1,5 +1,6 @@
-import type { CounterSaleRow, SaleActivity } from "../../shared/ipc-contract";
+import type { CompletedSale, CounterSaleRow, SaleActivity } from "../../shared/ipc-contract";
 import { METHOD_LABELS } from "./returns-model";
+import { minor } from "./sell-model";
 
 /** The pill each status gets, in ui.module.css's tones. */
 export type StatusTone = "ok" | "warn" | "bad" | "info" | "neutral";
@@ -31,6 +32,22 @@ export function saleRowLine(row: CounterSaleRow): string {
   return [row.summary || `${row.itemCount} item${row.itemCount === 1 ? "" : "s"}`, paymentWords(row.paymentMethods)].join(
     " · ",
   );
+}
+
+/** How voiding a sale gives its money back: cash (less the change given) from the drawer, and card
+ * or wallet amounts that are reversed on their own machine first. */
+export function voidEffects(sale: Pick<CompletedSale, "payments" | "changeDue">): {
+  cashMinor: number;
+  elsewhere: { method: string; amountMinor: number }[];
+} {
+  const of = (method: string) =>
+    sale.payments.filter((p) => p.method === method).reduce((sum, p) => sum + minor(p.amount), 0);
+  return {
+    cashMinor: Math.max(0, of("cash") - minor(sale.changeDue)),
+    elsewhere: ["card", "mobile_wallet"]
+      .map((method) => ({ method, amountMinor: of(method) }))
+      .filter((part) => part.amountMinor > 0),
+  };
 }
 
 const TITLES: Record<string, string> = {
@@ -67,10 +84,11 @@ export function activityTitle(entry: SaleActivity): string {
   return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
-/** Who did it and where: "Dinesh W. at Counter 2". */
+/** Who did it, where and who approved it: "Dinesh W. at Counter 2 · approved by Sanduni F.". */
 export function activityWho(entry: SaleActivity): string | null {
   const where = typeof entry.details.counterLabel === "string" ? entry.details.counterLabel : null;
   const reason = typeof entry.details.reason === "string" && entry.details.reason ? `“${entry.details.reason}”` : null;
   const who = [entry.actorName, where ? `at ${where}` : null].filter(Boolean).join(" ");
-  return [who || null, reason].filter(Boolean).join(" · ") || null;
+  const approver = typeof entry.details.approverName === "string" && entry.details.approverName ? `approved by ${entry.details.approverName}` : null;
+  return [who || null, approver, reason].filter(Boolean).join(" · ") || null;
 }

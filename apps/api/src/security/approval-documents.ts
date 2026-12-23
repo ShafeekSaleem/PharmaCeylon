@@ -4,6 +4,7 @@ import { heldAdjustmentMaterial, heldDeliveryMaterial } from "./held-approval-ma
 import { goodsReturnMaterial, preparedReceiptMaterial } from "./receiving-approval-material";
 import { transferApprovalMaterial } from "./transfer-approval-material";
 import { saleRefundMaterial } from "./sale-refund-approval-material";
+import { saleVoidMaterial } from "./sale-void-approval-material";
 import { supplierCashPayoutMaterial } from "../purchasing/ledger/supplier-cash-payout-approval-material";
 import { lockOfflineStockResolution, offlineStockResolutionFacts } from "./offline-stock-resolution-approval-material";
 import { lockOfflineJournalSettlement, offlineJournalSettlementFacts } from "./offline-journal-settlement-approval-material";
@@ -53,6 +54,13 @@ export const APPROVAL_ACTIONS = {
     approvalPermission: "returns.approve",
     executionPermission: "sales.refund",
     operation: "POST /api/v1/sales/refund-requests/:id/execute",
+  },
+  // SH1 #530: approved with a manager's PIN on the seller's session, and done there at once.
+  "sale_void.execute": {
+    documentType: "sale_void",
+    approvalPermission: "sales.void",
+    executionPermission: "sales.pos_use",
+    operation: "POST /api/v1/sales/:id/void",
   },
   "prepared_receipt.post": {
     documentType: "prepared_receipt",
@@ -206,6 +214,17 @@ export async function approvalDocument(
     version = doc.approvalVersion;
     requester = doc.requestedBy;
     material = saleRefundMaterial(doc);
+  } else if (policy.documentType === "sale_void") {
+    await tx.$queryRaw`SELECT id FROM sale WHERE tenant_id = ${tenantId}::uuid AND branch_id = ${branchId}::uuid AND id = ${documentId}::uuid FOR UPDATE`;
+    const doc = await tx.sale.findFirst({
+      where: { tenantId, branchId, id: documentId },
+      include: { items: { orderBy: { id: "asc" } }, payments: { orderBy: { id: "asc" } } },
+    });
+    if (!doc || doc.status !== "posted") denied("APPROVAL_INVALID");
+    // A posted sale's lines and payments never change; a refund moves its status instead.
+    version = 1;
+    requester = doc.soldBy;
+    material = saleVoidMaterial(doc);
   } else if (policy.documentType === "supplier_cash_payout") {
     await tx.$queryRaw`SELECT id FROM supplier_cash_payout WHERE tenant_id = ${tenantId}::uuid AND branch_id = ${branchId}::uuid AND id = ${documentId}::uuid FOR UPDATE`;
     const doc = await tx.supplierCashPayout.findFirst({ where: { tenantId, branchId, id: documentId } });

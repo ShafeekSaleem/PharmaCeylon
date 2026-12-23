@@ -15,11 +15,13 @@ import {
   CUSTOMER_PAYMENT_REVERSE,
   PAYOUT_EXECUTE,
   REFUND_EXECUTE,
+  SALE_VOID,
   recordAfterCommandRetry,
   recordAfterDirectCustomerPayment,
   recordAfterDirectCustomerPaymentReversal,
   recordAfterDirectPayoutExecute,
   recordAfterDirectRefundExecute,
+  recordAfterDirectSaleVoid,
   recordAfterReturnOutcome,
 } from "./shift-posting-from-execute";
 import { ShiftService } from "./shift-service";
@@ -263,6 +265,28 @@ describe("the counter's own running expected cash", () => {
     );
     shifts.recordRefund(randomUUID(), [{ method: "cash", amountMinor: 700 }], cashier.staffUserId);
     expect(shifts.state().current!.expectedCashMinor).toBe(500_000 + 2_000 - 500 - 700);
+  });
+
+  it("takes a voided sale's cash back out of the drawer once, also when a resend confirms it", async () => {
+    const shifts = service();
+    await shifts.open(PIN, FIVE_THOUSAND);
+    const saleId = randomUUID();
+    shifts.recordSale(
+      { saleId, changeDue: "300.00", payments: [{ method: "cash", amount: "500.00" }] },
+      cashier.staffUserId,
+    );
+    const paidBack = [
+      { method: "cash", amountMinor: 20_000 },
+      { method: "card", amountMinor: 5_000 },
+    ];
+    const receipt = (effect: string) =>
+      ({ operation: SALE_VOID, result: { type: "sale.voided", saleId, paidBack, effect } }) as never;
+    // Another counter's void: this drawer paid nothing.
+    recordAfterCommandRetry(shifts, receipt("already_applied"), cashier.staffUserId);
+    expect(shifts.state().current!.expectedCashMinor).toBe(500_000 + 20_000);
+    recordAfterDirectSaleVoid(shifts, saleId, paidBack, cashier.staffUserId, false);
+    recordAfterCommandRetry(shifts, receipt("applied"), cashier.staffUserId);
+    expect(shifts.state().current!.expectedCashMinor).toBe(500_000);
   });
 
   it("records supplier payouts as payout postings, once", async () => {

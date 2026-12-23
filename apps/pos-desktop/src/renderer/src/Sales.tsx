@@ -11,6 +11,7 @@ import r from "./Returns.module.css";
 import s from "./Sell.module.css";
 import x from "./Sales.module.css";
 import ui from "./ui.module.css";
+import { VoidSaleSheet } from "./VoidSaleSheet";
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(" ");
 const rs = (amount: string) => `Rs ${money(minor(amount))}`;
@@ -21,6 +22,7 @@ type Detail = {
   status: string;
   customerName: string | null;
   activity: SaleActivity[];
+  canVoid: boolean;
 };
 
 function StatusPill({ status }: { status: string }) {
@@ -33,6 +35,7 @@ function StatusPill({ status }: { status: string }) {
  * at the branch today, newest first; scan or type a receipt, phone or amount to find one. A sale
  * opens beside the list with what happened to it, and from there its receipt prints again
  * (recorded on the sale), its items go back on the Returns page, and the team can add a note.
+ * PR 11: one from the shift still open here can be voided with a manager's PIN.
  */
 export function Sales({
   active = true,
@@ -61,6 +64,7 @@ export function Sales({
   const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [voiding, setVoiding] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   // Arrowing down the list opens sale after sale; only the last one asked for may land.
@@ -118,6 +122,7 @@ export function Sales({
     setDetailError(null);
     setMessage(null);
     setNote("");
+    setVoiding(false);
     const result = await invoke(() => window.pos.saleDetail({ invoiceNo: row.invoiceNo }));
     if (mine !== detailGeneration.current) return;
     if (result.ok) setDetail(result.value);
@@ -196,6 +201,13 @@ export function Sales({
       setNote("");
       setDetail((d) => (d && d.sale.saleId === saleId ? { ...d, activity: [result.value, ...d.activity] } : d));
     } else setMessage({ text: result.error.message, bad: true });
+  }
+
+  /** After a void went through, or was sent and not answered: close, say so and read it all again. */
+  async function afterVoid(text: string, bad: boolean) {
+    setVoiding(false);
+    setMessage({ text, bad });
+    await Promise.all([detail ? refreshOpen(detail.sale.invoiceNo) : null, load()]);
   }
 
   const sale = detail?.sale;
@@ -400,11 +412,37 @@ export function Sales({
                   Return items
                   <KeyHint keys="F8" small />
                 </button>
+                {detail.canVoid && (
+                  <button
+                    type="button"
+                    className={cx(ui.btn, ui.outline, ui.lg, x.void)}
+                    onClick={() => setVoiding(true)}
+                    disabled={busy}
+                  >
+                    <Icon name="ban" />
+                    Void sale
+                  </button>
+                )}
               </div>
+              {detail.canVoid && (
+                <p className={x.voidHint}>
+                  Void is for a sale rung up by mistake, this shift only and with a manager PIN. After the shift, use
+                  Return items.
+                </p>
+              )}
             </div>
           </>
         )}
       </section>
+      {voiding && detail && (
+        <VoidSaleSheet
+          sale={detail.sale}
+          customerName={detail.customerName}
+          onClose={() => setVoiding(false)}
+          onVoided={(text) => void afterVoid(text, false)}
+          onUncertain={(text) => void afterVoid(text, true)}
+        />
+      )}
     </div>
   );
 }

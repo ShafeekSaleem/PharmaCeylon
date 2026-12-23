@@ -54,6 +54,20 @@ describe("activity labels", () => {
         entry({ kind: "sale.voided", details: { reason: "Wrong item" } }),
       ),
     ).toBe("“Wrong item”");
+    // Voided at a counter: a manager approved it with their PIN.
+    expect(
+      activityDetail(
+        entry({
+          kind: "sale.voided",
+          details: {
+            amount: "200.00",
+            refundedTo: [{ method: "cash", amount: "200.00" }],
+            approverName: "Sanduni F.",
+            reason: "Rung up by mistake",
+          },
+        }),
+      ),
+    ).toMatch(/200\.00 · to cash · approved by Sanduni F\. · “Rung up by mistake”$/);
     expect(activityDetail(entry())).toBeNull();
   });
 

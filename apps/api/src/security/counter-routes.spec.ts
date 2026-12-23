@@ -47,6 +47,9 @@ describe("routes a PIN-opened counter login may call", () => {
         "listApprovers",
         "listDiscountApprovers",
         "listRefundApprovers",
+        // SH1 #530: a manager's PIN approves a void on the seller's session.
+        "listVoidApprovers",
+        "approveVoid",
         "hold",
         "listHolds",
         "recallHold",

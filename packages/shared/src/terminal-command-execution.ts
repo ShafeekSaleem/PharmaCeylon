@@ -33,6 +33,8 @@ export const SIGNED_PHYSICAL_OPERATIONS = [
   // and reversing one hands it back out of the drawer.
   "POST /api/v1/customers/:id/payments",
   "POST /api/v1/customers/:id/payments/:paymentId/void",
+  // SH1 #530: a sale rung up by mistake, while the shift it was sold in is still open.
+  "POST /api/v1/sales/:id/void",
 ] as const;
 export type SignedPhysicalOperation = typeof SIGNED_PHYSICAL_OPERATIONS[number];
 
@@ -143,6 +145,14 @@ export type SignedOperationBody = {
     customerPaymentId: string;
     reason: string;
   }>;
+  /** Void a sale from the signer's own open shift on this till. approvalEvidenceId = the approval
+   * a manager's PIN gave (`POST /sales/:id/void-approvals`) for this sale and exactly this reason.
+   * `reversalConfirmed`: any card or wallet payment was already reversed where it was taken. */
+  "POST /api/v1/sales/:id/void": Readonly<{
+    saleId: string;
+    reason: string;
+    reversalConfirmed: boolean;
+  }>;
 };
 
 /** P5 #51: how an approved resolution plan settles an offline stock discrepancy case. */
@@ -250,6 +260,11 @@ export type SignedOperationResult = {
   "POST /api/v1/customers/:id/payments/:paymentId/void": Readonly<{
     type: "customer_payment.reversed"; customerPaymentId: string; paymentNo: string; customerId: string;
     amountMinor: number; owesMinor: number; effect: SignedOperationEffect;
+  }>;
+  /** Money in LKR minor units. `paidBack`: how the sale was paid, cash less the change given. */
+  "POST /api/v1/sales/:id/void": Readonly<{
+    type: "sale.voided"; saleId: string; invoiceNo: string; approvalId: string; amountMinor: number;
+    paidBack: ReadonlyArray<Readonly<{ method: string; amountMinor: number }>>; effect: SignedOperationEffect;
   }>;
   "POST /api/v1/offline-stock-cases/resolutions/:id/execute": Readonly<{
     type: "offline_stock_case.resolved"; resolutionId: string; caseId: string; saleId: string; approvalId: string;

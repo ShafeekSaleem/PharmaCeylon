@@ -986,6 +986,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/sales/:id/void-approvals",
+    "source": "apps/api/src/sales/sales.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/sales/:id/void",
     "source": "apps/api/src/sales/sales.controller.ts"
   },

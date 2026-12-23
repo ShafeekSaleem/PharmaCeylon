@@ -332,6 +332,8 @@ export class ManagementApprovalsService {
       await tx.$queryRaw`SELECT id FROM transfer WHERE tenant_id = ${row.tenantId}::uuid AND from_branch_id = ${row.branchId}::uuid AND id = ${row.documentId}::uuid FOR UPDATE`;
     else if (row.documentType === "sale_refund")
       await tx.$queryRaw`SELECT id FROM sale_refund_request WHERE tenant_id = ${row.tenantId}::uuid AND branch_id = ${row.branchId}::uuid AND id = ${row.documentId}::uuid FOR UPDATE`;
+    else if (row.documentType === "sale_void")
+      await tx.$queryRaw`SELECT id FROM sale WHERE tenant_id = ${row.tenantId}::uuid AND branch_id = ${row.branchId}::uuid AND id = ${row.documentId}::uuid FOR UPDATE`;
     else if (row.documentType === "supplier_cash_payout")
       await tx.$queryRaw`SELECT id FROM supplier_cash_payout WHERE tenant_id = ${row.tenantId}::uuid AND branch_id = ${row.branchId}::uuid AND id = ${row.documentId}::uuid FOR UPDATE`;
     else if (row.documentType === "prepared_receipt") {

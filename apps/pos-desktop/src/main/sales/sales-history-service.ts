@@ -1,4 +1,6 @@
+import type { SignedOperationResult } from "@pharmaceylon/shared";
 import type {
+  ApproverView,
   CompletedSale,
   CounterSaleRow,
   IpcInput,
@@ -7,6 +9,8 @@ import type {
 import { ApiError, type ApiSession } from "../api/api-client";
 import { toSale, type RawSale } from "../checkout/checkout-service";
 import { localDateKey } from "../returns/returns-service";
+import { SALE_VOID } from "../shifts/shift-posting-from-execute";
+import type { SignedCommandService } from "../terminal/signed-commands";
 import { ActionFailure, type TerminalService } from "../terminal/terminal-service";
 
 type RawHistoryRow = {
@@ -36,6 +40,7 @@ type RawActivity = {
 
 type RawSaleDetail = RawSale & {
   status: string;
+  shiftId?: string | null;
   customer: { fullName: string } | null;
 };
 
@@ -54,12 +59,14 @@ const toActivity = (row: RawActivity): SaleActivity => ({
  * SH1 #530 PR 10: the counter's Sales page. Reads the branch's sales from the server
  * (`GET /sales/history`) for this shift or for the day, opens one by its receipt number, prints
  * any receipt again and records that it did, and adds notes. Refunds stay on the Returns page.
+ * PR 11: a sale from the shift still open here can be voided with a manager's PIN.
  */
 export class SalesHistoryService {
   constructor(
     private readonly deps: {
       api: ApiSession;
       terminal: TerminalService;
+      commands: Pick<SignedCommandService, "execute">;
       /** The shift open on this till, if any; its id is the server's shift id. */
       openShift: () => { workSessionId: string; shiftNumber: string | null } | null;
       /** This counter's label, printed on the reprint record. */
@@ -142,7 +149,42 @@ export class SalesHistoryService {
       status: sale.status,
       customerName: sale.customer?.fullName ?? null,
       activity: activity.map(toActivity),
+      // The server decides again; this only keeps the button away from sales it would refuse.
+      canVoid:
+        sale.status === "posted" &&
+        Boolean(sale.shiftId) &&
+        sale.shiftId === this.deps.openShift()?.workSessionId,
     };
+  }
+
+  async voidApprovers(): Promise<ApproverView[]> {
+    const rows = await this.request<{ id: string; fullName: string; hasPosPin: boolean }[]>(
+      "GET",
+      "/sales/pos/void-approvers",
+    );
+    return rows.map((row) => ({ userId: row.id, fullName: row.fullName, hasPin: row.hasPosPin }));
+  }
+
+  /**
+   * Voids a sale in two steps: the manager's PIN approves this sale and reason, then this counter
+   * signs the void that spends the approval. A PIN refused stops before anything is signed, and a
+   * void the server never answered waits with the other counter actions to be confirmed.
+   */
+  async voidSale(
+    input: IpcInput<"voidSale">,
+  ): Promise<{ approverName: string; result: SignedOperationResult[typeof SALE_VOID] }> {
+    const { saleId, reason, reversalConfirmed, coSign } = input;
+    const approval = await this.request<{ approvalId: string; approverName: string }>(
+      "POST",
+      `/sales/${saleId}/void-approvals`,
+      { reason, coSign },
+    );
+    const { result } = await this.deps.commands.execute(
+      SALE_VOID,
+      { saleId, reason, reversalConfirmed },
+      approval.approvalId,
+    );
+    return { approverName: approval.approverName, result };
   }
 
   /**

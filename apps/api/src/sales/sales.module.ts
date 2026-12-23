@@ -13,6 +13,7 @@ import { SalesRecoveryResolutionService } from "./sales-recovery-resolution.serv
 import { SaleReadService } from "./sale-read.service";
 import { SaleActivityService } from "./sale-activity.service";
 import { SaleBatchTraceService } from "./sale-batch-trace.service";
+import { SaleVoidService } from "./sale-void.service";
 import { SalesController } from "./sales.controller";
 import { SalesService } from "./sales.service";
 import { CheckoutResolutionService } from "./checkout-resolution.service";
@@ -32,6 +33,7 @@ import { LoyaltyModule } from "../loyalty/loyalty.module";
     SaleReadService,
     SaleActivityService,
     SaleBatchTraceService,
+    SaleVoidService,
     HeldSalesService,
     PharmacistApprovalService,
     ApproverCoSignService,
@@ -39,6 +41,6 @@ import { LoyaltyModule } from "../loyalty/loyalty.module";
     SalesQueuesService,
     SalesRecoveryResolutionService,
   ],
-  exports: [SaleReadService, RefundRequestsService, PharmacistApprovalService],
+  exports: [SaleReadService, RefundRequestsService, SaleVoidService, PharmacistApprovalService],
 })
 export class SalesModule {}

@@ -1,0 +1,1 @@
+ALTER TABLE management_approval VALIDATE CONSTRAINT management_approval_shape;

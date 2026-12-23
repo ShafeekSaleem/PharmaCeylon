@@ -1188,65 +1188,7 @@ export class SalesService {
 
     await this.prisma.$transaction(async (tx) => {
       await assertWebPosOpen(tx, tenantId, branchId, "void a sale");
-      // Same row lock as refunds, so a void and a refund can't both use the same units.
-      await tx.$queryRaw`SELECT id FROM sale WHERE tenant_id = ${tenantId}::uuid AND branch_id = ${branchId}::uuid AND id = ${saleId}::uuid FOR UPDATE`;
-      const sale = await tx.sale.findFirst({
-        where: { id: saleId, tenantId, branchId },
-        include: { items: true },
-      });
-      if (!sale) throw new NotFoundException("Sale not found");
-      if (sale.status !== SaleStatus.posted) {
-        throw new BadRequestException(
-          "Only posted sales with no prior returns can be voided",
-        );
-      }
-      assertStockPosted(sale);
-      // Customer payments: money the customer paid against this sale's credit stays recorded, so
-      // the payment is reversed first and the sale voided after.
-      const paidAgainst = await tx.customerPaymentAllocation.count({
-        where: { tenantId, saleId, payment: { voidedAt: null } },
-      });
-      if (paidAgainst > 0) {
-        throw new BadRequestException({
-          code: "SALE_HAS_CUSTOMER_PAYMENTS",
-          message: "The customer has paid towards this sale's credit. Reverse that payment before voiding the sale.",
-        });
-      }
-
-      const { lines } = await getSaleReturnableByLine(
-        tx,
-        tenantId,
-        branchId,
-        saleId,
-      );
-      for (const line of sale.items) {
-        const key = saleLineKey(line.productId, line.batchId);
-        const rem = lines.get(key);
-        if (!rem || rem.remainingQty < line.qty) {
-          throw new BadRequestException(
-            "Cannot void a sale that already has returns or refunds — use the Returns workflow instead",
-          );
-        }
-      }
-
-      await this.stock.receive(
-        tx,
-        { tenantId, branchId, userId, referenceType: "sale_void", referenceId: sale.id },
-        sale.items.map((line) => ({
-          productId: line.productId,
-          batchId: line.batchId,
-          qty: line.qty,
-          movementType: StockMovementType.sale_void_in,
-        })),
-      );
-
-      await tx.sale.update({
-        where: { id: saleId, tenantId, branchId },
-        data: { status: SaleStatus.voided },
-      });
-      // C1 #397: a void takes back every point the sale earned and gives back every point it spent.
-      await this.loyaltyEarning?.takeBackForVoid(tx, { tenantId, saleId, actorUserId: userId });
-      await this.loyaltyRedemption?.giveBackForVoid(tx, { tenantId, saleId, actorUserId: userId });
+      await this.voidInTransaction(tx, { tenantId, branchId, userId, saleId });
     });
 
     await this.audit.log({
@@ -1260,6 +1202,78 @@ export class SalesService {
     });
 
     return this.getSale(tenantId, branchId, saleId);
+  }
+
+  /**
+   * The void itself, in the caller's transaction, shared by the web POS and the counter's signed
+   * void (`SaleVoidService`): the whole sale's stock goes back on the shelf, its points are undone
+   * and it is marked voided. Its payments stay as they were; drawer totals leave voided sales out.
+   */
+  async voidInTransaction(
+    tx: Prisma.TransactionClient,
+    input: { tenantId: string; branchId: string; userId: string; saleId: string },
+  ) {
+    const { tenantId, branchId, userId, saleId } = input;
+    // Same row lock as refunds, so a void and a refund can't both use the same units.
+    await tx.$queryRaw`SELECT id FROM sale WHERE tenant_id = ${tenantId}::uuid AND branch_id = ${branchId}::uuid AND id = ${saleId}::uuid FOR UPDATE`;
+    const sale = await tx.sale.findFirst({
+      where: { id: saleId, tenantId, branchId },
+      include: { items: true, payments: { select: { method: true, amount: true } } },
+    });
+    if (!sale) throw new NotFoundException("Sale not found");
+    if (sale.status !== SaleStatus.posted) {
+      throw new BadRequestException(
+        "Only posted sales with no prior returns can be voided",
+      );
+    }
+    assertStockPosted(sale);
+    // Customer payments: money the customer paid against this sale's credit stays recorded, so
+    // the payment is reversed first and the sale voided after.
+    const paidAgainst = await tx.customerPaymentAllocation.count({
+      where: { tenantId, saleId, payment: { voidedAt: null } },
+    });
+    if (paidAgainst > 0) {
+      throw new BadRequestException({
+        code: "SALE_HAS_CUSTOMER_PAYMENTS",
+        message: "The customer has paid towards this sale's credit. Reverse that payment before voiding the sale.",
+      });
+    }
+
+    const { lines } = await getSaleReturnableByLine(
+      tx,
+      tenantId,
+      branchId,
+      saleId,
+    );
+    for (const line of sale.items) {
+      const key = saleLineKey(line.productId, line.batchId);
+      const rem = lines.get(key);
+      if (!rem || rem.remainingQty < line.qty) {
+        throw new BadRequestException(
+          "Cannot void a sale that already has returns or refunds — use the Returns workflow instead",
+        );
+      }
+    }
+
+    await this.stock.receive(
+      tx,
+      { tenantId, branchId, userId, referenceType: "sale_void", referenceId: sale.id },
+      sale.items.map((line) => ({
+        productId: line.productId,
+        batchId: line.batchId,
+        qty: line.qty,
+        movementType: StockMovementType.sale_void_in,
+      })),
+    );
+
+    await tx.sale.update({
+      where: { id: saleId, tenantId, branchId },
+      data: { status: SaleStatus.voided },
+    });
+    // C1 #397: a void takes back every point the sale earned and gives back every point it spent.
+    await this.loyaltyEarning?.takeBackForVoid(tx, { tenantId, saleId, actorUserId: userId });
+    await this.loyaltyRedemption?.giveBackForVoid(tx, { tenantId, saleId, actorUserId: userId });
+    return sale;
   }
 
   /**
