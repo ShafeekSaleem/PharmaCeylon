@@ -33,6 +33,8 @@ import { ClearPosPinDto, SetPosPinDto } from "./dto/pharmacist-approval.dto";
 import { RefundSaleDto } from "./dto/refund-sale.dto";
 import { NeedsLookQueryDto, SalesHistoryQueryDto } from "./dto/sales-history-query.dto";
 import { VoidSaleDto } from "./dto/void-sale.dto";
+import { SaleVoidApprovalDto } from "./dto/sale-void-approval.dto";
+import { SaleVoidService } from "./sale-void.service";
 import { ReceiptReprintDto } from "./dto/receipt-reprint.dto";
 import { SaleNoteDto } from "./dto/sale-note.dto";
 import { SaleActivityService } from "./sale-activity.service";
@@ -59,6 +61,7 @@ export class SalesController {
     private readonly resolution: CheckoutResolutionService,
     private readonly activity: SaleActivityService,
     private readonly batchTraces: SaleBatchTraceService,
+    private readonly voids: SaleVoidService,
   ) {}
 
   @ApiOperation({ summary: "Sellable products with FEFO batches for the POS screen" })
@@ -298,6 +301,23 @@ export class SalesController {
     return this.sales.voidSale(user.tenantId, branchId, user.userId, user.branchRoles, id, dto.reason);
   }
 
+  @ApiOperation({
+    summary:
+      "Approve voiding a sale at the counter, with a manager's till PIN on the seller's session (the signed void follows)",
+  })
+  @RequirePermission("sales.pos_use")
+  @CounterRoute()
+  @HttpCode(HttpStatus.OK)
+  @Post(":id/void-approvals")
+  approveVoid(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: SaleVoidApprovalDto,
+  ) {
+    return this.voids.approve(user, branchId, id, dto);
+  }
+
   @ApiOperation({ summary: "Refund a sale (full or partial); creates a completed goods return" })
   @RequirePermission("sales.refund")
   @HttpCode(HttpStatus.OK)
@@ -327,6 +347,14 @@ export class SalesController {
   @Get("pos/refund-approvers")
   listRefundApprovers(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
     return this.pharmacistApproval.listApprovers(user.tenantId, branchId, "returns.approve");
+  }
+
+  @ApiOperation({ summary: "People who may approve a void with their till PIN: sales.void at this branch" })
+  @RequirePermission("sales.pos_use")
+  @CounterRoute()
+  @Get("pos/void-approvers")
+  listVoidApprovers(@CurrentUser() user: RequestUser, @RequireBranchId() branchId: string) {
+    return this.pharmacistApproval.listApprovers(user.tenantId, branchId, "sales.void");
   }
 
   @ApiOperation({ summary: "Remaining returnable qty per line for a sale" })

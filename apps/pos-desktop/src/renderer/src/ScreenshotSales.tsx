@@ -1,7 +1,7 @@
 /**
  * The real Sales page on fixture answers, for screenshot captures (SH1 #530 PR 10). Not shipped
  * in the Electron app — built only into screenshot.html. `?page=sales`: this shift's sales with
- * the first one open.
+ * the first one open; Void sale on it opens the void dialog.
  */
 import type { CounterSaleRow } from "../../shared/ipc-contract";
 
@@ -91,6 +91,14 @@ export function installSalesFixture() {
           },
           { id: "a1", kind: "sale.posted", at: ROWS[0]!.soldAt, actorName: "Dinesh Wickramasinghe", body: null, details: {} },
         ],
+        canVoid: true,
+      }),
+    listVoidApprovers: () => ok([{ userId: id(71), fullName: "Sanduni Fernando", hasPin: true }]),
+    voidSale: () =>
+      ok({
+        invoiceNo: "INV-MAIN-12747",
+        approverName: "Sanduni Fernando",
+        paidBack: [{ method: "card", amountMinor: 335500 }],
       }),
     listPrinters: () => Promise.resolve([{ name: "EPSON", displayName: "EPSON TM-T82III" }]),
     reprintSale: () => Promise.resolve({ ok: true, error: null }),

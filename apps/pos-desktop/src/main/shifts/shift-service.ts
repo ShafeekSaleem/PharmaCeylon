@@ -653,6 +653,17 @@ export class ShiftService {
     this.post(`refund:${refundRequestId}`, "refund", executorId, { cashIn: 0, change: 0, cashOut });
   }
 
+  /** A sale voided here: the cash it took goes back out of the drawer, once per sale. Posted as a
+   * refund, which is what it is to the drawer. */
+  recordSaleVoid(
+    saleId: string,
+    paidBack: ReadonlyArray<Readonly<{ method: string; amountMinor: number }>>,
+    executorId: string,
+  ) {
+    const cashOut = paidBack.filter((r) => r.method === "cash").reduce((sum, r) => sum + r.amountMinor, 0);
+    this.post(`void:${saleId}`, "refund", executorId, { cashIn: 0, change: 0, cashOut });
+  }
+
   /** A supplier cash payout executed here: cash leaves the drawer's expected figure once. */
   recordSupplierPayout(cashPayoutId: string, amountMinor: number, executorId: string) {
     this.post(`payout:${cashPayoutId}`, "payout", executorId, { cashIn: 0, change: 0, cashOut: amountMinor });

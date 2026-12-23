@@ -1,0 +1,166 @@
+/* Void sale (SH1 #530 PR 11, board ShPosVoid): a dialog in the middle of the Sales page. The
+   approver rows are the prescription sheet's (Dispensing.module.css). Colours are tokens.css. */
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+}
+
+.dialog {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 620px;
+  max-width: 100%;
+  max-height: 100%;
+  padding: 22px 24px;
+  overflow: auto;
+  border: 1px solid var(--pos-line-strong);
+  border-radius: 14px;
+  background: var(--pos-surface);
+  box-shadow: var(--pos-sheet-shadow);
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.head h2 {
+  margin: 0;
+  font: 650 20px/1.2 var(--pos-font-display);
+  letter-spacing: -0.02em;
+}
+
+.head p {
+  margin: 4px 0 0;
+  color: var(--pos-text-2);
+  font-size: 13px;
+}
+
+.why {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.why legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.reasons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.reason {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--pos-line-strong);
+  border-radius: 10px;
+  background: var(--pos-surface);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.reasonOn {
+  border-color: var(--pos-primary);
+  background: var(--pos-primary-soft);
+}
+
+.reason:focus-within {
+  box-shadow: var(--pos-focus);
+}
+
+.reason input,
+.confirm input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--pos-primary);
+}
+
+.effects {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--pos-surface-2);
+  list-style: none;
+  font-size: 13px;
+}
+
+.effects li {
+  display: flex;
+  gap: 10px;
+}
+
+.effects li > :global(.pos-ic) {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--pos-primary);
+}
+
+.effects .warn > :global(.pos-ic) {
+  color: var(--pos-warn);
+}
+
+.confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.approver {
+  padding: 10px 12px;
+}
+
+.approverOn {
+  border-color: var(--pos-primary);
+  background: var(--pos-primary-soft);
+}
+
+.approverOn i[class] {
+  border-color: var(--pos-primary);
+  background: var(--pos-primary);
+}
+
+.foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.danger {
+  background: var(--pos-bad);
+  color: var(--pos-on-primary);
+}
+
+.kept {
+  margin: 0;
+  color: var(--pos-text-3);
+  font-size: 12px;
+}

@@ -37,6 +37,12 @@ const ICONS = {
       <line x1="12" x2="18" y1="9" y2="15" />
     </>
   ),
+  ban: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m5.6 5.6 12.8 12.8" />
+    </>
+  ),
   banknote: (
     <>
       <rect width="20" height="12" x="2" y="6" rx="2" />

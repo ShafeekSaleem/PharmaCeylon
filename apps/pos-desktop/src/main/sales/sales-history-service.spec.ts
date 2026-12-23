@@ -6,12 +6,18 @@ import { SalesHistoryService } from "./sales-history-service";
 const branchId = randomUUID();
 const saleId = randomUUID();
 const shiftId = randomUUID();
+const approverId = randomUUID();
+const approvalId = randomUUID();
 
 type Sent = { method: string; path: string; body: any; branchId?: string };
 let sent: Sent[];
 let printed: { ok: boolean; error: string | null };
 let printedStatus: string | null = null;
 let reprintFails: boolean;
+let saleShiftId: string | null;
+let saleStatus: string;
+let pinWrong: boolean;
+let executed: unknown[][];
 let openShift: { workSessionId: string; shiftNumber: string | null } | null;
 
 const rawSale = {
@@ -58,7 +64,7 @@ function service() {
         };
       if (path.startsWith("/sales/pos/by-invoice")) {
         if (path.includes("NOPE")) throw new ApiError(404, "NOT_FOUND", "Not found");
-        return rawSale;
+        return { ...rawSale, status: saleStatus, shiftId: saleShiftId };
       }
       if (path === `/sales/history/${saleId}/activity`)
         return [{ id: "a1", kind: "sale.posted", at: "2026-12-21T09:01:00.000Z", actor: { fullName: "Dinesh W." }, details: {} }];
@@ -68,6 +74,11 @@ function service() {
       }
       if (path === `/sales/${saleId}/notes`)
         return { id: "n1", kind: "sale.note", at: "2026-12-21T09:30:00.000Z", actor: { fullName: "Dinesh W." }, body: opts.body.body, details: {} };
+      if (path === "/sales/pos/void-approvers") return [{ id: approverId, fullName: "Sanduni F.", hasPosPin: true }];
+      if (path === `/sales/${saleId}/void-approvals`) {
+        if (pinWrong) throw new ApiError(403, "APPROVER_PIN_INCORRECT", "That PIN isn't right.");
+        return { approvalId, approverName: "Sanduni F.", expiresAt: "2026-12-21T09:40:00.000Z" };
+      }
       throw new Error(`unexpected ${method} ${path}`);
     },
   } as unknown as ApiSession;
@@ -77,6 +88,12 @@ function service() {
   return new SalesHistoryService({
     api,
     terminal,
+    commands: {
+      execute: async (...args: unknown[]) => {
+        executed.push(args);
+        return { result: { type: "sale.voided", saleId, paidBack: [], effect: "applied" } };
+      },
+    } as never,
     openShift: () => openShift,
     counterLabel: () => "Counter 2",
     print: async (_sale, _printer, status) => {
@@ -91,6 +108,10 @@ beforeEach(() => {
   sent = [];
   printed = { ok: true, error: null };
   reprintFails = false;
+  saleShiftId = shiftId;
+  saleStatus = "posted";
+  pinWrong = false;
+  executed = [];
   openShift = { workSessionId: shiftId, shiftNumber: "S-0215" };
 });
 
@@ -151,6 +172,37 @@ describe("SalesHistoryService", () => {
     const result = await service().reprint("INV-MAIN-12747", "EPSON");
     expect(result.ok).toBe(true);
     expect(result.error).toMatch(/couldn't be recorded/);
+  });
+
+  it("offers a void only on a paid sale from the shift still open here", async () => {
+    const canVoid = async () => (await service().detail("INV-MAIN-12747")).canVoid;
+    expect(await canVoid()).toBe(true);
+    saleStatus = "partially_refunded";
+    expect(await canVoid()).toBe(false);
+    saleStatus = "posted";
+    saleShiftId = randomUUID();
+    expect(await canVoid()).toBe(false);
+    // A sale with no shift never matches a till with none open.
+    saleShiftId = null;
+    openShift = null;
+    expect(await canVoid()).toBe(false);
+  });
+
+  it("voids with a manager's PIN: approved first, then signed without the PIN", async () => {
+    expect(await service().voidApprovers()).toEqual([{ userId: approverId, fullName: "Sanduni F.", hasPin: true }]);
+    const coSign = { approverUserId: approverId, pin: "2468" };
+    const input = { saleId, reason: "Rung up by mistake", reversalConfirmed: true, coSign };
+    const voided = await service().voidSale(input);
+    expect(voided.approverName).toBe("Sanduni F.");
+    expect(sent.at(-1)!.body).toEqual({ reason: "Rung up by mistake", coSign });
+    expect(executed).toEqual([
+      ["POST /api/v1/sales/:id/void", { saleId, reason: "Rung up by mistake", reversalConfirmed: true }, approvalId],
+    ]);
+
+    executed = [];
+    pinWrong = true;
+    await expect(service().voidSale(input)).rejects.toMatchObject({ code: "APPROVER_PIN_INCORRECT" });
+    expect(executed).toEqual([]);
   });
 
   it("adds a note", async () => {

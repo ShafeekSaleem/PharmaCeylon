@@ -56,6 +56,7 @@ import {
   recordAfterDirectCustomerPaymentReversal,
   recordAfterDirectPayoutExecute,
   recordAfterDirectRefundExecute,
+  recordAfterDirectSaleVoid,
   recordAfterReturnOutcome,
 } from "./shifts/shift-posting-from-execute";
 import { CheckoutService } from "./checkout/checkout-service";
@@ -1076,6 +1077,39 @@ function registerIpc(
             );
           return salesHistory.addNote(saleId, body);
         }),
+      listVoidApprovers: () =>
+        act(logger, "listVoidApprovers", () => {
+          if (!salesHistory)
+            throw new ActionFailure(
+              "NOT_READY",
+              "The counter is still starting.",
+            );
+          return salesHistory.voidApprovers();
+        }),
+      voidSale: (input) =>
+        act(logger, "voidSale", async () => {
+          if (!salesHistory)
+            throw new ActionFailure(
+              "NOT_READY",
+              "The counter is still starting.",
+            );
+          const { approverName, result } = await salesHistory.voidSale(input);
+          // The cash it took goes back to the customer: the counter's own drawer figure too.
+          const executor = terminal?.current()?.staff.staffUserId;
+          if (executor && shifts)
+            recordAfterDirectSaleVoid(
+              shifts,
+              result.saleId,
+              result.paidBack,
+              executor,
+              result.effect === "already_applied",
+            );
+          return {
+            invoiceNo: result.invoiceNo,
+            approverName,
+            paidBack: result.paidBack.map(({ method, amountMinor }) => ({ method, amountMinor })),
+          };
+        }),
       returnsToday: () =>
         act(logger, "returnsToday", () => {
           if (!returns)
@@ -1831,6 +1865,7 @@ async function start(): Promise<void> {
   salesHistory = new SalesHistoryService({
     api: terminalApi,
     terminal,
+    commands,
     openShift: () => {
       const open = shifts?.state().current;
       return open && open.status === "open"

@@ -77,7 +77,7 @@ function refundedToWords(value: unknown): string | null {
 /** The second line: who, where and the one detail worth reading. */
 export function activityDetail(entry: SaleActivityEntry): string | null {
   const parts: string[] = [];
-  const { amount, refundTotal, reason, requestNumber, counterLabel, refundedTo } =
+  const { amount, refundTotal, reason, requestNumber, counterLabel, refundedTo, approverName } =
     entry.details;
   if (typeof requestNumber === "string") parts.push(requestNumber);
   // A till refund logs `refundTotal`; requests and returns log `amount`.
@@ -89,6 +89,8 @@ export function activityDetail(entry: SaleActivityEntry): string | null {
   if (to) parts.push(`to ${to}`);
   if (typeof counterLabel === "string" && counterLabel)
     parts.push(`at ${counterLabel}`);
+  if (typeof approverName === "string" && approverName)
+    parts.push(`approved by ${approverName}`);
   if (typeof reason === "string" && reason) parts.push(`“${reason}”`);
   return parts.length ? parts.join(" · ") : null;
 }

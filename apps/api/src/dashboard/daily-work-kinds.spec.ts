@@ -31,9 +31,12 @@ describe("daily-work kinds", () => {
         "approvalAction" in def ? [def.approvalAction] : [],
       ),
     );
+    // Approved with a PIN at the counter and done there in the same step, so nothing ever waits.
+    const neverWaits = new Set(["sale_void.execute"]);
     const physical = Object.entries(APPROVAL_ACTIONS)
       .filter(([, policy]) => isPhysicalOperation(policy.operation))
-      .map(([action]) => action);
+      .map(([action]) => action)
+      .filter((action) => !neverWaits.has(action));
     expect(physical.length).toBeGreaterThan(0);
     expect(physical.filter((action) => !covered.has(action as never))).toEqual(
       [],

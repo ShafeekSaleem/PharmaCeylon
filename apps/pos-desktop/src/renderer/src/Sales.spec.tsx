@@ -40,6 +40,7 @@ const detail = {
   },
   status: "posted",
   customerName: "Nimali Perera",
+  canVoid: true,
   activity: [
     { id: "a1", kind: "sale.posted", at: "2026-12-21T09:01:00.000Z", actorName: "Dinesh W.", body: null, details: {} },
   ],
@@ -52,6 +53,18 @@ beforeEach(() => {
     salesList: async () => ({ ok: true, value: { sales: [row], total: 38, shiftNumber: "S-0215" } }),
     saleDetail: async () => ({ ok: true, value: detail }),
     listPrinters: async () => [{ name: "EPSON", displayName: "EPSON TM-T82III" }],
+    listVoidApprovers: async () => ({
+      ok: true,
+      value: [{ userId: id(71), fullName: "Sanduni Fernando", hasPin: true }],
+    }),
+    voidSale: async () => ({
+      ok: true,
+      value: {
+        invoiceNo: "INV-MAIN-12747",
+        approverName: "Sanduni Fernando",
+        paidBack: [{ method: "cash", amountMinor: 20_000 }],
+      },
+    }),
     reprintSale: async () => ({ ok: true, error: null }),
     addSaleNote: async (input: { body: string }) => ({
       ok: true,
@@ -197,5 +210,81 @@ describe("Sales page", () => {
       press("F8");
     });
     expect(onReturn).not.toHaveBeenCalled();
+  });
+
+  const openVoid = async () => {
+    await renderSales();
+    fireEvent.click(screen.getByText("INV-MAIN-12747"));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: /Void sale/ }));
+    await act(async () => {});
+    return screen.getByRole("dialog", { name: "Void INV-MAIN-12747?" });
+  };
+  const typePin = () =>
+    fireEvent.change(screen.getByLabelText("Sanduni Fernando's PIN"), { target: { value: "2468" } });
+
+  it("voids a sale once the card is reversed and a manager's PIN is in", async () => {
+    const dialog = await openVoid();
+    expect(dialog.textContent).toContain("1 line goes back to the shelf (Digital thermometer ×1)");
+    expect(dialog.textContent).toContain("Card Rs 3,355.00: reverse it on the card terminal first");
+    typePin();
+    // The payment isn't confirmed reversed yet, so F12 does nothing.
+    await act(async () => press("F12"));
+    expect(pos.voidSale).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "I have reversed the payment" }));
+    await act(async () => press("F12"));
+    expect(pos.voidSale).toHaveBeenCalledWith({
+      saleId: id(1),
+      reason: "Rung up by mistake",
+      reversalConfirmed: true,
+      coSign: { approverUserId: id(71), pin: "2468" },
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Sale voided, approved by Sanduni Fernando. Give back Rs 200.00 in cash.")).toBeTruthy();
+    // The sale and the list are read again, so both say Voided.
+    expect(pos.saleDetail).toHaveBeenCalledTimes(2);
+    expect(pos.salesList).toHaveBeenCalledTimes(2);
+  });
+
+  it("needs words for something else, and keeps the dialog open with a refused PIN cleared", async () => {
+    pos.voidSale!.mockImplementation(async () => ({
+      ok: false,
+      error: { code: "APPROVER_PIN_INCORRECT", message: "That PIN isn't right." },
+    }));
+    await openVoid();
+    fireEvent.click(screen.getByRole("checkbox", { name: "I have reversed the payment" }));
+    typePin();
+    fireEvent.click(screen.getByRole("radio", { name: "Something else" }));
+    await act(async () => press("F12"));
+    expect(pos.voidSale).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Say what happened" }), { target: { value: "Wrong customer" } });
+    await act(async () => press("F12"));
+    expect(pos.voidSale).toHaveBeenCalledWith(expect.objectContaining({ reason: "Wrong customer" }));
+    expect(screen.getByRole("alert").textContent).toBe("That PIN isn't right.");
+    expect((screen.getByLabelText("Sanduni Fernando's PIN") as HTMLInputElement).value).toBe("");
+  });
+
+  it("sends an unanswered void to Counter work instead of asking for it twice", async () => {
+    pos.voidSale!.mockImplementation(async () => ({ ok: false, error: { code: "COMMAND_UNCERTAIN", message: "x" } }));
+    await openVoid();
+    fireEvent.click(screen.getByRole("checkbox", { name: "I have reversed the payment" }));
+    typePin();
+    await act(async () => press("F12"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(/Confirm it in Counter work/)).toBeTruthy();
+  });
+
+  it("offers no void on a sale from another shift, and Escape keeps the sale", async () => {
+    await openVoid();
+    await act(async () => press("Escape"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pos.voidSale).not.toHaveBeenCalled();
+    cleanup();
+    pos.saleDetail!.mockImplementation(async () => ({ ok: true, value: { ...detail, canVoid: false } }));
+    await renderSales();
+    fireEvent.click(screen.getByText("INV-MAIN-12747"));
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: /Void sale/ })).toBeNull();
   });
 });

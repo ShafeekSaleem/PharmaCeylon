@@ -8,7 +8,7 @@ import { PharmacistApprovalService } from "./pharmacist-approval.service";
 type Db = Prisma.TransactionClient | PrismaService;
 
 /**
- * A co-sign refusal says which co-sign it was (`coSign: "discount" | "refund"`): a checkout can
+ * A co-sign refusal says which co-sign it was (`coSign: "discount" | "refund" | "void"`): a checkout can
  * carry a pharmacist's co-sign and a manager's, and both refuse a wrong PIN with the same code.
  */
 function tagged(error: unknown, purpose: CoSignPurpose): unknown {
@@ -22,8 +22,20 @@ function tagged(error: unknown, purpose: CoSignPurpose): unknown {
 export const CO_SIGN_PERMISSION = {
   discount: "sales.discount_override",
   refund: "returns.approve",
+  void: "sales.void",
 } as const;
 export type CoSignPurpose = keyof typeof CO_SIGN_PERMISSION;
+
+const SELF_MESSAGE: Record<CoSignPurpose, string> = {
+  discount: "You can't co-sign your own sale. Ask another manager to enter their till PIN.",
+  refund: "You can't co-sign your own refund. Ask another approver to enter their till PIN.",
+  void: "Your role can't approve voiding your own sale. Ask another manager to enter their till PIN.",
+};
+const NOT_AUTHORISED_MESSAGE: Record<CoSignPurpose, string> = {
+  discount: "The selected person can't approve discounts over the limit at this branch.",
+  refund: "The selected person can't approve refunds at this branch.",
+  void: "The selected person can't approve voids at this branch.",
+};
 
 export type VerifiedCoSigner = { approverUserId: string; approverName: string };
 
@@ -62,14 +74,19 @@ export class ApproverCoSignService {
   }): Promise<VerifiedCoSigner> {
     // A co-sign is a second person. Someone approving their own work does it under their own
     // authority (and the self-approval setting), never by typing their PIN into their own sale.
-    if (input.coSign.approverUserId === input.sessionUserId) {
+    // A void always takes a PIN (SH1 #530), so there a manager voiding their own sale types their
+    // own, as long as the tenant lets their role approve its own requests.
+    if (
+      input.coSign.approverUserId === input.sessionUserId &&
+      !(
+        input.purpose === "void" &&
+        (await this.sellerMayApprove(input.tenantId, input.branchId, input.sessionUserId, "void"))
+      )
+    ) {
       throw new ForbiddenException({
         code: "APPROVER_IS_SELF",
         coSign: input.purpose,
-        message:
-          input.purpose === "discount"
-            ? "You can't co-sign your own sale. Ask another manager to enter their till PIN."
-            : "You can't co-sign your own refund. Ask another approver to enter their till PIN.",
+        message: SELF_MESSAGE[input.purpose],
       });
     }
     try {
@@ -99,10 +116,7 @@ export class ApproverCoSignService {
       throw new ForbiddenException({
         code: "APPROVER_NOT_AUTHORISED",
         coSign: purpose,
-        message:
-          purpose === "discount"
-            ? "The selected person can't approve discounts over the limit at this branch."
-            : "The selected person can't approve refunds at this branch.",
+        message: NOT_AUTHORISED_MESSAGE[purpose],
       });
     }
   }

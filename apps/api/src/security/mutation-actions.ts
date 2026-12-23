@@ -229,6 +229,8 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/sales/:id/notes": "management",
   "POST /api/v1/sales/:id/receipt-reprints": "local_record",
   "POST /api/v1/sales/:id/void": "refund",
+  // SH1 #530: a manager's PIN approval of a void. Moves nothing; the signed void does.
+  "POST /api/v1/sales/:id/void-approvals": "management",
   "POST /api/v1/sales/checkout": "checkout",
   // P2: looks an earlier counter checkout up for someone other than its seller; seals a key that
   // never landed. Posts no sale and moves no stock or cash.

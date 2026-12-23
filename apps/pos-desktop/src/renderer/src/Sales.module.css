@@ -281,6 +281,17 @@
   justify-content: flex-start;
 }
 
-.actionGrid button > :last-child {
+.actionGrid button > kbd:last-child {
   margin-left: auto;
+}
+
+.actionGrid .void {
+  border-color: var(--pos-bad-line);
+  color: var(--pos-bad-ink);
+}
+
+.voidHint {
+  margin: 0;
+  color: var(--pos-text-3);
+  font-size: 12px;
 }

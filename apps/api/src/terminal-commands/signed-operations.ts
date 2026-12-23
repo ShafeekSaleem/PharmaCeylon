@@ -25,6 +25,7 @@ import { StocktakesService } from "../stocktakes/stocktakes.service";
 import type { CommandProvenance } from "../terminals/command-provenance";
 import { TransfersService } from "../transfers/transfers.service";
 import { RefundRequestsService } from "../sales/refund-requests.service";
+import { SaleVoidService } from "../sales/sale-void.service";
 import { SupplierCashPayoutService } from "../purchasing/ledger/supplier-cash-payout.service";
 import { StockCasesService } from "../stock-cases/stock-cases.service";
 import { invalid, object, text, uuid } from "../terminals/terminal-wire";
@@ -255,6 +256,14 @@ function customerPaymentVoidBody(raw: unknown): CustomerPaymentVoidBody {
   if (trimmed(body.reason, 500).length < 3) invalid();
   return body as CustomerPaymentVoidBody;
 }
+type SaleVoidBody = SignedOperationBody["POST /api/v1/sales/:id/void"];
+function saleVoidBody(raw: unknown): SaleVoidBody {
+  const body = object(raw, ["saleId", "reason", "reversalConfirmed"]);
+  uuid(body.saleId);
+  if (trimmed(body.reason, 500).length < 3) invalid();
+  if (typeof body.reversalConfirmed !== "boolean") invalid();
+  return body as SaleVoidBody;
+}
 const fromMinor = (value: number) => (value / 100).toFixed(2);
 /** "12.50" → 1250. Money in a receipt is integer minor units (canonical JSON has no floats). */
 const minor = (amount: string) => Math.round(Number(amount) * 100);
@@ -286,6 +295,7 @@ export class SignedOperations {
     prescriptions: PrescriptionsService,
     stockCases?: StockCasesService,
     customerPayments?: CustomerPaymentsService,
+    saleVoids?: SaleVoidService,
   ) {
     this.registry = Object.freeze<Registry>({
       "POST /api/v1/stocktakes/:id/post": {
@@ -640,6 +650,40 @@ export class SignedOperations {
               amountMinor: minor(done.row.amount.toFixed(2)),
               refundedTo: done.refundedTo.map((part) => ({ method: part.method, amountMinor: minor(part.amount) })),
               effect: done.changed ? "applied" : "already_applied",
+            },
+          };
+        },
+      },
+      // SH1 #530: the seller voids a sale from their own open shift, with a manager's PIN approval
+      // of this sale and reason (`POST /sales/:id/void-approvals`).
+      "POST /api/v1/sales/:id/void": {
+        descriptor: {
+          method: "POST",
+          routeTemplate: "/api/v1/sales/:id/void",
+          permission: "sales.pos_use",
+          parseBody: saleVoidBody,
+          resolveFacts: async (tx, user, branchId, b) => {
+            if (!saleVoids) invalid();
+            return { cashMovement: await saleVoids.cashMovement(tx, user.tenantId, branchId, b.saleId) };
+          },
+          approval: { action: "sale_void.execute", documentId: (b) => b.saleId },
+        },
+        async execute(tx, user, branchId, body, context) {
+          if (!saleVoids) invalid();
+          const done = await saleVoids.voidInTransaction(tx, user, branchId,
+            { ...body, approvalId: approvalId(context) }, context.command);
+          return {
+            result: {
+              type: "sale.voided",
+              saleId: body.saleId,
+              invoiceNo: done.invoiceNo,
+              approvalId: approvalId(context),
+              amountMinor: minor(done.amount.toFixed(2)),
+              paidBack: done.paidBack.map((part) => ({
+                method: part.method,
+                amountMinor: minor(part.amount.toFixed(2)),
+              })),
+              effect: "applied",
             },
           };
         },
