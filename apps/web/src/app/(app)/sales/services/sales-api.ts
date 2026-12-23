@@ -51,12 +51,10 @@ export function fetchSalesHistoryViews(filters: SalesFilters): Promise<SalesHist
   return apiJson<SalesHistoryViewCounts>(`/sales/history/views?${params.toString()}`);
 }
 
-/** The Needs a look tab's records at the selected branch, oldest first. */
-/** `allBranches` reads every branch, matching the list's All branches and its count. */
-export function fetchNeedsLook(allBranches = false): Promise<NeedsLookPage> {
-  return apiJson<NeedsLookPage>(
-    `/sales/history/needs-look${allBranches ? "?branchId=all" : ""}`,
-  );
+/**
+ * The Needs a look tab's records at the selected branch, refunds then oldest first.
+ * `allBranches` reads every branch, matching the list's All branches and its count.
+ */
 }
 
 export function fetchSalesHistory(filters: SalesFilters, page: number): Promise<SalesHistoryPage> {
