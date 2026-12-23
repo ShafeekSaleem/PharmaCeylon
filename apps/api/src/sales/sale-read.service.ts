@@ -48,6 +48,9 @@ import { paymentRecoveryWhere } from "../terminals/support-queue-predicates";
 /** Rows the Needs a look tab shows at most; Daily work holds the rest. */
 const NEEDS_LOOK_LIMIT = 200;
 
+/** Most ids one search reading may match (batches, products, customers). */
+const SEARCH_ID_CAP = 200;
+
 export type NeedsLookKind = "refund" | "payment_recovery" | "collected_money" | "incident_note";
 
 export type NeedsLookItem = {
@@ -347,7 +350,12 @@ export type SaleHistoryFilters = {
   soldBy?: string;
   paymentMethod?: PaymentMethod;
   invoiceNo?: string;
-  /** Part of the customer's phone; only digits count. */
+  /**
+   * The one search box (SH1 #530): a receipt number, batch number, barcode, customer phone or
+   * name (with `customers.view`), exact amount, card last 4 or reference, or a product name.
+   */
+  q?: string;
+  /** Part of the customer's phone; only digits count. Needs `customers.view`. */
   customerPhone?: string;
   /** Sale total bounds, both inclusive. */
   minTotal?: string;
@@ -636,6 +644,12 @@ export class SaleReadService {
     }
 
     const branchIds = await this.historyScope(user, activeBranchId, filters.branchId);
+    const mayViewCustomers = await this.hasAtAll(user, branchIds, "customers.view");
+    if (phoneDigits !== null && !mayViewCustomers) {
+      throw new ForbiddenException("You can't search sales by customer phone");
+    }
+    const q = filters.q?.trim().replace(/\s+/g, " ") ?? "";
+    const search = q ? await this.searchWhere(user.tenantId, branchIds, q, mayViewCustomers) : null;
     const invoiceNo = filters.invoiceNo?.trim().replace(/\s+/g, "");
     const counterScoped = Boolean(invoiceNo && (filters.registerId || filters.terminalId));
     const zone = filters.from || filters.to ? await this.tenantZone(user.tenantId) : null;
@@ -679,6 +693,7 @@ export class SaleReadService {
         : {}),
       ...(invoiceNo ? invoiceNoWhere(invoiceNo, counterScoped) : {}),
       ...(customerIds ? { customerId: { in: customerIds } } : {}),
+      ...(search ? { AND: [search] } : {}),
       ...(minTotal || maxTotal
         ? { grandTotal: { ...(minTotal ? { gte: minTotal } : {}), ...(maxTotal ? { lte: maxTotal } : {}) } }
         : {}),
@@ -898,6 +913,75 @@ export class SaleReadService {
       }
     }
     return sources;
+  }
+
+  /** Whether the caller holds `key` at every one of these branches (an owner always does). */
+  private async hasAtAll(user: RequestUser, branchIds: string[], key: string): Promise<boolean> {
+    const grants = await this.grantsByBranch(user);
+    if (grants === null) return true;
+    return branchIds.length > 0 && branchIds.every((branchId) => grants.get(branchId)?.has(key));
+  }
+
+  /**
+   * What the search box matches, as one OR: a receipt number, a batch number at these branches,
+   * a barcode, a phone or customer name (only with `customers.view`), an exact total, a card's
+   * last 4 or reference, and product or generic names. Names are matched through the sale's own
+   * lines and customer, not a capped id list, so thousands of never-sold register products
+   * matching "para" can't crowd out the ones that were sold.
+   */
+  private async searchWhere(
+    tenantId: string,
+    branchIds: string[],
+    q: string,
+    mayViewCustomers: boolean,
+  ): Promise<Prisma.SaleWhereInput> {
+    const compact = q.replace(/\s+/g, "");
+    const digits = compact.replace(/[^0-9]/g, "");
+    const amount = compact.replace(/,/g, "");
+    const or: Prisma.SaleWhereInput[] = [];
+    const hasLetters = /[a-z]/i.test(q);
+
+    if (/\d/.test(compact) && compact.length >= 3) or.push(invoiceNoWhere(compact, false));
+
+    const [batches, barcodeProducts, phoneCustomers] = await Promise.all([
+      compact.length >= 3
+        ? this.prisma.batch.findMany({
+            where: { tenantId, branchId: { in: branchIds }, batchNo: { equals: compact, mode: "insensitive" } },
+            select: { id: true },
+            take: SEARCH_ID_CAP,
+          })
+        : Promise.resolve([]),
+      /^\d{8,14}$/.test(compact)
+        ? this.prisma.product.findMany({
+            where: { tenantId, barcode: compact },
+            select: { id: true },
+            take: SEARCH_ID_CAP,
+          })
+        : Promise.resolve([]),
+      // "+94 71 482 0937" and "071 482 0937" read as the same line, as the phone filter does.
+      mayViewCustomers && !hasLetters && digits.length >= 7
+        ? this.customersByPhone(tenantId, phoneSearchDigits(compact))
+        : Promise.resolve([]),
+    ]);
+
+    if (batches.length) or.push({ items: { some: { batchId: { in: batches.map((b) => b.id) } } } });
+    const productIds = barcodeProducts.map((product) => product.id);
+    if (productIds.length) or.push({ items: { some: { productId: { in: productIds } } } });
+    if (hasLetters && q.length >= 3) {
+      const name = { contains: q, mode: "insensitive" as const };
+      or.push({ items: { some: { product: { is: { OR: [{ name }, { genericName: name }] } } } } });
+      if (mayViewCustomers) or.push({ customer: { is: { fullName: name } } });
+    }
+    if (phoneCustomers.length) or.push({ customerId: { in: phoneCustomers } });
+    if (/^\d{1,10}(\.\d{1,2})?$/.test(amount)) or.push({ grandTotal: new Prisma.Decimal(amount) });
+    // A card's last 4, or a longer terminal reference, on a payment taken (not a refund row).
+    if (/^\d{4}$/.test(compact)) {
+      or.push({ payments: { some: { amount: { gt: 0 }, reference: { endsWith: compact } } } });
+    } else if (/^[a-z0-9-]{6,}$/i.test(compact)) {
+      or.push({ payments: { some: { amount: { gt: 0 }, reference: { equals: compact, mode: "insensitive" } } } });
+    }
+    // Nothing the text could be: no sale matches, rather than every sale.
+    return or.length ? { OR: or } : { id: { in: [] } };
   }
 
   /**

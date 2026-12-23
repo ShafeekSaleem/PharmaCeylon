@@ -21,8 +21,14 @@ export function salesHistoryQuery(filters: SalesFilters, page: number): string {
   if (filters.to) params.set("to", filters.to);
   if (filters.soldBy !== "all") params.set("soldBy", filters.soldBy);
   if (filters.paymentMethod !== "all") params.set("paymentMethod", filters.paymentMethod);
-  const invoiceNo = filters.invoiceNo.trim();
-  if (invoiceNo) params.set("invoiceNo", invoiceNo);
+  const q = filters.q.trim();
+  if (q) params.set("q", q);
+  const minTotal = filters.minTotal.trim();
+  if (minTotal) params.set("minTotal", minTotal);
+  const maxTotal = filters.maxTotal.trim();
+  if (maxTotal) params.set("maxTotal", maxTotal);
+  const customerPhone = filters.customerPhone.trim();
+  if (customerPhone) params.set("customerPhone", customerPhone);
   if (filters.channel !== "all") params.set("channel", filters.channel);
   if (filters.registerId !== "all") params.set("registerId", filters.registerId);
   if (filters.tillId !== "all") params.set("tillId", filters.tillId);

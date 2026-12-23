@@ -19,8 +19,17 @@ import css from "../sales.module.css";
  */
 export type SalesPanelFilters = Pick<
   SalesFilters,
-  "soldBy" | "tillId" | "shiftId" | "offlineSyncState" | "channel"
+  | "soldBy"
+  | "tillId"
+  | "shiftId"
+  | "offlineSyncState"
+  | "channel"
+  | "minTotal"
+  | "maxTotal"
+  | "customerPhone"
 >;
+
+const MONEY = /^\d{1,10}(\.\d{1,2})?$/;
 
 export function salesPanelFiltersAreActive(filters: SalesPanelFilters): boolean {
   return (
@@ -28,7 +37,8 @@ export function salesPanelFiltersAreActive(filters: SalesPanelFilters): boolean 
     filters.channel !== "all" ||
     filters.tillId !== "all" ||
     filters.shiftId !== "all" ||
-    filters.offlineSyncState !== "all"
+    filters.offlineSyncState !== "all" ||
+    Boolean(filters.minTotal.trim() || filters.maxTotal.trim() || filters.customerPhone.trim())
   );
 }
 
@@ -39,6 +49,9 @@ export function salesPanelFiltersFrom(filters: SalesFilters): SalesPanelFilters 
     tillId: filters.tillId,
     shiftId: filters.shiftId,
     offlineSyncState: filters.offlineSyncState,
+    minTotal: filters.minTotal,
+    maxTotal: filters.maxTotal,
+    customerPhone: filters.customerPhone,
   };
 }
 
@@ -49,6 +62,8 @@ type Props = {
   branchId: string | null;
   onApply: (next: SalesPanelFilters) => void;
   onClear: () => void;
+  /** Phone search needs `customers.view`; without it the row isn't offered. */
+  mayViewCustomers?: boolean;
 };
 
 export function SalesFilterPanel({
@@ -58,6 +73,7 @@ export function SalesFilterPanel({
   branchId,
   onApply,
   onClear,
+  mayViewCustomers = false,
 }: Props) {
   const [draft, setDraft] = useState(applied);
 
@@ -97,6 +113,16 @@ export function SalesFilterPanel({
   );
 
   const active = salesPanelFiltersAreActive(applied);
+  const min = draft.minTotal.trim();
+  const max = draft.maxTotal.trim();
+  const amountError =
+    (min && !MONEY.test(min)) || (max && !MONEY.test(max))
+      ? "Enter amounts as numbers, like 1250 or 1250.50"
+      : min && max && Number(min) > Number(max)
+        ? "The lowest amount is more than the highest"
+        : null;
+  const phoneDigits = draft.customerPhone.replace(/\D/g, "").length;
+  const phoneError = draft.customerPhone.trim() && phoneDigits < 4 ? "Enter at least 4 digits" : null;
 
   return (
     <FilterPopover
@@ -166,6 +192,59 @@ export function SalesFilterPanel({
       </FilterRow>
 
       <FilterRow
+        label="Amount"
+        hasSelection={Boolean(min || max)}
+        onClear={() => setDraft((d) => ({ ...d, minTotal: "", maxTotal: "" }))}
+      >
+        <div className={css.amountRange}>
+          <input
+            className={css.panelInput}
+            inputMode="decimal"
+            aria-label="Lowest total"
+            placeholder="From"
+            value={draft.minTotal}
+            onChange={(e) => setDraft((d) => ({ ...d, minTotal: e.target.value }))}
+          />
+          <span aria-hidden>to</span>
+          <input
+            className={css.panelInput}
+            inputMode="decimal"
+            aria-label="Highest total"
+            placeholder="To"
+            value={draft.maxTotal}
+            onChange={(e) => setDraft((d) => ({ ...d, maxTotal: e.target.value }))}
+          />
+        </div>
+        {amountError ? (
+          <p className={css.panelError} role="alert">
+            {amountError}
+          </p>
+        ) : null}
+      </FilterRow>
+
+      {mayViewCustomers ? (
+        <FilterRow
+          label="Customer phone"
+          hasSelection={Boolean(draft.customerPhone.trim())}
+          onClear={() => setDraft((d) => ({ ...d, customerPhone: "" }))}
+        >
+          <input
+            className={css.panelInput}
+            inputMode="tel"
+            aria-label="Customer phone"
+            placeholder="071 482 0937"
+            value={draft.customerPhone}
+            onChange={(e) => setDraft((d) => ({ ...d, customerPhone: e.target.value }))}
+          />
+          {phoneError ? (
+            <p className={css.panelError} role="alert">
+              {phoneError}
+            </p>
+          ) : null}
+        </FilterRow>
+      ) : null}
+
+      <FilterRow
         label="Sync"
         hasSelection={draft.offlineSyncState !== "all"}
         onClear={() => setDraft((d) => ({ ...d, offlineSyncState: "all" }))}
@@ -194,7 +273,12 @@ export function SalesFilterPanel({
         >
           Clear
         </button>
-        <button type="button" className={css.filterPanelApply} onClick={() => onApply(draft)}>
+        <button
+          type="button"
+          className={css.filterPanelApply}
+          disabled={Boolean(amountError || phoneError)}
+          onClick={() => onApply(draft)}
+        >
           Apply
         </button>
       </div>

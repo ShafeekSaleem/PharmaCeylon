@@ -70,6 +70,15 @@ export class SalesHistoryQueryDto {
   invoiceNo?: string;
 
   /**
+   * The search box: receipt number, batch, barcode, customer phone or name (with
+   * `customers.view`), exact amount, card last 4 or reference, or product name.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
+  /**
    * The customer's phone, or part of it. Only the digits count, on both sides, so
    * "071 482 0937", "0714820937" and "+94 71 482 0937" find the same customer.
    */

@@ -121,6 +121,11 @@
   color: var(--ui-accent-ink);
 }
 
+.filterPanelApply:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .receiptCard {
   padding: 0.85rem 1rem;
   border: 1px solid var(--pc-border);
@@ -1090,6 +1095,38 @@
   color: var(--pc-muted-fg);
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
+}
+
+.amountRange {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--pc-muted-fg);
+  font-size: 0.8125rem;
+}
+
+.panelInput {
+  width: 100%;
+  min-width: 0;
+  height: 2.25rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.panelInput:focus-visible {
+  outline: 2px solid var(--pc-primary);
+  outline-offset: 1px;
+}
+
+.panelError {
+  margin: 0.35rem 0 0;
+  color: var(--pc-danger);
+  font-size: 0.78rem;
 }
 
 /* Loading or error inside the details panel: still closable. */

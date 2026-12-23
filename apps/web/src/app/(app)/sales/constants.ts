@@ -27,7 +27,10 @@ export const DEFAULT_FILTERS: SalesFilters = {
   to: "",
   soldBy: "all",
   paymentMethod: "all",
-  invoiceNo: "",
+  q: "",
+  minTotal: "",
+  maxTotal: "",
+  customerPhone: "",
   channel: "all",
   registerId: "all",
   tillId: "all",
@@ -51,12 +54,14 @@ export function offlineSyncFilterOptions(
 /** Branch-only attribution filters to reset when the top-bar branch changes. */
 export const BRANCH_SCOPED_FILTER_DEFAULTS: Pick<
   SalesFilters,
-  "registerId" | "tillId" | "shiftId" | "offlineSyncState"
+  "registerId" | "tillId" | "shiftId" | "offlineSyncState" | "customerPhone"
 > = {
   registerId: "all",
   tillId: "all",
   shiftId: "all",
   offlineSyncState: "all",
+  // The next branch may not grant customers.view, and the filter is then a 403.
+  customerPhone: "",
 };
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {

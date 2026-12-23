@@ -17,6 +17,7 @@ import {
 } from "@/components/ui";
 import { branchDateKey } from "@/lib/branch-date";
 import { formatMoney } from "@/lib/money";
+import { usePermissions } from "@/lib/permissions";
 import { useAuth } from "@/lib/use-auth";
 import { DISPLAY_LOCALE, type SaleChannel } from "@pharmaceylon/shared";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
@@ -106,12 +107,18 @@ const RANGE_WORDS: Record<Exclude<DatePreset, "custom">, string> = {
   "30d": "in the last 30 days",
 };
 
+function amountPillLabel(min: string, max: string): string {
+  const money = (value: string) => `LKR ${Number(value).toLocaleString(DISPLAY_LOCALE)}`;
+  if (min && max) return `${money(min)} to ${money(max)}`;
+  return min ? `From ${money(min)}` : `Up to ${money(max)}`;
+}
+
 function salesFiltersAreActive(filters: SalesFilters): boolean {
   return (
     salesPanelFiltersAreActive(salesPanelFiltersFrom(filters)) ||
     filters.registerId !== "all" ||
     filters.paymentMethod !== "all" ||
-    Boolean(filters.invoiceNo.trim())
+    Boolean(filters.q.trim())
   );
 }
 
@@ -132,6 +139,8 @@ type Props = {
 export default function SalesHistory({ initialDate, initialView = "all", showNeedsLook, initialItem = null }: Props) {
   const router = useRouter();
   const { branchId } = useAuth();
+  const { permissionKeys } = usePermissions();
+  const mayViewCustomers = permissionKeys.includes("customers.view");
   const selectedView: SalesHistoryView = initialView === "needs-look" && !showNeedsLook ? "all" : initialView;
   // The device's day until the options say which timezone the API counts days in.
   const [today, setToday] = useState(() => branchDateKey(undefined));
@@ -141,12 +150,12 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     view: selectedView,
   }));
   const [customDates, setCustomDates] = useState(false);
-  const [invoiceInput, setInvoiceInput] = useState("");
+  const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
   const options = useSalesHistoryOptions();
-  // A receipt number is looked up on every date: last week's receipt is the usual refund or
+  // A search looks on every date: last week's receipt is the usual refund or
   // reprint, and it must not hide behind the Today preset.
-  const searchingAllDates = Boolean(filters.invoiceNo.trim());
+  const searchingAllDates = Boolean(filters.q.trim());
   const queryFilters = useMemo(
     () => (searchingAllDates ? { ...filters, from: "", to: "" } : filters),
     [filters, searchingAllDates],
@@ -180,10 +189,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setFilters((f) => (f.invoiceNo === invoiceInput ? f : { ...f, invoiceNo: invoiceInput }));
+      setFilters((f) => (f.q === searchInput ? f : { ...f, q: searchInput }));
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [invoiceInput]);
+  }, [searchInput]);
 
   useEffect(() => {
     if (prevBranchId.current !== null && prevBranchId.current !== branchId) {
@@ -369,12 +378,16 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
           },
         ]
       : []),
-    ...(filters.invoiceNo.trim() ? [{ key: "invoice", label: `Receipt: ${filters.invoiceNo.trim()}` }] : []),
+    ...(filters.minTotal.trim() || filters.maxTotal.trim()
+      ? [{ key: "amount", label: amountPillLabel(filters.minTotal.trim(), filters.maxTotal.trim()) }]
+      : []),
+    ...(filters.customerPhone.trim() ? [{ key: "phone", label: `Phone: ${filters.customerPhone.trim()}` }] : []),
+    ...(filters.q.trim() ? [{ key: "search", label: `Search: ${filters.q.trim()}` }] : []),
   ];
   const filtered = salesFiltersAreActive(filters);
 
   function clearFilters() {
-    setInvoiceInput("");
+    setSearchInput("");
     setFilters((f) => ({
       ...DEFAULT_FILTERS,
       from: f.from,
@@ -604,10 +617,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                     <input
                       type="search"
                       className={css.receiptSearchInput}
-                      value={invoiceInput}
-                      onChange={(e) => setInvoiceInput(e.target.value)}
-                      placeholder="Receipt or invoice number"
-                      aria-label="Search sales by receipt or invoice number"
+                      value={searchInput}
+                      onChange={(e) => setSearchInput(e.target.value)}
+                      placeholder="Receipt, product, batch, phone or amount"
+                      aria-label="Search sales"
                     />
                   </div>
                   {searchingAllDates ? (
@@ -642,6 +655,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                   branchId={branchId}
                   onApply={applyPanel}
                   onClear={clearPanel}
+                  mayViewCustomers={mayViewCustomers}
                 />
               </div>
 
@@ -676,7 +690,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                     emptyTitle={emptyTitle}
                     emptyDescription={
                       searchingAllDates
-                        ? "No sale on any date has this receipt number with these filters."
+                        ? "No sale on any date matches this search with these filters."
                         : filtered
                         ? "Try other dates, or clear the filters."
                         : "Sales rung up at the counter appear here."

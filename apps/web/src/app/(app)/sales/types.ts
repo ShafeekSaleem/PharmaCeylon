@@ -190,7 +190,13 @@ export type SalesFilters = {
   to: string;
   soldBy: string;
   paymentMethod: PaymentMethod | "all";
-  invoiceNo: string;
+  /** The one search box: receipt, product, batch, barcode, phone, amount or card. */
+  q: string;
+  /** Sale total bounds, as typed; empty for none. */
+  minTotal: string;
+  maxTotal: string;
+  /** Part of the customer's phone; offered only with `customers.view`. */
+  customerPhone: string;
   channel: SalesChannelChip;
   registerId: string;
   tillId: string;
