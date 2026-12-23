@@ -155,6 +155,23 @@ describe("Needs a look list", () => {
     expect(screen.getByText("All clear")).toBeInTheDocument();
   });
 
+  it("says the list is refunds first, and how much of it is shown", () => {
+    render(
+      <NeedsLookTable
+        items={[item()]}
+        total={240}
+        loading={false}
+        error={null}
+        selectedId={null}
+        narrow={false}
+        onSelect={jest.fn()}
+      />,
+    );
+    const intro = screen.getByText(/Refunds first, then oldest\./);
+    expect(intro).toHaveTextContent("Showing 1 of 240.");
+    expect(intro).not.toHaveTextContent("the oldest");
+  });
+
   it("reads how long a record has waited", () => {
     expect(waitingFor("2026-12-21T08:35:00Z", NOW)).toBe("25 min");
     expect(waitingFor("2026-12-21T07:50:00Z", NOW)).toBe("1 h 10 min");

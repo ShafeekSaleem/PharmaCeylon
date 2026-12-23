@@ -170,7 +170,7 @@ type TableProps = {
   onSelect: (id: string) => void;
 };
 
-/** The Needs a look tab: one row per record, oldest first, the same records as Daily work. */
+/** The Needs a look tab: one row per record, refunds then oldest first, as Daily work. */
 export function NeedsLookTable({
   items,
   total,
@@ -264,10 +264,10 @@ export function NeedsLookTable({
   return (
     <>
       <p className={css.lookIntro}>
-        The same items as Daily work. Clear one here and it clears there. Oldest
-        first.
+        The same items as Daily work. Clear one here and it clears there.
+        Refunds first, then oldest.
         {total > items.length
-          ? ` Showing the oldest ${items.length} of ${total}.`
+          ? ` Showing ${items.length} of ${total}.`
           : ""}
       </p>
       {error ? <Alert variant="error">{error}</Alert> : null}
