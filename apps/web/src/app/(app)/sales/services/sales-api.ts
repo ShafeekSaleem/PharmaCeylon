@@ -42,7 +42,7 @@ export function fetchSalesHistoryViews(filters: SalesFilters): Promise<SalesHist
   return apiJson<SalesHistoryViewCounts>(`/sales/history/views?${params.toString()}`);
 }
 
-/** The Needs a look tab's records at the selected branch, oldest first. */
+/** The Needs a look tab's records at the selected branch, refunds then oldest first. */
 export function fetchNeedsLook(): Promise<NeedsLookPage> {
   return apiJson<NeedsLookPage>("/sales/history/needs-look");
 }
