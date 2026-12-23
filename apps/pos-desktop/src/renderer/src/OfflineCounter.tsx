@@ -1316,6 +1316,7 @@ const BLOCKED: [string, string][] = [
 ];
 
 const PAGE_TITLES: Partial<Record<Page, string>> = {
+  sales: "Sales history needs an online connection",
   returns: "Refunds need an online connection",
   cash: "This shift step needs an online connection",
   stock: "Stock changes need an online connection",

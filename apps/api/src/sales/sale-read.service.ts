@@ -38,6 +38,7 @@ import { channelWhere, fallbackWindowsFromAudit } from "./sale-fallback-windows.
 import { deriveOfflineSyncState, offlineSyncStateWhere } from "./offline-sync-state.util";
 import { refundNeedsApprovalSql } from "./refund-approval-queue";
 import { saleDisplayStatus, type SaleHistoryView } from "./sale-display-status";
+import { SALES_EXPORT_LIMIT, salesHistoryCsv } from "./sale-history-csv";
 import {
   collectedMoneyWorkSource,
   paymentRecoveryWorkSource,
@@ -357,6 +358,12 @@ export type SaleHistoryFilters = {
   q?: string;
   /** Part of the customer's phone; only digits count. Needs `customers.view`. */
   customerPhone?: string;
+  /**
+   * Sales with a line from this batch (exact, case ignored), voids left out: the batch trace's
+   * "Show every sale". `productId` narrows it to one product's batch of that number.
+   */
+  batchNo?: string;
+  productId?: string;
   /** Sale total bounds, both inclusive. */
   minTotal?: string;
   maxTotal?: string;
@@ -580,10 +587,14 @@ export class SaleReadService {
 
   /**
    * The branches whose sales the caller may read: every active branch for an owner, otherwise
-   * those where one of their roles grants `sales.view`. A role elsewhere doesn't widen it.
+   * those where one of their roles grants `sales.view`. A role elsewhere doesn't widen it, and
+   * a counter login is held to the counter's branch.
    */
   async viewableBranches(user: RequestUser) {
-    return this.branchesWithSalesView(user, await this.grantsByBranch(user));
+    const branches = await this.branchesWithSalesView(user, await this.grantsByBranch(user));
+    // A counter login reaches only its own branch, whatever the person's roles elsewhere: the
+    // list, a sale's activity and its notes at the till never show another branch's sales.
+    return user.counter ? branches.filter((branch) => branch.id === user.counter!.branchId) : branches;
   }
 
   private branchesWithSalesView(
@@ -651,6 +662,7 @@ export class SaleReadService {
     const q = filters.q?.trim().replace(/\s+/g, " ") ?? "";
     const search = q ? await this.searchWhere(user.tenantId, branchIds, q, mayViewCustomers) : null;
     const invoiceNo = filters.invoiceNo?.trim().replace(/\s+/g, "");
+    const batchNo = filters.batchNo?.trim();
     const counterScoped = Boolean(invoiceNo && (filters.registerId || filters.terminalId));
     const zone = filters.from || filters.to ? await this.tenantZone(user.tenantId) : null;
     const customerIds = phoneDigits ? await this.customersByPhone(user.tenantId, phoneDigits) : null;
@@ -693,7 +705,14 @@ export class SaleReadService {
         : {}),
       ...(invoiceNo ? invoiceNoWhere(invoiceNo, counterScoped) : {}),
       ...(customerIds ? { customerId: { in: customerIds } } : {}),
-      ...(search ? { AND: [search] } : {}),
+      ...(search || batchNo
+        ? {
+            AND: [
+              ...(search ? [search] : []),
+              ...(batchNo ? batchSalesWhere(batchNo, filters.productId) : []),
+            ],
+          }
+        : {}),
       ...(minTotal || maxTotal
         ? { grandTotal: { ...(minTotal ? { gte: minTotal } : {}), ...(maxTotal ? { lte: maxTotal } : {}) } }
         : {}),
@@ -737,28 +756,83 @@ export class SaleReadService {
       }),
       this.prisma.sale.count({ where }),
     ]);
-    const ctx = await this.attributionContext(user.tenantId, branchIds, rows);
-    const openCases = await this.openDiscrepancyCaseIds(
-      user.tenantId,
-      rows.map((row) => row.id),
-    );
-    const flags = await this.saleAttentionFlags(user.tenantId, rows);
     return {
-      items: rows.map((row) => {
-        const summary = toSaleSummary(row, ctx, openCases.get(row.id) ?? null);
-        return {
-          ...summary,
-          displayStatus: saleDisplayStatus({
-            status: row.status,
-            offlineSyncState: summary.offlineSyncState,
-            refundWaiting: flags.refundWaiting.has(row.id),
-            paymentIssue: flags.paymentIssue.has(row.id),
-          }),
-        };
-      }),
+      items: await this.historyItems(user.tenantId, branchIds, rows),
       total,
       page,
       pageSize,
+    };
+  }
+
+  /** List rows with their one display status; shared by the page and the export. */
+  private async historyItems(tenantId: string, branchIds: string[], rows: SaleSummaryRow[]) {
+    const ctx = await this.attributionContext(tenantId, branchIds, rows);
+    const openCases = await this.openDiscrepancyCaseIds(
+      tenantId,
+      rows.map((row) => row.id),
+    );
+    const flags = await this.saleAttentionFlags(tenantId, rows);
+    return rows.map((row) => {
+      const summary = toSaleSummary(row, ctx, openCases.get(row.id) ?? null);
+      return {
+        ...summary,
+        displayStatus: saleDisplayStatus({
+          status: row.status,
+          offlineSyncState: summary.offlineSyncState,
+          refundWaiting: flags.refundWaiting.has(row.id),
+          paymentIssue: flags.paymentIssue.has(row.id),
+        }),
+      };
+    });
+  }
+
+  /**
+   * SH1 #530 PR 8: every sale the list's filters and tab match, as a CSV, newest first. More than
+   * {@link SALES_EXPORT_LIMIT} sales is refused rather than cut short, so an export is never
+   * silently incomplete. Customer columns need `customers.view` at every branch exported.
+   */
+  async historyExport(
+    user: RequestUser,
+    activeBranchId: string | undefined,
+    filters: SaleHistoryFilters,
+  ): Promise<{ csv: string; count: number; branchIds: string[] }> {
+    const scoped = await this.historyWhere(user, activeBranchId, filters);
+    // The guard checked `sales.export` at the header's branch only. Export just the branches
+    // that grant it, and refuse a branch picked by name (or a scope with none) that doesn't.
+    const grants = await this.grantsByBranch(user);
+    const branchIds =
+      grants === null
+        ? scoped.branchIds
+        : scoped.branchIds.filter((id) => grants.get(id)?.has("sales.export"));
+    const allBranches = filters.branchId === "all" || (!filters.branchId && !activeBranchId);
+    if (!branchIds.length || (!allBranches && branchIds.length < scoped.branchIds.length)) {
+      throw new ForbiddenException("You can't export sales at that branch");
+    }
+    const where: Prisma.SaleWhereInput = {
+      AND: [scoped.where, { branchId: { in: branchIds } }],
+      ...historyViewWhere(filters.view ?? "all"),
+    };
+    const count = await this.prisma.sale.count({ where });
+    if (count > SALES_EXPORT_LIMIT) {
+      throw new BadRequestException(
+        `These filters match ${count.toLocaleString("en")} sales; one export holds ${SALES_EXPORT_LIMIT.toLocaleString("en")}. Pick shorter dates or one branch.`,
+      );
+    }
+    const [rows, timeZone, withCustomers] = await Promise.all([
+      this.prisma.sale.findMany({
+        where,
+        orderBy: [{ soldAt: "desc" }, { id: "desc" }],
+        take: SALES_EXPORT_LIMIT,
+        select: SALE_SUMMARY_SELECT,
+      }),
+      this.tenantZone(user.tenantId),
+      this.hasAtAll(user, branchIds, "customers.view"),
+    ]);
+    const items = await this.historyItems(user.tenantId, branchIds, rows);
+    return {
+      csv: salesHistoryCsv(items, timeZone, withCustomers),
+      count: items.length,
+      branchIds,
     };
   }
 
@@ -815,7 +889,9 @@ export class SaleReadService {
    * payments, incident notes and collected card money — the same rows Daily work shows.
    */
   async historyViews(user: RequestUser, activeBranchId: string | undefined, filters: SaleHistoryFilters) {
-    const { where, branchIds } = await this.historyWhere(user, activeBranchId, filters);
+    const { where } = await this.historyWhere(user, activeBranchId, filters);
+    // Counted over the branches the Needs a look list reads, so the badge matches the list.
+    const lookBranches = await this.lookBranchIds(user, activeBranchId, filters.branchId);
     const count = (view: SaleHistoryView) =>
       this.prisma.sale.count({ where: { ...where, ...historyViewWhere(view) } });
     const [all, refunds, voided, offline, needsLook] = await Promise.all([
@@ -823,7 +899,7 @@ export class SaleReadService {
       count("refunds"),
       count("voided"),
       count("offline"),
-      this.needsLookCount(user, branchIds),
+      this.needsLookCount(user, lookBranches),
     ]);
     return { all, refunds, voided, offline, needsLook };
   }
@@ -843,17 +919,12 @@ export class SaleReadService {
    * kinds the caller may act on there (`returns.approve`, `tenant.management`), so an approver
    * without `sales.view` still sees their refunds.
    */
-  async needsLook(user: RequestUser, activeBranchId: string | undefined): Promise<NeedsLookPage> {
-    const branchIds = activeBranchId
-      ? [activeBranchId]
-      : user.branchRoles.some((entry) => entry.role === RoleName.owner)
-        ? (
-            await this.prisma.branch.findMany({
-              where: { tenantId: user.tenantId, isActive: true },
-              select: { id: true },
-            })
-          ).map((branch) => branch.id)
-        : [...new Set(user.branchRoles.map((entry) => entry.branchId))];
+  async needsLook(
+    user: RequestUser,
+    activeBranchId: string | undefined,
+    requested?: string,
+  ): Promise<NeedsLookPage> {
+    const branchIds = await this.lookBranchIds(user, activeBranchId, requested);
     const sources = await this.needsLookSources(user, branchIds);
     if (!sources.length) return { items: [], total: 0 };
     const rows = await this.prisma.$queryRaw<NeedsLookRow[]>`
@@ -875,6 +946,28 @@ export class SaleReadService {
         amount: row.amount === null ? null : Number(row.amount),
       })),
     };
+  }
+
+  /**
+   * The branches Needs a look reads: the one asked for (else the header's), or with `all` every
+   * branch the caller holds a role at (every active branch for an owner). Each branch then adds
+   * only the kinds the caller may act on there, so a branch they have no say at adds nothing.
+   */
+  private async lookBranchIds(
+    user: RequestUser,
+    activeBranchId: string | undefined,
+    requested: string | undefined,
+  ): Promise<string[]> {
+    const target = requested === "all" ? undefined : (requested ?? activeBranchId);
+    if (target) return [target];
+    if (user.branchRoles.some((entry) => entry.role === RoleName.owner)) {
+      const branches = await this.prisma.branch.findMany({
+        where: { tenantId: user.tenantId, isActive: true },
+        select: { id: true },
+      });
+      return branches.map((branch) => branch.id);
+    }
+    return [...new Set(user.branchRoles.map((entry) => entry.branchId))];
   }
 
   /** One SELECT per branch and kind, all with the same columns. */
@@ -1185,4 +1278,19 @@ export class SaleReadService {
       fallbackByBranch: fallbackWindowsFromAudit(auditRows),
     };
   }
+}
+
+/** A batch's sales for the batch trace: a line from the batch, and never a voided sale. */
+function batchSalesWhere(batchNo: string, productId: string | undefined): Prisma.SaleWhereInput[] {
+  return [
+    { status: { not: SaleStatus.voided } },
+    {
+      items: {
+        some: {
+          ...(productId ? { productId } : {}),
+          batch: { is: { batchNo: { equals: batchNo, mode: "insensitive" } } },
+        },
+      },
+    },
+  ];
 }

@@ -20,7 +20,13 @@ import {
 const prisma: PrismaClient = createPrisma();
 const proxy = createTenantAwarePrismaProxy(prisma);
 let grants = new Set(["sales.view"]);
-const permissions = { resolveGrantedKeys: async () => grants };
+/** Grants at branches other than the main one, for mixed-role tests. */
+let elsewhere = new Set(["sales.view"]);
+let mainBranchId = "";
+const permissions = {
+  resolveGrantedKeys: async (entries: Array<{ branchId: string }>) =>
+    entries.every((entry) => entry.branchId === mainBranchId) ? grants : elsewhere,
+};
 const reads = new SaleReadService(proxy as never, permissions as never);
 const stock = new StockService();
 
@@ -150,6 +156,8 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   grants = new Set(["sales.view"]);
+  elsewhere = new Set(["sales.view"]);
+  mainBranchId = fx.mainBranchId;
 });
 afterAll(() => prisma.$disconnect());
 
@@ -213,5 +221,67 @@ describe("one search box", () => {
       q: "amx-2311",
     });
     expect(counts.all).toBe(1);
+  });
+});
+
+describe("export (SH1 PR 8)", () => {
+  it("exports exactly the sales the list shows, with customers for someone who may see them", async () => {
+    const { csv, count } = await reads.historyExport(owner(fx), fx.mainBranchId, { q: "ruwan" });
+    expect(count).toBe(1);
+    const lines = csv.trim().split("\r\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("Customer phone");
+    expect(lines[1]).toContain("Ruwan Jayawardena");
+    expect(lines[1]).toContain(",75.00,");
+  });
+
+  it("leaves customer columns out without customers.view", async () => {
+    grants = new Set(["sales.view", "sales.export"]);
+    const { csv, count } = await reads.historyExport(cashier(fx), fx.mainBranchId, {});
+    expect(count).toBe((await reads.history(cashier(fx), fx.mainBranchId, {})).total);
+    expect(csv).not.toContain("Customer");
+    expect(csv).not.toContain("Ruwan");
+  });
+
+  it("never exports another pharmacy's sales", async () => {
+    const { csv } = await reads.historyExport(owner(fx), fx.mainBranchId, {
+      branchId: "all",
+      q: "amx-2311",
+    });
+    expect(csv.trim().split("\r\n")).toHaveLength(2);
+  });
+
+  it("exports only the branches where the caller holds sales.export", async () => {
+    const second = await prisma.branch.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `EXP${randomUUID().slice(0, 4)}`,
+        name: "Export Two",
+        timezone: "Asia/Colombo",
+      },
+    });
+    const mixed: RequestUser = {
+      ...cashier(fx),
+      branchRoles: [
+        { branchId: fx.mainBranchId, role: RoleName.manager },
+        { branchId: second.id, role: RoleName.cashier },
+      ],
+    };
+    grants = new Set(["sales.view", "sales.export"]);
+    elsewhere = new Set(["sales.view"]);
+    const all = await reads.historyExport(mixed, fx.mainBranchId, { branchId: "all" });
+    expect(all.branchIds).toEqual([fx.mainBranchId]);
+    expect(all.count).toBe((await reads.history(mixed, fx.mainBranchId, {})).total);
+    await expect(
+      reads.historyExport(mixed, fx.mainBranchId, { branchId: second.id }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(reads.historyExport(mixed, second.id, {})).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    grants = new Set(["sales.view"]);
+    await expect(
+      reads.historyExport(mixed, fx.mainBranchId, { branchId: "all" }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await prisma.branch.update({ where: { id: second.id }, data: { isActive: false } });
   });
 });

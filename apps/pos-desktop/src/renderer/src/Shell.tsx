@@ -37,7 +37,7 @@ import ui from "./ui.module.css";
 import { cx } from "./useAction";
 import { tillDisplayName } from "./this-counter-display";
 
-export type Page = "sell" | "returns" | "work" | "stock" | "cash" | "counter";
+export type Page = "sell" | "sales" | "returns" | "work" | "stock" | "cash" | "counter";
 
 const TONES = [
   styles.accent,
@@ -361,6 +361,12 @@ export function Rail({
         label="Sell"
         active={page === "sell"}
         onClick={() => onPage("sell")}
+      />
+      <RailItem
+        icon="receipt"
+        label="Sales"
+        active={page === "sales"}
+        onClick={() => onPage("sales")}
       />
       <RailItem
         icon="rotate-ccw"

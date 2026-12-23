@@ -224,6 +224,10 @@ export const MUTATION_ACTIONS = Object.freeze({
   // Moves no sale, stock, cash or card charge; the refund itself happens on the card machine.
   "POST /api/v1/sales/incident-notes/:recordId/review": "management",
   "POST /api/v1/sales/collected-money/:paymentId/resolve": "management",
+  // SH1 #530: a note on a finished sale, and a counter's record of a receipt printed again.
+  // Neither moves a sale, stock or cash.
+  "POST /api/v1/sales/:id/notes": "management",
+  "POST /api/v1/sales/:id/receipt-reprints": "local_record",
   "POST /api/v1/sales/:id/void": "refund",
   "POST /api/v1/sales/checkout": "checkout",
   // P2: looks an earlier counter checkout up for someone other than its seller; seals a key that

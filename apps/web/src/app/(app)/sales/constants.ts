@@ -37,6 +37,7 @@ export const DEFAULT_FILTERS: SalesFilters = {
   shiftId: "all",
   offlineSyncState: "all",
   view: "all",
+  branchScope: "current",
 };
 
 /** Matches `offlineSyncStates` on `GET /sales/history/options` (merged #247 / shared catalog). */

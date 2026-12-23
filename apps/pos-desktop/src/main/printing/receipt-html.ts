@@ -130,12 +130,24 @@ function paymentLabel(p: { method: string; reference: string | null }, loyalty?:
   return "Cash";
 }
 
+/** The copy's mark. A voided sale's copy can't pass for proof of payment. */
+function reprintMark(status: string | undefined): string {
+  if (status === "voided") return "REPRINT · SALE VOIDED · NOT PROOF OF PAYMENT";
+  if (status === "refunded") return "REPRINT · SALE REFUNDED";
+  if (status === "partially_refunded") return "REPRINT · PART REFUNDED";
+  return "REPRINT";
+}
+
 /** A customer receipt for a completed sale, from the server's own totals. */
 export function renderSaleReceiptHtml(
   sale: ReceiptSale,
   place: ReceiptPlace,
   /** A copy of a receipt already printed: marked, so it can't pass for a second sale. */
-  options: { reprint?: boolean } = {},
+  options: {
+    reprint?: boolean;
+    /** What happened to the sale since: a copy of a voided or refunded sale must say so. */
+    status?: "posted" | "voided" | "refunded" | "partially_refunded";
+  } = {},
 ): string {
   const row = (label: string, value: string, cls = "") =>
     `<tr${cls ? ` class="${cls}"` : ""}><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`;
@@ -165,7 +177,7 @@ export function renderSaleReceiptHtml(
 </head>
 <body>
 ${receiptHeader(place)}
-${options.reprint ? `<p class="reprint">REPRINT</p>` : ""}
+${options.reprint ? `<p class="reprint">${escapeHtml(reprintMark(options.status))}</p>` : ""}
 <table>
 ${row("Invoice", sale.invoiceNo)}
 ${row("Date", formatDisplayDateTime(sale.soldAt))}

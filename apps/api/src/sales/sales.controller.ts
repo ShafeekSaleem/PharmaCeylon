@@ -12,6 +12,7 @@ import {
   Post,
   Query,
   Req,
+  StreamableFile,
 } from "@nestjs/common";
 import { CounterWork } from "../security/decorators/counter-work.decorator";
 import { ApiBody, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
@@ -30,8 +31,13 @@ import { CheckoutResolutionService } from "./checkout-resolution.service";
 import { HoldSaleDto } from "./dto/hold-sale.dto";
 import { ClearPosPinDto, SetPosPinDto } from "./dto/pharmacist-approval.dto";
 import { RefundSaleDto } from "./dto/refund-sale.dto";
-import { SalesHistoryQueryDto } from "./dto/sales-history-query.dto";
+import { NeedsLookQueryDto, SalesHistoryQueryDto } from "./dto/sales-history-query.dto";
 import { VoidSaleDto } from "./dto/void-sale.dto";
+import { ReceiptReprintDto } from "./dto/receipt-reprint.dto";
+import { SaleNoteDto } from "./dto/sale-note.dto";
+import { SaleActivityService } from "./sale-activity.service";
+import { SaleBatchTraceService } from "./sale-batch-trace.service";
+import { BatchTraceQueryDto } from "./dto/batch-trace-query.dto";
 import { HeldSalesService } from "./held-sales.service";
 import { PharmacistApprovalService } from "./pharmacist-approval.service";
 import { PosService } from "./pos.service";
@@ -51,6 +57,8 @@ export class SalesController {
     private readonly pharmacistApproval: PharmacistApprovalService,
     private readonly access: AccessService,
     private readonly resolution: CheckoutResolutionService,
+    private readonly activity: SaleActivityService,
+    private readonly batchTraces: SaleBatchTraceService,
   ) {}
 
   @ApiOperation({ summary: "Sellable products with FEFO batches for the POS screen" })
@@ -351,6 +359,25 @@ export class SalesController {
   }
 
   @ApiOperation({
+    summary:
+      "The Sales list under these filters and tab as a CSV, newest first; refused past 5,000 sales",
+  })
+  @RequirePermission("sales.export")
+  @Get("history/export")
+  async historyExport(
+    @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: SalesHistoryQueryDto,
+  ): Promise<StreamableFile> {
+    const { csv, count, branchIds } = await this.saleRead.historyExport(user, req.branchId, query);
+    await this.activity.recordExport(user, branchIds, count, { ...query });
+    return new StreamableFile(Buffer.from(csv, "utf-8"), {
+      type: "text/csv; charset=utf-8",
+      disposition: 'attachment; filename="sales-export.csv"',
+    });
+  }
+
+  @ApiOperation({
     summary: "How many sales each Sales tab holds under these filters, and the Needs a look count",
   })
   @RequirePermission("sales.view")
@@ -369,8 +396,23 @@ export class SalesController {
   })
   @RequirePermission("sales.view", "returns.approve", "tenant.management")
   @Get("history/needs-look")
-  needsLook(@CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest) {
-    return this.saleRead.needsLook(user, req.branchId);
+  needsLook(
+    @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: NeedsLookQueryDto,
+  ) {
+    // `branchId=all` reads every branch, as the list's All branches does, so the count matches.
+    return this.saleRead.needsLook(user, req.branchId, query.branchId);
+  }
+
+  @ApiOperation({
+    summary:
+      "Where one batch went: sales, branches, units and named customers at every branch you can view",
+  })
+  @RequirePermission("sales.view")
+  @Get("history/batch-trace")
+  batchTrace(@CurrentUser() user: RequestUser, @Query() query: BatchTraceQueryDto) {
+    return this.batchTraces.trace(user, query.batchNo);
   }
 
   @ApiOperation({ summary: "Branches and staff the sales history can be filtered by" })
@@ -378,6 +420,40 @@ export class SalesController {
   @Get("history/options")
   historyOptions(@CurrentUser() user: RequestUser) {
     return this.saleRead.historyOptions(user);
+  }
+
+  @ApiOperation({ summary: "What happened to one sale, newest first: audit events and notes" })
+  @RequirePermission("sales.view")
+  @CounterRoute()
+  @Get("history/:id/activity")
+  historyActivity(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
+    return this.activity.activity(user, id);
+  }
+
+  @ApiOperation({ summary: "Add a note to a finished sale; notes are never edited or deleted" })
+  @RequirePermission("sales.view")
+  @CounterRoute()
+  @Post(":id/notes")
+  addNote(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: SaleNoteDto,
+  ) {
+    return this.activity.addNote(user, id, dto.body);
+  }
+
+  @ApiOperation({ summary: "Record that a counter printed a sale's receipt again" })
+  @RequirePermission("sales.pos_use")
+  @CounterRoute()
+  @HttpCode(HttpStatus.OK)
+  @Post(":id/receipt-reprints")
+  recordReprint(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: ReceiptReprintDto,
+  ) {
+    return this.activity.recordReprint(user, branchId, id, dto.counterLabel?.trim() || null);
   }
 
   @ApiOperation({

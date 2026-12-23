@@ -64,6 +64,15 @@ describe("sale receipt", () => {
     expect(html).toContain("C1R-000186");
   });
 
+  it("says on a copy that the sale was voided or refunded since", () => {
+    expect(renderSaleReceiptHtml(sale, place, { reprint: true, status: "voided" })).toContain(
+      "REPRINT · SALE VOIDED · NOT PROOF OF PAYMENT",
+    );
+    expect(renderSaleReceiptHtml(sale, place, { reprint: true, status: "refunded" })).toContain(
+      "REPRINT · SALE REFUNDED",
+    );
+  });
+
   it("draws the header in the pharmacy's accent", () => {
     const html = renderSaleReceiptHtml(sale, { ...place, accent: "#1D5FA8" });
     expect(html).toContain(

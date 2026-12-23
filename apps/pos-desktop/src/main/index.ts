@@ -64,6 +64,7 @@ import { CounterLoyaltyService } from "./checkout/loyalty";
 import { CounterCustomerPaymentsService } from "./checkout/customer-payments";
 import { CounterWorkService } from "./terminal/counter-work";
 import { ReturnsService } from "./returns/returns-service";
+import { SalesHistoryService } from "./sales/sales-history-service";
 import { journalSyncForRenderer } from "./journal-sync-renderer";
 import {
   EMPTY_JOURNAL_QUEUE,
@@ -287,6 +288,7 @@ let stock: StockLookupService | null = null;
 let notifications: CounterNotificationsService | null = null;
 let offlineSupport: OfflineSupportService | null = null;
 let returns: ReturnsService | null = null;
+let salesHistory: SalesHistoryService | null = null;
 let authorityRefresh: OfflineAuthorityRefresh | null = null;
 let journalSync: OfflineJournalSync | null = null;
 let offlineMode: OfflineModeService | null = null;
@@ -1031,6 +1033,48 @@ function registerIpc(
               "The counter is still starting.",
             );
           return returns.searchSales(filter);
+        }),
+      salesList: (input) =>
+        act(logger, "salesList", () => {
+          if (!salesHistory)
+            throw new ActionFailure(
+              "NOT_READY",
+              "The counter is still starting.",
+            );
+          return salesHistory.list(input);
+        }),
+      saleDetail: ({ invoiceNo }) =>
+        act(logger, "saleDetail", () => {
+          if (!salesHistory)
+            throw new ActionFailure(
+              "NOT_READY",
+              "The counter is still starting.",
+            );
+          return salesHistory.detail(invoiceNo);
+        }),
+      reprintSale: async ({ invoiceNo, printerName }) => {
+        if (!salesHistory)
+          return { ok: false, error: "The counter is still starting." };
+        try {
+          return await salesHistory.reprint(invoiceNo, printerName);
+        } catch (error) {
+          return {
+            ok: false,
+            error:
+              error instanceof Error
+                ? error.message
+                : "The receipt did not print.",
+          };
+        }
+      },
+      addSaleNote: ({ saleId, body }) =>
+        act(logger, "addSaleNote", () => {
+          if (!salesHistory)
+            throw new ActionFailure(
+              "NOT_READY",
+              "The counter is still starting.",
+            );
+          return salesHistory.addNote(saleId, body);
         }),
       returnsToday: () =>
         act(logger, "returnsToday", () => {
@@ -1784,6 +1828,37 @@ async function start(): Promise<void> {
     },
   });
   returns = new ReturnsService({ api: terminalApi, terminal, commands });
+  salesHistory = new SalesHistoryService({
+    api: terminalApi,
+    terminal,
+    openShift: () => {
+      const open = shifts?.state().current;
+      return open && open.status === "open"
+        ? { workSessionId: open.workSessionId, shiftNumber: open.shiftNumber }
+        : null;
+    },
+    counterLabel: () => (store ? new DeviceStore(store.db).read()?.counterLabel ?? null : null),
+    print: (sale, printerName, status) => {
+      const device = store ? new DeviceStore(store.db).read() : null;
+      if (!device)
+        return Promise.resolve({ ok: false, error: "This counter isn't set up yet." });
+      return printHtml(
+        printerName,
+        renderSaleReceiptHtml(
+          onlineReceiptSale(sale),
+          {
+            branchName: device.branchName,
+            counterLabel: device.counterLabel,
+            accent: counterBrand.receiptAccent(),
+          },
+          {
+            reprint: true,
+            status: status as "posted" | "voided" | "refunded" | "partially_refunded",
+          },
+        ),
+      );
+    },
+  });
   registerIpc(store.schemaVersion, logger);
   counterTheme.apply();
   mainWindow = createMainWindow({ devServerUrl, show: true });

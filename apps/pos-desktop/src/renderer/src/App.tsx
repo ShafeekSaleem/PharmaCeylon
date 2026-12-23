@@ -25,6 +25,7 @@ import {
 } from "./reconnect-model";
 import { PersonPanel } from "./Person";
 import { Returns } from "./Returns";
+import { Sales } from "./Sales";
 import { Sell } from "./Sell";
 import { Stock } from "./Stock";
 import { SetupScreen } from "./Setup";
@@ -82,6 +83,8 @@ export function App() {
   const [workCount, setWorkCount] = useState(0);
   const [lockError, setLockError] = useState<string | null>(null);
   const [shift, setShift] = useState<ShiftState | null>(null);
+  // Sales' "Return items" opens Returns on that receipt (SH1 #530).
+  const [returnInvoice, setReturnInvoice] = useState<{ invoiceNo: string; at: number } | null>(null);
   const [journal, setJournal] = useState<JournalSync | null>(null);
   const [offlineMode, setOfflineMode] = useState<OfflineModeState | null>(null);
   /** This counter's offline journal, for the upload queue and the last offline sale (P4 #50). */
@@ -149,6 +152,12 @@ export function App() {
   const sessionId = session?.workSessionId;
   const pinReady = Boolean(device?.pin?.prepared);
   const unlocked = Boolean(sessionId) && !device?.locked;
+
+  // A sale handed to Returns belongs to whoever opened it: the next person to sign in or unlock
+  // starts Returns empty.
+  useEffect(() => {
+    if (!unlocked) setReturnInvoice(null);
+  }, [unlocked]);
   // N1 #391: the counter's notifications, for whoever is signed in (online, or during an outage).
   const notificationsActive = unlocked || offlineMode?.mode === "offline";
   const notices = useCounterNotifications(notificationsActive);
@@ -492,6 +501,20 @@ export function App() {
                     />
                   </div>
                 </KeyScope>
+                <KeyScope active={page === "sales"}>
+                  <KeyBinding keys="Escape" onKey={() => setPage("sell")} />
+                  <div className={shell.page} hidden={page !== "sales"}>
+                    <Sales
+                      key={`sales-${sessionId}`}
+                      active={page === "sales" && !device.locked}
+                      hasShift={shift?.current?.status === "open"}
+                      onReturn={(invoiceNo) => {
+                        setReturnInvoice({ invoiceNo, at: Date.now() });
+                        setPage("returns");
+                      }}
+                    />
+                  </div>
+                </KeyScope>
                 <KeyScope active={page === "returns"}>
                   <KeyBinding keys="Escape" onKey={() => setPage("sell")} />
                   <div className={shell.page} hidden={page !== "returns"}>
@@ -501,6 +524,8 @@ export function App() {
                       mayApprove={mayApproveRefunds}
                       poll={!device.locked}
                       onActivity={refreshReadiness}
+                      openInvoice={returnInvoice}
+                      onOpenSales={() => setPage("sales")}
                     />
                   </div>
                 </KeyScope>

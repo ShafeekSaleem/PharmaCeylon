@@ -57,6 +57,11 @@ describe("routes a PIN-opened counter login may call", () => {
         "getReturnable",
         "history",
         "listRefunds",
+        // SH1 #530: the desktop Sales page. A reprint is recorded on the sale; the counter reads
+        // the sale's activity and adds notes to it.
+        "recordReprint",
+        "historyActivity",
+        "addNote",
       ],
     ],
     // `approve` takes the approver co-sign on the counter (P2b #103); `prepare` is the Returns page.

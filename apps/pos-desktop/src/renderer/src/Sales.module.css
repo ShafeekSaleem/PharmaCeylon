@@ -1,0 +1,286 @@
+/* Sales (SH1 #530 PR 10, board ShPosSales): the branch's sales on the left, one sale and what
+   to do with it on the right. Colours come from tokens.css. */
+
+.sales {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.listPanel {
+  padding-bottom: 10px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 16px 0;
+}
+
+.head h1 {
+  margin: 0;
+  font: 650 22px/1.15 var(--pos-font-display);
+  letter-spacing: -0.02em;
+}
+
+.seg button {
+  white-space: nowrap;
+}
+
+.search.search {
+  margin: 12px 14px 0;
+  height: 52px;
+  flex-shrink: 0;
+}
+
+.pad {
+  margin: 10px 16px 0;
+}
+
+.rows {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 8px 0;
+  padding: 0 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 120px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--pos-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--pos-surface-2);
+}
+
+.row:focus-visible {
+  outline: none;
+  box-shadow: var(--pos-focus);
+}
+
+.rowOn,
+.rowOn:hover {
+  border-color: var(--pos-primary-soft-2);
+  background: var(--pos-primary-soft);
+}
+
+.row small {
+  font-size: 12.5px;
+  color: var(--pos-text-3);
+}
+
+.rowMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.row > :last-child {
+  justify-self: end;
+}
+
+.struck {
+  color: var(--pos-text-3);
+  text-decoration: line-through;
+}
+
+.foot {
+  margin: 8px 16px 0;
+  font-size: 12px;
+  color: var(--pos-text-3);
+}
+
+/* ---------- one sale ---------- */
+.detail {
+  padding: 0;
+}
+
+.detailBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 18px 18px 12px;
+  overflow-y: auto;
+}
+
+.detailHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.detailHead h2 {
+  margin: 0;
+  font: 650 20px/1.2 var(--pos-font-display);
+}
+
+.meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--pos-text-2);
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--pos-line);
+}
+
+.items li > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.items small {
+  font-size: 12.5px;
+  color: var(--pos-text-3);
+}
+
+.total {
+  display: flex;
+  justify-content: space-between;
+  font: 700 18px/1.3 var(--pos-font-display);
+}
+
+.paid {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--pos-surface-2);
+  font-size: 13px;
+}
+
+.activity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.activity li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.activity li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.activity small {
+  color: var(--pos-text-3);
+}
+
+.when {
+  color: var(--pos-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.noteBody {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--pos-surface-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.quiet {
+  display: block !important;
+  color: var(--pos-text-3);
+}
+
+.noteForm {
+  display: flex;
+  gap: 8px;
+}
+
+.noteForm input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--pos-line-strong);
+  border-radius: 8px;
+  background: var(--pos-surface);
+  color: var(--pos-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.noteForm input:focus-visible {
+  outline: none;
+  box-shadow: var(--pos-focus);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--pos-line);
+  background: var(--pos-surface-2);
+}
+
+.actionGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.actionGrid button {
+  justify-content: flex-start;
+}
+
+.actionGrid button > :last-child {
+  margin-left: auto;
+}

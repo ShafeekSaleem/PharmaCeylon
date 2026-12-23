@@ -11,7 +11,8 @@ let branchId: string | null = "branch-a";
 const push = jest.fn();
 const replace = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
-jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
+jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn(), apiFetch: jest.fn() }));
+import { apiFetch } from "@/lib/auth-client";
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId }) }));
 let mockPermissionKeys = ["sales.view", "customers.view"];
 jest.mock("@/lib/permissions", () => ({
@@ -117,7 +118,7 @@ beforeEach(() => {
   jest.mocked(apiJson).mockImplementation(async (path: string) => {
     if (path === "/sales/history/options") return OPTIONS;
     if (path.startsWith("/sales/history/views")) return viewCounts;
-    if (path === "/sales/history/needs-look") return { items: [], total: 0 };
+    if (path.startsWith("/sales/history/needs-look")) return { items: [], total: 0 };
     if (path.startsWith("/sales/history?")) {
       return historyPages.shift() ?? { items: [row()], total: 1, page: 1, pageSize: 25 };
     }
@@ -617,4 +618,109 @@ it("doesn't offer a phone search without customers.view", async () => {
   fireEvent.click(screen.getByRole("button", { name: /More filters/ }));
   expect(screen.getByRole("textbox", { name: "Lowest total" })).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "Customer phone" })).not.toBeInTheDocument();
+});
+
+it("reads every branch at once and names the branch on each row", async () => {
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  expect(lastHistoryQuery().get("branchId")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Branch/ }));
+  fireEvent.click(screen.getByRole("option", { name: "All 2" }));
+  await waitFor(() => expect(lastHistoryQuery().get("branchId")).toBe("all"));
+  expect(viewCalls().at(-1)).toContain("branchId=all");
+  // Counters belong to one branch, so the Counter pick steps aside.
+  expect(screen.queryByRole("button", { name: /^Counter/ })).not.toBeInTheDocument();
+  expect(await screen.findByText("Colombo · Counter 1 Floor 2")).toBeInTheDocument();
+  expect(screen.getByText(/All branches · the 2 branches you can see/)).toBeInTheDocument();
+});
+
+function fakeResponse(status: number, body: string): Response {
+  const blob = new Blob([body], { type: "text/csv" });
+  return { ok: status < 400, status, text: async () => body, blob: async () => blob } as unknown as Response;
+}
+
+it("exports the list for someone with sales.export, and says why an export was refused", async () => {
+  mockPermissionKeys = ["sales.view", "sales.export"];
+  const createObjectURL = jest.fn(() => "blob:x");
+  Object.assign(URL, { createObjectURL, revokeObjectURL: jest.fn() });
+  const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  jest
+    .mocked(apiFetch)
+    .mockResolvedValueOnce(fakeResponse(200, "Receipt\r\n"))
+    .mockResolvedValueOnce(
+      fakeResponse(400, JSON.stringify({ message: "These filters match 6,200 sales; one export holds 5,000." })),
+    );
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  await waitFor(() => expect(click).toHaveBeenCalled());
+  // The bytes as sent (with Excel's byte-order mark), not re-encoded text.
+  expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+  const path = String(jest.mocked(apiFetch).mock.calls[0]![0]);
+  expect(path.startsWith("/sales/history/export?")).toBe(true);
+  expect(path).not.toContain("page=");
+
+  fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  expect(await screen.findByText(/one export holds 5,000/)).toBeInTheDocument();
+  click.mockRestore();
+});
+
+it("doesn't offer Export without sales.export", async () => {
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
+});
+
+it("shows where a batch went when the search is a batch number, and widens the list to every sale", async () => {
+  const base = jest.mocked(apiJson).getMockImplementation()!;
+  jest.mocked(apiJson).mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.startsWith("/sales/history/batch-trace")) {
+      return {
+        truncated: false,
+        batches: [
+          {
+            batchNo: "AMX-2311",
+            product: { id: "p1", name: "Amoxil 500 mg capsules", genericName: null },
+            expiryDate: "2027-08-31",
+            quarantined: false,
+            sales: 4,
+            branches: 2,
+            units: 10,
+            namedCustomers: 1,
+            walkIn: 2,
+            firstSoldAt: "2026-09-02T04:30:00.000Z",
+            lastSoldAt: "2026-10-20T04:00:00.000Z",
+          },
+        ],
+      };
+    }
+    return base(path, init);
+  });
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search sales" }), { target: { value: "AMX-2311" } });
+  const strip = await screen.findByRole("region", { name: "Batch AMX-2311" });
+  expect(strip).toHaveTextContent("Sold in 4 sales at 2 branches");
+  expect(
+    jest
+      .mocked(apiJson)
+      .mock.calls.some(([p]) => String(p) === "/sales/history/batch-trace?batchNo=AMX-2311"),
+  ).toBe(true);
+  // No sales.export here, so only the widening button.
+  expect(within(strip).queryByRole("button", { name: /Export list/ })).not.toBeInTheDocument();
+  fireEvent.click(within(strip).getByRole("button", { name: "Show every sale" }));
+  await waitFor(() => {
+    const query = lastHistoryQuery();
+    // The batch's own sales from its first sale to today at every branch: by batch and
+    // product, not by the search text, which would also match receipts and other products.
+    expect(query.get("from")).toBe("2026-09-02");
+    expect(query.get("branchId")).toBe("all");
+    expect(query.get("q")).toBeNull();
+    expect(query.get("batchNo")).toBe("AMX-2311");
+    expect(query.get("productId")).toBe("p1");
+  });
+  expect(screen.getByRole("searchbox", { name: "Search sales" })).toHaveValue("");
+  expect(screen.getByText("Batch AMX-2311 · Amoxil 500 mg capsules")).toBeInTheDocument();
+  const widened = screen.getByRole("region", { name: "Batch AMX-2311" });
+  expect(within(widened).queryByRole("button", { name: "Show every sale" })).not.toBeInTheDocument();
 });

@@ -204,6 +204,13 @@ export type SalesFilters = {
   offlineSyncState: OfflineSaleSyncState | "all";
   /** The tab; `needs-look` lists work records, so the sales query reads it as `all`. */
   view: SalesHistoryView;
+  /** `current`: the branch in the top bar. `all`: every branch the caller can view (SH1 PR 8). */
+  branchScope: "current" | "all";
+  /**
+   * The batch trace's "Show every sale": sales with a line from this batch of this product,
+   * voids left out. Unlike the search box it matches nothing else (SH1 PR 9).
+   */
+  batch?: { batchNo: string; productId: string; label: string } | null;
 };
 
 /** W11 recovery queue rows — canonical shapes live in `@pharmaceylon/shared`. */
@@ -244,4 +251,32 @@ export type SaleRefundRequest = {
   goodsReturnId: string | null;
   cancelledBy: Person;
   cancelledAt: string | null;
+};
+
+/** One line of a sale's Activity tab (SH1 #530 PR 7): an audit event or a team note. */
+export type SaleActivityEntry = {
+  id: string;
+  /** An audit event name (`sale.posted`, `sale.refund_approved`, …) or `sale.note`. */
+  kind: string;
+  at: string;
+  actor: { id: string; fullName: string } | null;
+  body?: string;
+  details: Record<string, unknown>;
+};
+
+/** One batch on `GET /sales/history/batch-trace` (SH1 #530 PR 9). */
+export type BatchTrace = {
+  batchNo: string;
+  product: { id: string; name: string; genericName: string | null };
+  expiryDate: string;
+  quarantined: boolean;
+  sales: number;
+  branches: number;
+  /** Still with customers: sold less what came back on completed customer returns. */
+  units: number;
+  returnedUnits?: number;
+  namedCustomers: number;
+  walkIn: number;
+  firstSoldAt: string | null;
+  lastSoldAt: string | null;
 };

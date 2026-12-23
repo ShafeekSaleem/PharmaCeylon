@@ -18,7 +18,7 @@
   gap: 0.55rem;
   padding: 0.75rem;
   border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-md, 10px);
+  border-radius: var(--pc-radius-md);
   background: var(--pc-card-bg);
 }
 
@@ -257,7 +257,7 @@
 .card {
   padding: 1rem 1.1rem;
   border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-md, 10px);
+  border-radius: var(--pc-radius-md);
   background: var(--pc-card-bg);
 }
 
@@ -342,7 +342,7 @@
 .notice {
   padding: 1.25rem 1.1rem;
   border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-md, 10px);
+  border-radius: var(--pc-radius-md);
   background: var(--pc-card-bg);
   color: var(--pc-muted-fg);
   font-size: 0.9rem;
@@ -1127,6 +1127,196 @@
   margin: 0.35rem 0 0;
   color: var(--pc-danger);
   font-size: 0.78rem;
+}
+
+/* SH1 #530 PR 7: Activity tab */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pc-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.primaryButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.noteForm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.noteInput {
+  width: 100%;
+  min-height: 3.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  resize: vertical;
+}
+
+.noteInput:focus-visible {
+  outline: 2px solid var(--pc-primary);
+  outline-offset: 1px;
+}
+
+.noteActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.activityList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activityItem {
+  position: relative;
+  display: flex;
+  gap: 0.65rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--pc-border);
+}
+
+.activityItem:last-child {
+  border-bottom: 0;
+}
+
+.activityNote .activityBody {
+  padding: 0.4rem 0.55rem;
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-muted-bg);
+}
+
+.activityDot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  margin-top: 0.45rem;
+  border-radius: 50%;
+}
+
+.activityDot_note {
+  background: var(--pc-primary);
+}
+
+.activityBody {
+  color: var(--pc-foreground);
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* SH1 #530 PR 8: Export in the header */
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.25rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.secondaryButton:hover {
+  background: var(--pc-hover-overlay);
+}
+
+.secondaryButton:focus-visible {
+  outline: 2px solid var(--pc-primary);
+  outline-offset: 2px;
+}
+
+.secondaryButton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.cellOneLine {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* SH1 #530 PR 9: batch trace strip above the list */
+.traceStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 1rem 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--pc-primary) 35%, transparent);
+  border-radius: var(--pc-radius-md);
+  background: var(--pc-primary-soft);
+}
+
+.traceIcon {
+  flex: 0 0 auto;
+  color: var(--pc-primary);
+}
+
+.traceText {
+  display: flex;
+  flex: 1 1 22rem;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.traceTitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--pc-foreground);
+  font-weight: 600;
+}
+
+.traceHeld {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--pc-tone-orange-soft);
+  color: var(--pc-tone-orange-strong);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.traceActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 /* Loading or error inside the details panel: still closable. */

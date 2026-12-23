@@ -966,6 +966,16 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/sales/:id/notes",
+    "source": "apps/api/src/sales/sales.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/sales/:id/receipt-reprints",
+    "source": "apps/api/src/sales/sales.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/sales/:id/refund-requests",
     "source": "apps/api/src/sales/refund-requests.controller.ts"
   },

@@ -87,6 +87,8 @@ export function Returns({
   poll = false,
   onActivity,
   onCount,
+  openInvoice = null,
+  onOpenSales,
 }: {
   /** The page is on screen: the search field takes focus, ready for the receipt's barcode. */
   active?: boolean;
@@ -101,6 +103,10 @@ export function Returns({
   onActivity?: () => void;
   /** Refunds waiting under "From web", for the rail. */
   onCount?: (count: number) => void;
+  /** SH1 #530: Sales' "Return items" opens this receipt here; `at` makes each press count. */
+  openInvoice?: { invoiceNo: string; at: number } | null;
+  /** SH1 #530: today's sales are on the Sales page. */
+  onOpenSales?: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("find");
   const [invoiceNo, setInvoiceNo] = useState("");
@@ -468,6 +474,19 @@ export function Returns({
   const reasonLabel = (code: string | null) =>
     REASONS.find((x) => x.code === code)?.label ?? code ?? "—";
 
+  // Sales' "Return items": open that receipt as if it had been scanned here.
+  const opened = useRef<number | null>(null);
+  useEffect(() => {
+    if (!openInvoice || opened.current === openInvoice.at) return;
+    opened.current = openInvoice.at;
+    setTab("find");
+    setLookup(null);
+    setInvoiceNo(openInvoice.invoiceNo);
+    void find(openInvoice.invoiceNo);
+    // `find` reads the latest state when it runs; the receipt is what changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openInvoice]);
+
   // ---- the find panel ----
   const findTab = (
     <>
@@ -806,6 +825,12 @@ export function Returns({
 
   const todayTab = (
     <div className={r.list}>
+      {onOpenSales && (
+        <button type="button" className={cx(ui.btn, ui.outline, r.pad)} onClick={onOpenSales}>
+          <Icon name="receipt" />
+          Today&apos;s sales
+        </button>
+      )}
       {today !== null && today.length === 0 && (
         <p className={r.none}>No refunds at this branch today.</p>
       )}

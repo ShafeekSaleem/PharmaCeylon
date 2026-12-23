@@ -45,7 +45,7 @@ function isLoyaltyClass(value: unknown): value is (typeof LOYALTY_CLASSES)[numbe
   return (LOYALTY_CLASSES as readonly unknown[]).includes(value);
 }
 
-type RawSale = {
+export type RawSale = {
   id: string;
   invoiceNo: string;
   soldAt: string;
@@ -118,7 +118,7 @@ type DraftRow = {
   created_at: string;
 };
 
-const toSale = (sale: RawSale): CompletedSale => ({
+export const toSale = (sale: RawSale): CompletedSale => ({
   saleId: sale.id,
   invoiceNo: sale.invoiceNo,
   soldAt: sale.soldAt,

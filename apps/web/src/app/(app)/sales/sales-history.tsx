@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
-import { IconCalendar, IconReceipt, IconSearch, IconX } from "@/components/icons";
+import { IconCalendar, IconDownload, IconReceipt, IconSearch, IconX } from "@/components/icons";
 import {
   ActiveFilterBanner,
   DataTable,
@@ -40,13 +40,16 @@ import { EllipsisTip } from "./ellipsis-tip";
 import { rowDisplayStatus, saleDisplayStatusBadge, saleWhere } from "./sale-row-display";
 import { useSalesHistory, useSalesHistoryOptions, useSalesHistoryViews } from "./hooks/use-sales-history";
 import { useSaleDetail } from "./hooks/use-sale-detail";
+import { downloadSalesExport } from "./services/sales-api";
+import { BatchTraceStrip, useBatchTrace } from "./components/batch-trace";
+import type { BatchTrace } from "./types";
 import { SaleDetails } from "./components/sale-details";
 import { SaleReceiptCopy } from "./components/sale-receipt-copy";
 import { NeedsLookDetails, NeedsLookTable, useNeedsLook } from "./components/needs-look";
 import { counterFilterOptions, registersForPicker, tillLabelForId } from "./register-options";
 import { shiftOptionLabel, shiftsForPicker } from "./shift-options";
 import type { SaleListRow, SalesFilters, SalesHistoryView, SalesHistoryViewCounts } from "./types";
-import { DASH, formatDate, formatShiftDetail, formatTime, paymentMethodsLabel } from "./utils";
+import { BUSINESS_TIME_ZONE, DASH, formatDate, formatShiftDetail, formatTime, paymentMethodsLabel } from "./utils";
 import css from "./sales.module.css";
 
 export type DatePreset = "today" | "yesterday" | "7d" | "30d" | "custom";
@@ -118,7 +121,8 @@ function salesFiltersAreActive(filters: SalesFilters): boolean {
     salesPanelFiltersAreActive(salesPanelFiltersFrom(filters)) ||
     filters.registerId !== "all" ||
     filters.paymentMethod !== "all" ||
-    Boolean(filters.q.trim())
+    Boolean(filters.q.trim()) ||
+    Boolean(filters.batch)
   );
 }
 
@@ -144,6 +148,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const selectedView: SalesHistoryView = initialView === "needs-look" && !showNeedsLook ? "all" : initialView;
   // The device's day until the options say which timezone the API counts days in.
   const [today, setToday] = useState(() => branchDateKey(undefined));
+
+  const mayExport = permissionKeys.includes("sales.export");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [filters, setFilters] = useState<SalesFilters>(() => ({
     ...DEFAULT_FILTERS,
     ...(initialDate ? { from: initialDate, to: initialDate } : presetRange("today", today)),
@@ -164,7 +172,11 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const [countsVersion, setCountsVersion] = useState(0);
   const counts = useSalesHistoryViews(queryFilters, branchId, countsVersion);
   const lookList = filters.view === "needs-look";
-  const needsLook = useNeedsLook(showNeedsLook && lookList, branchId);
+  const needsLook = useNeedsLook(
+    showNeedsLook && lookList,
+    branchId,
+    filters.branchScope === "all",
+  );
   const [lookItemId, setLookItemId] = useState<string | null>(lookList ? initialItem : null);
   const prevBranchId = useRef<string | null>(null);
   const zone = options.timezone;
@@ -176,6 +188,37 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const panelOpen = lookList ? lookItemId !== null : selectedId !== null;
 
   const preset = customDates ? "custom" : presetFor(filters.from, filters.to, today);
+  const batchTrace = useBatchTrace(filters.batch?.batchNo ?? filters.q);
+  const traces = filters.batch
+    ? batchTrace.batches.filter((trace) => trace.product.id === filters.batch?.productId)
+    : batchTrace.batches;
+  // SH1 PR 8: with more than one branch, the list can read them all at once.
+  const allBranches = filters.branchScope === "all";
+  const branchCount = options.branches.length;
+  const branchNames = useMemo(
+    () => new Map(options.branches.map((b) => [b.id, b.name])),
+    [options.branches],
+  );
+  const branchOptions = useMemo(
+    () => [
+      { value: "current", label: options.branches.find((b) => b.id === branchId)?.name ?? "This branch" },
+      { value: "all", label: `All ${branchCount}` },
+    ],
+    [options.branches, branchId, branchCount],
+  );
+
+  async function exportList(target: SalesFilters = queryFilters) {
+    if (exporting) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      await downloadSalesExport(target, today);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Couldn't export these sales");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const registerPicks = useMemo(
     () => registersForPicker(options.registers, branchId, options.branches),
@@ -189,7 +232,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setFilters((f) => (f.q === searchInput ? f : { ...f, q: searchInput }));
+      // A new search replaces a batch's "Show every sale"; the two would narrow each other.
+      setFilters((f) =>
+        f.q === searchInput ? f : { ...f, q: searchInput, batch: searchInput.trim() ? null : f.batch },
+      );
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
@@ -317,6 +363,12 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     setCountsVersion((v) => v + 1);
   }
 
+  /** Every day and branch the batch was sold on, for "Show every sale" and its export. */
+  function traceRange(trace: BatchTrace): Pick<SalesFilters, "from" | "to" | "branchScope"> {
+    const from = trace.firstSoldAt ? branchDateKey(zone ?? BUSINESS_TIME_ZONE, Date.parse(trace.firstSoldAt)) : today;
+    return { from, to: today, branchScope: branchCount > 1 ? "all" : filters.branchScope };
+  }
+
   function choosePreset(id: Exclude<DatePreset, "custom">) {
     // Worked out again on each click, so a page left open past midnight moves to the new day.
     const now = branchDateKey(zone);
@@ -383,6 +435,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
       : []),
     ...(filters.customerPhone.trim() ? [{ key: "phone", label: `Phone: ${filters.customerPhone.trim()}` }] : []),
     ...(filters.q.trim() ? [{ key: "search", label: `Search: ${filters.q.trim()}` }] : []),
+    ...(filters.batch ? [{ key: "batch", label: filters.batch.label }] : []),
   ];
   const filtered = salesFiltersAreActive(filters);
 
@@ -393,6 +446,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
       from: f.from,
       to: f.to,
       view: f.view,
+      branchScope: f.branchScope,
     }));
   }
 
@@ -446,13 +500,17 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     },
     {
       key: "counter",
-      header: "Counter · sold by",
+      header: allBranches ? "Branch · sold by" : "Counter · sold by",
       width: "11rem",
       render: (row) => {
         const where = saleWhere(row);
         return (
           <span className={css.cellStack}>
-            <span title={row.shift ? formatShiftDetail(row.shift) : undefined}>{where.main}</span>
+            {allBranches ? (
+              <EllipsisTip text={`${row.branch.name} · ${where.main}`} className={css.cellOneLine} />
+            ) : (
+              <span title={row.shift ? formatShiftDetail(row.shift) : undefined}>{where.main}</span>
+            )}
             <EllipsisTip text={row.sellerName} className={css.cellSub} />
           </span>
         );
@@ -500,7 +558,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
             {formatTime(row.soldAt)}
             {preset === "today" || preset === "yesterday" ? "" : ` · ${formatDate(row.soldAt)}`}
           </span>
-          <EllipsisTip text={`${saleWhere(row).main} · ${row.sellerName}`} className={css.cellSub} />
+          <EllipsisTip
+            text={`${allBranches ? `${row.branch.name} · ` : ""}${saleWhere(row).main} · ${row.sellerName}`}
+            className={css.cellSub}
+          />
         </span>
       ),
     },
@@ -537,7 +598,11 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     <div className={css.page}>
       <PageHeader
         subtitleOnly
-        description="Find a sale, see exactly what happened, and deal with what needs a look."
+        description={
+          allBranches
+            ? `All branches · the ${branchCount} branches you can see.`
+            : "Find a sale, see exactly what happened, and deal with what needs a look."
+        }
         actions={
           <div className={css.dateControls}>
             <div className={css.dateSeg} role="group" aria-label="Dates">
@@ -559,6 +624,18 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                 onFromChange={(from) => setFilters((f) => ({ ...f, from }))}
                 onToChange={(to) => setFilters((f) => ({ ...f, to }))}
               />
+            ) : null}
+            {mayExport && !lookList ? (
+              <button
+                type="button"
+                className={css.secondaryButton}
+                onClick={() => void exportList()}
+                disabled={exporting}
+                title="Download these sales as a CSV file"
+              >
+                <IconDownload size={15} aria-hidden />
+                {exporting ? "Exporting…" : "Export"}
+              </button>
             ) : null}
           </div>
         }
@@ -606,6 +683,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
               error={needsLook.error}
               selectedId={lookItemId}
               narrow={panelOpen}
+              branchNames={allBranches ? branchNames : undefined}
               onSelect={selectLook}
             />
           ) : (
@@ -629,13 +707,30 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                     </span>
                   ) : null}
                 </div>
-                <InventoryFilterSelect
-                  label="Counter"
-                  value={filters.registerId}
-                  options={counterOptions}
-                  className={css.quickFilter}
-                  onChange={(v) => setFilters((f) => ({ ...f, registerId: v || "all", tillId: "all" }))}
-                />
+                {branchCount > 1 ? (
+                  <InventoryFilterSelect
+                    label="Branch"
+                    value={filters.branchScope}
+                    options={branchOptions}
+                    className={css.quickFilter}
+                    onChange={(v) =>
+                      setFilters((f) => ({
+                        ...f,
+                        ...BRANCH_SCOPED_FILTER_DEFAULTS,
+                        branchScope: v === "all" ? "all" : "current",
+                      }))
+                    }
+                  />
+                ) : null}
+                {allBranches ? null : (
+                  <InventoryFilterSelect
+                    label="Counter"
+                    value={filters.registerId}
+                    options={counterOptions}
+                    className={css.quickFilter}
+                    onChange={(v) => setFilters((f) => ({ ...f, registerId: v || "all", tillId: "all" }))}
+                  />
+                )}
                 <InventoryFilterSelect
                   label="Payment"
                   value={filters.paymentMethod}
@@ -656,8 +751,51 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                   onApply={applyPanel}
                   onClear={clearPanel}
                   mayViewCustomers={mayViewCustomers}
+                  allBranches={allBranches}
                 />
               </div>
+
+              {traces.map((trace) => {
+                const range = traceRange(trace);
+                // "Show every sale" lists the batch's sales by the batch itself, not by the
+                // search text, which would also match receipts and other products' batches.
+                const target: SalesFilters = {
+                  ...DEFAULT_FILTERS,
+                  ...range,
+                  batch: {
+                    batchNo: trace.batchNo,
+                    productId: trace.product.id,
+                    label: `Batch ${trace.batchNo} · ${trace.product.name}`,
+                  },
+                };
+                const showingAll =
+                  filters.batch?.productId === trace.product.id &&
+                  filters.batch.batchNo === trace.batchNo &&
+                  (!filters.from || filters.from <= range.from) &&
+                  (!filters.to || filters.to >= range.to) &&
+                  filters.branchScope === range.branchScope;
+                return (
+                  <BatchTraceStrip
+                    key={trace.product.id}
+                    trace={trace}
+                    showingAll={showingAll}
+                    truncated={batchTrace.truncated}
+                    onShowAll={() => {
+                      setSearchInput("");
+                      setCustomDates(true);
+                      setPage(1);
+                      setFilters((f) => ({
+                        ...target,
+                        view: f.view === "needs-look" ? "all" : f.view,
+                      }));
+                    }}
+                    onExport={mayExport ? () => void exportList(target) : null}
+                    exporting={exporting}
+                  />
+                );
+              })}
+
+              {exportError ? <Alert variant="error">{exportError}</Alert> : null}
 
               <ActiveFilterBanner
                 active={filtered}
