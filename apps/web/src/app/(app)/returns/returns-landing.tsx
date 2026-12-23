@@ -29,7 +29,7 @@ export function ReturnsLanding() {
           </p>
           <div className={css.links}>
             {mayApprove ? (
-              <Link className={css.primary} href="/sales?view=pending-approvals">
+              <Link className={css.primary} href="/sales?tab=needs-look">
                 Refunds waiting for approval
               </Link>
             ) : null}

@@ -5,7 +5,7 @@ export default async function RefundApprovalsRedirect({ searchParams }: {
   searchParams: Promise<{ request?: string | string[] }>;
 }) {
   const { request } = await searchParams;
-  const params = new URLSearchParams({ view: "pending-approvals" });
-  if (typeof request === "string") params.set("request", request);
+  const params = new URLSearchParams({ tab: "needs-look" });
+  if (typeof request === "string") params.set("item", `refund:${request}`);
   redirect(`/sales?${params}`);
 }

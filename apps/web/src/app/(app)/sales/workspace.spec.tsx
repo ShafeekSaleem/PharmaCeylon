@@ -1,129 +1,83 @@
 import { render, screen } from "@testing-library/react";
 import SalesPage from "./page";
+
 let mockKeys = ["sales.view", "returns.approve", "tenant.management"];
 let mockParams = new URLSearchParams();
-jest.mock("next/navigation", () => ({ useSearchParams: () => mockParams }));
-jest.mock("@/lib/permissions", () => ({ usePermissions: () => ({ permissionKeys: mockKeys, loading: false, hasLoadedOnce: true }) }));
+const replace = jest.fn();
+jest.mock("next/navigation", () => ({
+  useSearchParams: () => mockParams,
+  useRouter: () => ({ replace, push: jest.fn() }),
+}));
+jest.mock("@/lib/permissions", () => ({
+  usePermissions: () => ({ permissionKeys: mockKeys, loading: false, hasLoadedOnce: true }),
+}));
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId: "branch-a" }) }));
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn().mockResolvedValue({ total: 0, items: [] }) }));
-// The list shows the queue cards under its "Needs a look" tab (SH1 #530).
 jest.mock("./sales-history", () => ({
   __esModule: true,
-  default: (props: { showNeedsLook: boolean; needsLook?: React.ReactNode; initialView?: string }) => (
+  default: (props: { showNeedsLook: boolean; initialView?: string; initialItem?: string | null }) => (
     <div>
       <p>History content</p>
       <p>Tab {props.initialView}</p>
-      {props.showNeedsLook ? props.needsLook : null}
+      <p>{props.showNeedsLook ? "Needs a look offered" : "No needs a look"}</p>
+      <p>Item {props.initialItem ?? "none"}</p>
     </div>
   ),
 }));
-jest.mock("./components/pending-refund-approvals", () => ({ __esModule: true, default: () => <p>Module pending review</p> }));
-jest.mock("./components/sales-incident-notes", () => ({ __esModule: true, default: () => <p>Incident queue</p> }));
-jest.mock("./components/sales-payment-recovery", () => ({ __esModule: true, default: () => <p>Payment queue</p> }));
-jest.mock("./components/sales-collected-money", () => ({ __esModule: true, default: () => <p>Money queue</p> }));
 
 beforeEach(() => {
   mockKeys = ["sales.view", "returns.approve", "tenant.management"];
   mockParams = new URLSearchParams();
+  replace.mockReset();
 });
-it("keeps history and pending approvals within Sales", () => {
-  const view = render(<SalesPage />);
+
+it("shows the sales history, with Needs a look for someone who can act on it", () => {
+  render(<SalesPage />);
   expect(screen.getByText("History content")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Refunds to approve/ })).toHaveAttribute("href", "/sales?view=pending-approvals");
-  mockParams = new URLSearchParams("view=pending-approvals&request=refund-1");
-  view.rerender(<SalesPage />);
-  expect(screen.getByText("Module pending review")).toBeInTheDocument();
+  expect(screen.getByText("Needs a look offered")).toBeInTheDocument();
+  // The four queue boxes are gone: the work is one tab now.
+  expect(screen.queryByRole("link", { name: /Refunds to approve/ })).not.toBeInTheDocument();
+});
+
+it("doesn't offer Needs a look to a history-only role", () => {
+  mockKeys = ["sales.view"];
+  render(<SalesPage />);
+  expect(screen.getByText("No needs a look")).toBeInTheDocument();
+});
+
+it.each([
+  ["view=pending-approvals&request=r-1", "/sales?tab=needs-look&item=refund%3Ar-1"],
+  ["request=r-2", "/sales?tab=needs-look&item=refund%3Ar-2"],
+  ["view=payment-recovery&attemptId=a-1", "/sales?tab=needs-look&item=payment_recovery%3Aa-1"],
+  ["view=unresolved-money&paymentId=p-1", "/sales?tab=needs-look&item=collected_money%3Ap-1"],
+  ["view=incident-notes&recordId=n-1&status=held", "/sales?tab=needs-look&item=incident%3An-1"],
+  ["view=incident-notes", "/sales?tab=needs-look"],
+])("sends the old queue link %s to the same record in Needs a look", (query, target) => {
+  mockParams = new URLSearchParams(query);
+  render(<SalesPage />);
+  expect(replace).toHaveBeenCalledWith(target, { scroll: false });
   expect(screen.queryByText("History content")).not.toBeInTheDocument();
 });
-it("defaults approver-only roles to the pending view without exposing history", () => {
+
+it("passes the record a link names to the list", () => {
+  mockParams = new URLSearchParams("tab=needs-look&item=refund:r-9");
+  render(<SalesPage />);
+  expect(screen.getByText("Tab needs-look")).toBeInTheDocument();
+  expect(screen.getByText("Item refund:r-9")).toBeInTheDocument();
+});
+
+it("gives an approver who can't read sales only the work, never the history", async () => {
   mockKeys = ["returns.approve"];
   render(<SalesPage />);
-  expect(screen.queryByRole("link", { name: "Sales history" })).not.toBeInTheDocument();
-  expect(screen.getByText("Module pending review")).toBeInTheDocument();
-});
-it("does not mount approval review for a history-only role even via deep link", () => {
-  mockKeys = ["sales.view"];
-  mockParams = new URLSearchParams("view=pending-approvals");
-  render(<SalesPage />);
-  expect(screen.getByText("History content")).toBeInTheDocument();
-  expect(screen.queryByText("Module pending review")).not.toBeInTheDocument();
+  expect(screen.queryByText("History content")).not.toBeInTheDocument();
+  expect(await screen.findByText("All clear")).toBeInTheDocument();
 });
 
-it("hides recovery queue cards without tenant.management", () => {
-  mockKeys = ["sales.view", "returns.approve"];
-  render(<SalesPage />);
-  expect(screen.queryByRole("link", { name: /Incident notes/ })).not.toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: /Payments to recover/ })).not.toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: /Money not matched/ })).not.toBeInTheDocument();
-});
-
-it("falls back from a queue deep link when tenant.management is missing", () => {
-  mockKeys = ["sales.view"];
-  mockParams = new URLSearchParams("view=incident-notes");
-  render(<SalesPage />);
-  expect(screen.getByText("History content")).toBeInTheDocument();
-  expect(screen.queryByText("Incident queue")).not.toBeInTheDocument();
-});
-
-it("shows recovery queue cards with tenant.management", () => {
-  mockKeys = ["sales.view", "tenant.management"];
-  render(<SalesPage />);
-  expect(screen.getByRole("link", { name: /Incident notes/ })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Payments to recover/ })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Money not matched/ })).toBeInTheDocument();
-});
-
-it("falls back to sales history for an unknown view query", () => {
-  mockKeys = ["sales.view"];
-  mockParams = new URLSearchParams("view=not-a-real-tab");
-  render(<SalesPage />);
-  expect(screen.getByText("History content")).toBeInTheDocument();
-  expect(screen.queryByText("Incident queue")).not.toBeInTheDocument();
-});
-
-it("deep links open Phase D tabs with matching hrefs", () => {
-  render(<SalesPage />);
-  expect(screen.getByRole("link", { name: /Incident notes/ })).toHaveAttribute(
-    "href",
-    "/sales?view=incident-notes",
-  );
-  expect(screen.getByRole("link", { name: /Payments to recover/ })).toHaveAttribute(
-    "href",
-    "/sales?view=payment-recovery",
-  );
-  expect(screen.getByRole("link", { name: /Money not matched/ })).toHaveAttribute(
-    "href",
-    "/sales?view=unresolved-money",
-  );
-
-  mockParams = new URLSearchParams("view=incident-notes");
-  const view = render(<SalesPage />);
-  expect(screen.getByText("Incident queue")).toBeInTheDocument();
-
-  mockParams = new URLSearchParams("view=payment-recovery");
-  view.rerender(<SalesPage />);
-  expect(screen.getByText("Payment queue")).toBeInTheDocument();
-
-  mockParams = new URLSearchParams("view=unresolved-money");
-  view.rerender(<SalesPage />);
-  expect(screen.getByText("Money queue")).toBeInTheDocument();
-});
-
-it("offers a way back to all sales from a queue", () => {
-  mockParams = new URLSearchParams("view=incident-notes");
-  render(<SalesPage />);
-  expect(screen.getByRole("link", { name: "← All sales" })).toHaveAttribute("href", "/sales");
-  expect(screen.getByRole("link", { name: /Incident notes/ })).toHaveAttribute("aria-current", "page");
-});
-
-it("opens the list on the tab named in the link", () => {
+it("opens the list on the tab named in the link, and ignores one it doesn't know", () => {
   mockParams = new URLSearchParams("tab=refunds");
-  render(<SalesPage />);
+  const view = render(<SalesPage />);
   expect(screen.getByText("Tab refunds")).toBeInTheDocument();
-});
-
-it("ignores a tab it doesn't know", () => {
   mockParams = new URLSearchParams("tab=everything");
-  render(<SalesPage />);
+  view.rerender(<SalesPage />);
   expect(screen.getByText("Tab all")).toBeInTheDocument();
 });

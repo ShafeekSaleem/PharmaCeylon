@@ -74,7 +74,8 @@ export function useSalesHistoryOptions() {
  * Counts for the tabs under the page's filters. The tab itself doesn't change them, so switching
  * tabs doesn't refetch; `null` until the first answer (or if it fails), and the tabs show no count.
  */
-export function useSalesHistoryViews(filters: SalesFilters, branchId: string | null) {
+/** `version` refetches the counts, e.g. after a Needs a look record is cleared. */
+export function useSalesHistoryViews(filters: SalesFilters, branchId: string | null, version = 0) {
   const [counts, setCounts] = useState<SalesHistoryViewCounts | null>(null);
   const requestIdRef = useRef(0);
   const key = JSON.stringify({ ...filters, view: "all" });
@@ -88,7 +89,7 @@ export function useSalesHistoryViews(filters: SalesFilters, branchId: string | n
       .catch(() => {
         if (requestId === requestIdRef.current) setCounts(null);
       });
-  }, [key, branchId]);
+  }, [key, branchId, version]);
 
   return counts;
 }

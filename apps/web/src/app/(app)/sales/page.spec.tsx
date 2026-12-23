@@ -99,7 +99,7 @@ function viewCalls(): string[] {
 }
 
 function renderList(props: Partial<React.ComponentProps<typeof SalesHistory>> = {}) {
-  return render(<SalesHistory showNeedsLook needsLook={<p>Queue cards</p>} {...props} />);
+  return render(<SalesHistory showNeedsLook {...props} />);
 }
 
 beforeEach(() => {
@@ -112,6 +112,7 @@ beforeEach(() => {
   jest.mocked(apiJson).mockImplementation(async (path: string) => {
     if (path === "/sales/history/options") return OPTIONS;
     if (path.startsWith("/sales/history/views")) return viewCounts;
+    if (path === "/sales/history/needs-look") return { items: [], total: 0 };
     if (path.startsWith("/sales/history?")) {
       return historyPages.shift() ?? { items: [row()], total: 1, page: 1, pageSize: 25 };
     }
@@ -173,7 +174,8 @@ it("narrows the list to a tab and keeps the tab in the URL", async () => {
   expect(replace).toHaveBeenCalledWith("/sales?tab=refunds", { scroll: false });
 
   fireEvent.click(screen.getByRole("tab", { name: /Needs a look/ }));
-  expect(await screen.findByText("Queue cards")).toBeInTheDocument();
+  expect(await screen.findByText("All clear")).toBeInTheDocument();
+  expect(replace).toHaveBeenLastCalledWith("/sales?tab=needs-look", { scroll: false });
 });
 
 it("opens on the tab a link asked for", async () => {
@@ -189,14 +191,14 @@ it("follows the tab in the URL after the page has opened", async () => {
   expect(screen.getByRole("tab", { name: /Refunds/ })).toHaveAttribute("aria-selected", "true");
 
   // The sidebar link drops ?tab=, so the page is given "all" again.
-  view.rerender(<SalesHistory showNeedsLook needsLook={<p>Queue cards</p>} initialView="all" />);
+  view.rerender(<SalesHistory showNeedsLook initialView="all" />);
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: /All sales/ })).toHaveAttribute("aria-selected", "true"),
   );
   await waitFor(() => expect(lastHistoryQuery().get("view")).toBeNull());
 
-  view.rerender(<SalesHistory showNeedsLook needsLook={<p>Queue cards</p>} initialView="needs-look" />);
-  expect(await screen.findByText("Queue cards")).toBeInTheDocument();
+  view.rerender(<SalesHistory showNeedsLook initialView="needs-look" />);
+  expect(await screen.findByText("All clear")).toBeInTheDocument();
 });
 
 it("counts today in the timezone the API reads dates in", async () => {
