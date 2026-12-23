@@ -49,6 +49,8 @@ export function Sales({
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<CounterSaleRow[] | null>(null);
   const [total, setTotal] = useState(0);
+  // The rows on screen answer a search, which covers every day at the branch, not the scope.
+  const [searched, setSearched] = useState(false);
   const [shiftNumber, setShiftNumber] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -71,10 +73,10 @@ export function Sales({
   const load = useCallback(async () => {
     const mine = ++generation.current;
     setListError(null);
-    const result = await invoke(() =>
-      window.pos.salesList({ scope, ...(query.trim() ? { q: query.trim() } : {}) }),
-    );
+    const q = query.trim();
+    const result = await invoke(() => window.pos.salesList({ scope, ...(q ? { q } : {}) }));
     if (mine !== generation.current) return;
+    setSearched(Boolean(q));
     if (result.ok) {
       setRows(result.value.sales);
       setTotal(result.value.total);
@@ -211,10 +213,10 @@ export function Sales({
               disabled={!hasShift}
               title={hasShift ? undefined : "No shift is open on this till."}
             >
-              This shift{scope === "shift" && rows ? ` · ${total}` : ""}
+              This shift{scope === "shift" && rows && !searched ? ` · ${total}` : ""}
             </button>
             <button type="button" aria-pressed={scope === "today"} onClick={() => setScope("today")}>
-              Whole branch today{scope === "today" && rows ? ` · ${total}` : ""}
+              Whole branch today{scope === "today" && rows && !searched ? ` · ${total}` : ""}
             </button>
           </div>
         </div>
@@ -246,7 +248,7 @@ export function Sales({
         <ul className={x.rows} aria-label="Sales">
           {rows !== null && rows.length === 0 && !listError && (
             <li className={r.none}>
-              {query.trim() ? "No sales match. Try the whole branch today, or another number." : "No sales yet."}
+              {searched ? "No sales match on any day at this branch. Try another number." : "No sales yet."}
             </li>
           )}
           {(rows ?? []).map((row) => (
@@ -260,7 +262,11 @@ export function Sales({
                 <span className={x.rowMain}>
                   <span>
                     <b className={ui.mono}>{row.invoiceNo}</b>
-                    <small> · {time(new Date(row.soldAt))}</small>
+                    <small>
+                      {" · "}
+                      {searched ? `${shortDay(new Date(row.soldAt))} ` : ""}
+                      {time(new Date(row.soldAt))}
+                    </small>
                   </span>
                   <small className={x.ellipsis}>{saleRowLine(row)}</small>
                 </span>
@@ -274,7 +280,11 @@ export function Sales({
           {rows === null
             ? "Loading sales…"
             : `Showing ${rows.length} of ${total} sale${total === 1 ? "" : "s"}${
-                scope === "shift" ? ` this shift${shiftNumber ? ` (${shiftNumber})` : ""}` : " at this branch today"
+                searched
+                  ? " at this branch, all dates"
+                  : scope === "shift"
+                    ? ` this shift${shiftNumber ? ` (${shiftNumber})` : ""}`
+                    : " at this branch today"
               } · newest first`}
         </p>
       </section>

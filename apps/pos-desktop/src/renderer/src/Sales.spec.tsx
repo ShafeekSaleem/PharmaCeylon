@@ -88,6 +88,31 @@ describe("Sales page", () => {
     expect(pos.salesList).toHaveBeenLastCalledWith({ scope: "today" });
   });
 
+  it("dates search results and says they cover every day", async () => {
+    const earlier: CounterSaleRow = { ...row, soldAt: "2026-12-14T09:01:00.000Z" };
+    await renderSales();
+    expect(screen.queryByText(/Mon 21 Dec/)).toBeNull();
+    pos.salesList!.mockImplementation(async () => ({
+      ok: true,
+      value: { sales: [earlier], total: 1, shiftNumber: "S-0215" },
+    }));
+    const search = screen.getByRole("textbox", { name: /Scan a receipt/ });
+    fireEvent.change(search, { target: { value: "3355" } });
+    await act(async () => {
+      fireEvent.submit(search.closest("form")!);
+    });
+    expect(pos.salesList).toHaveBeenLastCalledWith({ scope: "shift", q: "3355" });
+    expect(screen.getByText(/Mon 14 Dec/)).toBeTruthy();
+    expect(screen.getByText(/Showing 1 of 1 sale at this branch, all dates/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "This shift" })).toBeTruthy();
+
+    pos.salesList!.mockImplementation(async () => ({ ok: true, value: { sales: [], total: 0, shiftNumber: "S-0215" } }));
+    await act(async () => {
+      fireEvent.submit(search.closest("form")!);
+    });
+    expect(screen.getByText(/No sales match on any day at this branch/)).toBeTruthy();
+  });
+
   it("opens a sale, prints it again and hands its items to Returns", async () => {
     const onReturn = await renderSales();
     fireEvent.click(screen.getByText("INV-MAIN-12747"));
