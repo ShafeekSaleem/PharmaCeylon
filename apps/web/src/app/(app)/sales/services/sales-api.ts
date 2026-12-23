@@ -55,6 +55,10 @@ export function fetchSalesHistoryViews(filters: SalesFilters): Promise<SalesHist
  * The Needs a look tab's records at the selected branch, refunds then oldest first.
  * `allBranches` reads every branch, matching the list's All branches and its count.
  */
+export function fetchNeedsLook(allBranches = false): Promise<NeedsLookPage> {
+  return apiJson<NeedsLookPage>(
+    `/sales/history/needs-look${allBranches ? "?branchId=all" : ""}`,
+  );
 }
 
 export function fetchSalesHistory(filters: SalesFilters, page: number): Promise<SalesHistoryPage> {
@@ -73,22 +77,39 @@ export function fetchSalesHistoryOptions(): Promise<SalesHistoryOptions> {
   }));
 }
 
+/** The record's own branch, which under All branches need not be the one in the top bar. */
+function atBranch(branchId: string | null): RequestInit | undefined {
+  return branchId ? { headers: { "x-branch-id": branchId } } : undefined;
+}
+
 /** One record each, for the Needs a look panel. */
-export function fetchIncidentNoteByRecordId(recordId: string): Promise<SaleIncidentNoteRow> {
+export function fetchIncidentNoteByRecordId(
+  recordId: string,
+  branchId: string | null,
+): Promise<SaleIncidentNoteRow> {
   return apiJson<SaleIncidentNoteRow>(
     `/sales/incident-notes/${encodeURIComponent(recordId)}`,
+    atBranch(branchId),
   );
 }
 
-export function fetchPaymentRecoveryByAttemptId(attemptId: string): Promise<PaymentRecoveryRow> {
+export function fetchPaymentRecoveryByAttemptId(
+  attemptId: string,
+  branchId: string | null,
+): Promise<PaymentRecoveryRow> {
   return apiJson<PaymentRecoveryRow>(
     `/sales/payment-recovery/${encodeURIComponent(attemptId)}`,
+    atBranch(branchId),
   );
 }
 
-export function fetchCollectedMoneyByPaymentId(paymentId: string): Promise<CollectedMoneyRow> {
+export function fetchCollectedMoneyByPaymentId(
+  paymentId: string,
+  branchId: string | null,
+): Promise<CollectedMoneyRow> {
   return apiJson<CollectedMoneyRow>(
     `/sales/collected-money/${encodeURIComponent(paymentId)}`,
+    atBranch(branchId),
   );
 }
 

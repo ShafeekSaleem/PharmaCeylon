@@ -188,6 +188,10 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   // SH1 PR 8: with more than one branch, the list can read them all at once.
   const allBranches = filters.branchScope === "all";
   const branchCount = options.branches.length;
+  const branchNames = useMemo(
+    () => new Map(options.branches.map((b) => [b.id, b.name])),
+    [options.branches],
+  );
   const branchOptions = useMemo(
     () => [
       { value: "current", label: options.branches.find((b) => b.id === branchId)?.name ?? "This branch" },
@@ -662,6 +666,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
               error={needsLook.error}
               selectedId={lookItemId}
               narrow={panelOpen}
+              branchNames={allBranches ? branchNames : undefined}
               onSelect={selectLook}
             />
           ) : (

@@ -140,6 +140,22 @@ describe("Needs a look list", () => {
     expect(onSelect).toHaveBeenCalledWith("collected_money:p-1");
   });
 
+  it("names each row's branch under All branches", () => {
+    render(
+      <NeedsLookTable
+        items={[item()]}
+        total={1}
+        loading={false}
+        error={null}
+        selectedId={null}
+        narrow={false}
+        branchNames={new Map([["branch-b", "Kandy"]])}
+        onSelect={jest.fn()}
+      />,
+    );
+    expect(screen.getByText(/^Kandy · Asked by Kamal Silva/)).toBeInTheDocument();
+  });
+
   it("says all clear when nothing waits", () => {
     render(
       <NeedsLookTable
@@ -327,6 +343,7 @@ it("shows what the counter sent about a card payment, read-only", async () => {
   ).toBeInTheDocument();
   expect(jest.mocked(apiJson)).toHaveBeenCalledWith(
     "/sales/payment-recovery/a-1",
+    { headers: { "x-branch-id": "branch-a" } },
   );
   expect(screen.getByRole("link", { name: "INV-MAIN-12743" })).toHaveAttribute(
     "href",
@@ -337,3 +354,27 @@ it("shows what the counter sent about a card payment, read-only", async () => {
     screen.queryByRole("button", { name: /Approve/ }),
   ).not.toBeInTheDocument();
 });
+
+it.each([
+  ["payment_recovery", "payment_recovery:r-1", "/sales/payment-recovery/r-1"],
+  ["collected_money", "collected_money:r-1", "/sales/collected-money/r-1"],
+  ["incident_note", "incident:r-1", "/sales/incident-notes/r-1"],
+] as const)(
+  "opens another branch's %s record at that branch, not the top bar's",
+  async (kind, id, path) => {
+    jest.mocked(apiJson).mockRejectedValue(new Error("stop here"));
+    render(
+      <NeedsLookDetails
+        itemId={id}
+        item={item({ id, kind, reference: "r-1", branchId: "branch-b" })}
+        branchId="branch-a"
+        onClose={jest.fn()}
+        onDecided={jest.fn()}
+      />,
+    );
+    await screen.findByText("stop here");
+    expect(jest.mocked(apiJson)).toHaveBeenCalledWith(path, {
+      headers: { "x-branch-id": "branch-b" },
+    });
+  },
+);
