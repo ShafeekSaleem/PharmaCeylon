@@ -4,9 +4,11 @@ import {
   memberDiscountLabel,
   memberDiscountMinor,
   memberMobile,
-  perksText,
+  joinOffer,
+  memberFacts,
   pointsFromInput,
   pointsOffer,
+  pointsPresets,
   pointsText,
   tierTone,
 } from "./loyalty-model";
@@ -39,8 +41,8 @@ describe("points as payment (C1 #397)", () => {
       return offer.on ? null : offer.reason;
     };
     expect(reason(member(1240), 100_000, false)).toMatch(/online/);
-    expect(reason(null)).toMatch(/Add a member/);
-    expect(reason({ ...member(1240), member: { ...member(1240).member!, status: "left" } })).toMatch(/Add a member/);
+    expect(reason(null)).toMatch(/for members/);
+    expect(reason({ ...member(1240), member: { ...member(1240).member!, status: "left" } })).toMatch(/for members/);
     expect(reason({ ...member(1240), programEnabled: false })).toMatch(/turned off/);
     expect(reason({ ...member(1240), program: null })).toMatch(/can't take points/);
     expect(reason({ ...member(1240), program: { ...member(1240).program!, smsReady: false } })).toMatch(/text messages/);
@@ -50,7 +52,7 @@ describe("points as payment (C1 #397)", () => {
     expect(reason(member(1240), 15_000)).toMatch(/too small/);
   });
 
-  it("reads whole points only, and says points and perks plainly", () => {
+  it("reads whole points only, and says points plainly", () => {
     expect(pointsFromInput("1,200")).toBe(1200);
     expect(pointsFromInput("12.5")).toBeNull();
     expect(pointsFromInput("")).toBeNull();
@@ -58,10 +60,58 @@ describe("points as payment (C1 #397)", () => {
     expect(pointsText(1240)).toBe("1,240 pts");
     expect(tierTone(0)).toBe(1);
     expect(tierTone(7)).toBe(4);
-    expect(perksText({ memberDiscountPercent: "0.00", freeDelivery: false, priority: false })).toBeNull();
-    expect(perksText({ memberDiscountPercent: "5.00", freeDelivery: true, priority: true })).toBe(
-      "5% member discount · free delivery · refill priority",
-    );
+  });
+
+  it("offers a few amounts to tap, ending with the most", () => {
+    expect(pointsPresets({ on: true, min: 100, max: 556, pointValueMinor: 100 })).toEqual([100, 200, 400, 556]);
+    expect(pointsPresets({ on: true, min: 100, max: 200, pointValueMinor: 100 })).toEqual([100, 200]);
+    expect(pointsPresets({ on: true, min: 100, max: 100, pointValueMinor: 100 })).toEqual([100]);
+  });
+});
+
+describe("what a member has, and what joining gets (C1 #397)", () => {
+  const perks = (memberDiscountPercent: string, freeDelivery: boolean, priority: boolean) => ({
+    memberDiscountPercent,
+    freeDelivery,
+    priority,
+  });
+
+  it("puts points first, then today's perks", () => {
+    const base = member(1240).member!;
+    expect(memberFacts(base)).toEqual([{ title: "1,240 pts", detail: "worth Rs 1,240.00" }]);
+    expect(
+      memberFacts({ ...base, expiringSoon: { points: 150, firstOn: "2027-01-08" }, perks: perks("5.00", true, true) }),
+    ).toEqual([
+      { title: "1,240 pts", detail: "150 expire on 8 Jan", warn: true },
+      { title: "5% off", detail: "retail items" },
+      { title: "Free delivery", detail: "and refill priority" },
+    ]);
+    expect(memberFacts({ ...base, perks: perks("0.00", false, true) })[1]).toEqual({
+      title: "Refill priority",
+      detail: "on prescriptions",
+    });
+  });
+
+  it("tells each perk once, from the first tier that has it", () => {
+    const tier = (rank: number, name: string, p: ReturnType<typeof perks>) => ({ id: `t${rank}`, rank, name, ...p });
+    const program = {
+      ...member(0).program!,
+      pointsPerSpendUnit: 1,
+      spendUnit: "100.00",
+      tiers: [
+        tier(0, "Member", perks("0.00", false, false)),
+        tier(1, "Silver", perks("0.00", false, false)),
+        tier(2, "Gold", perks("0.00", true, true)),
+        tier(3, "Platinum", perks("7.50", true, true)),
+      ],
+    };
+    expect(joinOffer(program)).toEqual([
+      "1 pt for every Rs 100, and each point is worth Rs 1.",
+      "Free delivery and refill priority from Gold.",
+      "7.5% off retail items from Platinum.",
+    ]);
+    expect(joinOffer(member(0).program)).toEqual([]);
+    expect(joinOffer(null)).toEqual([]);
   });
 });
 
@@ -111,7 +161,7 @@ describe("memberDiscountMinor (C1 #397 phase 5c)", () => {
   });
 
   it("names the member's tier", () => {
-    expect(memberDiscountLabel(gold("5"))).toBe("Member discount (Gold)");
+    expect(memberDiscountLabel(gold("5"))).toBe("Gold discount");
     expect(memberDiscountLabel(null)).toBe("Member discount");
   });
 });

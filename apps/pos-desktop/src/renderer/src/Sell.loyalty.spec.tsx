@@ -38,7 +38,20 @@ const membership: CounterLoyalty = {
     expiringSoon: null,
     perks: { memberDiscountPercent: "0.00", freeDelivery: true, priority: true },
   },
-  program: { pointValue: "1.00", minRedeemPoints: 100, maxRedeemPercent: 50, smsReady: true },
+  program: {
+    pointValue: "1.00",
+    minRedeemPoints: 100,
+    maxRedeemPercent: 50,
+    smsReady: true,
+    codeLength: 6,
+    codeMinutes: 5,
+    pointsPerSpendUnit: 1,
+    spendUnit: "100.00",
+    tiers: [
+      { id: "00000000-0000-4000-8000-00000000e000", name: "Member", rank: 0, memberDiscountPercent: "0.00", freeDelivery: false, priority: false },
+      { id: "00000000-0000-4000-8000-00000000e001", name: "Gold", rank: 2, memberDiscountPercent: "0.00", freeDelivery: true, priority: true },
+    ],
+  },
 };
 const sent: PointsCode = {
   codeId,
@@ -111,13 +124,14 @@ async function addCustomer() {
 }
 
 describe("rewards at the counter (C1 #397)", () => {
-  it("shows the member's tier and points on the customer strip", async () => {
+  it("shows the member's tier, points and perks on the customer card", async () => {
     await renderSell();
     await addCustomer();
     expect(pos.customerLoyalty).toHaveBeenCalledWith({ customerId: customer.customerId });
     expect(screen.getByText("Gold")).toBeTruthy();
     expect(screen.getByText("1,240 pts")).toBeTruthy();
-    expect(screen.getByText(/Free delivery · refill priority/)).toBeTruthy();
+    expect(screen.getByText("Free delivery")).toBeTruthy();
+    expect(screen.getByText("and refill priority")).toBeTruthy();
   });
 
   it("pays part of the bill with points once the customer reads back the code", async () => {
@@ -129,22 +143,25 @@ describe("rewards at the counter (C1 #397)", () => {
     await scan(panadol.barcode!);
     press("F4");
     await act(async () => undefined);
-    const dialog = screen.getByRole("dialog", { name: "Kamala Silva" });
-    const amount = screen.getByLabelText(/Points to spend/) as HTMLInputElement;
+    const dialog = screen.getByRole("dialog", { name: "Use points" });
+    const amount = screen.getByLabelText(/How many points/) as HTMLInputElement;
     expect(amount.value).toBe("500");
     fireEvent.change(amount, { target: { value: "400" } });
     fireEvent.click(screen.getByRole("button", { name: /Text the code/ }));
     await act(async () => undefined);
     expect(pos.requestPointsCode).toHaveBeenCalledWith({ customerId: customer.customerId, points: 400 });
-    expect(dialog.textContent).toContain("Code sent to ••• 4567");
+    expect(dialog.textContent).toContain("Kamala Silva · Gold · 1,240 pts");
+    expect(dialog.textContent).toContain("Sent to ••• 4567. Works for 5 minutes.");
+    // Rs 1,000.00 less the 400 points.
+    expect(dialog.textContent).toContain("Left to payRs 600.00");
 
     fireEvent.change(screen.getByLabelText("Code the customer reads out"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Check code" }));
+    fireEvent.click(screen.getByRole("button", { name: /Check code/ }));
     await act(async () => undefined);
     expect(pos.verifyPointsCode).toHaveBeenCalledWith({ customerId: customer.customerId, codeId, code: "123456" });
-    fireEvent.click(screen.getByRole("button", { name: /Use Rs 400.00/ }));
-    await act(async () => undefined);
+    // The right code puts the points on the bill straight away.
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("400 pts used")).toBeTruthy();
     expect(screen.getByText("Left to pay")).toBeTruthy();
 
     // The quick "Exact" cash is what's left after the points.
@@ -169,7 +186,7 @@ describe("rewards at the counter (C1 #397)", () => {
 
     press("F4");
     await act(async () => undefined);
-    expect(document.activeElement).toBe(screen.getByLabelText(/Points to spend/));
+    expect(document.activeElement).toBe(screen.getByLabelText(/How many points/));
     type("400");
     press("Enter");
     await act(async () => undefined);
@@ -181,9 +198,6 @@ describe("rewards at the counter (C1 #397)", () => {
     press("Enter");
     await act(async () => undefined);
     expect(pos.verifyPointsCode).toHaveBeenCalledWith({ customerId: customer.customerId, codeId, code: "123456" });
-
-    press("Enter");
-    await act(async () => undefined);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Left to pay")).toBeTruthy();
 
@@ -206,7 +220,7 @@ describe("rewards at the counter (C1 #397)", () => {
     await scan(panadol.barcode!);
     press("F4");
     await act(async () => undefined);
-    expect(screen.getByRole("dialog", { name: "Kamala Silva" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Use points" })).toBeTruthy();
     press("Escape");
     await act(async () => undefined);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -228,9 +242,8 @@ describe("rewards at the counter (C1 #397)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Text the code/ }));
     await act(async () => undefined);
     fireEvent.change(screen.getByLabelText("Code the customer reads out"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Check code" }));
+    fireEvent.click(screen.getByRole("button", { name: /Check code/ }));
     await act(async () => undefined);
-    fireEvent.click(screen.getByRole("button", { name: /Use Rs/ }));
     fireEvent.click(screen.getByRole("button", { name: "Exact" }));
     press("F12");
     await act(async () => undefined);
@@ -246,10 +259,12 @@ describe("rewards at the counter (C1 #397)", () => {
     expect(screen.getByText("Not a rewards member")).toBeTruthy();
     press("F3");
     await act(async () => undefined);
-    const sheet = screen.getByRole("dialog", { name: "Kamala Silva" });
-    const signUp = within(sheet).getByRole("button", { name: /^Sign up/ }) as HTMLButtonElement;
+    const sheet = screen.getByRole("dialog", { name: "Join rewards" });
+    expect(within(sheet).getByText("1 pt for every Rs 100, and each point is worth Rs 1.")).toBeTruthy();
+    expect(within(sheet).getByText("Free delivery and refill priority from Gold.")).toBeTruthy();
+    const signUp = within(sheet).getByRole("button", { name: /^Join rewards/ }) as HTMLButtonElement;
     expect(signUp.disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText("The customer heard this and agreed to join"));
+    fireEvent.click(screen.getByLabelText("The customer heard this and agreed"));
     fireEvent.click(signUp);
     await act(async () => undefined);
     await act(async () => undefined);
@@ -259,6 +274,71 @@ describe("rewards at the counter (C1 #397)", () => {
     });
     expect(screen.getByText("Kamala Silva is now a rewards member.")).toBeTruthy();
     expect(screen.getByText("Gold")).toBeTruthy();
+  });
+
+  it("lowers the points on a checked code without a new text, and takes them off", async () => {
+    await renderSell();
+    await addCustomer();
+    await scan(panadol.barcode!);
+    await scan(panadol.barcode!);
+    press("F4");
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "400" }));
+    fireEvent.click(screen.getByRole("button", { name: /Text the code/ }));
+    await act(async () => undefined);
+    fireEvent.change(screen.getByLabelText("Code the customer reads out"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Check code/ }));
+    await act(async () => undefined);
+
+    fireEvent.click(screen.getByRole("button", { name: /400 pts used/ }));
+    fireEvent.click(screen.getByRole("button", { name: "200" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Use 200 pts/ }));
+    expect(screen.getByText("200 pts used")).toBeTruthy();
+    expect(pos.requestPointsCode).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /200 pts used/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Take points off" }));
+    expect(screen.queryByText("Left to pay")).toBeNull();
+    expect(screen.getByText("Total to pay")).toBeTruthy();
+  });
+
+  it("says on the bill why a member's points can't be used", async () => {
+    loyaltyReply = { ...membership, member: { ...membership.member!, pointsBalance: 80 } };
+    await renderSell();
+    await addCustomer();
+    await scan(panadol.barcode!);
+    const row = screen.getByRole("button", { name: /Use points/ }) as HTMLButtonElement;
+    expect(row.disabled).toBe(true);
+    expect(row.textContent).toContain("they have 80 pts");
+  });
+
+  it("finds a customer as the name is typed, shows who is a member, and picks from the keyboard", async () => {
+    const gold = membership.member!.tier!;
+    const other = { customerId: "00000000-0000-4000-8000-00000000c002", fullName: "Nethmi Silva", phone: null };
+    pos.searchCustomers!.mockImplementation(async () => ({
+      ok: true,
+      value: [
+        { ...customer, rewards: { member: true, tier: gold } },
+        { ...other, rewards: { member: false, tier: null } },
+      ],
+    }));
+    await renderSell();
+    press("F7");
+    const field = screen.getByLabelText("Find a customer");
+    fireEvent.change(field, { target: { value: "silva" } });
+    expect(pos.searchCustomers).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(pos.searchCustomers).toHaveBeenCalledWith({ q: "silva" });
+    expect(screen.getByText("Gold")).toBeTruthy();
+    expect(screen.getByText("Not a member")).toBeTruthy();
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.submit(field.closest("form")!);
+    await act(async () => undefined);
+    expect(screen.getByText("Nethmi Silva")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change customer" })).toBeTruthy();
+    expect(pos.searchCustomers).toHaveBeenCalledTimes(1);
   });
 
   it("leaves points off while the counter is offline", async () => {
@@ -311,9 +391,8 @@ describe("rewards at the counter (C1 #397)", () => {
       await scan(vitamins.barcode!);
       await scan(vitamins.barcode!);
       await scan(panadol.barcode!);
-      expect(screen.getByText(/Member discount −5%/)).toBeTruthy();
-      expect(screen.getAllByText(/Member discount −/)).toHaveLength(1); // not on the OTC line
-      expect(screen.getByText("Member discount (Gold)")).toBeTruthy();
+      expect(screen.getAllByText("5% member discount")).toHaveLength(1); // not on the OTC line
+      expect(screen.getByText("Gold discount")).toBeTruthy();
       expect(screen.getByText("−105.00")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Exact" }));
       press("F12");
@@ -348,7 +427,7 @@ describe("rewards at the counter (C1 #397)", () => {
       await act(async () => undefined);
       await addCustomer();
       await scan(vitamins.barcode!);
-      expect(screen.queryByText(/Member discount/)).toBeNull();
+      expect(screen.queryByText(/member discount/i)).toBeNull();
     });
   });
 });

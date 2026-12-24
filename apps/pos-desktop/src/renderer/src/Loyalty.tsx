@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import type { CounterLoyalty, PointsCode } from "../../shared/ipc-contract";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
+import type { CounterLoyalty, CustomerView, PointsCode } from "../../shared/ipc-contract";
 import d from "./Dispensing.module.css";
 import { Icon } from "./Icon";
 import { invoke } from "./invoke";
@@ -7,8 +8,10 @@ import { KeyHint } from "./KeyHint";
 import { inField, useKeyBinding } from "./keymap";
 import l from "./Loyalty.module.css";
 import {
-  perksText,
+  joinOffer,
+  memberFacts,
   pointsFromInput,
+  pointsPresets,
   pointsText,
   tierTone,
   type PointsOffer,
@@ -23,11 +26,18 @@ export function TierBadge({ name, rank }: { name: string; rank: number }) {
   return <span className={cx(l.tier, l[`tier${tierTone(rank)}`])}>{name}</span>;
 }
 
+/** Beside a name in search results: their tier, or that they aren't a member. */
+export function RewardsTag({ rewards }: { rewards: CustomerView["rewards"] }) {
+  if (!rewards) return null;
+  if (rewards.tier) return <TierBadge name={rewards.tier.name} rank={rewards.tier.rank} />;
+  return <span className={l.notMember}>{rewards.member ? "Member" : "Not a member"}</span>;
+}
+
 /**
- * The second line of the customer strip for loyalty: the member's tier, points and perks, or a
- * way to sign them up. Nothing for a walk-in, or when the programme is off.
+ * Under the customer's name: a member's points and perks side by side, or a way to sign them up.
+ * Nothing when the programme is off.
  */
-export function MemberLine({
+export function MemberStrip({
   loyalty,
   error,
   canEnrol,
@@ -39,36 +49,94 @@ export function MemberLine({
   canEnrol: boolean;
   onEnrol: () => void;
 }) {
-  if (error) return <small className={l.memberErr}>Rewards: {error}</small>;
+  if (error)
+    return (
+      <div className={l.strip}>
+        <span className={l.memberErr}>Rewards: {error}</span>
+      </div>
+    );
   if (!loyalty || !loyalty.programEnabled) return null;
   const member = loyalty.member;
   if (!member || member.status !== "active")
     return (
-      <span className={l.member}>
-        <small>{member ? "Left the rewards programme" : "Not a rewards member"}</small>
+      <div className={l.strip}>
+        <span>{member ? "Left rewards" : "Not a rewards member"}</span>
         <button
           type="button"
-          className={cx(ui.btn, ui.ghost, ui.sm, l.enrolBtn)}
+          className={cx(ui.btn, ui.outline, ui.sm)}
           onClick={onEnrol}
           disabled={!canEnrol}
         >
           <Icon name="gift" />
-          {member ? "Rejoin" : "Sign up"}
+          {member ? "Rejoin rewards" : "Join rewards"}
           <KeyHint keys="F3" small />
         </button>
-      </span>
+      </div>
     );
-  const perks = perksText(member.perks);
   return (
-    <span className={l.member}>
-      {member.tier && <TierBadge name={member.tier.name} rank={member.tier.rank} />}
-      <b className={l.points}>{pointsText(member.pointsBalance)}</b>
-      <small>
-        worth Rs {money(Math.round(Number(member.pointsValue) * 100))}
-        {member.expiringSoon ? ` · ${pointsText(member.expiringSoon.points)} expire soon` : ""}
-        {perks ? ` · ${perks}` : ""}
-      </small>
-    </span>
+    <dl className={l.facts} aria-label="Rewards">
+      {memberFacts(member).map((fact) => (
+        <div key={fact.title}>
+          <dt>{fact.title}</dt>
+          <dd className={fact.warn ? l.factWarn : undefined}>{fact.detail}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The points row above the ways to pay: use points, why they can't be used, or what they paid. */
+export function PointsRow({
+  payment,
+  offer,
+  canUse,
+  onOpen,
+}: {
+  payment: PointsPayment | null;
+  offer: PointsOffer;
+  canUse: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={cx(l.pointsRow, payment && l.pointsOn, !payment && !offer.on && l.pointsOff)}
+      onClick={onOpen}
+      disabled={!canUse}
+    >
+      <Icon name={payment ? "check-circle" : "gift"} />
+      <span>
+        <b>{payment ? `${pointsText(payment.points)} used` : "Use points"}</b>
+        <small>
+          {payment
+            ? "Code checked"
+            : offer.on
+              ? `Up to ${pointsText(offer.max)}, Rs ${money(offer.max * offer.pointValueMinor)} off this bill`
+              : offer.reason}
+        </small>
+      </span>
+      {payment && <span className={l.pointsEdit}>Edit</span>}
+      {(payment || offer.on) && <KeyHint keys="F4" small />}
+    </button>
+  );
+}
+
+/** The sheets' heading: what it is for, and who. */
+function SheetHead({ id, title, sub, onClose }: { id: string; title: string; sub: string; onClose: () => void }) {
+  return (
+    <div className={cx(d.head, l.head)}>
+      <span className={cx(ui.kind, d.kind, l.kind)}>
+        <Icon name="gift" />
+      </span>
+      <div>
+        <h2 id={id}>{title}</h2>
+        <p>{sub}</p>
+      </div>
+      <span className={ui.grow} />
+      <button type="button" className={cx(ui.btn, ui.ghost, d.close)} onClick={onClose} aria-label="Close">
+        <Icon name="x" />
+      </button>
+    </div>
   );
 }
 
@@ -78,12 +146,14 @@ export function MemberLine({
  */
 export function EnrolSheet({
   customerName,
+  customerPhone,
   loyalty,
   customerId,
   onDone,
   onClose,
 }: {
   customerName: string;
+  customerPhone: string | null;
   loyalty: CounterLoyalty;
   customerId: string;
   onDone: (loyalty: CounterLoyalty) => void;
@@ -95,6 +165,7 @@ export function EnrolSheet({
   const tickRef = useRef<HTMLInputElement>(null);
   useEffect(() => tickRef.current?.focus(), []);
   const ready = agreed && loyalty.hasMobile && !busy;
+  const offer = joinOffer(loyalty.program);
 
   async function enrol() {
     if (!ready) return;
@@ -123,19 +194,12 @@ export function EnrolSheet({
     <>
       <div className={d.scrim} onClick={onClose} aria-hidden="true" />
       <aside className={cx(d.sheet, l.sheet)} role="dialog" aria-modal="true" aria-labelledby="enrol-sheet-title">
-        <div className={d.head}>
-          <span className={cx(ui.kind, d.kind, l.kind)}>
-            <Icon name="gift" />
-          </span>
-          <div>
-            <div className={ui.eyebrow}>Rewards sign-up</div>
-            <h2 id="enrol-sheet-title">{customerName}</h2>
-          </div>
-          <span className={ui.grow} />
-          <button type="button" className={cx(ui.btn, ui.ghost, d.close)} onClick={onClose} aria-label="Back to sale">
-            <Icon name="x" />
-          </button>
-        </div>
+        <SheetHead
+          id="enrol-sheet-title"
+          title="Join rewards"
+          sub={[customerName, customerPhone].filter(Boolean).join(" · ")}
+          onClose={onClose}
+        />
         <div className={d.body}>
           {!loyalty.hasMobile && (
             <div role="alert" className={cx(ui.note, ui.noteWarn)}>
@@ -150,7 +214,7 @@ export function EnrolSheet({
             <div className={d.subH}>Read this to the customer</div>
             <blockquote className={l.consent}>{loyalty.consentText}</blockquote>
           </div>
-          <label className={l.agree}>
+          <label className={cx(l.agree, agreed && l.agreed)}>
             <input
               ref={tickRef}
               type="checkbox"
@@ -158,8 +222,16 @@ export function EnrolSheet({
               onChange={(e) => setAgreed(e.target.checked)}
               disabled={!loyalty.hasMobile}
             />
-            The customer heard this and agreed to join
+            The customer heard this and agreed
           </label>
+          {offer.length > 0 && (
+            <div className={l.getBox}>
+              <b>What they get</b>
+              {offer.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </div>
+          )}
           {error && (
             <p role="alert" className={ui.badText}>
               {error}
@@ -173,7 +245,7 @@ export function EnrolSheet({
           </button>
           <button type="button" className={cx(ui.btn, ui.primary, ui.lg)} onClick={() => void enrol()} disabled={!ready}>
             <Icon name="gift" />
-            {busy ? "Signing up…" : "Sign up"}
+            {busy ? "Joining…" : "Join rewards"}
             <KeyHint keys="Enter" small onPrimary />
           </button>
         </div>
@@ -183,23 +255,73 @@ export function EnrolSheet({
 }
 
 /**
+ * One box per digit, over a single real field, so typing, pasting and the keyboard work as in any
+ * other. The boxes are drawn only when the server says how long its codes are.
+ */
+function CodeInput({
+  length,
+  value,
+  onChange,
+  inputRef,
+}: {
+  length: number | undefined;
+  value: string;
+  onChange: (digits: string) => void;
+  inputRef: RefObject<HTMLInputElement>;
+}) {
+  const field = (
+    <input
+      ref={inputRef}
+      className={length ? l.boxesIn : cx(ui.in, l.codeIn)}
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      aria-label="Code the customer reads out"
+      placeholder={length ? undefined : "Code from their text"}
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, length ?? 8))}
+    />
+  );
+  if (!length) return field;
+  return (
+    <div className={l.boxes}>
+      {Array.from({ length }, (_, i) => (
+        <span key={i} className={cx(i === Math.min(value.length, length - 1) && l.boxNow)} aria-hidden="true">
+          {value[i] ?? ""}
+        </span>
+      ))}
+      {field}
+    </div>
+  );
+}
+
+/**
  * Paying part of the bill with points (F4). The cashier enters the points, the member gets a code
- * by text and reads it back, and the points go on the bill. A checked code stays good for this
- * sale for a while, so the points can be lowered without a new text.
+ * by text and reads it back, and the points go on the bill as soon as it is right. A checked code
+ * stays good for this sale for a while, so the points can be lowered without a new text.
  */
 export function PointsSheet({
   customerId,
   customerName,
+  tierName,
   balance,
+  billMinor,
   offer,
+  codeLength,
+  codeMinutes,
   current,
   onApply,
   onClose,
 }: {
   customerId: string;
   customerName: string;
+  tierName: string | null;
   balance: number;
+  /** The bill before points, in cents. */
+  billMinor: number;
   offer: Extract<PointsOffer, { on: true }>;
+  /** From the programme's settings; unknown to an older server. */
+  codeLength?: number;
+  codeMinutes?: number;
   /** The points already on the bill, with their checked code. */
   current: PointsPayment | null;
   onApply: (payment: PointsPayment | null) => void;
@@ -218,6 +340,8 @@ export function PointsSheet({
   // A checked code covers up to the points it was sent for; more needs a new one.
   const covered = code?.verified === true && points !== null && points <= code.points;
   const amountMinor = points === null ? 0 : points * offer.pointValueMinor;
+  const codeReady = codeLength ? digits.length === codeLength : digits.length >= 3;
+  const presets = pointsPresets(offer);
 
   useEffect(() => {
     if (code && !code.verified) codeRef.current?.focus();
@@ -240,7 +364,7 @@ export function PointsSheet({
   }
 
   async function check() {
-    if (!code || busy || !/^\d{3,}$/.test(digits.replace(/\s/g, ""))) return;
+    if (!code || busy || !codeReady) return;
     setBusy(true);
     setError(null);
     const result = await invoke(() =>
@@ -248,13 +372,19 @@ export function PointsSheet({
     );
     setBusy(false);
     setDigits("");
-    if (result.ok) setCode(result.value);
-    else {
-      setError(result.error.message);
-      // A locked or expired code can't be checked again: start over with a new one.
-      if (["LOYALTY_CODE_LOCKED", "LOYALTY_CODE_EXPIRED", "LOYALTY_CODE_USED"].includes(result.error.code))
-        setCode(null);
+    if (result.ok) {
+      const checked = result.value;
+      // Right first time: the points go straight on the bill.
+      if (checked.verified && inRange && points! <= checked.points)
+        onApply({ code: checked, points: points!, amountMinor });
+      else setCode(checked);
+      return;
     }
+    setError(result.error.message);
+    // A locked or expired code can't be checked again: start over with a new one.
+    if (["LOYALTY_CODE_LOCKED", "LOYALTY_CODE_EXPIRED", "LOYALTY_CODE_USED"].includes(result.error.code))
+      setCode(null);
+    else codeRef.current?.focus();
   }
 
   function apply() {
@@ -291,82 +421,92 @@ export function PointsSheet({
     <>
       <div className={d.scrim} onClick={onClose} aria-hidden="true" />
       <aside className={cx(d.sheet, l.sheet)} role="dialog" aria-modal="true" aria-labelledby="points-sheet-title">
-        <div className={d.head}>
-          <span className={cx(ui.kind, d.kind, l.kind)}>
-            <Icon name="gift" />
-          </span>
-          <div>
-            <div className={ui.eyebrow}>
-              Pay with points · {pointsText(balance)} available
-            </div>
-            <h2 id="points-sheet-title">{customerName}</h2>
-          </div>
-          <span className={ui.grow} />
-          <button type="button" className={cx(ui.btn, ui.ghost, d.close)} onClick={onClose} aria-label="Back to sale">
-            <Icon name="x" />
-          </button>
-        </div>
-        <div className={d.body}>
-          <div>
-            <label className={d.subH} htmlFor="points-amount">
-              Points to spend <span>{pointsText(offer.min)} to {pointsText(offer.max)} on this bill</span>
-            </label>
-            <div className={cx(l.amount, value && !inRange && l.amountBad)}>
-              <input
-                ref={pointsRef}
-                id="points-amount"
-                inputMode="numeric"
-                autoComplete="off"
-                value={value}
-                aria-invalid={Boolean(value) && !inRange}
-                onChange={(e) => setValue(e.target.value.replace(/[^\d]/g, ""))}
-              />
-              <small>pts</small>
-              <b>Rs {money(amountMinor)}</b>
-            </div>
-            {value && !inRange && (
-              <p role="alert" className={ui.badText}>
-                Enter {pointsText(offer.min)} to {pointsText(offer.max)}.
-              </p>
-            )}
-          </div>
-
-          {code && (
-            <div className={l.code}>
-              <div className={d.subH}>
-                Code sent to {code.sentTo}
-                <span>{code.verified ? `checked for up to ${pointsText(code.points)}` : `for ${pointsText(code.points)}`}</span>
+        <SheetHead
+          id="points-sheet-title"
+          title="Use points"
+          sub={[customerName, tierName, pointsText(balance)].filter(Boolean).join(" · ")}
+          onClose={onClose}
+        />
+        <div className={cx(d.body, l.steps)}>
+          <section>
+            <i aria-hidden="true">1</i>
+            <div>
+              <label className={l.stepTitle} htmlFor="points-amount">
+                How many points
+              </label>
+              <div className={cx(l.amount, value && !inRange && l.amountBad)}>
+                <input
+                  ref={pointsRef}
+                  id="points-amount"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={value}
+                  aria-invalid={Boolean(value) && !inRange}
+                  onChange={(e) => setValue(e.target.value.replace(/[^\d]/g, ""))}
+                />
+                <small>pts</small>
+                <b>Rs {money(amountMinor)}</b>
               </div>
-              {code.verified ? (
-                <p className={cx(ui.okText, l.checked)}>
-                  <Icon name="check-circle" />
-                  The customer read the code back.
-                  {!covered && points !== null && points > code.points ? " Send a new code to spend more." : ""}
-                </p>
-              ) : (
-                <div className={l.codeRow}>
-                  <input
-                    ref={codeRef}
-                    className={cx(ui.in, l.codeIn)}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    aria-label="Code the customer reads out"
-                    placeholder="Code from their text"
-                    value={digits}
-                    onChange={(e) => setDigits(e.target.value.replace(/[^\d\s]/g, ""))}
-                  />
-                  <button
-                    type="button"
-                    className={cx(ui.btn, ui.outline, ui.lg)}
-                    onClick={() => void check()}
-                    disabled={busy || digits.replace(/\s/g, "").length < 3}
-                  >
-                    Check code
-                  </button>
+              {presets.length > 1 && (
+                <div className={l.presets} role="group" aria-label="Points">
+                  {presets.map((n, i) => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={points === n}
+                      onClick={() => {
+                        setValue(String(n));
+                        pointsRef.current?.focus();
+                      }}
+                    >
+                      {i === presets.length - 1 ? `Most, ${n.toLocaleString(DISPLAY_LOCALE)}` : n.toLocaleString(DISPLAY_LOCALE)}
+                    </button>
+                  ))}
                 </div>
               )}
+              {value && !inRange ? (
+                <p role="alert" className={ui.badText}>
+                  Enter {pointsText(offer.min)} to {pointsText(offer.max)}.
+                </p>
+              ) : (
+                <p className={l.stepNote}>
+                  {offer.min.toLocaleString(DISPLAY_LOCALE)} to {pointsText(offer.max)} on this bill. They have{" "}
+                  {balance.toLocaleString(DISPLAY_LOCALE)}.
+                </p>
+              )}
             </div>
-          )}
+          </section>
+
+          <section className={cx(!code && l.stepLater)}>
+            <i aria-hidden="true">2</i>
+            <div>
+              <div className={l.stepTitle}>{code ? "Ask for the code we texted" : "Text them a code"}</div>
+              {!code ? (
+                <p className={l.stepNote}>
+                  They read it back to you. Points are taken only when the sale completes.
+                </p>
+              ) : code.verified ? (
+                <p className={cx(ui.okText, l.checked)}>
+                  <Icon name="check-circle" />
+                  {covered || points === null || points <= code.points
+                    ? `Code checked, for up to ${pointsText(code.points)}.`
+                    : `Checked for ${pointsText(code.points)}. Text a new code to use more.`}
+                </p>
+              ) : (
+                <>
+                  <CodeInput length={codeLength} value={digits} onChange={setDigits} inputRef={codeRef} />
+                  <p className={cx(l.stepNote, l.sentTo)}>
+                    <span>
+                      Sent to {code.sentTo}.{codeMinutes ? ` Works for ${codeMinutes} minutes.` : ""}
+                    </span>
+                    <button type="button" onClick={() => void send()} disabled={!inRange || busy}>
+                      Send again
+                    </button>
+                  </p>
+                </>
+              )}
+            </div>
+          </section>
 
           {error && (
             <div role="alert" className={cx(ui.note, ui.noteBad)}>
@@ -374,12 +514,15 @@ export function PointsSheet({
               <span>{error}</span>
             </div>
           )}
-          {step === "amount" && !code && (
-            <p className={ui.muted}>
-              The customer gets a code by text and reads it back to you. Points are taken only when the sale
-              completes.
-            </p>
-          )}
+
+          <dl className={l.sum}>
+            <dt>Bill</dt>
+            <dd>Rs {money(billMinor)}</dd>
+            <dt>Points</dt>
+            <dd className={l.sumOff}>− Rs {money(inRange ? amountMinor : 0)}</dd>
+            <dt>Left to pay</dt>
+            <dd>Rs {money(Math.max(0, billMinor - (inRange ? amountMinor : 0)))}</dd>
+          </dl>
         </div>
         <div className={d.foot}>
           {current && (
@@ -395,19 +538,30 @@ export function PointsSheet({
           {step === "ready" ? (
             <button type="button" className={cx(ui.btn, ui.primary, ui.lg)} onClick={apply} disabled={!inRange}>
               <Icon name="check-circle" />
-              Use Rs {money(amountMinor)}
+              Use {pointsText(points ?? 0)}
+              <KeyHint keys="Enter" small onPrimary />
+            </button>
+          ) : step === "code" ? (
+            <button
+              type="button"
+              className={cx(ui.btn, ui.primary, ui.lg)}
+              onClick={() => void check()}
+              disabled={busy || !codeReady}
+            >
+              <Icon name="check-circle" />
+              {busy ? "Checking…" : "Check code"}
               <KeyHint keys="Enter" small onPrimary />
             </button>
           ) : (
             <button
               type="button"
-              className={cx(ui.btn, step === "code" ? ui.outline : ui.primary, ui.lg)}
+              className={cx(ui.btn, ui.primary, ui.lg)}
               onClick={() => void send()}
               disabled={!inRange || busy}
             >
               <Icon name="smartphone" />
-              {busy && step === "amount" ? "Sending…" : code ? "Send a new code" : "Text the code"}
-              {step === "amount" && <KeyHint keys="Enter" small onPrimary />}
+              {busy ? "Sending…" : code ? "Text a new code" : "Text the code"}
+              <KeyHint keys="Enter" small onPrimary />
             </button>
           )}
         </div>

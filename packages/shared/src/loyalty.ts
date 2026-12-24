@@ -131,6 +131,20 @@ export type LoyaltyCounterRules = {
   maxRedeemPercent: number;
   /** False until an SMS provider is set up; no codes go out and points can't be spent. */
   smsReady: boolean;
+  /** Digits in the texted code, and how many minutes it works for. */
+  codeLength?: number;
+  codeMinutes?: number;
+  /** What joining gets them, told at sign-up: points for each amount spent (LKR), and the tiers. */
+  pointsPerSpendUnit?: number;
+  spendUnit?: string;
+  tiers?: LoyaltyCounterTier[];
+};
+
+/** A tier's perks as the counter tells them at sign-up, lowest tier first. */
+export type LoyaltyCounterTier = LoyaltyTierRef & {
+  memberDiscountPercent: string;
+  freeDelivery: boolean;
+  priority: boolean;
 };
 
 export type LoyaltyLedgerItem = {

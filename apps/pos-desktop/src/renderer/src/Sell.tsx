@@ -7,7 +7,6 @@ import {
   useState,
   type FormEvent,
   type ReactNode,
-  type RefObject,
 } from "react";
 import type {
   CatalogProduct,
@@ -30,13 +29,12 @@ import {
   type LineDiscount,
 } from "./Discount";
 import { PrescriptionSheet, type RxLine } from "./Dispensing";
-import { EnrolSheet, MemberLine, PointsSheet } from "./Loyalty";
-import l from "./Loyalty.module.css";
+import { CustomerStrip } from "./CustomerStrip";
+import { EnrolSheet, PointsRow, PointsSheet } from "./Loyalty";
 import {
   memberDiscountLabel,
   memberDiscountMinor,
   pointsOffer,
-  pointsPaymentText,
   type PointsPayment,
 } from "./loyalty-model";
 import { time } from "./format";
@@ -68,7 +66,6 @@ import {
   type FindFilter,
   type SlmcRefusal,
 } from "./sell-model";
-import { Avatar } from "./Shell";
 import {
   durationText,
   longOpenShiftHours,
@@ -234,154 +231,6 @@ function PendingCheckouts({
         </ul>
         {error && <p className={ui.badText}>{error}</p>}
       </div>
-    </div>
-  );
-}
-
-/** The customer on the sale: shown, changed or searched for in place. */
-function CustomerStrip({
-  customer,
-  onChange,
-  searching,
-  onSearching,
-  inputRef,
-  onOpen,
-  loyalty = null,
-  loyaltyError = null,
-  canEnrol = false,
-  onEnrol,
-}: {
-  customer: CustomerView | null;
-  onChange: (customer: CustomerView | null) => void;
-  searching: boolean;
-  onSearching: (searching: boolean) => void;
-  inputRef: RefObject<HTMLInputElement>;
-  onOpen: () => void;
-  /** C1 #397: the customer's rewards membership, read when they're put on the sale. */
-  loyalty?: CounterLoyalty | null;
-  loyaltyError?: string | null;
-  canEnrol?: boolean;
-  onEnrol?: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState<CustomerView[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  // Closed from outside too (Esc on Sell): start the next search empty.
-  useEffect(() => {
-    if (searching) return;
-    setFound([]);
-    setQuery("");
-    setError(null);
-  }, [searching]);
-
-  async function search(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    if (!query.trim()) return;
-    const result = await invoke(() => window.pos.searchCustomers({ q: query }));
-    if (result.ok) setFound(result.value);
-    else setError(result.error.message);
-  }
-
-  function close() {
-    onSearching(false);
-    setFound([]);
-    setQuery("");
-    setError(null);
-  }
-
-  if (searching)
-    return (
-      <form className={s.cust} onSubmit={search} role="search">
-        <span className={s.walkIn}>
-          <Icon name="search" />
-        </span>
-        <div className={s.custSearch}>
-          <input
-            ref={inputRef}
-            className={ui.in}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Customer name or phone, then Enter"
-            aria-label="Find a customer"
-          />
-          <button type="submit" className={cx(ui.btn, ui.outline)}>
-            Find
-          </button>
-          <button
-            type="button"
-            className={cx(ui.btn, ui.ghost, s.iconBtn)}
-            onClick={close}
-            aria-label="Cancel"
-          >
-            <Icon name="x" />
-          </button>
-        </div>
-        {(found.length > 0 || error) && (
-          <ul className={s.custFound}>
-            {found.map((c) => (
-              <li key={c.customerId}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange(c);
-                    close();
-                  }}
-                >
-                  {c.fullName}
-                  <span>{c.phone ?? ""}</span>
-                </button>
-              </li>
-            ))}
-            {error && <li className={ui.badText}>{error}</li>}
-          </ul>
-        )}
-      </form>
-    );
-
-  return (
-    <div className={s.cust}>
-      {customer ? (
-        <Avatar id={customer.customerId} name={customer.fullName} />
-      ) : (
-        <span className={s.walkIn}>
-          <Icon name="user" />
-        </span>
-      )}
-      <div>
-        <b>{customer ? customer.fullName : "Walk-in customer"}</b>
-        <small>
-          {customer
-            ? (customer.phone ?? "No phone on file")
-            : "Add a customer to find their prescriptions"}
-        </small>
-        {customer && onEnrol && (
-          <MemberLine
-            loyalty={loyalty}
-            error={loyaltyError}
-            canEnrol={canEnrol}
-            onEnrol={onEnrol}
-          />
-        )}
-      </div>
-      <span className={ui.grow} />
-      {customer && (
-        <button
-          type="button"
-          className={cx(ui.btn, ui.ghost, ui.sm)}
-          onClick={() => onChange(null)}
-        >
-          Remove
-        </button>
-      )}
-      <button
-        type="button"
-        className={cx(ui.btn, ui.outline, ui.sm)}
-        onClick={onOpen}
-      >
-        {customer ? "Change customer" : "Add customer"}
-        <KeyHint keys="F7" small />
-      </button>
     </div>
   );
 }
@@ -1753,12 +1602,8 @@ export function Sell({
                         </button>
                       )}
                       {lineMember > 0 && (
-                        <span
-                          className={cx(ui.pill, ui.ok, s.linePill)}
-                          aria-label={`Member discount, ${money(lineMember)} off`}
-                        >
-                          Member discount −
-                          {percentText(discountPercent(lineMember, grossMinor))}
+                        <span className={s.memberOff}>
+                          {percentText(discountPercent(lineMember, grossMinor))} member discount
                         </span>
                       )}
                       <span>
@@ -1979,10 +1824,10 @@ export function Sell({
           ) : (
             <>
               <div>
-                <div className={s.dueL}>Total to pay</div>
+                <div className={s.dueL}>{pointsPayment ? "Left to pay" : "Total to pay"}</div>
                 <div className={cx(s.dueV, cashTyped && s.dueQuiet)}>
                   <small>Rs</small>
-                  {money(totals.totalMinor)}
+                  {money(dueMinor)}
                 </div>
                 <dl className={s.brk}>
                   <dt>Subtotal</dt>
@@ -2007,30 +1852,17 @@ export function Sell({
                     <>
                       <dt>Paid with points</dt>
                       <dd className={s.neg}>−{money(pointsMinor)}</dd>
-                      <dt>Left to pay</dt>
-                      <dd>{money(dueMinor)}</dd>
                     </>
                   )}
                 </dl>
               </div>
-              {pointsPayment && customer && (
-                <button
-                  type="button"
-                  className={l.payLine}
-                  onClick={() => setPointsOpen(true)}
-                  disabled={!canUsePoints}
-                >
-                  <Icon name="gift" />
-                  <div>
-                    <b>Points: {pointsPaymentText(pointsPayment)}</b>
-                    <small>
-                      Code checked with {customer.fullName}. Points are taken
-                      when the sale completes.
-                    </small>
-                  </div>
-                  <span className={ui.grow} />
-                  <KeyHint keys="F4" small />
-                </button>
+              {customer && loyalty?.programEnabled && loyalty.member?.status === "active" && (
+                <PointsRow
+                  payment={pointsPayment}
+                  offer={offer}
+                  canUse={canUsePoints}
+                  onOpen={() => setPointsOpen(true)}
+                />
               )}
               {rxBox && (
                 <button
@@ -2072,7 +1904,7 @@ export function Sell({
                 </button>
               )}
               <div
-                className={s.methods}
+                className={cx(s.methods, s.methodsFour)}
                 role="group"
                 aria-label="Payment method"
               >
@@ -2187,18 +2019,6 @@ export function Sell({
                   <Icon name="tag" />
                   Discount <KeyHint keys="F9" small />
                 </button>
-                {loyalty?.member?.status === "active" && (
-                  <button
-                    type="button"
-                    className={cx(ui.btn, ui.ghost)}
-                    onClick={() => setPointsOpen(true)}
-                    disabled={!canUsePoints}
-                    title={offer.on ? undefined : offer.reason}
-                  >
-                    <Icon name="gift" />
-                    Points <KeyHint keys="F4" small />
-                  </button>
-                )}
                 {lastSale && (
                   <button
                     type="button"
@@ -2297,6 +2117,7 @@ export function Sell({
           <EnrolSheet
             customerId={customer.customerId}
             customerName={customer.fullName}
+            customerPhone={customer.phone}
             loyalty={loyalty}
             onDone={(next) => {
               setLoyalty(next);
@@ -2312,7 +2133,11 @@ export function Sell({
           <PointsSheet
             customerId={customer.customerId}
             customerName={customer.fullName}
+            tierName={loyalty.member.tier?.name ?? null}
             balance={loyalty.member.pointsBalance}
+            billMinor={totals.totalMinor}
+            codeLength={loyalty.program?.codeLength}
+            codeMinutes={loyalty.program?.codeMinutes}
             offer={offer}
             current={pointsPayment}
             onApply={(payment) => {

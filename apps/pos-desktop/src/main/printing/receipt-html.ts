@@ -14,13 +14,13 @@ const HEX = /^#[0-9a-f]{6}$/i;
  * owner can save reaches 4.5:1 on white, so on a one-colour thermal printer it still prints as solid
  * dark text. Anything that is not a plain hex colour is left out rather than put in the style.
  */
-function receiptHeader(place: ReceiptPlace): string {
+function receiptHeader(place: ReceiptPlace, { counter = true }: { counter?: boolean } = {}): string {
   const accent = place.accent && HEX.test(place.accent) ? place.accent.toLowerCase() : null;
   const style = accent ? ` style="color: ${accent}; border-bottom: 2px solid ${accent};"` : "";
   return `<header class="brand"${style}>
 <h1>${escapeHtml(place.branchName)}</h1>
-</header>
-<p>${escapeHtml(place.counterLabel)}</p>`;
+</header>${counter ? `
+<p>${escapeHtml(place.counterLabel)}</p>` : ""}`;
 }
 
 const RECEIPT_STYLE = `
@@ -34,10 +34,12 @@ const RECEIPT_STYLE = `
   td:last-child { text-align: right; }
   hr { border: 0; border-top: 1px dashed #000; margin: 2mm 0; }
   .total td { font-weight: bold; }
+  .grand td { font-size: 15px; font-weight: bold; }
   .reprint { font-weight: bold; border: 1px solid #000; padding: 1mm 0; }
   .rewards { border: 1px solid #000; padding: 1mm 2mm; margin: 2mm 0 0; }
   .rewards h2 { font-size: 12px; text-align: center; margin: 0 0 1mm; }
-  .rewards p { margin: 1mm 0 0; }`;
+  .rewards p { margin: 1mm 0 0; }
+  .rewards .sub { margin: 0; }`;
 
 export type ReceiptSale = {
   invoiceNo: string;
@@ -98,9 +100,9 @@ function points(n: number): string {
   return n.toLocaleString(DISPLAY_LOCALE);
 }
 
-function rewardsBox(loyalty: ReceiptLoyalty): string {
-  const row = (label: string, value: string) =>
-    `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`;
+function rewardsBox(loyalty: ReceiptLoyalty, savedCents: number, reprint: boolean): string {
+  const row = (label: string, value: string, cls = "") =>
+    `<tr${cls ? ` class="${cls}"` : ""}><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`;
   if (loyalty.kind === "offline")
     return `<div class="rewards">
 <h2>Rewards</h2>
@@ -110,14 +112,14 @@ ${row("Member", loyalty.mobile)}
 <p>Points will be added at sync.</p>
 </div>`;
   return `<div class="rewards">
-<h2>Rewards</h2>
+<h2>${escapeHtml(loyalty.tierName ? `Rewards · ${loyalty.tierName}` : "Rewards")}</h2>
 <table>
-${loyalty.tierName ? row("Tier", loyalty.tierName) : ""}
 ${loyalty.pointsUsed > 0 ? row("Points used", `-${points(loyalty.pointsUsed)}`) : ""}
 ${row("Points earned", `+${points(loyalty.pointsEarned)}`)}
-${row("New balance", points(loyalty.balance))}
-${loyalty.mobile ? row("Member", loyalty.mobile) : ""}
+${row(reprint ? "Balance now" : "Balance", points(loyalty.balance), "total")}
 </table>
+${savedCents > 0 ? `<p>You saved Rs ${(savedCents / 100).toFixed(2)} as a member</p>` : ""}
+${loyalty.mobile ? `<p class="sub">${escapeHtml(loyalty.mobile)}</p>` : ""}
 </div>`;
 }
 
@@ -126,7 +128,7 @@ function paymentLabel(p: { method: string; reference: string | null }, loyalty?:
   if (p.method === "card") return `Card${p.reference ? ` (${p.reference})` : ""}`;
   if (p.method === "credit") return "On account";
   if (p.method === "loyalty_points")
-    return loyalty?.kind === "online" && loyalty.pointsUsed > 0 ? `Points (${points(loyalty.pointsUsed)} pts)` : "Points";
+    return loyalty?.kind === "online" && loyalty.pointsUsed > 0 ? `Points (${points(loyalty.pointsUsed)})` : "Points";
   return "Cash";
 }
 
@@ -145,25 +147,36 @@ export function renderSaleReceiptHtml(
   /** A copy of a receipt already printed: marked, so it can't pass for a second sale. */
   options: {
     reprint?: boolean;
+    /** When the copy was printed, beside its mark. */
+    reprintedAt?: Date;
     /** What happened to the sale since: a copy of a voided or refunded sale must say so. */
     status?: "posted" | "voided" | "refunded" | "partially_refunded";
   } = {},
 ): string {
   const row = (label: string, value: string, cls = "") =>
     `<tr${cls ? ` class="${cls}"` : ""}><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`;
+  const tierName = sale.loyalty?.kind === "online" ? sale.loyalty.tierName : null;
+  const memberLabel = tierName ? `${tierName} discount` : "Member discount";
+  const memberCents = sale.lines.reduce((sum, l) => sum + Math.max(0, cents(l.memberDiscountAmount)), 0);
+  const ownCents = cents(sale.discountTotal) - memberCents;
+  const mark = options.reprintedAt
+    ? `${reprintMark(options.status)} · ${formatDisplayDateTime(options.reprintedAt)}`
+    : reprintMark(options.status);
   const lines = sale.lines
-    // The line's discount on its own row, under the amount it's taken from (the line total is net).
+    // Each discount on its own row, under the amount it's taken from (the line total is net).
     .map((l) => {
       // C1 #397: the member discount on its own row, named, under any discount the cashier gave.
       const member = Math.max(0, cents(l.memberDiscountAmount));
       const own = Math.max(0, cents(l.discountAmount) - member);
-      const discounts = [
-        own > 0 ? `  Discount -${(own / 100).toFixed(2)}` : null,
-        member > 0 ? `  Member discount -${(member / 100).toFixed(2)}` : null,
-      ].filter((label): label is string => label !== null);
-      return `${row(l.name, "")}${row(`  ${l.qty} x ${l.unitPrice}`, discounts.length ? "" : l.lineTotal)}${discounts
-        .map((label, i) => row(label, i === discounts.length - 1 ? l.lineTotal : ""))
-        .join("")}`;
+      // The amounts add up down the column: the line before discount, then what came off it.
+      const gross = cents(l.lineTotal) + own + member;
+      const percent = gross > 0 ? Math.round((member / gross) * 1000) / 10 : 0;
+      return [
+        row(l.name, ""),
+        row(`  ${l.qty} x ${l.unitPrice}`, (gross / 100).toFixed(2)),
+        own > 0 ? row("  Discount", `-${(own / 100).toFixed(2)}`) : "",
+        member > 0 ? row(`  ${memberLabel} ${percent}%`, `-${(member / 100).toFixed(2)}`) : "",
+      ].join("");
     })
     .join("\n");
   const payments = sale.payments
@@ -176,12 +189,11 @@ export function renderSaleReceiptHtml(
 <style>${RECEIPT_STYLE}</style>
 </head>
 <body>
-${receiptHeader(place)}
-${options.reprint ? `<p class="reprint">${escapeHtml(reprintMark(options.status))}</p>` : ""}
+${receiptHeader(place, { counter: false })}
+${options.reprint ? `<p class="reprint">${escapeHtml(mark)}</p>` : ""}
 <table>
-${row("Invoice", sale.invoiceNo)}
-${row("Date", formatDisplayDateTime(sale.soldAt))}
-${row("Served by", sale.sellerName)}
+${row(sale.invoiceNo, place.counterLabel)}
+${row(formatDisplayDateTime(sale.soldAt), sale.sellerName)}
 ${sale.discountApproverName ? row("Discount approved by", sale.discountApproverName) : ""}
 </table>
 <hr>
@@ -191,13 +203,14 @@ ${lines}
 <hr>
 <table>
 ${row("Subtotal", sale.subtotal)}
-${sale.discountTotal !== "0.00" ? row("Discount", `-${sale.discountTotal}`) : ""}
+${ownCents > 0 ? row("Discount", `-${(ownCents / 100).toFixed(2)}`) : ""}
+${memberCents > 0 ? row(memberLabel, `-${(memberCents / 100).toFixed(2)}`) : ""}
 ${row("Tax", sale.taxTotal)}
-${row("Total", sale.grandTotal, "total")}
+${row("TOTAL Rs", sale.grandTotal, "grand")}
 ${payments}
 ${row("Change", sale.changeDue)}
 </table>
-${sale.loyalty ? rewardsBox(sale.loyalty) : ""}
+${sale.loyalty ? rewardsBox(sale.loyalty, memberCents, options.reprint === true) : ""}
 <hr>
 <p>Thank you</p>
 </body>

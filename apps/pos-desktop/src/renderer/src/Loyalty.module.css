@@ -1,41 +1,76 @@
-/* C1 #397: loyalty at the counter. The member line on the customer strip, and the sign-up (F3) and
-   pay-with-points (F4) sheets, whose chrome is the prescription sheet's (Dispensing.module.css).
-   Tier colours are the web's --ui-tier-* tokens; the rest is tokens.css. */
+/* C1 #397: rewards at the counter. The strip under the customer's name, the points row above the
+   ways to pay, and the join (F3) and use-points (F4) sheets, whose chrome is the prescription
+   sheet's (Dispensing.module.css). Tier colours are the web's --ui-tier-* tokens; the rest is
+   tokens.css. */
 
 .sheet {
-  width: 520px;
+  width: 466px;
+}
+
+.head p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--pos-text-3);
 }
 
 .kind {
-  color: var(--pos-t-amber);
-  background: color-mix(in srgb, var(--pos-t-amber) 13%, transparent);
+  color: var(--pos-primary);
+  background: var(--pos-primary-soft);
 }
 
-/* ---------- member line on the customer strip ---------- */
-.member {
+/* ---------- under the customer's name ---------- */
+.strip {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin-top: 3px;
-}
-
-.member small {
-  display: inline;
-}
-
-.points {
-  display: inline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--pos-line);
   font-size: 12.5px;
+  color: var(--pos-text-2);
 }
 
 .memberErr {
   color: var(--pos-bad-ink);
 }
 
-.enrolBtn {
-  height: 24px;
-  padding: 0 8px;
+.facts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+  border-top: 1px solid var(--pos-line);
+}
+
+.facts > div {
+  min-width: 0;
+  padding: 7px 12px;
+}
+
+.facts > div + div {
+  border-left: 1px solid var(--pos-line);
+}
+
+.facts dt {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--pos-text);
+}
+
+.facts dd {
+  margin: 1px 0 0;
+  font-size: 12px;
+  color: var(--pos-text-3);
+}
+
+.facts .factWarn {
+  color: var(--pos-warn-ink);
+}
+
+.notMember {
+  font-size: 12px;
+  color: var(--pos-text-3);
+  white-space: nowrap;
 }
 
 .tier {
@@ -74,25 +109,35 @@
   border-color: var(--ui-tier-4-line);
 }
 
-/* ---------- sign-up ---------- */
+/* ---------- join ---------- */
 .consent {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   padding: 14px 16px;
   border-radius: 10px;
-  border-left: 3px solid var(--pos-t-amber);
+  border: 1px solid var(--pos-line);
   background: var(--pos-surface-2);
   font-size: 15px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--pos-text);
 }
 
 .agree {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 13.5px;
+  gap: 12px;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border: 1px solid var(--pos-line-strong);
+  border-radius: 10px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.agreed {
+  border-color: var(--pos-primary);
+  background: var(--pos-primary-soft);
 }
 
 .agree input {
@@ -101,13 +146,67 @@
   accent-color: var(--pos-primary);
 }
 
-/* ---------- pay with points ---------- */
+.getBox {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--pos-surface-3);
+  font-size: 13.5px;
+  color: var(--pos-text);
+}
+
+/* ---------- use points ---------- */
+.steps {
+  gap: 20px;
+}
+
+.steps > section {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.steps > section > i {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--pos-primary);
+  color: var(--pos-on-primary);
+  font: 700 12.5px/1 var(--pos-font);
+}
+
+.steps > .stepLater > i {
+  background: var(--pos-surface-3);
+  color: var(--pos-text-3);
+}
+
+.stepTitle {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 24px;
+  color: var(--pos-text);
+}
+
+.stepNote {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--pos-text-3);
+}
+
+.stepLater .stepNote {
+  margin-top: 0;
+}
+
 .amount {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 56px;
-  margin-top: 4px;
+  height: 52px;
   padding: 0 14px;
   border-radius: 10px;
   border: 1.5px solid var(--pos-line-strong);
@@ -138,32 +237,111 @@
 
 .amount small {
   font-size: 14px;
-  font-weight: 600;
   color: var(--pos-text-3);
 }
 
 .amount b {
-  margin-left: 8px;
   font-size: 15px;
-  color: var(--pos-text-2);
   white-space: nowrap;
 }
 
-.code {
+.presets {
   display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
+  margin-top: 8px;
 }
 
-.codeRow {
-  display: flex;
-  gap: 8px;
+.presets button {
+  height: 42px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--pos-surface-3);
+  color: var(--pos-text);
+  font: 600 13px/1 var(--pos-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.presets button[aria-pressed="true"] {
+  background: var(--pos-primary-soft-2);
+  color: var(--pos-primary-ink);
+}
+
+.presets button:focus-visible {
+  outline: none;
+  box-shadow: var(--pos-focus);
 }
 
 .codeIn {
-  flex: 1;
-  height: 44px;
+  height: 48px;
   font: 700 20px/1 var(--pos-font-display);
   letter-spacing: 0.2em;
+}
+
+.boxes {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.boxes > span {
+  display: grid;
+  place-items: center;
+  height: 52px;
+  border-radius: 9px;
+  border: 1.5px solid var(--pos-line-strong);
+  background: var(--pos-surface);
+  font: 700 22px/1 var(--pos-font-display);
+  color: var(--pos-text);
+}
+
+.boxes:focus-within > .boxNow {
+  border-color: var(--pos-primary);
+  box-shadow: var(--pos-focus);
+}
+
+/* The real field, over the boxes: it takes the clicks and the keys, the boxes show the digits. */
+.boxesIn {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: none;
+  opacity: 0;
+  cursor: text;
+}
+
+.sentTo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sentTo button {
+  flex: none;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--pos-primary-ink);
+  font: 600 12.5px/1 var(--pos-font);
+  cursor: pointer;
+}
+
+.sentTo button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sentTo button:focus-visible {
+  outline: none;
+  box-shadow: var(--pos-focus);
 }
 
 .checked {
@@ -177,31 +355,102 @@
   height: 16px;
 }
 
-/* ---------- the points line in the pay panel ---------- */
-.payLine {
+.sum {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 0;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--pos-surface-3);
+  font-size: 13.5px;
+  color: var(--pos-text);
+}
+
+.sum dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sum .sumOff {
+  color: var(--pos-ok-ink);
+}
+
+.sum :nth-last-child(-n + 2) {
+  padding-top: 8px;
+  border-top: 1px solid var(--pos-line);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* ---------- the points row above the ways to pay ---------- */
+.pointsRow {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 12px;
   border-radius: 10px;
-  border: 1px solid var(--pos-line);
-  background: var(--pos-surface-2);
-  font-size: 13px;
+  border: 1px solid var(--pos-line-strong);
+  background: var(--pos-surface);
+  color: var(--pos-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.payLine > :global(.pos-ic) {
-  width: 17px;
-  height: 17px;
-  color: var(--pos-t-amber);
+.pointsRow:focus-visible {
+  outline: none;
+  box-shadow: var(--pos-focus);
 }
 
-.payLine b {
+.pointsRow:disabled {
+  cursor: default;
+}
+
+.pointsRow > :global(.pos-ic) {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--pos-primary);
+}
+
+.pointsRow > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.pointsRow b {
   display: block;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
-.payLine small {
+.pointsRow small {
   display: block;
+  margin-top: 1px;
   font-size: 12px;
   color: var(--pos-text-3);
+}
+
+.pointsOn {
+  border-color: var(--pos-primary);
+  background: var(--pos-primary-soft);
+}
+
+.pointsOff {
+  border-color: var(--pos-line);
+  background: var(--pos-surface-2);
+}
+
+.pointsOff > :global(.pos-ic) {
+  color: var(--pos-text-3);
+}
+
+.pointsEdit {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--pos-primary-ink);
 }

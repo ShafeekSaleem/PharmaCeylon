@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import {
   GoodsReturnStatus,
@@ -29,6 +30,7 @@ import {
   safeTimeZone,
   startOfBusinessDay,
 } from "../common/business-date.util";
+import { LoyaltyEarningService } from "../loyalty/loyalty-earning.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { PermissionsService } from "../security/permissions.service";
@@ -411,6 +413,7 @@ export class SaleReadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly permissions: PermissionsService,
+    @Optional() private readonly loyaltyEarning?: LoyaltyEarningService,
   ) {}
 
   private async tenantZone(tenantId: string): Promise<string> {
@@ -503,7 +506,9 @@ export class SaleReadService {
       }));
 
     if (!sale) throw new NotFoundException(`No sale found for invoice ${term}`);
-    return sale;
+    // C1 #397: a copy of the receipt prints the rewards box too. Its balance is the balance now.
+    const loyaltyReceipt = await this.loyaltyEarning?.receiptFor(this.prisma, tenantId, sale.id);
+    return loyaltyReceipt ? { ...sale, loyaltyReceipt } : sale;
   }
 
   /**

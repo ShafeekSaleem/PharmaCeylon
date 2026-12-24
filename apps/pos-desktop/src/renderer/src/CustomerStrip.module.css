@@ -1,0 +1,177 @@
+/* The customer card on Sell, and customer rows in search results. Colours come from tokens.css. */
+
+.card {
+  flex: none;
+  margin: 0 16px 12px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--pos-surface-2);
+  border: 1px solid var(--pos-line);
+}
+
+.open {
+  border-color: var(--pos-primary);
+  background: var(--pos-surface);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+}
+
+.who b {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 13.5px;
+  color: var(--pos-text);
+  overflow-wrap: anywhere;
+}
+
+.who small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pos-text-3);
+}
+
+.walkIn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--pos-surface-3);
+  color: var(--pos-text-3);
+  border: 1px solid var(--pos-line);
+}
+
+.walkIn :global(.pos-ic) {
+  width: 17px;
+  height: 17px;
+}
+
+.remove {
+  padding: 0 7px;
+}
+
+/* ---------- finding a customer ---------- */
+.find {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--pos-line-strong);
+  background: var(--pos-surface);
+}
+
+.field:focus-within {
+  border-color: var(--pos-primary);
+  box-shadow: var(--pos-focus);
+}
+
+.field > :global(.pos-ic) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--pos-text-3);
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--pos-text);
+  font: 500 13.5px/1 var(--pos-font);
+  user-select: text;
+}
+
+.close {
+  height: 40px;
+}
+
+.message {
+  margin: 0;
+  padding: 0 14px 12px;
+  font-size: 12.5px;
+  color: var(--pos-text-3);
+}
+
+.found {
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.found button,
+.noName {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-top: 1px solid var(--pos-line);
+  background: none;
+  color: var(--pos-text);
+  font: 500 13px/1.3 var(--pos-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.found button:hover {
+  background: var(--pos-surface-2);
+}
+
+.found .marked,
+.found .marked:hover {
+  background: var(--pos-primary-soft);
+}
+
+.found button:focus-visible,
+.noName:focus-visible {
+  outline: 2px solid var(--pos-primary);
+  outline-offset: -2px;
+}
+
+.noName {
+  background: var(--pos-surface-2);
+  color: var(--pos-text-2);
+}
+
+.noName :global(.pos-ic) {
+  width: 15px;
+  height: 15px;
+}
+
+/* A short window: the list leaves room for the sale under it. */
+@media (max-height: 700px) {
+  .found {
+    max-height: 170px;
+  }
+}

@@ -6,6 +6,7 @@ import { LoyaltyEarningService } from "../../src/loyalty/loyalty-earning.service
 import { LoyaltyService } from "../../src/loyalty/loyalty.service";
 import { TaxService } from "../../src/pricing/tax.service";
 import { PosService } from "../../src/sales/pos.service";
+import { SaleReadService } from "../../src/sales/sale-read.service";
 import { SalesService } from "../../src/sales/sales.service";
 import { createPrisma, createTenant, daysFromToday, type TenantFixture } from "./fixtures";
 
@@ -213,6 +214,14 @@ describe("the receipt's rewards box (C1 #397 phase 6)", () => {
       balance: memberRow.pointsBalance,
       mobile: `${phone.slice(0, 3)}***${phone.slice(-4)}`,
     });
+
+    // Looked up again for a reprint, the sale brings the same box, with the balance as it is now.
+    const reads = new SaleReadService(prisma as never, {} as never, earning);
+    const { invoiceNo } = await prisma.sale.findUniqueOrThrow({ where: { id: sale.id } });
+    const again = (await reads.findByInvoice(fx.tenantId, fx.mainBranchId, invoiceNo)) as { loyaltyReceipt?: unknown };
+    expect(again.loyaltyReceipt).toEqual(sale.loyaltyReceipt);
+    await receiptSetting(false);
+    expect("loyaltyReceipt" in (await reads.findByInvoice(fx.tenantId, fx.mainBranchId, invoiceNo))).toBe(false);
   });
 
   it("is left off for a walk-in and while the programme is off", async () => {
