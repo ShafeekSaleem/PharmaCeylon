@@ -334,6 +334,14 @@ export function PointsSheet({
   const [error, setError] = useState<string | null>(null);
   const pointsRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  /** Closed while an answer was on its way: that answer must not touch the bill. */
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
 
   const points = pointsFromInput(value);
   const inRange = points !== null && points >= offer.min && points <= offer.max;
@@ -356,6 +364,7 @@ export function PointsSheet({
     setBusy(true);
     setError(null);
     const result = await invoke(() => window.pos.requestPointsCode({ customerId, points: points! }));
+    if (closed.current) return;
     setBusy(false);
     if (result.ok) {
       setCode(result.value);
@@ -370,6 +379,7 @@ export function PointsSheet({
     const result = await invoke(() =>
       window.pos.verifyPointsCode({ customerId, codeId: code.codeId, code: digits }),
     );
+    if (closed.current) return;
     setBusy(false);
     setDigits("");
     if (result.ok) {
@@ -392,7 +402,9 @@ export function PointsSheet({
     onApply({ code, points: points!, amountMinor });
   }
 
-  const step: "amount" | "code" | "ready" = covered ? "ready" : code && !code.verified ? "code" : "amount";
+  // The code we texted covers up to the points it was sent for: more than that needs a new one.
+  const overCode = code !== null && inRange && points! > code.points;
+  const step: "amount" | "code" | "ready" = covered ? "ready" : code && !code.verified && !overCode ? "code" : "amount";
 
   useKeyBinding("Escape", () => onClose());
   useKeyBinding("F4", () => {
@@ -409,10 +421,11 @@ export function PointsSheet({
         (inField(target) || target?.closest?.("button, a, [role='button']"))
       )
         return false;
+      // Always what the button at the foot says.
       if (step === "ready") apply();
-      else if (step === "code" && target === codeRef.current) void check();
-      else if (target === pointsRef.current || step === "amount") void send();
-      else return false;
+      else if (step === "amount") void send();
+      else if (codeReady) void check();
+      else codeRef.current?.focus();
     },
     { inFields: true },
   );

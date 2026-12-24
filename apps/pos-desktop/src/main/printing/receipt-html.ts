@@ -74,7 +74,10 @@ export type ReceiptSale = {
 export type ReceiptLoyalty =
   | {
       kind: "online";
+      /** Their tier when the receipt was read: the sale can have moved them up. */
       tierName: string | null;
+      /** The tier whose discount the sale took. Not known from an older server. */
+      discountTierName?: string | null;
       pointsUsed: number;
       pointsEarned: number;
       balance: number;
@@ -100,7 +103,12 @@ function points(n: number): string {
   return n.toLocaleString(DISPLAY_LOCALE);
 }
 
-function rewardsBox(loyalty: ReceiptLoyalty, savedCents: number, reprint: boolean): string {
+function rewardsBox(
+  loyalty: ReceiptLoyalty,
+  savedCents: number,
+  /** `readAgain`: a copy of a sale read back now, so its balance is today's. `undone`: voided or refunded since. */
+  { readAgain, undone }: { readAgain: boolean; undone: boolean },
+): string {
   const row = (label: string, value: string, cls = "") =>
     `<tr${cls ? ` class="${cls}"` : ""}><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`;
   if (loyalty.kind === "offline")
@@ -114,11 +122,11 @@ ${row("Member", loyalty.mobile)}
   return `<div class="rewards">
 <h2>${escapeHtml(loyalty.tierName ? `Rewards · ${loyalty.tierName}` : "Rewards")}</h2>
 <table>
-${loyalty.pointsUsed > 0 ? row("Points used", `-${points(loyalty.pointsUsed)}`) : ""}
-${row("Points earned", `+${points(loyalty.pointsEarned)}`)}
-${row(reprint ? "Balance now" : "Balance", points(loyalty.balance), "total")}
+${!undone && loyalty.pointsUsed > 0 ? row("Points used", `-${points(loyalty.pointsUsed)}`) : ""}
+${undone ? "" : row("Points earned", `+${points(loyalty.pointsEarned)}`)}
+${row(readAgain ? "Balance now" : "Balance", points(loyalty.balance), "total")}
 </table>
-${savedCents > 0 ? `<p>You saved Rs ${(savedCents / 100).toFixed(2)} as a member</p>` : ""}
+${!undone && savedCents > 0 ? `<p>You saved Rs ${(savedCents / 100).toFixed(2)} as a member</p>` : ""}
 ${loyalty.mobile ? `<p class="sub">${escapeHtml(loyalty.mobile)}</p>` : ""}
 </div>`;
 }
@@ -155,7 +163,7 @@ export function renderSaleReceiptHtml(
 ): string {
   const row = (label: string, value: string, cls = "") =>
     `<tr${cls ? ` class="${cls}"` : ""}><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`;
-  const tierName = sale.loyalty?.kind === "online" ? sale.loyalty.tierName : null;
+  const tierName = sale.loyalty?.kind === "online" ? sale.loyalty.discountTierName : null;
   const memberLabel = tierName ? `${tierName} discount` : "Member discount";
   const memberCents = sale.lines.reduce((sum, l) => sum + Math.max(0, cents(l.memberDiscountAmount)), 0);
   const ownCents = cents(sale.discountTotal) - memberCents;
@@ -163,13 +171,13 @@ export function renderSaleReceiptHtml(
     ? `${reprintMark(options.status)} · ${formatDisplayDateTime(options.reprintedAt)}`
     : reprintMark(options.status);
   const lines = sale.lines
-    // Each discount on its own row, under the amount it's taken from (the line total is net).
+    // Each discount on its own row, under the amount it's taken from.
     .map((l) => {
       // C1 #397: the member discount on its own row, named, under any discount the cashier gave.
       const member = Math.max(0, cents(l.memberDiscountAmount));
       const own = Math.max(0, cents(l.discountAmount) - member);
-      // The amounts add up down the column: the line before discount, then what came off it.
-      const gross = cents(l.lineTotal) + own + member;
+      // Before discount and tax, as the subtotal counts it: the line total has tax in it.
+      const gross = cents(l.unitPrice) * l.qty;
       const percent = gross > 0 ? Math.round((member / gross) * 1000) / 10 : 0;
       return [
         row(l.name, ""),
@@ -210,7 +218,10 @@ ${row("TOTAL Rs", sale.grandTotal, "grand")}
 ${payments}
 ${row("Change", sale.changeDue)}
 </table>
-${sale.loyalty ? rewardsBox(sale.loyalty, memberCents, options.reprint === true) : ""}
+${sale.loyalty ? rewardsBox(sale.loyalty, memberCents, {
+        readAgain: options.reprintedAt !== undefined,
+        undone: options.status !== undefined && options.status !== "posted",
+      }) : ""}
 <hr>
 <p>Thank you</p>
 </body>

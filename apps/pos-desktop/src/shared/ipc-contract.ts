@@ -890,6 +890,8 @@ export const completedSaleSchema = z.object({
   loyalty: z
     .object({
       tierName: z.string().nullable(),
+      /** The tier whose discount the sale took; an older server doesn't say. */
+      discountTierName: z.string().nullable().optional(),
       pointsUsed: z.number().int(),
       pointsEarned: z.number().int(),
       balance: z.number().int(),

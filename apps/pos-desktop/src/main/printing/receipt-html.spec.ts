@@ -173,7 +173,7 @@ describe("sale receipt rewards box (C1 #397 phase 6)", () => {
       { method: "loyalty_points", amount: "2000.00", reference: null },
       { method: "cash", amount: "3500.00", reference: null },
     ],
-    loyalty: { tierName: "Gold", pointsUsed: 2000, pointsEarned: 73, balance: 2933, mobile: "077***4521" },
+    loyalty: { tierName: "Gold", discountTierName: "Gold", pointsUsed: 2000, pointsEarned: 73, balance: 2933, mobile: "077***4521" },
   });
 
   it("names the member discount on its own row, under the cashier's own discount", () => {
@@ -207,6 +207,56 @@ describe("sale receipt rewards box (C1 #397 phase 6)", () => {
     expect(html).toContain(`REPRINT · ${formatDisplayDateTime(at)}`);
     expect(html).toContain("<h2>Rewards · Gold</h2>");
     expect(html).toContain("<td>Balance now</td><td>2,933</td>");
+  });
+
+  it("names the tier the discount came from, not the one the sale moved them up to", () => {
+    const box = (discountTierName?: string) =>
+      renderSaleReceiptHtml(
+        { ...member, loyalty: { kind: "online", tierName: "Platinum", discountTierName, pointsUsed: 0, pointsEarned: 73, balance: 2933, mobile: null } },
+        place,
+      );
+    expect(box("Gold")).toContain("<td>  Gold discount 5%</td><td>-200.00</td>");
+    expect(box("Gold")).toContain("<h2>Rewards · Platinum</h2>");
+    expect(box("Gold")).not.toContain("Platinum discount");
+    // An older server doesn't say which tier it was.
+    expect(box()).toContain("<td>  Member discount 5%</td><td>-200.00</td>");
+  });
+
+  it("shows a taxed line before tax, as the subtotal does, with the percent of that", () => {
+    const html = renderSaleReceiptHtml(
+      {
+        ...member,
+        subtotal: "2000.00",
+        discountTotal: "100.00",
+        taxTotal: "342.00",
+        grandTotal: "2242.00",
+        lines: [
+          { name: "Cetaphil Cleanser", qty: 2, unitPrice: "1000.00", discountAmount: "100.00", memberDiscountAmount: "100.00", lineTotal: "2242.00" },
+        ],
+      },
+      place,
+    );
+    expect(html).toContain("<td>  2 x 1000.00</td><td>2000.00</td>");
+    expect(html).toContain("<td>  Gold discount 5%</td><td>-100.00</td>");
+    expect(html).toContain("<td>Tax</td><td>342.00</td>");
+  });
+
+  it("calls the balance today's only when the sale was read again for the copy", () => {
+    // A second print of a sale just made still holds the balance from the sale.
+    const html = renderSaleReceiptHtml(member, place, { reprint: true });
+    expect(html).toContain("<td>Balance</td><td>2,933</td>");
+    expect(html).not.toContain("Balance now");
+  });
+
+  it("leaves the points off a copy of a voided or refunded sale, which gave them back", () => {
+    const at = new Date("2026-12-24T09:40:00.000Z");
+    for (const status of ["voided", "refunded", "partially_refunded"] as const) {
+      const html = renderSaleReceiptHtml(member, place, { reprint: true, reprintedAt: at, status });
+      expect(html).not.toContain("Points earned");
+      expect(html).not.toContain("<td>Points used</td>");
+      expect(html).not.toContain("You saved");
+      expect(html).toContain("<td>Balance now</td><td>2,933</td>");
+    }
   });
 
   it("leaves the box off when the sale came back without one", () => {

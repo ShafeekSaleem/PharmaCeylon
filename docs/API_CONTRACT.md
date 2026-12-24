@@ -1288,8 +1288,11 @@ the cashier's own part counts toward `posMaxDiscountPercent`. A sale that takes 
 the member's part of its `discountAmount` (`"0.00"` for lines sold before, or with none). When the
 pharmacy has `receiptShowLoyaltyPoints` on (Settings › Receipts), the programme is on and the
 sale's customer is a member, the checkout response adds `loyaltyReceipt`:
-`{ tierName, pointsUsed, pointsEarned, balance, mobile }`, where `mobile` is masked
-(`"077***4521"`) and `balance` is after the sale. Otherwise the key is absent.
+`{ tierName, discountTierName, pointsUsed, pointsEarned, balance, mobile }`, where `mobile` is
+masked (`"077***4521"`) and `balance` is after the sale. `tierName` is the member's tier now, which
+the sale itself can have raised; `discountTierName` is the tier whose discount the sale took, or
+`null` when it took none. `pointsEarned` is less any points taken back since. Otherwise the key is
+absent.
 `GET /sales/pos/by-invoice` adds the same key on the same terms, for a reprint; its `balance` is
 the member's balance now.
 

@@ -341,6 +341,83 @@ describe("rewards at the counter (C1 #397)", () => {
     expect(pos.searchCustomers).toHaveBeenCalledTimes(1);
   });
 
+  it("never picks from the last search's list while a new one is out", async () => {
+    const other = { customerId: "00000000-0000-4000-8000-00000000c003", fullName: "Sita Perera", phone: null };
+    let answer: (value: unknown) => void = () => undefined;
+    pos.searchCustomers!.mockImplementation(((input: { q: string }) =>
+      input.q === "si"
+        ? Promise.resolve({ ok: true, value: [other] })
+        : new Promise((resolve) => (answer = resolve))) as never);
+    await renderSell();
+    press("F7");
+    const field = screen.getByLabelText("Find a customer");
+    const typeAndWait = async (text: string) => {
+      fireEvent.change(field, { target: { value: text } });
+      await act(async () => {
+        jest.advanceTimersByTime(400);
+      });
+    };
+    await typeAndWait("si");
+    expect(screen.getByText("Sita Perera")).toBeTruthy();
+    await typeAndWait("silva");
+    fireEvent.submit(field.closest("form")!);
+    await act(async () => undefined);
+    // Still searching: Sita isn't on the sale.
+    expect(screen.getByLabelText("Find a customer")).toBeTruthy();
+    expect(pos.customerLoyalty).not.toHaveBeenCalled();
+    await act(async () => answer({ ok: true, value: [customer] }));
+    fireEvent.submit(field.closest("form")!);
+    await act(async () => undefined);
+    expect(pos.customerLoyalty).toHaveBeenCalledWith({ customerId: customer.customerId });
+  });
+
+  it("leaves the bill alone when the points sheet is closed while a code is being checked", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    pos.verifyPointsCode!.mockImplementation((() => new Promise((resolve) => (answer = resolve))) as never);
+    await renderSell();
+    await addCustomer();
+    await scan(panadol.barcode!);
+    await scan(panadol.barcode!);
+    press("F4");
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: /Text the code/ }));
+    await act(async () => undefined);
+    fireEvent.change(screen.getByLabelText("Code the customer reads out"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Check code/ }));
+    press("Escape");
+    await act(async () => undefined);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => answer({ ok: true, value: { ...sent, points: 500, verified: true, useBy: "2026-12-11T10:15:00.000Z" } }));
+    expect(screen.queryByText(/pts used/)).toBeNull();
+    expect(screen.queryByText("Left to pay")).toBeNull();
+  });
+
+  it("does on Enter what the button says, after the points are changed", async () => {
+    await renderSell();
+    await addCustomer();
+    await scan(panadol.barcode!);
+    await scan(panadol.barcode!);
+    press("F4");
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "400" }));
+    press("Enter");
+    await act(async () => undefined);
+    expect(pos.requestPointsCode).toHaveBeenCalledTimes(1);
+    // Fewer points: the code already sent still covers them, so Enter goes to the code.
+    fireEvent.click(screen.getByRole("button", { name: "200" }));
+    expect(screen.getByRole("button", { name: /Check code/ })).toBeTruthy();
+    press("Enter");
+    await act(async () => undefined);
+    expect(pos.requestPointsCode).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByLabelText("Code the customer reads out"));
+    // More points than it was sent for: the button and Enter both text a new one.
+    fireEvent.click(screen.getByRole("button", { name: /^Most, 500/ }));
+    expect(screen.getByRole("button", { name: /Text a new code/ })).toBeTruthy();
+    press("Enter");
+    await act(async () => undefined);
+    expect(pos.requestPointsCode).toHaveBeenLastCalledWith({ customerId: customer.customerId, points: 500 });
+  });
+
   it("leaves points off while the counter is offline", async () => {
     renderWithKeys(
       <KeyScope active>

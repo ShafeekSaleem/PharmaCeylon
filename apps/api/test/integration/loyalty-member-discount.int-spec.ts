@@ -209,6 +209,7 @@ describe("the receipt's rewards box (C1 #397 phase 6)", () => {
     expect(earned.earnedPoints).toBeGreaterThan(0);
     expect(sale.loyaltyReceipt).toEqual({
       tierName: "Gold",
+      discountTierName: "Gold",
       pointsUsed: 0,
       pointsEarned: earned.earnedPoints,
       balance: memberRow.pointsBalance,
@@ -222,6 +223,24 @@ describe("the receipt's rewards box (C1 #397 phase 6)", () => {
     expect(again.loyaltyReceipt).toEqual(sale.loyaltyReceipt);
     await receiptSetting(false);
     expect("loyaltyReceipt" in (await reads.findByInvoice(fx.tenantId, fx.mainBranchId, invoiceNo))).toBe(false);
+  });
+
+  it("keeps the discount's own tier after a move up, and nets out points taken back", async () => {
+    const customerId = await member("Gold");
+    await receiptSetting(true);
+    const sale = (await sell(customerId, [{ batchId: retailBatch, qty: 2, memberDiscountAmount: "105.00" }])) as { id: string };
+    await prisma.customerLoyalty.updateMany({ where: { customerId }, data: { tierId: tier("Platinum").id } });
+    expect(await earning.receiptFor(prisma as never, fx.tenantId, sale.id)).toMatchObject({
+      tierName: "Platinum",
+      discountTierName: "Gold",
+    });
+    await prisma.$transaction((tx) =>
+      earning.takeBackForVoid(tx, { tenantId: fx.tenantId, saleId: sale.id, actorUserId: fx.ownerId }),
+    );
+    expect(await earning.receiptFor(prisma as never, fx.tenantId, sale.id)).toMatchObject({ pointsEarned: 0 });
+    // A sale that took no member discount names no tier for one.
+    const plain = (await sell(customerId, [{ batchId: otcBatch, productId: otcProductId, qty: 1 }])) as { loyaltyReceipt?: unknown };
+    expect(plain.loyaltyReceipt).toMatchObject({ discountTierName: null });
   });
 
   it("is left off for a walk-in and while the programme is off", async () => {
