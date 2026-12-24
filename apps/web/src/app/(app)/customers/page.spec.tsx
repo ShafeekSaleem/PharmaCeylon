@@ -104,6 +104,13 @@ it("flags a prescription that runs out within two weeks only", () => {
   expect(prescriptionLine(customer({ activePrescriptions: 0, nextPrescriptionEnd: null }), today).main).toBe("None active");
 });
 
+it("opens a follow-up list the rewards report links to", async () => {
+  search = new URLSearchParams("loyalty=lapsing");
+  render(<CustomersPage />);
+  await screen.findByText("Gayani Silva");
+  expect(apiJson.mock.calls.some(([url]) => String(url).includes("loyalty=lapsing"))).toBe(true);
+});
+
 it("sends an old ?open= link to the customer's own page (C1 #397)", async () => {
   search = new URLSearchParams("open=c9");
   render(<CustomersPage />);

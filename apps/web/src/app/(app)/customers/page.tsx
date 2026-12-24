@@ -65,6 +65,13 @@ function isNarrow(): boolean {
   return typeof window !== "undefined" && Boolean(window.matchMedia?.(NARROW_SCREEN).matches);
 }
 
+const LINKED_LISTS = new Set<string>([
+  LOYALTY_DIRECTORY_MEMBERS,
+  LOYALTY_DIRECTORY_CLOSE,
+  LOYALTY_DIRECTORY_LAPSING,
+  LOYALTY_DIRECTORY_EXPIRING,
+]);
+
 /** `useSearchParams` needs a Suspense boundary for this route to stay static. */
 export default function CustomersPage() {
   return (
@@ -94,7 +101,11 @@ function CustomersPageContent() {
     return linked === "owes" || linked === "active" || linked === "inactive" ? linked : "all";
   });
   const [page, setPage] = useState(1);
-  const [rewardsFilter, setRewardsFilter] = useState("");
+  // The rewards report and the dashboard card link to a follow-up list, e.g. `?loyalty=lapsing`.
+  const [rewardsFilter, setRewardsFilter] = useState(() => {
+    const linked = searchParams.get("loyalty") ?? "";
+    return LINKED_LISTS.has(linked) ? linked : "";
+  });
   const [tiers, setTiers] = useState<LoyaltyTierView[]>([]);
   const [memberCounts, setMemberCounts] = useState<LoyaltyMemberCounts | null>(null);
   const [programOn, setProgramOn] = useState(false);
