@@ -164,6 +164,54 @@ describe("opening a customer beside the list", () => {
     await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
   });
 
+  it("follows the order on screen once the names are sorted", async () => {
+    render(<CustomersPage />);
+    await screen.findByText("Gayani Silva");
+    // Served Gayani then Amaya; sorted by name, Amaya comes first.
+    fireEvent.click(screen.getByRole("columnheader", { name: /^Customer/ }));
+    expect(screen.getAllByText(/^(Gayani Silva|Amaya Dias)$/).map((e) => e.textContent)).toEqual(["Amaya Dias", "Gayani Silva"]);
+    fireEvent.click(screen.getByText("Amaya Dias"));
+    await screen.findByRole("heading", { name: "Amaya Dias" });
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(await screen.findByRole("heading", { name: "Gayani Silva" })).toBeInTheDocument();
+  });
+
+  it("reads the points again after a payment, which can earn some", async () => {
+    permissionKeys = ["customers.manage", "customers.collect_payment", "loyalty.view"];
+    const account = {
+      ...PROFILE.account,
+      creditSaleCount: 1,
+      creditSales: [
+        { id: "s1", invoiceNo: "INV-1", status: "posted", soldAt: "2026-12-01T04:00:00Z", grandTotal: "14200.00", branch: { name: "Kandy" }, creditAmount: "14200.00", unpaidAmount: "14200.00" },
+      ],
+    };
+    let points = 100;
+    apiJson.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/customers/c1/payments" && init?.method === "POST") {
+        points = 242;
+        return Promise.resolve({ payment: { paymentNo: "CPAY-00001", amount: "14200.00" }, owes: "0.00", settledSaleIds: ["s1"], replayed: false });
+      }
+      if (url === "/customers/c1/loyalty") {
+        return Promise.resolve({
+          programEnabled: true,
+          member: { status: "active", tier: null, pointsBalance: points, pointsValue: `${points}.00`, qualifyingSpend: "0.00", qualifyingVisits: 0, nextTier: null },
+        });
+      }
+      if (url.startsWith("/loyalty/members?")) return Promise.resolve({ items: [] });
+      if (url.startsWith("/loyalty")) return Promise.reject(new Error("not served here"));
+      return Promise.resolve(url.endsWith("/profile") ? { ...PROFILE, account } : LIST);
+    });
+    render(<CustomersPage />);
+    fireEvent.click(await screen.findByText("Gayani Silva"));
+    const panel = await screen.findByRole("complementary", { name: "Customer details" });
+    expect(await within(panel).findByText("100 pts")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Take a payment" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "All of it" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Record LKR 14,200.00/ }));
+    expect(await within(panel).findByText("242 pts")).toBeInTheDocument();
+  });
+
   it("opens the full page instead on a narrow screen", async () => {
     const wide = window.matchMedia;
     window.matchMedia = ((query: string) => ({ ...wide(query), matches: true })) as typeof window.matchMedia;

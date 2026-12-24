@@ -61,6 +61,11 @@ describe("creditRoom", () => {
     expect(creditRoom("26000.00", "25000.00")).toEqual({ percent: 100, amount: "1000.00", over: true, close: true });
     expect(creditRoom("5000.00", null)).toBeNull();
   });
+
+  it("takes a limit of 0 as a limit, so any debt is over it", () => {
+    expect(creditRoom("5000.00", "0.00")).toEqual({ percent: 100, amount: "5000.00", over: true, close: true });
+    expect(creditRoom("0.00", "0.00")).toEqual({ percent: 0, amount: "0.00", over: false, close: false });
+  });
 });
 
 describe("unpaidSales", () => {

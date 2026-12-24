@@ -263,7 +263,9 @@ export default function CustomerProfilePage() {
             {shownTab === "purchases" ? (
               <PurchasesTab customerId={customer.id} unpaidSaleIds={unpaidIds} />
             ) : null}
-            {shownTab === "prescriptions" ? <PrescriptionsTable prescriptions={profile.prescriptions} /> : null}
+            {shownTab === "prescriptions" ? (
+              <PrescriptionsTable prescriptions={profile.prescriptions} total={prescriptionCount} />
+            ) : null}
             {shownTab === "rewards" && member ? (
               <RewardsTab
                 customerId={customer.id}
@@ -289,6 +291,8 @@ export default function CustomerProfilePage() {
                   setNotice(`Reversed ${paymentNo}.`);
                   setVersion((v) => v + 1);
                   void reload();
+                  // Points a credit sale earned when it was paid are taken back with the payment.
+                  void loadLoyalty();
                 }}
               />
             ) : null}

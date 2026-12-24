@@ -100,16 +100,19 @@ export type CreditRoom = {
   close: boolean;
 };
 
-/** How much of a customer's credit limit is used, or null with no limit to measure against. */
+/**
+ * How much of a customer's credit limit is used, or null when no limit is set. A limit of 0 is a
+ * limit: nothing more may go on credit, and anything they still owe is over it.
+ */
 export function creditRoom(owes: string, creditLimit: string | null | undefined): CreditRoom | null {
   const limit = creditLimit ? toCents(creditLimit) : null;
   const owed = toCents(owes);
-  if (limit === null || owed === null || limit <= 0) return null;
+  if (limit === null || owed === null || limit < 0) return null;
   const left = limit - owed;
   return {
-    percent: Math.min(100, Math.round((owed / limit) * 100)),
+    percent: limit === 0 ? (owed > 0 ? 100 : 0) : Math.min(100, Math.round((owed / limit) * 100)),
     amount: fromCents(Math.abs(left)),
     over: left < 0,
-    close: owed >= limit * 0.9,
+    close: owed > 0 && owed >= limit * 0.9,
   };
 }

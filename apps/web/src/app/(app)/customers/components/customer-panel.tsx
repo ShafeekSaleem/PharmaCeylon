@@ -48,6 +48,8 @@ export function CustomerPanel({
   const { profile, loading, error, reload } = useCustomerProfile(customerId);
   const [rewards, setRewards] = useState<CustomerLoyaltyResponse | null>(null);
   const [paying, setPaying] = useState(false);
+  /** Bumped after a payment here: a paid credit sale can earn points. */
+  const [paid, setPaid] = useState(0);
 
   useEffect(() => {
     if (!canSeeRewards) return;
@@ -60,7 +62,7 @@ export function CustomerPanel({
     return () => {
       live = false;
     };
-  }, [customerId, canSeeRewards]);
+  }, [customerId, canSeeRewards, paid]);
 
   if (!profile) {
     return (
@@ -194,6 +196,7 @@ export function CustomerPanel({
           onClose={() => setPaying(false)}
           onDone={(result) => {
             setPaying(false);
+            setPaid((n) => n + 1);
             void reload();
             onPaid(result);
           }}

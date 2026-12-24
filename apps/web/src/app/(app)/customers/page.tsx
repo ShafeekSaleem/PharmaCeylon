@@ -25,6 +25,7 @@ import {
   rowMenuColumn,
   usePracticeExampleTile,
   type Column,
+  type SortDir,
 } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { formatMoney } from "@/lib/money";
@@ -111,6 +112,8 @@ function CustomersPageContent() {
   const [programOn, setProgramOn] = useState(false);
   const [badges, setBadges] = useState<Map<string, LoyaltyMemberBadge>>(new Map());
 
+  /** The name order staff picked for the rows on screen, or null for the list's own order. */
+  const [nameOrder, setNameOrder] = useState<SortDir | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
   /** Remounts the panel, so it re-reads a customer changed from the list. */
@@ -127,6 +130,12 @@ function CustomersPageContent() {
     page,
     loyalty: rewardsFilter,
   });
+  // Sorted here, not in the table, so the arrow keys move through the rows in the order shown.
+  const shownRows = useMemo(() => {
+    if (!nameOrder) return rows;
+    const sorted = [...rows].sort((a, b) => a.fullName.localeCompare(b.fullName, undefined, { sensitivity: "base" }));
+    return nameOrder === "desc" ? sorted.reverse() : sorted;
+  }, [rows, nameOrder]);
 
   // An older deep link (`/customers?open=<id>`) now goes to the customer's own page.
   const openParam = searchParams.get("open");
@@ -237,14 +246,15 @@ function CustomersPageContent() {
       }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       if (target?.closest("aside")) return;
-      const next = rows[rows.findIndex((row) => row.id === selectedId) + (event.key === "ArrowDown" ? 1 : -1)];
+      const at = shownRows.findIndex((row) => row.id === selectedId);
+      const next = shownRows[at + (event.key === "ArrowDown" ? 1 : -1)];
       if (!next) return;
       event.preventDefault();
       setSelectedId(next.id);
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [rows, selectedId]);
+  }, [shownRows, selectedId]);
 
   const exampleTile = usePracticeExampleTile();
 
@@ -527,8 +537,11 @@ function CustomersPageContent() {
                 variant="list"
                 minTableWidth={selectedId ? "560px" : "920px"}
                 columns={selectedId ? narrowColumns : columns}
-                data={rows}
+                data={shownRows}
                 rowKey={(r) => r.id}
+                sortKey={nameOrder ? "fullName" : undefined}
+                sortDir={nameOrder ?? undefined}
+                onSort={(_key, dir) => setNameOrder(dir)}
                 loading={loading}
                 onRowClick={(r) => openCustomer(r.id)}
                 rowClassName={(r) => (r.id === selectedId ? css.rowSelected : undefined)}

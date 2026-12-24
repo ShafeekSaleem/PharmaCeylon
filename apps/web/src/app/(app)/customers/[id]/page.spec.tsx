@@ -366,3 +366,58 @@ it("takes a payment from the header, and says what they owe now", async () => {
   expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
 });
 
+it("reads the points again after a payment is reversed, which can take some back", async () => {
+  permissionKeys = ["customers.void_payment", "loyalty.view"];
+  const payment = {
+    id: "p1",
+    paymentNo: "CPAY-00001",
+    amount: "500.00",
+    method: "card",
+    reference: null,
+    notes: null,
+    createdAt: "2026-12-05T04:00:00Z",
+    branchName: "Kandy",
+    takenBy: "Nimal Perera",
+    voidedAt: null,
+    voidReason: null,
+    allocations: [],
+  };
+  serve(
+    { programEnabled: true, consentText: "x", hasMobile: true, member: member() },
+    { ...PROFILE, account: { owes: "0.00", creditSaleCount: 0, creditSales: [] } },
+  );
+  const served = apiJson.getMockImplementation()!;
+  let reversed = false;
+  apiJson.mockImplementation((url: string, init?: RequestInit) => {
+    if (url === "/customers/c1/payments/p1/void") {
+      reversed = true;
+      return Promise.resolve({ payment, owes: "500.00" });
+    }
+    if (url === "/customers/c1/payments") return Promise.resolve([payment]);
+    if (url === "/customers/c1/loyalty" && reversed) {
+      return Promise.resolve({ programEnabled: true, consentText: "x", hasMobile: true, member: member({ pointsBalance: 1245 }) });
+    }
+    return served(url, init);
+  });
+  render(<CustomerProfilePage />);
+  expect((await screen.findAllByText("1,250 pts")).length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("tab", { name: /Account/ }));
+  await screen.findByText("CPAY-00001");
+  fireEvent.click(screen.getByRole("button", { name: /CPAY-00001/ }));
+  fireEvent.click(await screen.findByText("Reverse payment"));
+  fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Wrong customer" } });
+  fireEvent.click(screen.getByRole("button", { name: "Reverse payment" }));
+  expect((await screen.findAllByText("1,245 pts")).length).toBeGreaterThan(0);
+});
+
+it("says so when the prescriptions tab holds only the latest", async () => {
+  const people = { recordedBy: { id: "u1", fullName: "Nimal Perera" }, checkedBy: { id: "u2", fullName: "Anjali Fernando", slmcNumber: "4471" } };
+  const rx = { id: "rx1", rxNumber: "RX-1", patientName: "Gayani Silva", doctorName: "N. Perera", issuedOn: "2026-01-01T00:00:00.000Z", validUntil: "2026-02-01T00:00:00.000Z", branch: { name: "Kandy" }, ...people };
+  serve(
+    { programEnabled: true, consentText: "x", hasMobile: true, member: null },
+    { ...PROFILE, prescriptions: [rx], counts: { purchases: 0, prescriptions: 130 } },
+  );
+  render(<CustomerProfilePage />);
+  fireEvent.click(await screen.findByRole("tab", { name: /^Prescriptions/ }));
+  expect(screen.getByText("The latest 1 of 130 are listed.")).toBeInTheDocument();
+});

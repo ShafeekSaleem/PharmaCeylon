@@ -242,9 +242,21 @@ const PRESCRIPTION_COLUMNS: Column<CustomerPrescription>[] = [
   },
 ];
 
-export function PrescriptionsTable({ prescriptions }: { prescriptions: CustomerPrescription[] }) {
+export function PrescriptionsTable({
+  prescriptions,
+  total,
+}: {
+  prescriptions: CustomerPrescription[];
+  /** How many they have in all, to say so when only the latest are listed. */
+  total?: number;
+}) {
   return (
     <div className={css.flushTable}>
+      {total !== undefined && total > prescriptions.length ? (
+        <p className={css.tableNote}>
+          The latest {prescriptions.length} of {total} are listed.
+        </p>
+      ) : null}
       <DataTable
         variant="list"
         minTableWidth="720px"
