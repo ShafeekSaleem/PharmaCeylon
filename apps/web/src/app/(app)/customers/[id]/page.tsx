@@ -1,83 +1,80 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import type {
-  CustomerLoyaltyResponse,
-  LoyaltyLedgerItem,
-  LoyaltyLedgerPage,
-  LoyaltyMemberSummary,
-  LoyaltyTierChangeItem,
-  LoyaltyTierView,
+import { useParams } from "next/navigation";
+import {
+  formatDayMonth,
+  type CustomerLoyaltyResponse,
+  type LoyaltyMemberSummary,
+  type LoyaltyTierView,
 } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import { IconChevronLeft, IconEdit, IconUserPlus } from "@/components/icons";
-import {
-  ActionButton,
-  DataTable,
-  PageHeader,
-  SegmentedTabs,
-  StatusBadge,
-  type Column,
-} from "@/components/ui";
+import { IconChevronLeft, IconEdit, IconWallet } from "@/components/icons";
+import { ActionButton, RowMenu, StatusBadge, type RowMenuAction } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
 import { usePageChrome } from "@/lib/page-chrome-context";
 import { usePermissions } from "@/lib/permissions";
 import { useRoleAccess } from "@/lib/use-role-access";
-import { ContactDetails, PrescriptionsList, PurchasesList } from "../components/customer-history";
+import {
+  PrescriptionsTable,
+  PurchasesTab,
+  PurchasesTable,
+  isActivePrescription,
+} from "../components/customer-history";
 import { CustomerFormModal } from "../components/customer-form-modal";
+import { CustomerNotes } from "../components/customer-panel";
+import { RecordTabs, type RecordTab } from "../components/record-tabs";
 import { useCustomerProfile } from "../hooks/use-customers";
 import { AdjustPointsDialog } from "../loyalty/adjust-points-dialog";
 import { EnrolDialog } from "../loyalty/enrol-dialog";
+import { LeaveDialog } from "../loyalty/leave-dialog";
 import { loyaltyApi } from "../loyalty/loyalty-api";
-import {
-  LEDGER_KIND_LABELS,
-  TIER_CHANGE_LABELS,
-  formatPoints,
-  perksLine,
-  progressPercent,
-  signedPoints,
-} from "../loyalty/loyalty-display";
+import { formatPoints } from "../loyalty/loyalty-display";
+import { RewardsCard } from "../loyalty/rewards-card";
+import { RewardsTab } from "../loyalty/rewards-tab";
 import { TierBadge } from "../loyalty/tier-badge";
 import { TierOverrideDialog } from "../loyalty/tier-override-dialog";
 import { AccountTab } from "../payments/account-tab";
+import { CreditSettingsDialog } from "../payments/credit-settings-dialog";
+import { creditRoom, unpaidSales } from "../payments/payments-display";
+import { paymentNotice } from "../payments/payment-notice";
+import { TakePaymentDialog } from "../payments/take-payment-dialog";
 import type { CustomerProfile } from "../types";
 import { formatDate, formatMoney } from "../utils";
-import customersCss from "../customers.module.css";
+import recordCss from "../customers.module.css";
 import css from "./profile.module.css";
 
-type Tab = "overview" | "purchases" | "prescriptions" | "points" | "tiers" | "account" | "details";
-type Dialog = "edit" | "enrol" | "adjust" | "tier" | null;
+type Tab = "overview" | "purchases" | "prescriptions" | "rewards" | "account";
+type Dialog = "edit" | "join" | "adjust" | "tier" | "leave" | "payment" | "credit" | null;
 
-const LEDGER_PAGE_SIZE = 25;
-/** How many recent purchases the Overview tab lists; the Purchases tab has the rest. */
+/** How many recent purchases the Overview tab lists; the Purchases tab has them all. */
 const OVERVIEW_PURCHASES = 5;
+const PANEL_ID = "customer-record";
 
 /**
- * C1 #397: a customer's own page, which replaced the detail modal on the directory. It keeps the
- * dispensing record (purchases and prescriptions across every branch) and adds the loyalty
- * membership: tier, points, the ledger behind them and how the tier moved.
+ * C1 #397: a customer's own page. The dispensing record (purchases and prescriptions across every
+ * branch), what they owe and their rewards, in five tabs, with their rewards and contact details
+ * beside every one of them.
  *
- * Cashiers see the tier, the balance and the perks they act on at the counter. The spend
- * figures behind a tier are for managers and the owner.
+ * Cashiers see the tier, the balance and the perks they act on at the counter. The 12-month spend
+ * behind a tier is for managers and the owner.
  */
 export default function CustomerProfilePage() {
   const params = useParams<{ id: string }>();
   const customerId = params?.id ?? null;
-  const router = useRouter();
   const { branchId } = useAuth();
   const { permissionKeys } = usePermissions();
   const { userRoles, canAccess } = useRoleAccess();
   const { setLastSegmentLabel } = usePageChrome();
 
   const canManage = permissionKeys.includes("customers.manage");
-  const canSeeLoyalty = permissionKeys.includes("loyalty.view");
+  const canSeeRewards = permissionKeys.includes("loyalty.view");
   const canEnrol = permissionKeys.includes("loyalty.enrol");
   const canAdjust = permissionKeys.includes("loyalty.adjust");
   const canSetTier = permissionKeys.includes("loyalty.configure") && userRoles.includes("owner");
-  const seesPerformance = canAccess(["owner", "manager"]);
+  const seesSpend = canAccess(["owner", "manager"]);
   const canCollect = permissionKeys.includes("customers.collect_payment");
   const canReverse = permissionKeys.includes("customers.void_payment");
   const canManageCredit = permissionKeys.includes("customers.manage_credit");
@@ -88,30 +85,37 @@ export default function CustomerProfilePage() {
   const [tiers, setTiers] = useState<LoyaltyTierView[]>([]);
   const [tab, setTab] = useState<Tab>("overview");
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  /** Bumped after a change made here, so the open tab reads its own lists again. */
+  const [version, setVersion] = useState(0);
 
   const loadLoyalty = useCallback(async () => {
-    if (!customerId || !canSeeLoyalty) return;
+    if (!customerId || !canSeeRewards) return;
     setLoyaltyError(null);
     try {
       setLoyalty(await loyaltyApi.customer(customerId));
     } catch (err) {
-      setLoyaltyError(err instanceof Error ? err.message : "Couldn't load the loyalty membership");
+      setLoyaltyError(err instanceof Error ? err.message : "Couldn't load their rewards");
     }
-  }, [customerId, canSeeLoyalty]);
+  }, [customerId, canSeeRewards]);
 
   useEffect(() => {
     void loadLoyalty();
   }, [loadLoyalty]);
 
-  // The tier list only feeds the owner's Change tier dialog.
+  // The tiers draw the steps on the Rewards tab and feed the owner's Change tier dialog.
   useEffect(() => {
-    if (!canSetTier) return;
+    if (!canSeeRewards) return;
+    let live = true;
     loyaltyApi
       .settings()
-      .then((s) => setTiers(s.tiers))
-      .catch(() => setTiers([]));
-  }, [canSetTier]);
+      .then((s) => live && setTiers(s.tiers))
+      .catch(() => live && setTiers([]));
+    return () => {
+      live = false;
+    };
+  }, [canSeeRewards]);
 
   const customer = profile?.customer;
   useEffect(() => {
@@ -119,12 +123,18 @@ export default function CustomerProfilePage() {
     return () => setLastSegmentLabel(null);
   }, [customer?.fullName, setLastSegmentLabel]);
 
+  const account = profile?.account;
+  const unpaid = useMemo(() => (account ? unpaidSales(account) : []), [account]);
+  const unpaidIds = useMemo(() => new Set(unpaid.map((sale) => sale.id)), [unpaid]);
+
   const member = loyalty?.member ?? null;
   const activeMember = member?.status === "active" ? member : null;
 
-  function memberChanged(next: LoyaltyMemberSummary) {
+  function memberChanged(next: LoyaltyMemberSummary, message: string) {
     setLoyalty((current) => (current ? { ...current, member: next } : current));
     setDialog(null);
+    setNotice(message);
+    setVersion((v) => v + 1);
   }
 
   async function toggleActive() {
@@ -151,114 +161,157 @@ export default function CustomerProfilePage() {
     );
   }
 
-  const tabs: { id: Tab; label: string; count?: number }[] = [
+  const purchaseCount = profile.counts?.purchases ?? profile.sales.length;
+  const prescriptionCount = profile.counts?.prescriptions ?? profile.prescriptions.length;
+  const tabs: RecordTab<Tab>[] = [
     { id: "overview", label: "Overview" },
-    { id: "purchases", label: "Purchases", count: profile.sales.length },
-    { id: "prescriptions", label: "Prescriptions", count: profile.prescriptions.length },
-    ...(member ? [{ id: "points" as const, label: "Points" }, { id: "tiers" as const, label: "Tier history" }] : []),
-    ...(profile.account ? [{ id: "account" as const, label: "Account" }] : []),
-    { id: "details", label: "Details" },
+    { id: "purchases", label: "Purchases", count: purchaseCount },
+    { id: "prescriptions", label: "Prescriptions", count: prescriptionCount },
+    ...(member ? [{ id: "rewards" as const, label: "Rewards" }] : []),
+    ...(account ? [{ id: "account" as const, label: "Account" }] : []),
   ];
   const shownTab = tabs.some((t) => t.id === tab) ? tab : "overview";
 
+  const owes = Number(account?.owes ?? 0) > 0;
+  const mayAdjust = canAdjust && activeMember !== null;
+  const mayChangeTier = canSetTier && activeMember !== null && tiers.length > 0;
+  const mayJoin = canEnrol && loyalty !== null && activeMember === null && customer.isActive && loyalty.programEnabled;
+  const mayPay = canCollect && owes;
+
+  const menu: RowMenuAction[] = [
+    ...(mayAdjust ? [{ label: "Adjust points", onClick: () => setDialog("adjust") }] : []),
+    ...(mayChangeTier ? [{ label: "Change tier", onClick: () => setDialog("tier") }] : []),
+    ...(canManageCredit && account?.creditAllowed !== undefined
+      ? [{ label: "Credit settings", onClick: () => setDialog("credit") }]
+      : []),
+    ...(canManage
+      ? [
+          {
+            label: customer.isActive ? "Deactivate customer" : "Reactivate customer",
+            onClick: () => void toggleActive(),
+            separated: true,
+            hint: customer.isActive ? "Keeps their history; hides them from the counter picker." : undefined,
+          },
+        ]
+      : []),
+    ...(canEnrol && activeMember
+      ? [{ label: "Leave rewards", onClick: () => setDialog("leave"), danger: true }]
+      : []),
+  ];
+
   return (
     <div className={css.page}>
-      <PageHeader
-        title={customer.fullName}
-        description={[customer.phone, customer.email].filter(Boolean).join(" · ") || "No contact details on record"}
-        actions={
-          <>
-            <ActionButton
-              variant="secondary"
-              icon={<IconChevronLeft size={16} />}
-              onClick={() => router.push("/customers")}
-            >
-              Customers
+      <header className={css.head}>
+        <div className={css.who}>
+          <Link href="/customers" className={css.back}>
+            <IconChevronLeft size={14} />
+            Customers
+          </Link>
+          <div className={css.nameLine}>
+            <h1 className={css.name}>{customer.fullName}</h1>
+            <TierBadge tier={activeMember?.tier} large />
+            {customer.isActive ? null : <StatusBadge status="inactive" label="Inactive" />}
+          </div>
+          <p className={css.contactLine}>
+            {[customer.phone, customer.email].filter(Boolean).join(" · ") || "No contact details on record"}
+          </p>
+        </div>
+        <div className={css.headActions}>
+          {canManage ? (
+            <ActionButton variant="secondary" icon={<IconEdit size={15} />} onClick={() => setDialog("edit")}>
+              Edit
             </ActionButton>
-            {canManage ? (
-              <ActionButton variant="secondary" icon={<IconEdit size={15} />} onClick={() => setDialog("edit")}>
-                Edit
-              </ActionButton>
-            ) : null}
-            {canAdjust && activeMember ? (
-              <ActionButton variant="secondary" onClick={() => setDialog("adjust")}>
-                Adjust points
-              </ActionButton>
-            ) : null}
-            {canSetTier && activeMember && tiers.length > 0 ? (
-              <ActionButton variant="secondary" onClick={() => setDialog("tier")}>
-                Change tier
-              </ActionButton>
-            ) : null}
-            {canEnrol && loyalty && !activeMember && customer.isActive ? (
-              <ActionButton icon={<IconUserPlus size={15} />} onClick={() => setDialog("enrol")}>
-                {member ? "Rejoin loyalty" : "Enrol in loyalty"}
-              </ActionButton>
-            ) : null}
-            {canManage ? (
-              <ActionButton variant="secondary" onClick={() => void toggleActive()}>
-                {customer.isActive ? "Deactivate" : "Reactivate"}
-              </ActionButton>
-            ) : null}
-          </>
-        }
-      />
+          ) : null}
+          {mayPay ? (
+            <ActionButton icon={<IconWallet size={15} />} onClick={() => setDialog("payment")}>
+              Take a payment
+            </ActionButton>
+          ) : null}
+          {menu.length > 0 ? (
+            <span className={css.more}>
+              <RowMenu label={customer.fullName} actions={menu} />
+            </span>
+          ) : null}
+        </div>
+      </header>
 
       {actionError ? <Alert variant="error">{actionError}</Alert> : null}
       {loyaltyError ? <Alert variant="error">{loyaltyError}</Alert> : null}
+      {notice ? <Alert variant="success">{notice}</Alert> : null}
       {!customer.isActive ? (
         <Alert variant="warning">
           This customer is deactivated. They stay off the counter picker, but their history below is unchanged.
         </Alert>
       ) : null}
+      {customer.notes ? <CustomerNotes notes={customer.notes} /> : null}
 
-      {canSeeLoyalty && loyalty ? <MembershipBand loyalty={loyalty} /> : null}
+      <Figures profile={profile} member={activeMember} seesSpend={seesSpend} />
 
-      {activeMember && seesPerformance ? (
-        <Performance member={activeMember} />
-      ) : (
-        <div className={customersCss.statRow}>
-          <Stat label="Lifetime value" value={formatMoney(profile.stats.lifetimeValue)} />
-          <Stat label="Purchases" value={String(profile.stats.postedSaleCount)} />
-          <Stat
-            label="Last purchase"
-            value={profile.stats.lastPurchaseAt ? formatDate(profile.stats.lastPurchaseAt) : "—"}
-          />
-          {activeMember ? (
-            <Stat label="Points" value={formatPoints(activeMember.pointsBalance)} sub={`Worth ${formatMoney(activeMember.pointsValue)}`} />
-          ) : null}
-        </div>
-      )}
+      <div className={css.columns}>
+        <section className={`${recordCss.card} ${css.record}`} aria-label="Customer record">
+          <RecordTabs label="Customer record" tabs={tabs} active={shownTab} panelId={PANEL_ID} onChange={setTab} />
+          <div id={PANEL_ID} role="tabpanel" aria-labelledby={`${PANEL_ID}-${shownTab}`} className={css.tabBody}>
+            {shownTab === "overview" ? (
+              <Overview
+                profile={profile}
+                unpaidIds={unpaidIds}
+                purchaseCount={purchaseCount}
+                prescriptionCount={prescriptionCount}
+                onOpen={setTab}
+              />
+            ) : null}
+            {shownTab === "purchases" ? (
+              <PurchasesTab customerId={customer.id} unpaidSaleIds={unpaidIds} />
+            ) : null}
+            {shownTab === "prescriptions" ? <PrescriptionsTable prescriptions={profile.prescriptions} /> : null}
+            {shownTab === "rewards" && member ? (
+              <RewardsTab
+                customerId={customer.id}
+                member={member}
+                tiers={tiers}
+                seesSpend={seesSpend}
+                version={version}
+              />
+            ) : null}
+            {shownTab === "account" && account ? (
+              <AccountTab
+                customerId={customer.id}
+                account={account}
+                member={activeMember}
+                creditEarnsWhenPaid={loyalty?.creditEarnsWhenPaid ?? null}
+                canReverse={canReverse}
+                version={version}
+                onTakePayment={mayPay ? () => setDialog("payment") : null}
+                onCreditSettings={
+                  canManageCredit && account.creditAllowed !== undefined ? () => setDialog("credit") : null
+                }
+                onReversed={(paymentNo) => {
+                  setNotice(`Reversed ${paymentNo}.`);
+                  setVersion((v) => v + 1);
+                  void reload();
+                }}
+              />
+            ) : null}
+          </div>
+        </section>
 
-      <section className={css.panel}>
-        <SegmentedTabs ariaLabel="Customer record" items={tabs} active={shownTab} onChange={setTab} />
-        <div className={css.tabBody}>
-          {shownTab === "overview" ? <Overview sales={profile.sales} total={profile.stats.postedSaleCount} member={activeMember} /> : null}
-          {shownTab === "purchases" ? <PurchasesList sales={profile.sales} /> : null}
-          {shownTab === "prescriptions" ? <PrescriptionsList prescriptions={profile.prescriptions} /> : null}
-          {shownTab === "points" && member ? <PointsLedger customerId={customer.id} /> : null}
-          {shownTab === "tiers" && member ? <TierHistory customerId={customer.id} /> : null}
-          {shownTab === "account" && profile.account ? (
-            <AccountTab
-              customerId={customer.id}
-              customerName={customer.fullName}
-              account={profile.account}
-              member={activeMember}
-              creditEarnsWhenPaid={loyalty?.creditEarnsWhenPaid ?? null}
-              canCollect={canCollect}
-              canReverse={canReverse}
-              canManageCredit={canManageCredit}
-              onChanged={() => void reload()}
+        <div className={css.aside}>
+          {canSeeRewards && loyalty ? (
+            <RewardsCard
+              loyalty={loyalty}
+              seesSpend={seesSpend}
+              onJoin={mayJoin ? () => setDialog("join") : null}
+              onAdjust={mayAdjust ? () => setDialog("adjust") : null}
+              onChangeTier={mayChangeTier ? () => setDialog("tier") : null}
             />
           ) : null}
-          {shownTab === "details" ? (
-            <>
-              <ContactDetails customer={customer} />
-              {member?.consent ? <ConsentRecord member={member} /> : null}
-            </>
-          ) : null}
+          <ContactCard
+            customer={customer}
+            member={member}
+            onEdit={canManage ? () => setDialog("edit") : null}
+          />
         </div>
-      </section>
+      </div>
 
       <CustomerFormModal
         open={dialog === "edit"}
@@ -271,7 +324,7 @@ export default function CustomerProfilePage() {
       />
       {loyalty ? (
         <EnrolDialog
-          open={dialog === "enrol"}
+          open={dialog === "join"}
           customerId={customer.id}
           customerName={customer.fullName}
           phone={customer.phone}
@@ -279,7 +332,7 @@ export default function CustomerProfilePage() {
           programEnabled={loyalty.programEnabled}
           branchId={branchId}
           onClose={() => setDialog(null)}
-          onEnrolled={memberChanged}
+          onEnrolled={(next) => memberChanged(next, `${customer.fullName} joined rewards.`)}
         />
       ) : null}
       {activeMember ? (
@@ -290,7 +343,7 @@ export default function CustomerProfilePage() {
             customerName={customer.fullName}
             balance={activeMember.pointsBalance}
             onClose={() => setDialog(null)}
-            onDone={memberChanged}
+            onDone={(next) => memberChanged(next, `They have ${formatPoints(next.pointsBalance)} now.`)}
           />
           <TierOverrideDialog
             open={dialog === "tier"}
@@ -299,7 +352,49 @@ export default function CustomerProfilePage() {
             member={activeMember}
             tiers={tiers}
             onClose={() => setDialog(null)}
-            onDone={memberChanged}
+            onDone={(next) => memberChanged(next, `Their tier is ${next.tier?.name ?? "not set"} now.`)}
+          />
+          <LeaveDialog
+            open={dialog === "leave"}
+            customerId={customer.id}
+            customerName={customer.fullName}
+            member={activeMember}
+            onClose={() => setDialog(null)}
+            onLeft={(next) => memberChanged(next, `${customer.fullName} left rewards.`)}
+          />
+        </>
+      ) : null}
+      {account ? (
+        <>
+          <TakePaymentDialog
+            open={dialog === "payment"}
+            customerId={customer.id}
+            customerName={customer.fullName}
+            owes={account.owes}
+            sales={unpaid}
+            onClose={() => setDialog(null)}
+            onDone={(result) => {
+              setDialog(null);
+              setNotice(paymentNotice(result));
+              setVersion((v) => v + 1);
+              void reload();
+              // Paying off credit can earn points.
+              void loadLoyalty();
+            }}
+          />
+          <CreditSettingsDialog
+            open={dialog === "credit"}
+            customerId={customer.id}
+            customerName={customer.fullName}
+            creditAllowed={account.creditAllowed ?? false}
+            creditLimit={account.creditLimit ?? null}
+            owes={account.owes}
+            onClose={() => setDialog(null)}
+            onDone={() => {
+              setDialog(null);
+              setNotice("Saved the credit settings.");
+              void reload();
+            }}
           />
         </>
       ) : null}
@@ -307,291 +402,201 @@ export default function CustomerProfilePage() {
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className={customersCss.stat}>
-      <span className={customersCss.statLabel}>{label}</span>
-      <span className={customersCss.statValue}>{value}</span>
-      {sub ? <span className={css.statSub}>{sub}</span> : null}
-    </div>
-  );
+function plural(n: number, one: string): string {
+  return `${n} ${one}${n === 1 ? "" : "s"}`;
 }
 
-/** The line under the header: tier, perks and membership dates, or why there is none. */
-function MembershipBand({ loyalty }: { loyalty: CustomerLoyaltyResponse }) {
-  const member = loyalty.member;
-  if (!member || member.status === "left") {
-    return (
-      <div className={css.band}>
-        <span className={css.bandText}>
-          {member?.leftAt
-            ? `Left the loyalty programme on ${formatDate(member.leftAt)}. Their points history is kept.`
-            : loyalty.programEnabled
-              ? "Not a loyalty member."
-              : "Customer loyalty is switched off in Settings."}
-        </span>
-      </div>
-    );
-  }
-  const perks = member.perks ? perksLine(member.perks) : [];
-  return (
-    <div className={css.band}>
-      <TierBadge tier={member.tier} large />
-      {member.perks?.priority ? <StatusBadge status="active" label="Priority" /> : null}
-      <span className={css.bandText}>
-        Member since {formatDate(member.enrolledAt)}
-        {member.tierSince ? ` · ${member.tier?.name ?? "Tier"} since ${formatDate(member.tierSince)}` : ""}
-      </span>
-      {perks.length > 0 ? (
-        <span className={css.perks}>
-          {perks.map((p) => (
-            <span key={p} className={css.perk}>
-              {p}
-            </span>
-          ))}
-        </span>
-      ) : null}
-      {member.override ? (
-        <span className={css.bandNote}>
-          Set by the owner{member.override.until ? ` until ${formatDate(member.override.until)}` : ""}:{" "}
-          {member.override.reason}
-        </span>
-      ) : null}
-    </div>
-  );
+/** What is left of their credit, under what they owe. */
+function creditSub(account: NonNullable<CustomerProfile["account"]>): string | undefined {
+  if (account.creditAllowed === undefined) return undefined;
+  if (!account.creditAllowed) return "Credit not allowed";
+  const room = creditRoom(account.owes, account.creditLimit);
+  if (!room) return "No limit set";
+  return room.over ? `${formatMoney(room.amount)} over the limit` : `${formatMoney(room.amount)} left of the limit`;
 }
 
-/** Managers and the owner: what the tier rests on and how far the next one is. */
-function Performance({ member }: { member: LoyaltyMemberSummary }) {
-  const next = member.nextTier;
-  const percent = next ? progressPercent(member.qualifyingSpend, next.spendLeft) : 100;
+/** The figures staff look for first, in one row: one strip in place of a band, a panel and tiles. */
+function Figures({
+  profile,
+  member,
+  seesSpend,
+}: {
+  profile: CustomerProfile;
+  member: LoyaltyMemberSummary | null;
+  seesSpend: boolean;
+}) {
+  const { account, stats, customer } = profile;
+  const showSpend = member !== null && seesSpend;
+  const average = stats.postedSaleCount > 0 ? Number(stats.lifetimeValue) / stats.postedSaleCount : null;
   return (
-    <section className={css.performance} aria-label="Loyalty performance">
-      <div className={css.perfGrid}>
-        <PerfFigure label="Spend, last 12 months" value={formatMoney(member.qualifyingSpend)} />
-        <PerfFigure label="Visits, last 12 months" value={String(member.qualifyingVisits)} />
-        <PerfFigure label="Average basket" value={member.averageBasket ? formatMoney(member.averageBasket) : "—"} />
-        <PerfFigure
+    <dl className={css.figures} aria-label="At a glance">
+      {account ? <Figure label="Owes on credit" value={formatMoney(account.owes)} sub={creditSub(account)} /> : null}
+      {member ? (
+        <Figure
           label="Points"
           value={formatPoints(member.pointsBalance)}
-          sub={`Worth ${formatMoney(member.pointsValue)}`}
+          sub={`Worth ${formatMoney(member.pointsValue)}, ${
+            member.expiringSoon
+              ? `${member.expiringSoon.points} expire from ${formatDayMonth(member.expiringSoon.firstOn)}`
+              : "none expiring"
+          }`}
         />
-        <PerfFigure
-          label="Expiring in 30 days"
-          value={member.expiringSoon ? formatPoints(member.expiringSoon.points) : "None"}
-          sub={member.expiringSoon ? `From ${formatDate(member.expiringSoon.firstOn)}` : undefined}
+      ) : null}
+      {showSpend ? (
+        <Figure
+          label="Spend, last 12 months"
+          value={formatMoney(member.qualifyingSpend)}
+          sub={plural(member.qualifyingVisits, "visit")}
         />
-      </div>
-      <div className={css.progress}>
-        <div className={css.progressLabel}>
-          {next ? (
-            <>
-              <span>
-                To {next.tier.name}: {formatMoney(next.spendLeft)} more spend
-                {next.visitsLeft > 0 ? ` and ${next.visitsLeft} more ${next.visitsLeft === 1 ? "visit" : "visits"}` : ""}
-              </span>
-              <span>{percent}%</span>
-            </>
-          ) : (
-            <span>On the top tier</span>
-          )}
-        </div>
-        <div
-          className={css.progressTrack}
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          aria-label={next ? `Progress to ${next.tier.name}` : "On the top tier"}
-        >
-          <div className={css.progressFill} style={{ width: `${percent}%` }} />
-        </div>
-      </div>
-    </section>
+      ) : (
+        <Figure
+          label="Bought in all"
+          value={formatMoney(stats.lifetimeValue)}
+          sub={plural(stats.postedSaleCount, "purchase")}
+        />
+      )}
+      {showSpend ? (
+        <Figure
+          label="Average basket"
+          value={member.averageBasket ? formatMoney(member.averageBasket) : "—"}
+          sub="Last 12 months"
+        />
+      ) : average !== null && !member ? (
+        <Figure label="Average basket" value={formatMoney(average)} sub="All purchases" />
+      ) : null}
+      <Figure
+        label="Last visit"
+        value={stats.lastPurchaseAt ? formatDate(stats.lastPurchaseAt) : "Never"}
+        sub={
+          showSpend
+            ? `${plural(stats.postedSaleCount, "purchase")}, ${formatMoney(stats.lifetimeValue)} in all`
+            : `Registered ${formatDate(customer.createdAt)}`
+        }
+      />
+    </dl>
   );
 }
 
-function PerfFigure({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function Figure({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className={css.figure}>
-      <span className={css.figureLabel}>{label}</span>
-      <span className={css.figureValue}>{value}</span>
-      {sub ? <span className={css.statSub}>{sub}</span> : null}
+      <dt>{label}</dt>
+      <dd>
+        {value}
+        {sub ? <span className={css.figureSub}>{sub}</span> : null}
+      </dd>
     </div>
   );
 }
 
-const LEDGER_COLUMNS: Column<LoyaltyLedgerItem>[] = [
-  { key: "date", header: "Date", width: "7.5rem", render: (r) => formatDate(r.occurredAt) },
-  {
-    key: "what",
-    header: "What",
-    render: (r) => (
-      <span className={css.cellStack}>
-        <span>
-          {LEDGER_KIND_LABELS[r.kind]}
-          {r.sale ? (
-            <>
-              {" · "}
-              <Link href={`/sales/${r.sale.id}`}>{r.sale.invoiceNo}</Link>
-            </>
-          ) : null}
-        </span>
-        {r.reason ? <span className={css.cellSub}>{r.reason}</span> : null}
-      </span>
-    ),
-  },
-  {
-    key: "where",
-    header: "Where and who",
-    width: "12rem",
-    render: (r) => (
-      <span className={css.cellSub}>{[r.branch?.name, r.actor?.fullName].filter(Boolean).join(" · ") || "—"}</span>
-    ),
-  },
-  {
-    key: "points",
-    header: "Points",
-    width: "7rem",
-    align: "right",
-    render: (r) => <span className={r.points < 0 ? css.minus : css.plus}>{signedPoints(r.points)}</span>,
-  },
-  {
-    key: "expires",
-    header: "Expires",
-    width: "7.5rem",
-    render: (r) => (r.expiresAt && r.points > 0 ? formatDate(r.expiresAt) : "—"),
-  },
-];
-
-function PointsLedger({ customerId }: { customerId: string }) {
-  const [page, setPage] = useState(1);
-  const [data, setData] = useState<LoyaltyLedgerPage | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    setError(null);
-    loyaltyApi
-      .ledger(customerId, page, LEDGER_PAGE_SIZE)
-      .then((res) => live && setData(res))
-      .catch((err: unknown) => live && setError(err instanceof Error ? err.message : "Couldn't load the points"));
-    return () => {
-      live = false;
-    };
-  }, [customerId, page]);
-
+/** The first tab: the latest purchases, and the prescriptions still good to dispense. */
+function Overview({
+  profile,
+  unpaidIds,
+  purchaseCount,
+  prescriptionCount,
+  onOpen,
+}: {
+  profile: CustomerProfile;
+  unpaidIds: ReadonlySet<string>;
+  purchaseCount: number;
+  prescriptionCount: number;
+  onOpen: (tab: Tab) => void;
+}) {
+  const recent = profile.sales.slice(0, OVERVIEW_PURCHASES);
+  const active = profile.prescriptions.filter((rx) => isActivePrescription(rx));
   return (
     <>
-      {error ? <Alert variant="error">{error}</Alert> : null}
-      <DataTable
-        columns={LEDGER_COLUMNS}
-        data={data?.items ?? []}
-        rowKey={(r) => r.id}
-        loading={data === null && !error}
-        page={page}
-        pageSize={LEDGER_PAGE_SIZE}
-        total={data?.total ?? 0}
-        onPageChange={setPage}
-        emptyTitle="No points yet"
-        emptyDescription="Points appear here as the member buys, spends them or has them adjusted."
-      />
+      <SectionHead title="Recent purchases">
+        {purchaseCount > recent.length ? (
+          <ActionButton variant="secondary" onClick={() => onOpen("purchases")}>
+            See all {purchaseCount}
+          </ActionButton>
+        ) : null}
+      </SectionHead>
+      <PurchasesTable sales={recent} unpaidSaleIds={unpaidIds} />
+      {active.length > 0 ? (
+        <>
+          <SectionHead title="Active prescriptions">
+            {prescriptionCount > active.length ? (
+              <ActionButton variant="secondary" onClick={() => onOpen("prescriptions")}>
+                See all {prescriptionCount}
+              </ActionButton>
+            ) : null}
+          </SectionHead>
+          <PrescriptionsTable prescriptions={active} />
+        </>
+      ) : null}
     </>
   );
 }
 
-function TierHistory({ customerId }: { customerId: string }) {
-  const [items, setItems] = useState<LoyaltyTierChangeItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    loyaltyApi
-      .tierHistory(customerId)
-      .then((res) => live && setItems(res.items))
-      .catch((err: unknown) => live && setError(err instanceof Error ? err.message : "Couldn't load the tier history"));
-    return () => {
-      live = false;
-    };
-  }, [customerId]);
-
-  if (error) return <Alert variant="error">{error}</Alert>;
-  if (!items) return <p className={css.notice}>Loading…</p>;
-  if (items.length === 0) return <p className={css.notice}>No tier changes yet.</p>;
+function SectionHead({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <ol className={css.timeline}>
-      {items.map((item) => (
-        <li key={item.id} className={css.timelineRow}>
-          <span className={css.timelineDate}>{formatDate(item.occurredAt)}</span>
-          <span className={css.cellStack}>
-            <span>
-              {TIER_CHANGE_LABELS[item.reason]}
-              {item.from || item.to ? (
-                <>
-                  {": "}
-                  {item.from ? `${item.from.name} → ` : ""}
-                  {item.to?.name ?? "no tier"}
-                </>
-              ) : null}
-            </span>
-            <span className={css.cellSub}>
-              {[
-                item.note,
-                item.sale ? `Sale ${item.sale.invoiceNo}` : null,
-                item.actor ? `By ${item.actor.fullName}` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ") || "Automatic"}
-            </span>
-          </span>
-        </li>
-      ))}
-    </ol>
+    <div className={recordCss.sectionHead}>
+      <h3 className={recordCss.sectionTitle}>{title}</h3>
+      {children}
+    </div>
   );
 }
 
-/** What the customer agreed to when they joined, kept as it was. Read only. */
-/** The first tab: the latest purchases, and points about to expire that staff can mention. */
-function Overview({
-  sales,
-  total,
+/** How to reach them, and what they agreed to when they joined rewards (kept as it was). */
+function ContactCard({
+  customer,
   member,
+  onEdit,
 }: {
-  sales: CustomerProfile["sales"];
-  total: number;
+  customer: CustomerProfile["customer"];
   member: LoyaltyMemberSummary | null;
+  onEdit: (() => void) | null;
 }) {
-  const recent = sales.slice(0, OVERVIEW_PURCHASES);
+  const [wording, setWording] = useState(false);
+  const consent = member?.consent;
   return (
-    <div className={css.overview}>
-      {member?.expiringSoon ? (
-        <p className={css.overviewNote}>
-          {formatPoints(member.expiringSoon.points)} expire from {formatDate(member.expiringSoon.firstOn)}. Staff can
-          mention it at the next visit.
-        </p>
-      ) : null}
-      <h3 className={css.subhead}>Recent purchases</h3>
-      {recent.length > 0 ? (
-        <p className={css.cellSub}>
-          The last {recent.length} of {total} {total === 1 ? "purchase" : "purchases"}. The Purchases tab has the rest.
-        </p>
-      ) : null}
-      <PurchasesList sales={recent} />
-    </div>
-  );
-}
-
-function ConsentRecord({ member }: { member: LoyaltyMemberSummary }) {
-  if (!member.consent) return null;
-  return (
-    <div className={css.consentRecord}>
-      <h3 className={css.subhead}>Loyalty consent</h3>
-      <blockquote className={css.consentQuote}>{member.consent.text}</blockquote>
-      <p className={css.cellSub}>
-        Agreed on {formatDate(member.consentAt)}
-        {member.consent.branch ? ` at ${member.consent.branch.name}` : ""}
-        {member.consent.takenBy ? `, taken by ${member.consent.takenBy.fullName}` : ""}.
-      </p>
-    </div>
+    <section className={css.contact} aria-label="Contact">
+      <div className={css.contactHead}>
+        <h2 className={recordCss.sectionTitle}>Contact</h2>
+        {onEdit ? (
+          <ActionButton variant="secondary" onClick={onEdit} aria-label="Edit contact details">
+            Edit
+          </ActionButton>
+        ) : null}
+      </div>
+      <dl className={css.contactList}>
+        <dt>Mobile</dt>
+        <dd>{customer.phone ?? "—"}</dd>
+        <dt>Email</dt>
+        <dd>{customer.email ?? "—"}</dd>
+        <dt>Address</dt>
+        <dd>{customer.address ?? "—"}</dd>
+        <dt>Registered</dt>
+        <dd>{formatDate(customer.createdAt)}</dd>
+        {customer.notes ? null : (
+          <>
+            <dt>Notes</dt>
+            <dd>None</dd>
+          </>
+        )}
+        {member && consent ? (
+          <>
+            <dt>Consent</dt>
+            <dd>
+              Agreed to rewards on {formatDate(member.consentAt)}
+              {consent.branch ? ` at ${consent.branch.name}` : ""}
+              {consent.takenBy ? `, taken by ${consent.takenBy.fullName}` : ""}.{" "}
+              <button
+                type="button"
+                className={css.linkButton}
+                aria-expanded={wording}
+                onClick={() => setWording((shown) => !shown)}
+              >
+                {wording ? "Hide the wording" : "See the wording"}
+              </button>
+              {wording ? <blockquote className={css.consentQuote}>{consent.text}</blockquote> : null}
+            </dd>
+          </>
+        ) : null}
+      </dl>
+    </section>
   );
 }

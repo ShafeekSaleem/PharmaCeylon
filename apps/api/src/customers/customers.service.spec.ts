@@ -41,6 +41,7 @@ describe("CustomersService", () => {
       sale: {
         groupBy: jest.fn().mockResolvedValue([]),
         findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
         aggregate: jest
           .fn()
           .mockResolvedValue({ _sum: { grandTotal: null }, _count: 0 }),
@@ -158,6 +159,25 @@ describe("CustomersService", () => {
       expect(where.isActive).toBeUndefined();
     });
 
+    it("counts each status tab under the same search and rewards filter, whatever tab is open", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([
+        balance({ saleId: "s1", customerId: "cust-1", credit: "1850.00", paid: "0.00" }),
+      ]);
+      prisma.customer.count.mockImplementation(({ where }: { where: any }) =>
+        Promise.resolve(where.AND ? 1 : where.isActive === true ? 21 : where.isActive === false ? 2 : 99),
+      );
+
+      const res = await service.list("t1", { q: "priya", status: "inactive" });
+
+      expect(res.total).toBe(2);
+      expect(res.views).toEqual({ all: 23, owes: 1, active: 21, inactive: 2 });
+      for (const [args] of prisma.customer.count.mock.calls) {
+        const where = args.where.AND ? args.where.AND[0] : args.where;
+        expect(where.tenantId).toBe("t1");
+        expect(where.OR).toHaveLength(3);
+      }
+    });
+
     it("skips the activity queries for an empty page", async () => {
       await service.list("t1", {});
       expect(prisma.sale.groupBy).not.toHaveBeenCalled();
@@ -182,6 +202,16 @@ describe("CustomersService", () => {
         tenantId: "t1",
         customerId: "cust-1",
       });
+    });
+
+    it("says how many purchases and prescriptions there are in all, not just the ones it lists", async () => {
+      prisma.customer.findFirst
+        .mockResolvedValueOnce(customer)
+        .mockResolvedValueOnce({ creditAllowed: false, creditLimit: null, _count: { sales: 44, prescriptions: 3 } });
+
+      const result = await service.getProfile("t1", "cust-1");
+
+      expect(result.counts).toEqual({ purchases: 44, prescriptions: 3 });
     });
 
     it("counts only posted sales toward lifetime value", async () => {
@@ -235,6 +265,27 @@ describe("CustomersService", () => {
       await expect(service.getProfile("t1", "cust-9")).rejects.toBeInstanceOf(
         NotFoundException,
       );
+    });
+  });
+
+  describe("purchases", () => {
+    it("pages everything the customer bought, newest first, tenant-scoped", async () => {
+      prisma.sale.count.mockResolvedValue(44);
+
+      const res = await service.purchases("t1", "cust-1", { page: 3, pageSize: 10 });
+
+      const args = prisma.sale.findMany.mock.calls[0][0];
+      expect(args.where).toEqual({ tenantId: "t1", customerId: "cust-1" });
+      expect(args.skip).toBe(20);
+      expect(args.take).toBe(10);
+      expect(res).toMatchObject({ total: 44, page: 3, pageSize: 10 });
+    });
+
+    it("404s for a customer in another tenant", async () => {
+      prisma.customer.findFirst.mockResolvedValue(null);
+
+      await expect(service.purchases("t1", "cust-9")).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.sale.findMany).not.toHaveBeenCalled();
     });
   });
 

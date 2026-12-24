@@ -34,12 +34,12 @@ export function signedPoints(points: number): string {
 }
 
 export const LEDGER_KIND_LABELS: Record<LoyaltyLedgerKindName, string> = {
-  earn: "Earn",
-  redeem: "Redeem",
-  earn_reversal: "Reversal",
+  earn: "Earned",
+  redeem: "Used",
+  earn_reversal: "Taken back",
   redeem_reversal: "Given back",
-  expire: "Expire",
-  adjust: "Adjust",
+  expire: "Expired",
+  adjust: "Adjusted",
 };
 
 export const TIER_CHANGE_LABELS: Record<LoyaltyTierChangeReasonName, string> = {
@@ -49,7 +49,7 @@ export const TIER_CHANGE_LABELS: Record<LoyaltyTierChangeReasonName, string> = {
   refund_undo: "Undone by a refund",
   override: "Set by the owner",
   override_ended: "Owner's tier ended",
-  left: "Left the programme",
+  left: "Left rewards",
 };
 
 /** How far a member is to the next tier by spend, 0 to 100. */

@@ -5,7 +5,7 @@ import { Alert } from "@/components/alert";
 import { FormField, Modal, ModalButton, ModalFooter, ToggleSwitch } from "@/components/ui";
 import { formatMoney } from "../utils";
 import { paymentsApi } from "./payments-api";
-import { creditPlan } from "./payments-display";
+import { creditPlan, creditRoom } from "./payments-display";
 import css from "./payments.module.css";
 
 /**
@@ -46,7 +46,7 @@ export function CreditSettingsDialog({
 
   const plan = creditPlan(allowed, limit);
   const ready = !("problem" in plan);
-  const overLimit = ready && plan.creditLimit !== null && Number(owes) > Number(plan.creditLimit);
+  const room = ready ? creditRoom(owes, plan.creditLimit) : null;
 
   async function save() {
     if (!ready) return;
@@ -83,22 +83,29 @@ export function CreditSettingsDialog({
       <div className={css.form}>
         {error ? <Alert variant="error">{error}</Alert> : null}
         <div className={css.switchRow}>
-          <span>Allow sales on credit</span>
+          <span>
+            <b>Allow sales on credit</b>
+            <span className={css.saleMeta}>Off stops new credit. What they owe stays owed.</span>
+          </span>
           <ToggleSwitch checked={allowed} onChange={setAllowed} label="Allow sales on credit" />
         </div>
         {allowed ? (
           <FormField
-            label="Credit limit"
+            label="Credit limit (LKR)"
             inputMode="decimal"
             hint="The most they may owe at once. Leave blank for no limit."
             value={limit}
             onChange={(e) => setLimit(e.target.value)}
           />
-        ) : (
-          <p className={css.note}>New sales can&apos;t go on credit for this customer. What they owe now stays owed.</p>
-        )}
+        ) : null}
         {"problem" in plan ? <p className={css.note}>{plan.problem}</p> : null}
-        {overLimit ? (
+        {room ? (
+          <div className={css.result}>
+            <span>{room.over ? "Over the limit by" : "Left to spend"}</span>
+            <b>{formatMoney(room.amount)}</b>
+          </div>
+        ) : null}
+        {room?.over ? (
           <p className={css.note}>They already owe more than this limit, so no new credit sale will go through until they pay.</p>
         ) : null}
       </div>

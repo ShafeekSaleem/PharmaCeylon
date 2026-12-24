@@ -328,6 +328,16 @@ try {
         const firstRow = page.locator("tbody tr").first();
         if (await firstRow.isVisible().catch(() => false)) {
           await firstRow.click();
+          // On a wide screen the row opens beside the list, with a link to the full page.
+          const fullPage = page.getByRole("link", { name: "Open full page" });
+          if (await fullPage.waitFor({ timeout: 5_000 }).then(() => true, () => false)) {
+            const m = await measureWidth(page);
+            if (m.sw > m.cw + 1) {
+              wide.push(`customer panel at ${viewport.width}px: ${m.sw} > ${m.cw}`);
+              await shot(page, `scroll-${viewport.width}-customer-panel`);
+            }
+            await fullPage.click();
+          }
           await page.waitForURL(/\/customers\/[0-9a-f-]{36}/, { timeout: 10_000 }).catch(() => {});
           await page.waitForLoadState("networkidle").catch(() => {});
           const tabs = await page.getByRole("tab").allTextContents().catch(() => []);

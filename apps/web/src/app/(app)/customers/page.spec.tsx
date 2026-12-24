@@ -58,28 +58,29 @@ beforeEach(() => {
     total: 2,
     page: 1,
     pageSize: 25,
+    views: { all: 23, owes: 21, active: 21, inactive: 2 },
   });
 });
 
 it("shows last visit, what they bought and prescriptions, as on the board", async () => {
   render(<CustomersPage />);
   expect(await screen.findByText("43 visits")).toBeInTheDocument();
-  expect(screen.getByText("LKR 112,400.00 in total")).toBeInTheDocument();
+  expect(screen.getByText("LKR 112,400.00")).toBeInTheDocument();
   expect(screen.getByText("2 active")).toBeInTheDocument();
   expect(screen.getByText("Never")).toBeInTheDocument();
-  expect(screen.getByText("No purchases")).toBeInTheDocument();
-  expect(screen.getAllByText("Inactive")).toHaveLength(2); // the chip and the badge
-  expect(screen.getByText(/2 customers · what they bought/)).toBeInTheDocument();
+  expect(screen.getAllByText("Inactive")).toHaveLength(2); // the tab and the badge
+  expect(screen.getByText("23 customers")).toBeInTheDocument();
 });
 
-it("filters by status with chips", async () => {
+it("filters by status with tabs, each saying how many it holds", async () => {
   render(<CustomersPage />);
   await screen.findByText("43 visits");
-  fireEvent.click(screen.getByRole("button", { name: /^Inactive/ }));
+  expect(screen.getByRole("tab", { name: /^All\s*23$/ })).toHaveAttribute("aria-selected", "true");
+  fireEvent.click(screen.getByRole("tab", { name: /^Inactive\s*2$/ }));
   await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("status=inactive"));
 });
 
-it("shows what a customer owes, and the Owes money chip filters to them (#365)", async () => {
+it("shows what a customer owes, and the Owes money tab filters to them (#365)", async () => {
   apiJson.mockResolvedValue({
     items: [customer({ owes: "14200.00" }), customer({ id: "c2", fullName: "Amaya Dias", owes: "0.00" })],
     total: 2,
@@ -91,8 +92,8 @@ it("shows what a customer owes, and the Owes money chip filters to them (#365)",
   render(<CustomersPage />);
   expect(await screen.findByText("LKR 14,200.00")).toBeInTheDocument();
   expect(screen.getByText("—")).toBeInTheDocument();
-  expect(screen.getByText(/LKR 38,400.00 owed on credit by 6 customers/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /^Owes money/ }));
+  expect(screen.getByText(/LKR 38,400.00 owed on credit by 6 of them/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: /^Owes money/ }));
   await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("status=owes"));
 });
 
@@ -103,15 +104,124 @@ it("flags a prescription that runs out within two weeks only", () => {
   expect(prescriptionLine(customer({ activePrescriptions: 0, nextPrescriptionEnd: null }), today).main).toBe("None active");
 });
 
-it("opens a customer's own page from the row, and sends an old ?open= link there (C1 #397)", async () => {
+it("sends an old ?open= link to the customer's own page (C1 #397)", async () => {
   search = new URLSearchParams("open=c9");
   render(<CustomersPage />);
   expect(replace).toHaveBeenCalledWith("/customers/c9");
-  fireEvent.click(await screen.findByText("Gayani Silva"));
-  expect(push).toHaveBeenCalledWith("/customers/c1");
+  await screen.findByText("Gayani Silva");
 });
 
-describe("loyalty on the directory (C1 #397)", () => {
+describe("opening a customer beside the list", () => {
+  const PROFILE = {
+    customer: customer({ notes: "Allergic to penicillin." }),
+    sales: [
+      { id: "s1", invoiceNo: "INV-2612-000101", status: "posted", soldAt: "2026-12-08T04:00:00Z", grandTotal: "462.00", branch: { name: "Kandy" }, prescription: null, _count: { items: 1 } },
+    ],
+    prescriptions: [],
+    account: { owes: "14200.00", creditAllowed: true, creditLimit: "25000.00", creditSales: [], creditSaleCount: 0 },
+    stats: { postedSaleCount: 43, lifetimeValue: "112400.00", lastPurchaseAt: "2026-12-08T04:00:00Z" },
+  };
+  const LIST = { items: [customer({ owes: "14200.00" }), customer({ id: "c2", fullName: "Amaya Dias" })], total: 2, page: 1, pageSize: 25 };
+
+  beforeEach(() => {
+    permissionKeys = ["customers.manage", "customers.collect_payment"];
+    apiJson.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith("/profile")
+          ? { ...PROFILE, customer: { ...PROFILE.customer, fullName: url.includes("c2") ? "Amaya Dias" : "Gayani Silva" } }
+          : LIST,
+      ),
+    );
+  });
+
+  it("shows what staff ask first, with a way to the full page", async () => {
+    render(<CustomersPage />);
+    fireEvent.click(await screen.findByText("Gayani Silva"));
+    const panel = await screen.findByRole("complementary", { name: "Customer details" });
+    expect(await within(panel).findByText(/Allergic to penicillin/)).toBeInTheDocument();
+    expect(within(panel).getByText("LKR 14,200.00")).toBeInTheDocument();
+    expect(within(panel).getByText("of LKR 25,000.00 limit")).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "INV-2612-000101" })).toHaveAttribute("href", "/sales/s1");
+    expect(within(panel).getByRole("link", { name: "Open full page" })).toHaveAttribute("href", "/customers/c1");
+    expect(within(panel).getByRole("button", { name: "Take a payment" })).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("moves to the next customer with the down arrow, and closes with Esc", async () => {
+    render(<CustomersPage />);
+    fireEvent.click(await screen.findByText("Gayani Silva"));
+    await screen.findByRole("heading", { name: "Gayani Silva" });
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(await screen.findByRole("heading", { name: "Amaya Dias" })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+  });
+
+  it("opens the full page instead on a narrow screen", async () => {
+    const wide = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...wide(query), matches: true })) as typeof window.matchMedia;
+    try {
+      render(<CustomersPage />);
+      fireEvent.click(await screen.findByText("Gayani Silva"));
+      expect(push).toHaveBeenCalledWith("/customers/c1");
+      expect(screen.queryByRole("complementary")).toBeNull();
+    } finally {
+      window.matchMedia = wide;
+    }
+  });
+});
+
+it("searches after a pause in typing, and offers to add someone it can't find", async () => {
+  render(<CustomersPage />);
+  await screen.findByText("43 visits");
+  apiJson.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 25, views: { all: 0, owes: 0, active: 0, inactive: 0 } });
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search customers" }), { target: { value: "0779998888" } });
+  expect(await screen.findByText("No customer matches 0779998888")).toBeInTheDocument();
+  expect(apiJson.mock.calls.at(-1)?.[0]).toContain("q=0779998888");
+  // The header still counts everyone, not the search.
+  expect(screen.getByText("23 customers")).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Add customer" })).toHaveLength(2);
+});
+
+it("exports every customer the list matches, not just the page on screen", async () => {
+  const createObjectURL = jest.fn((_blob: Blob) => "blob:x");
+  Object.assign(URL, { createObjectURL, revokeObjectURL: jest.fn() });
+  const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  apiJson.mockImplementation((url: string) => {
+    const params = new URLSearchParams(url.split("?")[1]);
+    const page = Number(params.get("page"));
+    const size = Number(params.get("pageSize"));
+    const count = Math.min(size, 130 - (page - 1) * size);
+    return Promise.resolve({
+      items: Array.from({ length: count }, (_, i) => customer({ id: `c${(page - 1) * size + i}`, fullName: `Customer ${(page - 1) * size + i}` })),
+      total: 130,
+      page,
+      pageSize: size,
+    });
+  });
+  try {
+    render(<CustomersPage />);
+    await screen.findByText("Customer 0");
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalled());
+    expect(apiJson.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("pageSize=100"))).toEqual([
+      "/customers/directory?page=1&pageSize=100",
+      "/customers/directory?page=2&pageSize=100",
+    ]);
+    // jsdom's Blob has no text(), so go by its size: 130 rows, not 25.
+    expect((createObjectURL.mock.calls[0]![0] as Blob).size).toBeGreaterThan(130 * 60);
+  } finally {
+    click.mockRestore();
+  }
+});
+
+describe("rewards on the directory (C1 #397)", () => {
+  /** Picks a value in the Rewards dropdown. */
+  function pickRewards(name: RegExp) {
+    fireEvent.click(screen.getByRole("button", { name: /^Rewards/ }));
+    fireEvent.click(screen.getByRole("option", { name }));
+  }
+
   beforeEach(() => {
     permissionKeys = ["customers.manage", "loyalty.view"];
     apiJson.mockImplementation((url: string) => {
@@ -123,6 +233,9 @@ describe("loyalty on the directory (C1 #397)", () => {
             { id: "tier-gold", rank: 2, name: "Gold" },
           ],
         });
+      }
+      if (url === "/loyalty/members/counts") {
+        return Promise.resolve({ members: 13, byTier: [{ tierId: "tier-gold", members: 4 }] });
       }
       if (url.startsWith("/loyalty/members")) {
         return Promise.resolve({
@@ -149,45 +262,55 @@ describe("loyalty on the directory (C1 #397)", () => {
   it("filters to members, or to one tier", async () => {
     render(<CustomersPage />);
     await screen.findByText("1,250 pts");
-    fireEvent.click(screen.getByRole("button", { name: /^Members/ }));
+    pickRewards(/^All members/);
     await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=members"))).toBe(true));
-    fireEvent.click(screen.getByRole("button", { name: /^Gold/ }));
+    pickRewards(/^Gold/);
     await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=tier-gold"))).toBe(true));
+  });
+
+  it("groups the filter by tier and follow-up, with how many are in each", async () => {
+    render(<CustomersPage />);
+    await screen.findByText("1,250 pts");
+    fireEvent.click(screen.getByRole("button", { name: /^Rewards/ }));
+    expect(screen.getByText("By tier")).toBeInTheDocument();
+    expect(screen.getByText("To follow up")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^All members\s*13$/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^Gold\s*4$/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^Member\s*0$/ })).toBeInTheDocument();
   });
 
   it("filters to the follow-up lists: close to next tier, lapsing and points expiring", async () => {
     render(<CustomersPage />);
     await screen.findByText("1,250 pts");
-    fireEvent.click(screen.getByRole("button", { name: /^Close to next tier/ }));
+    pickRewards(/^Close to next tier/);
     await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=close"))).toBe(true));
-    fireEvent.click(screen.getByRole("button", { name: /^Lapsing \(no visit 90 days\)/ }));
+    pickRewards(/^No visit in 90 days/);
     await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=lapsing"))).toBe(true));
-    fireEvent.click(screen.getByRole("button", { name: /^Points expiring in 30 days/ }));
+    pickRewards(/^Points expiring in 30 days/);
     await waitFor(() => expect(apiJson.mock.calls.some(([u]) => String(u).includes("loyalty=expiring"))).toBe(true));
   });
 
   it("shows 12-month spend and the export to the owner and managers only", async () => {
     render(<CustomersPage />);
     await screen.findByText("1,250 pts");
-    expect(screen.getByText("12-month spend")).toBeInTheDocument();
-    expect(screen.getByText("LKR 96,850.00")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Export CSV/ })).toBeInTheDocument();
+    expect(screen.getByText("LKR 96,850.00 in 12 months")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
   });
 
   it("hides 12-month spend and the export from a cashier", async () => {
     roles = ["cashier"];
     render(<CustomersPage />);
     await screen.findByText("1,250 pts");
-    expect(screen.queryByText("12-month spend")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
+    expect(screen.queryByText(/in 12 months/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
   });
 
-  it("leaves loyalty off for staff without access to it", async () => {
+  it("leaves rewards off for staff without access to it", async () => {
     permissionKeys = ["customers.manage"];
     render(<CustomersPage />);
     await screen.findByText("Gayani Silva");
     expect(apiJson.mock.calls.every(([u]) => !String(u).startsWith("/loyalty"))).toBe(true);
-    expect(screen.queryByRole("button", { name: /^Members/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Rewards/ })).toBeNull();
   });
 });
 

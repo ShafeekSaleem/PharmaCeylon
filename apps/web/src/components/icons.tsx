@@ -857,3 +857,23 @@ export function IconFocus(props: IconProps) {
   );
 }
 
+export function IconGift(props: IconProps) {
+  return (
+    <svg {...defaults(props)}>
+      <path d="M3 8h18v4H3z" />
+      <path d="M12 8v13" />
+      <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" />
+      <path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5" />
+    </svg>
+  );
+}
+
+export function IconWallet(props: IconProps) {
+  return (
+    <svg {...defaults(props)}>
+      <path d="M19 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v3" />
+      <path d="M3 6v12a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-3" />
+      <path d="M18 12h4v4h-4a2 2 0 0 1 0-4z" />
+    </svg>
+  );
+}

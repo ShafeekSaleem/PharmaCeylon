@@ -333,6 +333,10 @@ describe("points and tiers by hand", () => {
       expect.objectContaining({ customerId, tier: expect.objectContaining({ name: "Gold" }), priority: true }),
     ]);
 
+    const goldCount = async (at?: Date) =>
+      (await members.memberCounts(fx.tenantId, at)).byTier.find((t) => t.tierId === gold.id)?.members ?? 0;
+    expect(await goldCount()).toBe((await goldCount(daysFromToday(61))) + 1);
+
     // The directory's tier chip follows the hand-set tier while it lasts.
     const directory = new CustomersService(prisma as never);
     const inGold = await directory.list(fx.tenantId, { loyalty: gold.id, pageSize: 100 });

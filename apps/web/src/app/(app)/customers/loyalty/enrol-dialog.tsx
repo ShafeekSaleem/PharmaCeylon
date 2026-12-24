@@ -46,7 +46,7 @@ export function EnrolDialog({
 
   const hasMobile = Boolean(phone?.trim());
   const blocked = !programEnabled
-    ? "The rewards programme is off. An owner or manager can turn it on in Settings › Customer loyalty."
+    ? "Rewards are switched off. An owner or manager can turn them on in Settings."
     : !hasMobile
       ? "Add a mobile number to this customer first. Codes to use points go to it."
       : null;
@@ -58,7 +58,7 @@ export function EnrolDialog({
       const member = await loyaltyApi.enrol(customerId, { consentText, ...(branchId ? { branchId } : {}) });
       onEnrolled(member);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't enrol the customer.");
+      setError(e instanceof Error ? e.message : "Couldn't sign the customer up.");
     } finally {
       setSaving(false);
     }
@@ -69,15 +69,15 @@ export function EnrolDialog({
       open={open}
       onClose={onClose}
       canDismiss={!saving}
-      title={`Enrol ${customerName} in rewards`}
-      description="Points start from their next sale."
+      title="Join rewards"
+      description={[customerName, phone?.trim()].filter(Boolean).join(" · ")}
       footer={
         <ModalFooter>
           <ModalButton onClick={onClose} disabled={saving}>
             Cancel
           </ModalButton>
           <ModalButton variant="primary" onClick={enrol} loading={saving} disabled={!agreed || blocked !== null}>
-            Enrol
+            Join rewards
           </ModalButton>
         </ModalFooter>
       }
@@ -85,25 +85,22 @@ export function EnrolDialog({
       <div className={css.form}>
         {error ? <Alert variant="error">{error}</Alert> : null}
         {blocked ? <Alert variant="warning">{blocked}</Alert> : null}
-        <div className={css.readValue}>
-          Mobile number
-          <b>{hasMobile ? phone : "None on record"}</b>
-          <span className={css.note}>Codes to use points go to this number. One member per number.</span>
+        <div>
+          <span className={css.fieldLabel}>Read this to the customer</span>
+          <blockquote className={css.consent}>{consentText}</blockquote>
         </div>
-        <label className={css.consent}>
+        <label className={css.check}>
           <input
             type="checkbox"
             checked={agreed}
             onChange={(e) => setAgreed(e.target.checked)}
             disabled={blocked !== null}
           />
-          <span>
-            <span className={css.consentTitle}>The customer agrees</span>
-            {consentText}
-          </span>
+          The customer heard this and agreed
         </label>
         <p className={css.note}>
-          Their starting tier comes from what they spent in the last 12 months. Sales before today earn no points.
+          {hasMobile ? `Codes to use points go to ${phone}, one member per number. ` : ""}Their first tier comes from the
+          last 12 months, and points start with their next sale.
         </p>
       </div>
     </Modal>

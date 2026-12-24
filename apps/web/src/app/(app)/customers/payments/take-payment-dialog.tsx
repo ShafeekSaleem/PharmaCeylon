@@ -119,12 +119,16 @@ export function TakePaymentDialog({
         </div>
 
         {mode === "oldest" ? (
-          <div className={css.grid2}>
-            <FormField label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <div className={css.readValue}>
-              Owes after
-              <b>{owesAfter === null ? "—" : formatMoney(owesAfter)}</b>
-            </div>
+          <div className={css.amountRow}>
+            <FormField
+              label="Amount (LKR)"
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+            <button type="button" className={css.fillButton} onClick={() => setAmount(owes)}>
+              All of it
+            </button>
           </div>
         ) : (
           <div className={css.saleRows} role="group" aria-label="Amount against each sale">
@@ -147,29 +151,29 @@ export function TakePaymentDialog({
           </div>
         )}
 
-        <div className={css.grid2}>
-          <FormField
-            as="select"
-            label="Paid by"
-            value={method}
-            onChange={(e) => setMethod(e.target.value as CustomerPaymentMethod)}
-          >
+        <div>
+          <span className={css.fieldLabel}>Paid by</span>
+          <div className={css.segment} role="group" aria-label="Paid by">
             {CUSTOMER_PAYMENT_METHODS.map((m) => (
-              <option key={m} value={m}>
+              <button key={m} type="button" aria-pressed={method === m} onClick={() => setMethod(m)}>
                 {CUSTOMER_PAYMENT_METHOD_LABELS[m]}
-              </option>
+              </button>
             ))}
-          </FormField>
-          <FormField
-            label="Reference"
-            hint={method === "cash" ? "Optional" : "Card slip or wallet transaction number"}
-            value={reference}
-            onChange={(e) => setReference(e.target.value)}
-            maxLength={128}
-          />
+          </div>
         </div>
-        <FormField as="textarea" label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} />
+        <FormField
+          label={method === "cash" ? "Reference (optional)" : "Reference"}
+          hint={method === "cash" ? undefined : "Card slip or wallet transaction number"}
+          value={reference}
+          onChange={(e) => setReference(e.target.value)}
+          maxLength={128}
+        />
+        <FormField as="textarea" label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} />
         {!ready && typed ? <p className={css.note}>{plan.problem}</p> : null}
+        <div className={css.result} aria-live="polite">
+          <span>Owes after</span>
+          <b>{owesAfter === null ? "—" : formatMoney(owesAfter)}</b>
+        </div>
         {method === "cash" ? (
           <p className={css.note}>Cash taken here isn&apos;t added to a counter drawer. At a branch on PharmaCeylon POS, take cash at the counter.</p>
         ) : null}

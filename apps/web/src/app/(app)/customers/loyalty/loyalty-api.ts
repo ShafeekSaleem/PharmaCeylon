@@ -2,6 +2,7 @@ import type {
   CustomerLoyaltyResponse,
   LoyaltyLedgerPage,
   LoyaltyMemberBadge,
+  LoyaltyMemberCounts,
   LoyaltyMemberSummary,
   LoyaltySettings,
   LoyaltySettingsInput,
@@ -34,6 +35,7 @@ export const loyaltyApi = {
     apiJson<LoyaltyMemberSummary>(`${base(customerId)}/tier-override`, { method: "DELETE" }),
   badges: (customerIds: string[]) =>
     apiJson<{ items: LoyaltyMemberBadge[] }>(`/loyalty/members?customerIds=${customerIds.join(",")}`),
+  memberCounts: () => apiJson<LoyaltyMemberCounts>("/loyalty/members/counts"),
   settings: () => apiJson<LoyaltySettings>("/loyalty/settings"),
   saveSettings: (input: LoyaltySettingsInput) =>
     apiJson<LoyaltySettings>("/loyalty/settings", { method: "PUT", body: JSON.stringify(input) }),

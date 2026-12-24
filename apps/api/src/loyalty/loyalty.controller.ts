@@ -37,6 +37,13 @@ export class LoyaltyController {
     return this.members.badges(user.tenantId, ids);
   }
 
+  @ApiOperation({ summary: "How many active members there are, and how many in each tier" })
+  @RequirePermission("loyalty.view")
+  @Get("members/counts")
+  memberCounts(@CurrentUser() user: RequestUser) {
+    return this.members.memberCounts(user.tenantId);
+  }
+
   @ApiOperation({ summary: "Members, points and member sales for a period (default the last 30 days)" })
   @RequirePermission("reports.view", "loyalty.configure")
   @Get("report")

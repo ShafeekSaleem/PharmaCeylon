@@ -71,3 +71,45 @@ export function creditPlan(allowed: boolean, limitRaw: string): CreditPlan {
   if (cents === null) return { problem: "Enter the limit as an amount, like 25000." };
   return { creditAllowed: true, creditLimit: fromCents(cents) };
 }
+
+type AccountSale = UnpaidSale & { soldAt: string };
+
+/** The sales with credit still owed, oldest first, as the take-a-payment dialog lists them. */
+export function unpaidSales(account: {
+  creditSales: { id: string; invoiceNo: string; soldAt: string; creditAmount: string; unpaidAmount?: string }[];
+}): AccountSale[] {
+  return account.creditSales
+    .map((sale) => ({
+      id: sale.id,
+      invoiceNo: sale.invoiceNo,
+      soldAt: sale.soldAt,
+      // On an older API, all of its credit.
+      unpaidAmount: sale.unpaidAmount ?? sale.creditAmount,
+    }))
+    .filter((sale) => Number(sale.unpaidAmount) > 0)
+    .sort((a, b) => a.soldAt.localeCompare(b.soldAt));
+}
+
+export type CreditRoom = {
+  /** What they owe as a share of the limit, 0 to 100. */
+  percent: number;
+  /** What is left of the limit, or by how much they are over it. */
+  amount: string;
+  over: boolean;
+  /** 90% of the limit or more is used. */
+  close: boolean;
+};
+
+/** How much of a customer's credit limit is used, or null with no limit to measure against. */
+export function creditRoom(owes: string, creditLimit: string | null | undefined): CreditRoom | null {
+  const limit = creditLimit ? toCents(creditLimit) : null;
+  const owed = toCents(owes);
+  if (limit === null || owed === null || limit <= 0) return null;
+  const left = limit - owed;
+  return {
+    percent: Math.min(100, Math.round((owed / limit) * 100)),
+    amount: fromCents(Math.abs(left)),
+    over: left < 0,
+    close: owed >= limit * 0.9,
+  };
+}

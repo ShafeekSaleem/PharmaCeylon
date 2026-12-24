@@ -5,11 +5,15 @@ import type { CustomerListItem } from "./types";
 /** A prescription ending this many days ahead or sooner is flagged on the list. */
 export const RUNS_OUT_SOON_DAYS = 14;
 
-export function visitsLine(row: CustomerListItem): { main: string; sub: string | null } {
+/** "43 visits" under the date of the last one; null for someone who hasn't bought yet. */
+export function visitsLabel(row: CustomerListItem): string | null {
   const n = row._count.sales;
-  const main = n === 0 ? "No purchases" : `${n} visit${n === 1 ? "" : "s"}`;
-  const sub = n > 0 && row.spend ? `${formatMoney(row.spend)} in total` : null;
-  return { main, sub };
+  return n === 0 ? null : `${n} visit${n === 1 ? "" : "s"}`;
+}
+
+/** The Bought cell: everything posted, or null for "—". */
+export function boughtLabel(row: CustomerListItem): string | null {
+  return row._count.sales > 0 && row.spend ? formatMoney(row.spend) : null;
 }
 
 export function lastVisitLabel(row: CustomerListItem): string {
