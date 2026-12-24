@@ -392,6 +392,7 @@ export default function StocktakesPage() {
               <InventoryFilterSelect
                 label="Period"
                 value={period}
+                defaultValue="this_month"
                 options={SUMMARY_PERIOD_OPTIONS}
                 onChange={(value) => setPeriod(value as SummaryPeriod)}
               />

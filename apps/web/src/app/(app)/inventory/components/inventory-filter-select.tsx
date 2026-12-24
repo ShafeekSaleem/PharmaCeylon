@@ -29,6 +29,9 @@ type Props = {
   /** Clicking the selected option again clears to `deselectValue`. */
   allowDeselect?: boolean;
   deselectValue?: string;
+  /** The value the page opens on, when that isn't "all" or empty (a period, the current branch).
+   *  Left there, the trigger stays neutral instead of looking like an applied filter. */
+  defaultValue?: string;
   /** Render the menu in a portal to escape overflow/stacking contexts (e.g. sticky side cards). */
   portal?: boolean;
   /** Extra class(es) merged onto the root wrapper, e.g. to widen the trigger in a specific page. */
@@ -47,6 +50,7 @@ export function InventoryFilterSelect({
   placeholder = "All",
   allowDeselect = false,
   deselectValue = "",
+  defaultValue,
   portal = false,
   className,
 }: Props) {
@@ -57,7 +61,7 @@ export function InventoryFilterSelect({
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const selected = options.find((option) => option.value === value);
-  const filtered = value !== "all" && value !== "";
+  const filtered = value !== "all" && value !== "" && value !== defaultValue;
   const displayLabel =
     selected?.label ??
     (value ? (options.length === 0 ? "Loading…" : "Selected") : placeholder);

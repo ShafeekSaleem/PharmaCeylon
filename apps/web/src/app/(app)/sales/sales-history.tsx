@@ -619,6 +619,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
             {preset === "custom" ? (
               <DateRangeField
                 label="Sale dates"
+                size="sm"
                 from={filters.from}
                 to={filters.to}
                 onFromChange={(from) => setFilters((f) => ({ ...f, from }))}
@@ -711,6 +712,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                   <InventoryFilterSelect
                     label="Branch"
                     value={filters.branchScope}
+                    defaultValue="current"
                     options={branchOptions}
                     className={css.quickFilter}
                     onChange={(v) =>
@@ -797,13 +799,17 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
 
               {exportError ? <Alert variant="error">{exportError}</Alert> : null}
 
-              <ActiveFilterBanner
-                active={filtered}
-                summary={`Filtered · ${history.total} sale${history.total === 1 ? "" : "s"}`}
-                pills={pills}
-                onClear={clearFilters}
-                clearTooltip="Clear all filters"
-              />
+              {filtered ? (
+                <div className={css.filterBanner}>
+                  <ActiveFilterBanner
+                    active
+                    summary={`Filtered · ${history.total} sale${history.total === 1 ? "" : "s"}`}
+                    pills={pills}
+                    onClear={clearFilters}
+                    clearTooltip="Clear all filters"
+                  />
+                </div>
+              ) : null}
 
               {history.error ? <Alert variant="error">{history.error}</Alert> : null}
 

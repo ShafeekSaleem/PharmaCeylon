@@ -36,10 +36,19 @@
   min-width: min(100%, 220px);
   max-width: 28rem;
   height: 2.5rem;
-  border: 1px solid var(--ui-line-strong);
+  border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-sm);
-  background: var(--ui-field);
+  background: var(--pc-input-bg);
   overflow: hidden;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+/* The box draws the ring for the input inside it, like every other search box. */
+.receiptSearch:focus-within {
+  border-color: var(--pc-primary);
+  box-shadow: 0 0 0 3px var(--pc-focus-ring);
 }
 
 .receiptSearchField {
@@ -497,9 +506,9 @@
   gap: 0.75rem;
 }
 
-.refundLine input,
-.refundLine select {
-  width: 9rem;
+.refundQty {
+  flex: 0 0 auto;
+  width: 6rem;
 }
 
 .refundActions {
@@ -708,12 +717,17 @@
   width: 0.45rem;
   height: 0.45rem;
   border-radius: 50%;
-  background: var(--pc-tone-emerald);
+  background: var(--ui-ok);
 }
 
 /* Same height as the Counter and Payment pickers beside it. */
 .historyCard .receiptSearch {
   height: 2.8rem;
+}
+
+/* In from the card's edges, in line with the toolbar above it. */
+.filterBanner {
+  margin: 0 1rem;
 }
 
 /* "Searching all dates" sits at the end of the receipt box while a number is typed. */
@@ -1105,22 +1119,38 @@
   font-size: 0.8125rem;
 }
 
-.panelInput {
-  width: 100%;
+/* Text boxes that sit among the filter selects and the shared form fields: same box, same ring. */
+.panelInput,
+.refundQty {
   min-width: 0;
-  height: 2.25rem;
+  height: 2.8rem;
   padding: 0 0.65rem;
   border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-sm);
-  background: var(--pc-card-bg);
+  background: var(--pc-input-bg);
   color: var(--pc-foreground);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 0.85rem;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
-.panelInput:focus-visible {
-  outline: 2px solid var(--pc-primary);
-  outline-offset: 1px;
+.panelInput {
+  width: 100%;
+}
+
+.panelInput:focus,
+.refundQty:focus {
+  outline: none;
+  border-color: var(--pc-primary);
+  box-shadow: 0 0 0 3px var(--pc-focus-ring);
+}
+
+.refundQty:disabled {
+  color: var(--pc-muted-fg);
+  background: var(--pc-muted-bg);
+  cursor: not-allowed;
 }
 
 .panelError {
@@ -1301,15 +1331,6 @@
   align-items: center;
   gap: 0.4rem;
   color: var(--pc-foreground);
-  font-weight: 600;
-}
-
-.traceHeld {
-  padding: 0.05rem 0.45rem;
-  border-radius: 999px;
-  background: var(--pc-tone-orange-soft);
-  color: var(--pc-tone-orange-strong);
-  font-size: 0.72rem;
   font-weight: 600;
 }
 

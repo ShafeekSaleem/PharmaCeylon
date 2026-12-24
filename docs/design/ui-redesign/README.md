@@ -98,6 +98,8 @@ One way to show a list of records, built with Products first and adopted later b
 | `rowMenuColumn(getActions, rowLabel)`    | The one row-actions column: a single menu per row, flush right, named "Actions for {row}". A row with nothing to do has an empty cell.           |
 | `RowMenu` / `orderRowMenuActions`        | Destructive actions always go last, behind a divider, so Delete is never next to Edit, whatever order the caller passes.                        |
 
+Filter controls beside the list: `InventoryFilterSelect` for a dropdown (pass `defaultValue` when the page opens on something other than All, such as a period or the current branch, so it doesn't look like an applied filter), `FilterPopover` with `size="lg"` next to those dropdowns, and `DateRangeField` with `size="sm"` next to 36px header buttons. All of them, and every search box, show the accent focus ring.
+
 Rules for a page moving onto it:
 
 - Use `variant="list"` and give every column but one a `width` (with `fixedLayout`) so pages of results don't reflow.

@@ -720,6 +720,7 @@ export function ReturnsContent({ lockedType, subnav }: ReturnsContentProps = {})
                 <InventoryFilterSelect
                   label="Period"
                   value={summaryPeriod}
+                  defaultValue="this_month"
                   options={SUMMARY_PERIOD_OPTIONS}
                   onChange={(value) => setSummaryPeriod(value as SummaryPeriod)}
                 />

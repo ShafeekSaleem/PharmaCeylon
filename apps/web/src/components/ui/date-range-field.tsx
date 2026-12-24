@@ -12,7 +12,7 @@ type Props = {
   onFromChange: (value: string) => void;
   onToChange: (value: string) => void;
   /** Match the height of neighbouring toolbar controls. */
-  size?: "md" | "lg";
+  size?: "sm" | "md" | "lg";
   className?: string;
 };
 
@@ -40,6 +40,7 @@ export function DateRangeField({
         css.dateRange,
         filled ? css.filled : "",
         size === "lg" ? css.large : "",
+        size === "sm" ? css.small : "",
         className ?? "",
       ]
         .filter(Boolean)

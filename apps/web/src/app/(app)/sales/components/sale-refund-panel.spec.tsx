@@ -86,6 +86,25 @@ describe("SaleRefundPanel", () => {
     expect(screen.queryByRole("button", { name: /refund now|execute/i })).toBeNull();
   });
 
+  it("takes the reason from the app's own dropdown, and the note", async () => {
+    setup(["sales.refund"], []);
+    fireEvent.click(await screen.findByRole("button", { name: "Prepare a refund" }));
+    fireEvent.change(screen.getByLabelText("Units of Amoxicillin coming back"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reason" }));
+    fireEvent.mouseDown(screen.getByRole("option", { name: "Other" }));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Box was open" } });
+    fireEvent.click(screen.getByRole("button", { name: "Prepare refund" }));
+    await waitFor(() =>
+      expect(apiJson).toHaveBeenCalledWith("/sales/sale-1/refund-requests", expect.objectContaining({ method: "POST" })),
+    );
+    const call = jest.mocked(apiJson).mock.calls.find(([path]) => path === "/sales/sale-1/refund-requests")!;
+    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({
+      items: [{ productId: "p-1", batchId: "b-1", qty: 1 }],
+      reasonCode: "other",
+      reason: "Box was open",
+    });
+  });
+
   it("tells the page to re-read the sale once a refund is prepared", async () => {
     const onChanged = jest.fn();
     setup(["sales.refund"], [], "branch-a", onChanged);
