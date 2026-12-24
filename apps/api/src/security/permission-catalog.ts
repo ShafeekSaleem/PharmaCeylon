@@ -233,11 +233,11 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
     dependencies: ["customers.view"],
   },
 
-  // ── Customer loyalty (C1 #397) ──
+  // ── Rewards (C1 #397) ──
   {
     key: "loyalty.view",
     module: "loyalty",
-    label: "See loyalty points and tiers",
+    label: "See points and tiers",
     description:
       "See a member's tier, points balance, expiring points and perks on the customer page and the counter.",
     defaultRoles: [owner, manager, pharmacist, cashier],
@@ -273,9 +273,9 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   {
     key: "loyalty.configure",
     module: "loyalty",
-    label: "Change loyalty settings",
+    label: "Change rewards settings",
     description:
-      "Open Settings > Customer loyalty: turn the programme on or off and change rates, tiers, perks and limits.",
+      "Open Settings > Rewards: turn the programme on or off and change rates, tiers, perks and limits.",
     defaultRoles: [owner, manager],
     riskLevel: "elevated",
     dependencies: ["loyalty.view"],

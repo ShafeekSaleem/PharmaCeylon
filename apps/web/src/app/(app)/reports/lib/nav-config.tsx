@@ -165,7 +165,7 @@ export const CATEGORIES: CategoryDef[] = [
     label: "Customers",
     icon: <IconUsers size={16} />,
     reports: [
-      { key: "loyalty", label: "Rewards programme", periodLabel: "Range", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
+      { key: "loyalty", label: "Rewards", periodLabel: "Dates", periodOptions: DAYS_PERIOD_OPTIONS, defaultPeriod: 30 },
       { key: "receivables-ageing", label: "Owed on credit" },
     ],
   },

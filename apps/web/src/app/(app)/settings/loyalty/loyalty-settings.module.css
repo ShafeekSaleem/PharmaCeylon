@@ -1,16 +1,69 @@
-/* C1 #397: Settings › Customer loyalty. Colours come from the --ui-* tokens only. */
+/* C1 #397: Settings › Rewards. Colours come from the --ui-* tokens only. */
 
-.field {
+/* Wider than the other settings pages, so the tiers table fits without scrolling. Doubled so it beats the shared page width. */
+.page.page {
+  max-width: 1180px;
+}
+
+.programme {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  font-weight: 500;
+  color: var(--ui-text);
+}
+
+/* ── A number with its unit inside the box ── */
+
+.unitField {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  margin-right: 0.5rem;
+  max-width: 100%;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 0.625rem;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 8px;
+  background: var(--ui-field);
+  color: var(--ui-text);
 }
 
-.tierActions {
-  display: inline-flex;
-  gap: 0.5rem;
+.unitField:focus-within {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
 }
+
+.unitField input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.unitField span {
+  flex: none;
+  font-size: 0.8125rem;
+  color: var(--ui-text-muted);
+}
+
+.unitFieldOff {
+  opacity: 0.65;
+}
+
+/* ── Tiers ── */
 
 .tableWrap {
   overflow-x: auto;
@@ -18,44 +71,114 @@
 
 .tiers {
   width: 100%;
+  min-width: 860px;
   border-collapse: collapse;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .tiers th {
-  text-align: left;
-  font-weight: 600;
-  font-size: 0.75rem;
-  color: var(--ui-text-muted);
-  padding: 0.4rem 0.5rem;
+  padding: 0.6rem 0.5rem;
+  border-top: 1px solid var(--ui-line);
   border-bottom: 1px solid var(--ui-line);
-  vertical-align: bottom;
+  background: var(--ui-surface-raised);
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ui-text-muted);
 }
 
 .tiers td {
-  padding: 0.45rem 0.5rem;
+  padding: 0.3rem 0.5rem;
   border-bottom: 1px solid var(--ui-line);
   vertical-align: middle;
+  white-space: nowrap;
 }
 
-.tiers td input {
-  min-width: 6rem;
+.tiers th:first-child,
+.tiers td:first-child {
+  padding-left: 1.25rem;
 }
 
-.tiers td .narrow {
-  width: 4.5rem;
-  min-width: 4.5rem;
+.tiers th:last-child,
+.tiers td:last-child {
+  padding-right: 1.25rem;
 }
 
-.hint {
-  display: block;
-  margin-top: 0.2rem;
-  font-size: 0.7rem;
-  color: var(--ui-text-muted);
+.tiers .end {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.nameCell {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.nameCell .name {
+  width: 160px;
+}
+
+.dot {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+}
+
+.dot1 {
+  background: var(--ui-tier-1-line);
+}
+
+.dot2 {
+  background: var(--ui-tier-2-line);
+}
+
+.dot3 {
+  background: var(--ui-tier-3-line);
+}
+
+.dot4 {
+  background: var(--ui-tier-4-line);
 }
 
 .note {
-  margin: 0.6rem 0 0;
-  font-size: 0.8rem;
+  margin: 0;
+  padding: 0.7rem 1.25rem 0.35rem;
+  font-size: 0.8125rem;
   color: var(--ui-text-muted);
+}
+
+/* ── Earning beside using and the code ── */
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.stack {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (max-width: 1100px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The Save bar stays in view while something is unsaved, on this long page. */
+.saveDock {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 2;
+  display: grid;
+  gap: 0.5rem;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgb(15 23 42 / 14%);
 }

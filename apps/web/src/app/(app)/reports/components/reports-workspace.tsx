@@ -334,7 +334,9 @@ export function ReportsWorkspace() {
       <div className={css.reportHead}>
         <h2>{activeReport?.label ?? activeCategory.label}</h2>
         <p>
-          Every report follows the branch and scope below; choose All branches to compare branches.
+          {report === "loyalty"
+            ? "The whole pharmacy: points belong to the member, not to one branch."
+            : "Every report follows the branch and scope below; choose All branches to compare branches."}
         </p>
       </div>
 
@@ -346,6 +348,7 @@ export function ReportsWorkspace() {
         scope={scope}
         onScopeChange={setScope}
         hideBranchScope={report === "branch-sales" || report === "branch-profitability" || report === "receivables-ageing"}
+        noBranchScope={report === "loyalty"}
         periodLabel={activeReport?.periodLabel}
         periodOptions={activeReport?.periodOptions}
         period={period}

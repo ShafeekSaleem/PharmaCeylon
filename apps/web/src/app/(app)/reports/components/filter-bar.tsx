@@ -17,6 +17,8 @@ type Props = {
   onScopeChange: (scope: Scope) => void;
   /** Some reports (e.g. Branch Sales) compare all branches by design — branch/scope pickers would be misleading there. */
   hideBranchScope?: boolean;
+  /** A branch means nothing to this report (Rewards), so neither the pickers nor the note show. */
+  noBranchScope?: boolean;
   scopeDisabled?: boolean;
   scopeDisabledNote?: string;
   periodLabel?: string;
@@ -41,6 +43,7 @@ export function FilterBar({
   scope,
   onScopeChange,
   hideBranchScope = false,
+  noBranchScope = false,
   scopeDisabled = false,
   scopeDisabledNote,
   periodLabel,
@@ -66,9 +69,11 @@ export function FilterBar({
     return () => document.removeEventListener("mousedown", onClick);
   }, [exportOpen]);
 
+  const showBranchScope = !hideBranchScope && !noBranchScope;
+
   return (
     <div className={css.filterbar}>
-      {!hideBranchScope ? (
+      {showBranchScope ? (
         <div className={css.filterfield}>
           <label>Branch</label>
           <ReportSelect
@@ -81,7 +86,7 @@ export function FilterBar({
         </div>
       ) : null}
 
-      {!hideBranchScope && isOwner ? (
+      {showBranchScope && isOwner ? (
         <div className={css.filterfield}>
           <label>Scope</label>
           <div className={`${css.scopeswitch}${scopeDisabled ? ` ${css.disabled}` : ""}`}>
@@ -97,7 +102,7 @@ export function FilterBar({
 
       {hideBranchScope ? <span className={css.filterNote}>Compares all branches — this report is always tenant-wide.</span> : null}
 
-      {!hideBranchScope && scopeDisabled && scopeDisabledNote ? <span className={css.filterNote}>{scopeDisabledNote}</span> : null}
+      {showBranchScope && scopeDisabled && scopeDisabledNote ? <span className={css.filterNote}>{scopeDisabledNote}</span> : null}
 
       {periodOptions && periodOptions.length > 0 ? (
         <div className={css.filterfield}>

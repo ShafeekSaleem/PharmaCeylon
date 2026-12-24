@@ -27,7 +27,7 @@ export type LoyaltyTierView = {
   priority: boolean;
 };
 
-/** Settings › Customer loyalty. `GET` and `PUT /loyalty/settings`. */
+/** Settings › Rewards. `GET` and `PUT /loyalty/settings`. */
 export type LoyaltySettings = {
   enabled: boolean;
   pointsPerSpendUnit: number;
@@ -279,7 +279,7 @@ export type LoyaltyRedemptionError = (typeof LOYALTY_REDEMPTION_ERRORS)[number];
 
 /**
  * C1 #397 phase 6: the rewards box on a member's printed receipt, from checkout. Only when the
- * pharmacy has "Show loyalty points on receipt" on, the programme is on and the customer is a
+ * pharmacy prints rewards points on receipts, the programme is on and the customer is a
  * member. `mobile` is masked ("077***4521"); `balance` is the member's balance after the sale.
  */
 export type LoyaltyReceipt = {

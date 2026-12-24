@@ -46,7 +46,7 @@ export const SETUP_GUIDE: GuideSection[] = [
     id: "selling",
     title: "4. Check how you sell",
     paragraphs: [
-      "Go through approvals, receipts, ways to pay and offline selling once, so the counters start with your rules rather than ours. Loyalty and alerts are optional and can wait.",
+      "Go through approvals, receipts, ways to pay and offline selling once, so the counters start with your rules rather than ours. Rewards and alerts are optional and can wait.",
     ],
     links: [
       { href: "/get-started/how-you-sell", label: "How you sell" },

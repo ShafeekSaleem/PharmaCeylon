@@ -524,7 +524,7 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
                     {[
                       openingOwed > 0 ? `${money(openingOwed)} owed` : null,
                       openingPoints > 0
-                        ? `${openingPoints.toLocaleString(DISPLAY_LOCALE)} loyalty points`
+                        ? `${openingPoints.toLocaleString(DISPLAY_LOCALE)} rewards points`
                         : null,
                     ]
                       .filter(Boolean)
@@ -533,7 +533,7 @@ export function DataImportPage({ kind }: { kind: DataImportKind }) {
                     says or today, in the audit log. They are never counted as
                     sales.
                     {openingPoints > 0
-                      ? " Points reach a customer once they are a loyalty member; members already signed up get them straight away."
+                      ? " Points reach a customer once they are a rewards member; members already signed up get them straight away."
                       : ""}{" "}
                     Merging only fills details a saved customer is missing. You
                     can undo the whole import for 7 days if nothing has been
@@ -737,11 +737,11 @@ function openingSummary(result: DataImportResult): string {
     );
   if (result.openingPointsPosted)
     parts.push(
-      `${result.openingPointsPosted.toLocaleString(DISPLAY_LOCALE)} loyalty points added to members. `,
+      `${result.openingPointsPosted.toLocaleString(DISPLAY_LOCALE)} rewards points added to members. `,
     );
   if (result.openingPointsWaiting)
     parts.push(
-      `${result.openingPointsWaiting.toLocaleString(DISPLAY_LOCALE)} points will be added as those customers join loyalty. `,
+      `${result.openingPointsWaiting.toLocaleString(DISPLAY_LOCALE)} points will be added as those customers join rewards. `,
     );
   if (result.openingAlreadySet)
     parts.push(

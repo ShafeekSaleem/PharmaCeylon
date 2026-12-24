@@ -42,14 +42,15 @@ describe("OwnerLoyaltyWidget (C1 #397 phase 6)", () => {
     expect(await screen.findByText("1,240")).toBeTruthy();
     expect(fetchReport).toHaveBeenCalledWith(30);
     expect(screen.getByText("+38 joined")).toBeTruthy();
-    expect(screen.getByText("LKR 48.5k")).toBeTruthy();
+    expect(screen.getByText("LKR 48,500.00")).toBeTruthy();
     expect(screen.getByText("48,500 pts")).toBeTruthy();
     expect(screen.getByText("41%")).toBeTruthy();
-    expect(screen.getByText("No sale in 90 days")).toBeTruthy();
+    expect(screen.getByText("Not back in 90 days")).toBeTruthy();
     expect(screen.getByText("64")).toBeTruthy();
     expect(screen.getByText("1,500 pts")).toBeTruthy();
     expect(screen.getByText("12 members")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open loyalty report" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "See them" }).getAttribute("href")).toBe("/customers?loyalty=lapsing");
+    expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe(
       "/reports?category=loyalty&report=loyalty",
     );
   });

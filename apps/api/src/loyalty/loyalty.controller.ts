@@ -6,13 +6,13 @@ import { RequestUser } from "../security/interfaces/authenticated-request.interf
 import { LoyaltySettingsDto } from "./dto/loyalty-settings.dto";
 import { LoyaltyMembersService } from "./loyalty-members.service";
 
-/** C1 #397: Settings › Customer loyalty, the directory's tier badges and the loyalty report. */
+/** C1 #397: Settings › Rewards, the directory's tier badges and the loyalty report. */
 @ApiTags("loyalty")
 @Controller("loyalty")
 export class LoyaltyController {
   constructor(private readonly members: LoyaltyMembersService) {}
 
-  @ApiOperation({ summary: "The programme and its tiers, as Settings › Customer loyalty shows them" })
+  @ApiOperation({ summary: "The programme and its tiers, as Settings › Rewards shows them" })
   @RequirePermission("loyalty.view")
   @Get("settings")
   getSettings(@CurrentUser() user: RequestUser) {

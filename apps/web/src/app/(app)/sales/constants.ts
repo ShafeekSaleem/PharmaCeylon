@@ -70,7 +70,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   card: "Card",
   mobile_wallet: "Mobile wallet",
   credit: "Credit",
-  loyalty_points: "Loyalty points",
+  loyalty_points: "Rewards points",
 };
 
 export const PAYMENT_METHOD_OPTIONS: { value: PaymentMethod | "all"; label: string }[] = [
@@ -79,5 +79,5 @@ export const PAYMENT_METHOD_OPTIONS: { value: PaymentMethod | "all"; label: stri
   { value: "card", label: "Card" },
   { value: "mobile_wallet", label: "Mobile wallet" },
   { value: "credit", label: "Credit" },
-  { value: "loyalty_points", label: "Loyalty points" },
+  { value: "loyalty_points", label: "Rewards points" },
 ];

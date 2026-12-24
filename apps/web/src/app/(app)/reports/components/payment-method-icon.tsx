@@ -4,7 +4,7 @@ import { IconActivity, IconBanknote, IconCreditCard, IconReceipt, IconSmartphone
 import { paymentMixColor } from "@/app/(app)/dashboard/lib/payment-mix-colors";
 import css from "../reports.module.css";
 
-const METHOD_LABELS: Record<string, string> = { cash: "Cash", card: "Card", bank_transfer: "Bank Transfer", mobile_wallet: "Mobile Wallet", credit: "Credit", loyalty_points: "Loyalty Points" };
+const METHOD_LABELS: Record<string, string> = { cash: "Cash", card: "Card", bank_transfer: "Bank Transfer", mobile_wallet: "Mobile Wallet", credit: "Credit", loyalty_points: "Rewards points" };
 
 const METHOD_ICONS: Record<string, React.ReactNode> = {
   cash: <IconBanknote size={15} />,

@@ -230,7 +230,7 @@ export function receivingInsights(input: {
 
 // ── Rewards programme ──────────────────────────────────────────────────────────────────────
 
-const LOYALTY_REPORT = { label: "Loyalty report", href: "/reports?category=loyalty&report=loyalty" };
+const LOYALTY_REPORT = { label: "Rewards report", href: "/reports?category=loyalty&report=loyalty" };
 
 export function loyaltyInsights(report: {
   members: { active: number; joined: number };

@@ -159,7 +159,7 @@ The Inventory page is visible to every role holding `inventory.view` (all five b
 | Enrol a customer, with their mobile number and consent | `loyalty.enrol` | yes | yes | yes | yes | — |
 | Take points as a payment at an online counter, after the SMS code | `loyalty.redeem` | yes | yes | yes | yes | — |
 | Add or remove points with a reason | `loyalty.adjust` | yes | yes | — | — | — |
-| Settings › Customer loyalty (rates, tiers, perks, limits) | `loyalty.configure` | yes | yes | — | — | — |
+| Settings › Rewards (rates, tiers, perks, limits) | `loyalty.configure` | yes | yes | — | — | — |
 
 - **Points belong to the pharmacy, not a branch.** A member earns at one branch and spends at another, so every key is checked like `customers.view`, not per branch stock.
 - **Only the owner sets a tier by hand.** That stays an owner action (the owner role cannot be edited), with a reason and an end date, rather than a grantable key.

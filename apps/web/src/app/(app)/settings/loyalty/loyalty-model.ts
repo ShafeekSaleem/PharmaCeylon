@@ -1,7 +1,7 @@
 import { DISPLAY_LOCALE, type LoyaltySettings, type LoyaltySettingsInput } from "@pharmaceylon/shared";
 
 /**
- * C1 #397: Settings › Customer loyalty as a form. Numbers are kept as typed text while editing,
+ * C1 #397: Settings › Rewards as a form. Numbers are kept as typed text while editing,
  * so a half-typed value doesn't jump; `toLoyaltyInput` checks them against the same limits the
  * API holds and says what is wrong in words.
  */
@@ -74,7 +74,7 @@ export function draftFrom(s: LoyaltySettings): LoyaltyDraft {
 export function newTier(below: TierDraft | undefined): TierDraft {
   return {
     name: "",
-    qualifyingSpend: below ? String(Number(below.qualifyingSpend || 0) + 1) : "0",
+    qualifyingSpend: below ? String((Number(below.qualifyingSpend) || 0) + 1) : "0",
     minVisits: below?.minVisits ?? "0",
     earnMultiplier: below?.earnMultiplier ?? "1",
     memberDiscountPercent: "0",
@@ -83,37 +83,84 @@ export function newTier(below: TierDraft | undefined): TierDraft {
   };
 }
 
-const PROGRAM_LABELS: Array<[keyof Omit<LoyaltyDraft, "tiers">, string]> = [
-  ["enabled", "programme on or off"],
-  ["pointsPerSpendUnit", "points earned"],
-  ["spendUnit", "spend per points"],
-  ["pointValue", "point value"],
-  ["expiryMonths", "points expiry"],
-  ["minRedeemPoints", "smallest redemption"],
-  ["maxRedeemPercent", "most of a bill"],
-  ["earnRetail", "retail items earn"],
-  ["earnOtc", "pharmacy medicines earn"],
-  ["earnPrescriptionOnly", "prescription medicines earn"],
-  ["earnControlled", "controlled medicines earn"],
-  ["creditEarnsWhenPaid", "credit sales"],
-  ["smsCodeLength", "code length"],
-  ["smsCodeMinutes", "code life"],
-  ["smsCodeMaxAttempts", "code tries"],
+type ValueKey = Exclude<keyof LoyaltyDraft, "tiers">;
+
+/** How a value reads in the Save bar: its unit goes before or after the number. */
+const PROGRAM_LABELS: Array<{ key: ValueKey; label: string; unit?: string }> = [
+  { key: "pointsPerSpendUnit", label: "points earned" },
+  { key: "spendUnit", label: "spend per points", unit: "LKR" },
+  { key: "pointValue", label: "point value", unit: "LKR" },
+  { key: "earnRetail", label: "retail items" },
+  { key: "earnOtc", label: "pharmacy medicines" },
+  { key: "earnPrescriptionOnly", label: "prescription medicines" },
+  { key: "earnControlled", label: "controlled medicines" },
+  { key: "creditEarnsWhenPaid", label: "credit sales earn once paid" },
+  { key: "expiryMonths", label: "points expire after", unit: "months" },
+  { key: "minRedeemPoints", label: "fewest points at a time" },
+  { key: "maxRedeemPercent", label: "most of one bill", unit: "%" },
+  { key: "smsCodeLength", label: "code length", unit: "digits" },
+  { key: "smsCodeMinutes", label: "code works for", unit: "minutes" },
+  { key: "smsCodeMaxAttempts", label: "wrong tries" },
 ];
+
+const TIER_LABELS: Array<{ key: Exclude<keyof TierDraft, "name">; label: string; unit?: string }> = [
+  { key: "qualifyingSpend", label: "spend", unit: "LKR" },
+  { key: "minVisits", label: "visits" },
+  { key: "earnMultiplier", label: "points rate", unit: "x" },
+  { key: "memberDiscountPercent", label: "discount", unit: "%" },
+  { key: "freeDelivery", label: "free delivery" },
+  { key: "priority", label: "refill priority" },
+];
+
+/** "0% to 5%", "LKR 25,000 to LKR 30,000", or "on" and "off" for a switch. */
+function fromTo(before: string | boolean, after: string | boolean, unit?: string): string {
+  if (typeof after === "boolean") return after ? "on" : "off";
+  const show = (raw: string | boolean) => {
+    const text = String(raw).trim();
+    if (text === "") return "empty";
+    const amount = groupDigits(text);
+    if (!unit) return amount;
+    if (unit === "LKR") return `LKR ${amount}`;
+    return unit === "%" || unit === "x" ? `${amount}${unit}` : `${amount} ${unit}`;
+  };
+  return `${show(before)} to ${show(after)}`;
+}
+
+/** "25000" as "25,000"; anything that isn't a plain number stays as it was typed. */
+export function groupDigits(raw: string): string {
+  const match = /^(\d+)(\.\d*)?$/.exec(raw.trim());
+  if (!match) return raw;
+  return `${match[1]!.replace(/\B(?=(\d{3})+$)/g, ",")}${match[2] ?? ""}`;
+}
+
+/**
+ * "25,000" as "25000". A comma that doesn't group thousands stays: "2,5" is someone's decimal,
+ * and taking the comma out would make it 25.
+ */
+export function ungroupDigits(raw: string): string {
+  return /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(raw.trim()) ? raw.trim().replace(/,/g, "") : raw;
+}
 
 /** What differs from what is saved, in the words the Save bar shows. */
 export function loyaltyChanges(saved: LoyaltyDraft, draft: LoyaltyDraft): string[] {
   const out: string[] = [];
-  for (const [key, label] of PROGRAM_LABELS) {
-    if (saved[key] !== draft[key]) out.push(label);
-  }
-  if (saved.tiers.length !== draft.tiers.length) {
-    out.push(draft.tiers.length > saved.tiers.length ? "tier added" : "tier removed");
-  }
+  if (saved.enabled !== draft.enabled) out.push(`rewards programme ${draft.enabled ? "on" : "off"}`);
   draft.tiers.forEach((tier, i) => {
+    const name = tier.name.trim() || `tier ${i + 1}`;
     const before = saved.tiers[i];
-    if (before && JSON.stringify(before) !== JSON.stringify(tier)) out.push(`${tier.name.trim() || `tier ${i + 1}`} tier`);
+    if (!before) {
+      out.push(`${name} added`);
+      return;
+    }
+    if (before.name !== tier.name) out.push(`${before.name} renamed${tier.name.trim() ? ` ${tier.name.trim()}` : ""}`);
+    for (const { key, label, unit } of TIER_LABELS) {
+      if (before[key] !== tier[key]) out.push(`${name} ${label} ${fromTo(before[key], tier[key], unit)}`);
+    }
   });
+  for (const tier of saved.tiers.slice(draft.tiers.length)) out.push(`${tier.name} removed`);
+  for (const { key, label, unit } of PROGRAM_LABELS) {
+    if (saved[key] !== draft[key]) out.push(`${label} ${fromTo(saved[key], draft[key], unit)}`);
+  }
   return out;
 }
 
@@ -141,13 +188,13 @@ export function toLoyaltyInput(d: LoyaltyDraft): { input: LoyaltySettingsInput }
   const checks: Record<string, Check> = {
     pointsPerSpendUnit: whole(d.pointsPerSpendUnit, "Points earned", 1, 1000),
     spendUnit: decimal(d.spendUnit, "Spend per points", 1, 1_000_000),
-    pointValue: decimal(d.pointValue, "Point value", 0.01, 10_000),
-    expiryMonths: whole(d.expiryMonths, "Points expiry", 1, 60),
-    minRedeemPoints: whole(d.minRedeemPoints, "Smallest redemption", 1, 1_000_000),
-    maxRedeemPercent: whole(d.maxRedeemPercent, "Most of a bill", 1, 100),
+    pointValue: decimal(d.pointValue, "What one point is worth", 0.01, 10_000),
+    expiryMonths: whole(d.expiryMonths, "Points expire after", 1, 60),
+    minRedeemPoints: whole(d.minRedeemPoints, "Fewest points at a time", 1, 1_000_000),
+    maxRedeemPercent: whole(d.maxRedeemPercent, "Most of one bill", 1, 100),
     smsCodeLength: whole(d.smsCodeLength, "Code length", 4, 8),
-    smsCodeMinutes: whole(d.smsCodeMinutes, "Code life", 1, 30),
-    smsCodeMaxAttempts: whole(d.smsCodeMaxAttempts, "Code tries", 1, 10),
+    smsCodeMinutes: whole(d.smsCodeMinutes, "Code works for", 1, 30),
+    smsCodeMaxAttempts: whole(d.smsCodeMaxAttempts, "Wrong tries allowed", 1, 10),
   };
   for (const check of Object.values(checks)) if ("problem" in check) return check;
   const v = (key: string) => (checks[key] as { value: number }).value;
@@ -206,12 +253,14 @@ export function toLoyaltyInput(d: LoyaltyDraft): { input: LoyaltySettingsInput }
   };
 }
 
-/** "1 point for every LKR 100 = 1% back" for the earning row's hint. */
+/** "1 point for every LKR 100, which is 1% back in the Member tier." above the earning rows. */
 export function earnRateLine(d: LoyaltyDraft): string | null {
   const points = Number(d.pointsPerSpendUnit);
   const unit = Number(d.spendUnit);
   const value = Number(d.pointValue);
-  if (!(points > 0) || !(unit > 0) || !(value > 0)) return null;
-  const percent = Math.round(((points * value) / unit) * 10000) / 100;
-  return `${points.toLocaleString(DISPLAY_LOCALE)} ${points === 1 ? "point" : "points"} for every LKR ${unit.toLocaleString(DISPLAY_LOCALE)}, worth ${percent}% back at the first tier`;
+  const rate = Number(d.tiers[0]?.earnMultiplier ?? "1");
+  if (!(points > 0) || !(unit > 0) || !(value > 0) || !(rate > 0)) return null;
+  const percent = Math.round(((points * value * rate) / unit) * 10000) / 100;
+  const tier = d.tiers[0]?.name.trim();
+  return `${points.toLocaleString(DISPLAY_LOCALE)} ${points === 1 ? "point" : "points"} for every LKR ${unit.toLocaleString(DISPLAY_LOCALE)}, which is ${percent}% back in the ${tier || "first"} tier.`;
 }

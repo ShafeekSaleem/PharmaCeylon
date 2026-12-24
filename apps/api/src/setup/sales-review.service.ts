@@ -100,7 +100,7 @@ export class SalesReviewService {
       (settings?.receiptShowLogo ?? true) ? "Logo" : null,
       (settings?.receiptShowVatBreakdown ?? true) ? "VAT breakdown" : null,
       (settings?.receiptShowStaffName ?? true) ? "seller name" : null,
-      settings?.receiptShowLoyaltyPoints ? "loyalty points" : null,
+      settings?.receiptShowLoyaltyPoints ? "rewards points" : null,
     ].filter((part): part is string => part !== null);
     const copies = settings?.receiptCopies ?? 1;
     const paper = settings?.receiptPaperSize ?? "80mm";

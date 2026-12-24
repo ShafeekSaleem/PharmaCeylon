@@ -228,7 +228,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   },
   {
     key: "owner.loyalty",
-    title: "Rewards Programme",
+    title: "Rewards",
     roles: ["owner"],
     category: "Customers",
     width: "narrow",

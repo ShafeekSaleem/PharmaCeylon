@@ -177,13 +177,13 @@ function ExtrasContent({ branchId }: { branchId: string | null }) {
       {error ? <Alert variant="error">{error}</Alert> : null}
       <div className={css.grid}>
         <ExtraCard
-          title="Loyalty points"
+          title="Rewards"
           on={loyalty?.enabled ?? false}
           stateLabel={loyalty?.enabled ? "On" : "Off"}
           description="Customers earn points on retail and over-the-counter items and spend them at the counter."
           rows={loyalty ? loyaltyRows(loyalty) : null}
           failed={failed.includes("loyalty")}
-          primary="Turn on loyalty"
+          primary="Turn on rewards"
           href="/settings/loyalty"
           note={
             loyalty && !loyalty.smsProvider

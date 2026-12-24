@@ -147,7 +147,7 @@ export const IMPORT_FIELDS: Record<DataImportKind, FieldDef[]> = {
       key: "points",
       label: "Loyalty points",
       required: false,
-      hint: "Added once they join loyalty",
+      hint: "Added once they join rewards",
       synonyms: ["points", "loyalty points", "loyalty", "reward points"],
     },
     {
