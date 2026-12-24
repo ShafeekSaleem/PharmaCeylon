@@ -1,8 +1,8 @@
 import { SETTINGS } from "./loyalty-fixture";
-import { draftFrom, earnRateLine, loyaltyChanges, newTier, toLoyaltyInput } from "./loyalty-model";
+import { draftFrom, earnRateLine, groupDigits, loyaltyChanges, newTier, toLoyaltyInput } from "./loyalty-model";
 
 
-describe("Settings › Customer loyalty form (C1 #397)", () => {
+describe("Settings › Rewards form (C1 #397)", () => {
   it("round-trips what is saved without inventing changes", () => {
     const d = draftFrom(SETTINGS);
     expect(d.smsCodeMinutes).toBe("5");
@@ -16,8 +16,29 @@ describe("Settings › Customer loyalty form (C1 #397)", () => {
   it("names each change for the Save bar", () => {
     const saved = draftFrom(SETTINGS);
     const draft = { ...saved, enabled: true, tiers: saved.tiers.map((t, i) => (i === 2 ? { ...t, memberDiscountPercent: "5" } : t)) };
-    expect(loyaltyChanges(saved, draft)).toEqual(["programme on or off", "Gold tier"]);
-    expect(loyaltyChanges(saved, { ...saved, tiers: [...saved.tiers, newTier(saved.tiers[2])] })).toEqual(["tier added"]);
+    expect(loyaltyChanges(saved, draft)).toEqual(["rewards programme on", "Gold discount 0% to 5%"]);
+    expect(loyaltyChanges(saved, { ...saved, tiers: [...saved.tiers, newTier(saved.tiers[2])] })).toEqual(["tier 4 added"]);
+    expect(loyaltyChanges(saved, { ...saved, tiers: saved.tiers.slice(0, 2) })).toEqual(["Gold removed"]);
+    expect(
+      loyaltyChanges(saved, {
+        ...saved,
+        expiryMonths: "",
+        earnControlled: true,
+        tiers: saved.tiers.map((t, i) => (i === 1 ? { ...t, name: "Plus", qualifyingSpend: "30000" } : t)),
+      }),
+    ).toEqual([
+      "Silver renamed Plus",
+      "Plus spend LKR 25,000 to LKR 30,000",
+      "controlled medicines on",
+      "points expire after 12 months to empty",
+    ]);
+  });
+
+  it("groups thousands without touching a half-typed value", () => {
+    expect(groupDigits("200000")).toBe("200,000");
+    expect(groupDigits("1000.5")).toBe("1,000.5");
+    expect(groupDigits("12a")).toBe("12a");
+    expect(groupDigits("")).toBe("");
   });
 
   it("holds the same rules as the API, in words", () => {
@@ -26,9 +47,9 @@ describe("Settings › Customer loyalty form (C1 #397)", () => {
       const r = toLoyaltyInput({ ...d, ...patch });
       return "problem" in r ? r.problem : null;
     };
-    expect(problem({ maxRedeemPercent: "150" })).toBe("Most of a bill must be from 1 to 100.");
+    expect(problem({ maxRedeemPercent: "150" })).toBe("Most of one bill must be from 1 to 100.");
     expect(problem({ smsCodeLength: "3" })).toBe("Code length must be from 4 to 8.");
-    expect(problem({ pointValue: "0.005" })).toBe("Point value can have at most two decimal places.");
+    expect(problem({ pointValue: "0.005" })).toBe("What one point is worth can have at most two decimal places.");
     const tiers = (i: number, patch: object) => d.tiers.map((t, n) => (n === i ? { ...t, ...patch } : t));
     expect(problem({ tiers: tiers(1, { qualifyingSpend: "75000" }) })).toBe("Gold needs more spend than Silver.");
     expect(problem({ tiers: tiers(0, { qualifyingSpend: "10" }) })).toBe(
@@ -39,6 +60,6 @@ describe("Settings › Customer loyalty form (C1 #397)", () => {
   });
 
   it("says what the earning rate comes to", () => {
-    expect(earnRateLine(draftFrom(SETTINGS))).toBe("1 point for every LKR 100, worth 1% back at the first tier");
+    expect(earnRateLine(draftFrom(SETTINGS))).toBe("1 point for every LKR 100, which is 1% back in the Member tier.");
   });
 });

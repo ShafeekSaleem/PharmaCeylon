@@ -420,7 +420,7 @@ function GetStartedContent() {
                 <IconSparkles size={18} />
                 <span>
                   <b>Optional extras</b>
-                  <small>Loyalty points, customer credit and email.</small>
+                  <small>Rewards, customer credit and email.</small>
                 </span>
                 <IconChevronRight size={15} />
               </Link>

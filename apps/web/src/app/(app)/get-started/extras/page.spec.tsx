@@ -114,7 +114,7 @@ beforeEach(() => {
 
 it("shows what each extra starts with", async () => {
   render(<ExtrasPage />);
-  const card = await screen.findByRole("region", { name: "Loyalty points" });
+  const card = await screen.findByRole("region", { name: "Rewards" });
   expect(
     await within(card).findByText("1 point for every LKR 100 spent"),
   ).toBeInTheDocument();
@@ -129,12 +129,12 @@ it("shows what each extra starts with", async () => {
   ).toHaveAttribute("href", "/settings/notifications");
 });
 
-it("turns loyalty on with its starting values", async () => {
+it("turns rewards on with its starting values", async () => {
   mockLoyaltySave.mockResolvedValue({ ...loyalty, enabled: true });
   render(<ExtrasPage />);
-  const card = await screen.findByRole("region", { name: "Loyalty points" });
+  const card = await screen.findByRole("region", { name: "Rewards" });
   fireEvent.click(
-    await within(card).findByRole("button", { name: "Turn on loyalty" }),
+    await within(card).findByRole("button", { name: "Turn on rewards" }),
   );
   await waitFor(() => expect(mockLoyaltySave).toHaveBeenCalled());
   expect(mockLoyaltySave.mock.calls[0][0]).toEqual(

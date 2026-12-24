@@ -288,7 +288,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   },
   {
     href: "/settings/loyalty",
-    label: "Customer loyalty",
+    label: "Rewards",
     description: "Points, tiers and member perks",
     group: "counter",
     icon: (s) => <IconTrophy size={s} />,

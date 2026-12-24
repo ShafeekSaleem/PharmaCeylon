@@ -43,7 +43,7 @@ const HELP: { prefix: string; help: PageHelp }[] = [
           summary:
             "Anyone named at the counter. Walk-in sales need no customer.",
           body: [
-            "A sale only needs a customer when you want to give credit, collect loyalty points or attach a prescription. Everything else can be a walk-in sale.",
+            "A sale only needs a customer when you want to give credit, collect points or attach a prescription. Everything else can be a walk-in sale.",
             "A customer is found by phone number at the counter, so keep one record per phone number.",
           ],
         },
@@ -56,12 +56,12 @@ const HELP: { prefix: string; help: PageHelp }[] = [
           ],
         },
         {
-          title: "Loyalty points",
+          title: "Rewards points",
           summary: "Points need the customer's agreement first.",
           body: [
-            "Points are only collected once the customer has agreed to join loyalty. Points brought across from another system wait until then too.",
+            "Points are only collected once the customer has agreed to join rewards. Points brought across from another system wait until then too.",
           ],
-          link: { href: "/settings/loyalty", label: "Loyalty settings" },
+          link: { href: "/settings/loyalty", label: "Rewards settings" },
         },
         {
           title: "Bringing customers from another system",

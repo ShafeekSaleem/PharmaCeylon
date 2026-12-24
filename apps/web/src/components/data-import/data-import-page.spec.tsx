@@ -175,7 +175,7 @@ it("shows opening balances and keeps a limit as it is when unticked", async () =
   expect(body.get("keepLimits")).toBe("[37]");
   expect(
     await screen.findByText(
-      /21,400 points will be added as those customers join loyalty/,
+      /21,400 points will be added as those customers join rewards/,
     ),
   ).toBeInTheDocument();
 });

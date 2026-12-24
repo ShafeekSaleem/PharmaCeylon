@@ -18,7 +18,7 @@ const PAYMENT_WORDS: Record<string, string> = {
   card: "Card",
   mobile_wallet: "Mobile wallet",
   credit: "Credit",
-  loyalty_points: "Loyalty points",
+  loyalty_points: "Rewards points",
 };
 
 const CHANNEL_WORDS: Record<string, string> = {

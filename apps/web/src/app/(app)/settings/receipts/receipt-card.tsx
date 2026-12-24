@@ -20,7 +20,7 @@ const SHOWN: { key: Toggle; label: string; hint: string }[] = [
   { key: "receiptShowVatBreakdown", label: "VAT line", hint: "The VAT included in the total" },
   {
     key: "receiptShowLoyaltyPoints",
-    label: "Loyalty points",
+    label: "Rewards points",
     hint: "For members: tier, points used and earned, and the new balance. Offline receipts say points come at sync.",
   },
 ];

@@ -65,7 +65,7 @@ export function ReceiptPreview({ settings, profile }: Props) {
           <span>140.00</span>
         </div>
         {settings.receiptShowLoyaltyPoints ? (
-          <div className={rc.rewards} aria-label="Loyalty points box">
+          <div className={rc.rewards} aria-label="Rewards points box">
             <div className={rc.center}>Rewards</div>
             <div className={rc.line}>
               <span>Tier</span>
