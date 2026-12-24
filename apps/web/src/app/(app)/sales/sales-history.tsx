@@ -280,6 +280,9 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   useEffect(() => {
     if (!panelOpen) return;
     function onKey(event: KeyboardEvent) {
+      // A dropdown in the panel (the refund's Reason) has already used this key to close its list,
+      // and by now no longer says it was open, so the checks below can't tell.
+      if (event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       // Leave keys to open menus, pickers and dialogs, and arrows to the panel so it scrolls.
       if (

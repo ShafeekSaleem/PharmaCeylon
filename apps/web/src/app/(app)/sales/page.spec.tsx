@@ -583,6 +583,29 @@ it("leaves Esc and arrows to an open row menu while the panel is open", async ()
   menu.remove();
 });
 
+it("keeps the panel open when a control in it has already used Esc", async () => {
+  const base = jest.mocked(apiJson).getMockImplementation()!;
+  jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
+    if (path === "/sales/history/sale-1") return detailFor("sale-1", "INV-2610-000042");
+    return base(path, init as never);
+  });
+  renderList();
+  fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
+  await screen.findByRole("region", { name: "Sale INV-2610-000042" });
+  // Like SelectField in a browser: its list is closed again by the time the page hears the key,
+  // so only the handled event says so.
+  const dropdown = document.createElement("button");
+  dropdown.setAttribute("aria-expanded", "true");
+  dropdown.addEventListener("keydown", (event) => {
+    event.preventDefault();
+    dropdown.setAttribute("aria-expanded", "false");
+  });
+  document.body.appendChild(dropdown);
+  fireEvent.keyDown(dropdown, { key: "Escape" });
+  expect(screen.getByRole("region", { name: "Sale INV-2610-000042" })).toBeInTheDocument();
+  dropdown.remove();
+});
+
 it("routes receipt copy from the row menu", async () => {
   renderList();
   await screen.findByText("INV-2610-000042");
