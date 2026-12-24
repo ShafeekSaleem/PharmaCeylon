@@ -1,0 +1,191 @@
+
+> api@0.0.1 prisma:seed
+> prisma db seed
+
+Loaded Prisma config from prisma.config.ts.
+
+Running seed command `npx tsx prisma/seed.ts` ...
+Seeding NMRA product catalog…
+NMRA rows loaded: 6577
+Inserting products…
+  products: 2000/6577
+  products: 4000/6577
+  products: 6000/6577
+  products: 6577/6577
+Inserting category maps…
+  category maps: 2000/19724
+  category maps: 4000/19724
+  category maps: 6000/19724
+  category maps: 8000/19724
+  category maps: 10000/19724
+  category maps: 12000/19724
+  category maps: 14000/19724
+  category maps: 16000/19724
+  category maps: 18000/19724
+  category maps: 19724/19724
+Seeding commercial taxonomy…
+  Commercial category: 6577 products → Medicines / Unclassified Medicines
+  Deterministic classification: 4698 products reclassified into real departments (1879 left in Unclassified Medicines)
+Demo stock selection: 750 SKUs (target 750; PCL ops keys: 30)
+Inserting tag maps…
+  tag maps: 2000/21012
+  tag maps: 4000/21012
+  tag maps: 6000/21012
+  tag maps: 8000/21012
+  tag maps: 10000/21012
+  tag maps: 12000/21012
+  tag maps: 14000/21012
+  tag maps: 16000/21012
+  tag maps: 18000/21012
+  tag maps: 20000/21012
+  tag maps: 21012/21012
+Inserting aliases…
+  aliases: 2000/16505
+  aliases: 4000/16505
+  aliases: 6000/16505
+  aliases: 8000/16505
+  aliases: 10000/16505
+  aliases: 12000/16505
+  aliases: 14000/16505
+  aliases: 16000/16505
+  aliases: 16505/16505
+  Expanded MAIN stock: 100/721
+  Expanded MAIN stock: 200/721
+  Expanded MAIN stock: 300/721
+  Expanded MAIN stock: 400/721
+  Expanded MAIN stock: 500/721
+  Expanded MAIN stock: 600/721
+  Expanded MAIN stock: 700/721
+  Expanded MAIN stock: 721/721
+Demo inventory stocked: 29 PCL ops SKUs + 721 expanded = 750 MAIN batches (selection 750)
+── Prescriptions: 48 across 4 branches ──
+
+── Demo ops: range sellable / keep the rest as reference ──
+  Ranged: 750, reference: 5827, inactive: 13
+── Demo ops: synthetic barcodes ──
+  barcodes: 50/750
+  barcodes: 100/750
+  barcodes: 150/750
+  barcodes: 200/750
+  barcodes: 250/750
+  barcodes: 300/750
+  barcodes: 350/750
+  barcodes: 400/750
+  barcodes: 450/750
+  barcodes: 500/750
+  barcodes: 550/750
+  barcodes: 600/750
+  barcodes: 650/750
+  barcodes: 700/750
+  barcodes: 750/750
+── Demo ops: secondary-branch stock + near-expiry ──
+  ops batches: 886/886
+  ops stock-in ledger: 886/886
+  Secondary batches: 861, near-expiry: 25
+── Demo ops: MAIN stock top-up for sellable gaps ──
+  MAIN top-up batches: 1/1
+  MAIN top-up ledger: 1/1
+  MAIN top-ups: 1
+── Demo ops: historical POs / GRNs ──
+  ops POs: 136/136
+  ops PO items: 1097/1097
+  ops receipt batches: 1097/1097
+  ops GRNs: 136/136
+  ops GRN items: 1097/1097
+  ops receipt ledger: 1097/1097
+── Demo ops: historical sales (~240 days) ──
+  sales progress: day -240 (52 invoices so far)
+  sales progress: day -225 (759 invoices so far)
+  sales progress: day -210 (1526 invoices so far)
+  sales progress: day -195 (2223 invoices so far)
+  sales progress: day -180 (2944 invoices so far)
+  sales progress: day -165 (3657 invoices so far)
+  sales progress: day -150 (4379 invoices so far)
+  sales progress: day -135 (5123 invoices so far)
+  sales progress: day -120 (5860 invoices so far)
+  sales progress: day -105 (6574 invoices so far)
+  sales progress: day -90 (7324 invoices so far)
+  sales progress: day -75 (8025 invoices so far)
+  sales progress: day -60 (8721 invoices so far)
+  sales progress: day -45 (9455 invoices so far)
+  sales progress: day -30 (10181 invoices so far)
+  sales progress: day -15 (10898 invoices so far)
+  sales progress: day -0 (11642 invoices so far)
+  ops sales: 6000/11642
+  ops sales: 11642/11642
+  ops sale items: 6000/23155
+  ops sale items: 12000/23155
+  ops sale items: 18000/23155
+  ops sale items: 23155/23155
+  ops payments: 6000/12305
+  ops payments: 12000/12305
+  ops payments: 12305/12305
+  ops sale ledger: 6000/23155
+  ops sale ledger: 12000/23155
+  ops sale ledger: 18000/23155
+  ops sale ledger: 23155/23155
+── Demo ops: today's returns (4) ──
+── Demo ops: inter-branch transfers ──
+── Demo ops: customer returns ──
+── Demo ops complete ──
+── Prescriptions: linked to 29 sale(s) ──
+
+Seeding retail demo catalog (non-Medicines departments)…
+[demo] retail demo catalog: 51 products created (0 already existed), 204 branch stock receipts posted, 9 departments enabled
+[demo] retail demo sales: 3321 sales created, 0 already existed
+Seeding held sales (Prescription Verification Queue demo data)…
+  Held sales: 13 (12 awaiting pharmacist)
+
+=== PharmaCeylon demo seed complete ===
+
+Tenant:     demo (PharmaCeylon Demo Pharmacy)
+Branches:   MAIN (Colombo — Main), BRANCH2 (Kandy — Branch 2), GALLE (Galle — Fort), NEGOMBO (Negombo — Beach Road)
+Products:   6577 NMRA catalog (6615 active / sellable)
+Brands:     4627 distinct brand names
+Categories: 30 (dosage form / schedule / reg type)
+Batches:    2971
+Ledger:     29573 movements
+Sales:      14995 invoices (scenario 32 + ops 11642; payments 12305)
+POs:        143 (includes 136 ops replenishment)
+GRNs:       136 ops receipts (+ scenario GRNs)
+Transfers:  44 (includes 24 ops)
+Returns:    52 (includes 28 ops customer returns)
+Stocktakes: 3 (draft, in progress, completed)
+Ops extras: barcodes+750, near-expiry batches 25, secondary stock lots 861
+Targets:    32 branch-month rows (last 8 months, assigned to manager)
+Daily sales history: ~11642 ops invoices across ~8 months, plus retail sales across every non-Medicines department
+
+Logins (passwords from SEED_*_PASSWORD or defaults):
+  owner@pharmaceylon.demo      — owner
+  manager@pharmaceylon.demo    — manager (MAIN + BRANCH2)
+  manager2@pharmaceylon.demo   — manager (GALLE + NEGOMBO)
+  pharmacist@pharmaceylon.demo — pharmacist (till PIN from SEED_PHARMACIST_POS_PIN or 1234; SLMC registration recorded, so they can co-sign controlled items)
+  cashier@pharmaceylon.demo    — cashier
+  clerk@pharmaceylon.demo      — inventory_clerk
+
+Defaults: Owner123! / Manager123! / Pharmacist123! / Cashier123! / Clerk123!
+(Legacy admin@pharmaceylon.demo is deactivated — use owner@ for business ownership.)
+
+Tip: select MAIN branch in the app header to see stock, batches, and low-stock filters.
+
+
+🌱  The seed command has been executed.
+
+> api@0.0.1 seed:counters
+> tsx prisma/seed-demo-counters.ts
+
+Desktop POS demo for PharmaCeylon Demo Pharmacy, Colombo — Main: live since 2026-12-20 (5 trading days)
+
+Done:
+  Branches taken live                1
+  Counters waiting for enrollment    1
+  Counters                           4
+  Enrollments                        4
+  Offline counter nominated          1
+  Offline sales                      5
+  Offline stock discrepancy cases    1
+  Sales attributed to counters       156
+  Shifts closed                      16
+  Shifts                             20
+  Test receipts                      4
+  Till PINs set                      5

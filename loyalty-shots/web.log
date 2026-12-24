@@ -1,0 +1,12 @@
+ok customers-list
+ok customers-gold
+ok overview
+ok points
+ok tiers
+ok account
+ok adjust
+FAILED tier locator.fill: Error: Element is not an <input>, <textarea>, <select> or [contenteditable] and does not have a role allowing [aria-readonly] | Call log: |   - waiting for getByRole('dialog').getByLabel(/^Until/) |     - locator resolved to <button id="_r_3_" type="button" aria-required="true" aria-expanded="false" aria-haspopup="dialog" aria-describedby="_r_3_-hint" aria-label="Until: Select a date" class="date-picker_fieldTrigger__mSH64">…</button> |     - fill("2027-06-30") |   - attempting fill action
+ok enrol
+ok settings
+ok report
+ok dashboard

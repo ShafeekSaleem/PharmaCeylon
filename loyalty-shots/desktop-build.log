@@ -1,0 +1,65 @@
+
+> pos-desktop@0.0.1 build:screenshot
+> rm -rf dist/renderer && POS_SCREENSHOT_BUILD=1 sh -c "electron-vite build && node scripts/check-renderer-build.mjs"
+
+[36mvite v7.3.7 [32mbuilding ssr environment for production...[36m[39m
+transforming...
+[33m../../node_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+ * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+ * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+
+in "../../node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
+[33m../../node_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "../../node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
+[32m✓[39m 257 modules transformed.
+rendering chunks...
+[2mdist/main/[22m[36mbackup-worker.js          [39m[1m[2m  0.81 kB[22m[1m[22m
+[2mdist/main/[22m[36mstore-backup-WvURsoSF.js  [39m[1m[2m 17.66 kB[22m[1m[22m
+[2mdist/main/[22m[36mindex.js                  [39m[1m[33m844.97 kB[39m[22m
+[32m✓ built in 1.61s[39m
+[36mvite v7.3.7 [32mbuilding ssr environment for production...[36m[39m
+transforming...
+[33m../../node_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+ * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+ * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+
+in "../../node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
+[33m../../node_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "../../node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
+[32m✓[39m 97 modules transformed.
+rendering chunks...
+[2mdist/preload/[22m[36mindex.js  [39m[1m[2m268.65 kB[22m[1m[22m
+[32m✓ built in 541ms[39m
+[36mvite v7.3.7 [32mbuilding client environment for production...[36m[39m
+transforming...
+[33m../../node_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+ * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+ * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+
+in "../../node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
+[33m../../node_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "../../node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
+[32m✓[39m 290 modules transformed.
+rendering chunks...
+[2m../../dist/renderer/[22m[32mindex.html                     [39m[1m[2m    0.48 kB[22m[1m[22m
+[2m../../dist/renderer/[22m[32mscreenshot.html                [39m[1m[2m    0.50 kB[22m[1m[22m
+[2m../../dist/renderer/[22m[2massets/[22m[35mApp-Bz0PphqM.css        [39m[1m[2m  201.17 kB[22m[1m[22m
+[2m../../dist/renderer/[22m[2massets/[22m[36mindex-Cw_4Cieq.js       [39m[1m[2m    0.31 kB[22m[1m[22m
+[2m../../dist/renderer/[22m[2massets/[22m[36mscreenshot-Dhat8vo2.js  [39m[1m[2m   69.06 kB[22m[1m[22m
+[2m../../dist/renderer/[22m[2massets/[22m[36mApp-BisVbbTt.js         [39m[1m[33m1,518.73 kB[39m[22m
+[32m✓ built in 2.45s[39m
