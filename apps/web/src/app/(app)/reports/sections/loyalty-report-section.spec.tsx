@@ -53,6 +53,28 @@ describe("LoyaltyReportSection (C1 #397 phase 6)", () => {
     expect(await screen.findByText("No member changed tier in these dates.")).toBeTruthy();
   });
 
+  it("keeps the dates and the export with the figures on screen while a new range loads", async () => {
+    fetchReport.mockResolvedValue(loyaltyReport);
+    const onExport = jest.fn();
+    const { rerender } = render(<LoyaltyReportSection days={30} onExportData={onExport} />);
+    await screen.findByText("38 joined, 2 left in these 30 days");
+    let answer: (report: typeof loyaltyReport) => void = () => undefined;
+    fetchReport.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    rerender(<LoyaltyReportSection days={90} onExportData={onExport} />);
+    expect(fetchReport).toHaveBeenLastCalledWith(90);
+    expect(screen.getByText("38 joined, 2 left in these 30 days")).toBeTruthy();
+    expect(onExport).toHaveBeenLastCalledWith(expect.objectContaining({ filename: "rewards-30d.csv" }));
+    answer({ ...loyaltyReport, members: { ...loyaltyReport.members, joined: 90 } });
+    expect(await screen.findByText("90 joined, 2 left in these 90 days")).toBeTruthy();
+    await waitFor(() => expect(onExport).toHaveBeenLastCalledWith(expect.objectContaining({ filename: "rewards-90d.csv" })));
+  });
+
+  it("says nobody has stayed away, not that everyone has bought", async () => {
+    fetchReport.mockResolvedValue({ ...loyaltyReport, lapsing: { ...loyaltyReport.lapsing, total: 0, byBranch: [] } });
+    render(<LoyaltyReportSection days={30} onExportData={jest.fn()} />);
+    expect(await screen.findByText(`No member has been away for ${loyaltyReport.lapsing.days} days`)).toBeTruthy();
+  });
+
   it("shows the error when the report doesn't load", async () => {
     fetchReport.mockRejectedValue(new Error("Forbidden"));
     render(<LoyaltyReportSection days={30} onExportData={jest.fn()} />);

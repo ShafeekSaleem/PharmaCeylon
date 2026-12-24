@@ -45,6 +45,25 @@ it("shows how many members are in each tier, and grouped amounts until one is ed
   expect(screen.getByText("1 unsaved change: Gold spend LKR 75,000 to LKR 80,000")).toBeInTheDocument();
 });
 
+it("keeps the whole number selected when a box is tabbed into, so typing replaces it", async () => {
+  render(<LoyaltySettingsPage />);
+  const spend = (await screen.findByRole("textbox", { name: "Gold spend" })) as HTMLInputElement;
+  fireEvent.focus(spend);
+  expect([spend.value, spend.selectionStart, spend.selectionEnd]).toEqual(["75000", 0, 5]);
+});
+
+it("keeps a decimal comma as typed and says it isn't a number, rather than reading 2,5 as 25", async () => {
+  render(<LoyaltySettingsPage />);
+  const rate = await screen.findByRole("textbox", { name: "Gold points rate" });
+  fireEvent.focus(rate);
+  fireEvent.change(rate, { target: { value: "2,5" } });
+  fireEvent.blur(rate);
+  expect(rate).toHaveValue("2,5");
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Gold's points rate must be a number.")).toBeInTheDocument();
+  expect(apiJson.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+});
+
 it("still works when the member counts don't load", async () => {
   fetchReport.mockRejectedValue(new Error("Forbidden"));
   render(<LoyaltySettingsPage />);

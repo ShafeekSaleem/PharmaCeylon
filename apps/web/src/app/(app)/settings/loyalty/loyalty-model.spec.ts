@@ -1,5 +1,5 @@
 import { SETTINGS } from "./loyalty-fixture";
-import { draftFrom, earnRateLine, groupDigits, loyaltyChanges, newTier, toLoyaltyInput } from "./loyalty-model";
+import { draftFrom, earnRateLine, groupDigits, loyaltyChanges, newTier, toLoyaltyInput, ungroupDigits } from "./loyalty-model";
 
 
 describe("Settings › Rewards form (C1 #397)", () => {
@@ -39,6 +39,15 @@ describe("Settings › Rewards form (C1 #397)", () => {
     expect(groupDigits("1000.5")).toBe("1,000.5");
     expect(groupDigits("12a")).toBe("12a");
     expect(groupDigits("")).toBe("");
+  });
+
+  it("takes out commas that group thousands, and leaves a decimal comma to be corrected", () => {
+    expect(ungroupDigits("25,000")).toBe("25000");
+    expect(ungroupDigits("1,234,567.5")).toBe("1234567.5");
+    expect(ungroupDigits("2,5")).toBe("2,5");
+    expect(ungroupDigits("25,00")).toBe("25,00");
+    const d = draftFrom(SETTINGS);
+    expect(toLoyaltyInput({ ...d, pointValue: "2,5" })).toEqual({ problem: "What one point is worth must be a number." });
   });
 
   it("holds the same rules as the API, in words", () => {

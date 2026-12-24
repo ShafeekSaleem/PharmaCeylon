@@ -57,8 +57,9 @@ function Bars({ rows, empty }: { rows: Bar[]; empty: string }) {
  * by month, tier moves, members' share of sales and average sale by tier, points by branch, and
  * members who have stopped coming. The whole pharmacy: points belong to the member, not a branch.
  */
-export function LoyaltyReportSection({ days, onExportData }: Props) {
-  const [data, setData] = useState<LoyaltyReport | null>(null);
+export function LoyaltyReportSection({ days: wanted, onExportData }: Props) {
+  /** The report on screen with the dates it is for, which lag the ones picked while it loads. */
+  const [loaded, setLoaded] = useState<{ days: number; data: LoyaltyReport } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,12 +67,14 @@ export function LoyaltyReportSection({ days, onExportData }: Props) {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchLoyaltyReport(days)
+    fetchLoyaltyReport(wanted)
       .then((res) => {
-        if (!cancelled) setData(res);
+        if (!cancelled) setLoaded({ days: wanted, data: res });
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "The rewards report didn't load.");
+        if (cancelled) return;
+        setLoaded(null);
+        setError(e instanceof Error ? e.message : "The rewards report didn't load.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -79,13 +82,14 @@ export function LoyaltyReportSection({ days, onExportData }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [days]);
+  }, [wanted]);
 
   useEffect(() => {
-    if (!data) {
+    if (!loaded) {
       onExportData(null);
       return;
     }
+    const { days, data } = loaded;
     const payload: ExportPayload = {
       filename: `rewards-${days}d.csv`,
       headers: ["Month", "Points earned", "Points used", "Points expired"],
@@ -93,11 +97,12 @@ export function LoyaltyReportSection({ days, onExportData }: Props) {
     };
     onExportData(payload);
     return () => onExportData(null);
-  }, [data, days, onExportData]);
+  }, [loaded, onExportData]);
 
   if (error) return <div className={css.errorState}>{error}</div>;
-  if (loading && !data) return <p className={l.note}>Loading the rewards report…</p>;
-  if (!data) return null;
+  if (loading && !loaded) return <p className={l.note}>Loading the rewards report…</p>;
+  if (!loaded) return null;
+  const { days, data } = loaded;
 
   const share = memberSharePercent(data.salesShare);
   const peak = Math.max(1, ...data.byMonth.flatMap((m) => [m.earned, m.used, m.expired]));
@@ -321,7 +326,7 @@ export function LoyaltyReportSection({ days, onExportData }: Props) {
               <p>
                 {lapsing.total
                   ? `${formatCount(lapsing.total)} ${lapsing.total === 1 ? "member" : "members"}, by the branch they last used`
-                  : "Every member has bought something"}
+                  : `No member has been away for ${lapsing.days} days`}
               </p>
             </div>
           </header>

@@ -5,6 +5,11 @@
   gap: 0.75rem;
 }
 
+/* The figures for the last dates, while the ones just picked load. */
+.report[aria-busy="true"] {
+  opacity: 0.6;
+}
+
 .sub {
   font-size: 0.78rem;
   font-weight: 400;

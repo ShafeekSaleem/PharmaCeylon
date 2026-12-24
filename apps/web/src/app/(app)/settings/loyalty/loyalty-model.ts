@@ -74,7 +74,7 @@ export function draftFrom(s: LoyaltySettings): LoyaltyDraft {
 export function newTier(below: TierDraft | undefined): TierDraft {
   return {
     name: "",
-    qualifyingSpend: below ? String(Number(below.qualifyingSpend || 0) + 1) : "0",
+    qualifyingSpend: below ? String((Number(below.qualifyingSpend) || 0) + 1) : "0",
     minVisits: below?.minVisits ?? "0",
     earnMultiplier: below?.earnMultiplier ?? "1",
     memberDiscountPercent: "0",
@@ -131,6 +131,14 @@ export function groupDigits(raw: string): string {
   const match = /^(\d+)(\.\d*)?$/.exec(raw.trim());
   if (!match) return raw;
   return `${match[1]!.replace(/\B(?=(\d{3})+$)/g, ",")}${match[2] ?? ""}`;
+}
+
+/**
+ * "25,000" as "25000". A comma that doesn't group thousands stays: "2,5" is someone's decimal,
+ * and taking the comma out would make it 25.
+ */
+export function ungroupDigits(raw: string): string {
+  return /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(raw.trim()) ? raw.trim().replace(/,/g, "") : raw;
 }
 
 /** What differs from what is saved, in the words the Save bar shows. */

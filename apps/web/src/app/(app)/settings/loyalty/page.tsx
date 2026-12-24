@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LoyaltySettings } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import { IconPlus } from "@/components/icons";
@@ -20,6 +20,7 @@ import {
   loyaltyChanges,
   newTier,
   toLoyaltyInput,
+  ungroupDigits,
   type LoyaltyDraft,
   type TierDraft,
 } from "./loyalty-model";
@@ -56,17 +57,28 @@ function UnitInput({
   disabled: boolean;
   onChange: (next: string) => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  /** What is in the box while it's being edited, as typed. Null when it isn't. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const editing = typed !== null;
+  // Swapping "75,000" for "75000" drops the selection Tab made, so typing would add to the end.
+  useLayoutEffect(() => {
+    if (editing) input.current?.select();
+  }, [editing]);
   return (
     <span className={`${lc.unitField}${disabled ? ` ${lc.unitFieldOff}` : ""}`} style={width ? { width } : undefined}>
       <input
+        ref={input}
         id={id}
         aria-label={label}
         inputMode="decimal"
-        value={editing ? value : groupDigits(value)}
-        onFocus={() => setEditing(true)}
-        onBlur={() => setEditing(false)}
-        onChange={(e) => onChange(e.target.value.replace(/,/g, ""))}
+        value={typed ?? groupDigits(value)}
+        onFocus={() => setTyped(value)}
+        onBlur={() => setTyped(null)}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          onChange(ungroupDigits(e.target.value));
+        }}
         disabled={disabled}
       />
       {unit ? <span aria-hidden="true">{unit}</span> : null}
