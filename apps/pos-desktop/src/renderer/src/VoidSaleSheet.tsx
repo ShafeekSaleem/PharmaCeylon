@@ -191,7 +191,7 @@ function Dialog({ sale, customerName, onClose, onVoided, onUncertain }: Props) {
           {customerName && (
             <li>
               <Icon name="user" />
-              <span>Any loyalty points {customerName} earned or used on this sale are put back</span>
+              <span>Any points {customerName} earned or used on this sale are put back</span>
             </li>
           )}
         </ul>

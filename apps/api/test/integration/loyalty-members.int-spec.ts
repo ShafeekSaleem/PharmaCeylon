@@ -193,7 +193,19 @@ describe("joining", () => {
     const view = await members.forCustomer(fx.tenantId, noPhone.id);
     expect(view).toMatchObject({ programEnabled: true, hasMobile: false, member: null });
     // The counter reads the redemption rules from the same call; no SMS provider is set up here.
-    expect(view.program).toEqual({ pointValue: expect.stringMatching(/^\d+\.\d{2}$/), minRedeemPoints: expect.any(Number), maxRedeemPercent: expect.any(Number), smsReady: false });
+    expect(view.program).toMatchObject({
+      pointValue: expect.stringMatching(/^\d+\.\d{2}$/),
+      minRedeemPoints: expect.any(Number),
+      maxRedeemPercent: expect.any(Number),
+      smsReady: false,
+      codeLength: expect.any(Number),
+      codeMinutes: expect.any(Number),
+      pointsPerSpendUnit: expect.any(Number),
+      spendUnit: expect.stringMatching(/^\d+\.\d{2}$/),
+    });
+    // The counter tells a new member what each tier gets, lowest first.
+    expect(view.program?.tiers?.[0]).toMatchObject({ name: "Member", rank: 0, freeDelivery: false });
+    expect(view.program?.tiers?.map((t) => t.rank)).toEqual([...view.program!.tiers!.map((t) => t.rank)].sort((a, b) => a - b));
   });
 
   it("counts the last 12 months of sales toward the starting tier without back-dating points", async () => {
@@ -329,6 +341,7 @@ describe("points and tiers by hand", () => {
     expect(set.perks?.priority).toBe(true);
 
     const badges = await members.badges(fx.tenantId, [customerId, randomUUID()]);
+    expect(badges.programEnabled).toBe((await members.getSettings(fx.tenantId)).enabled);
     expect(badges.items).toEqual([
       expect.objectContaining({ customerId, tier: expect.objectContaining({ name: "Gold" }), priority: true }),
     ]);

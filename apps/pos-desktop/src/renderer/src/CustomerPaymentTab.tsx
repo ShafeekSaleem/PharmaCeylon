@@ -11,11 +11,16 @@ import type {
 } from "../../shared/ipc-contract";
 import d from "./Dispensing.module.css";
 import styles from "./CashShift.module.css";
+import { CustomerRow } from "./CustomerStrip";
+import c from "./CustomerPaymentTab.module.css";
 import { dayTime } from "./format";
 import { Icon } from "./Icon";
 import { invoke } from "./invoke";
 import { KeyScope } from "./keymap";
+import { TierBadge } from "./Loyalty";
+import { shortRs } from "./loyalty-model";
 import { minor, money } from "./sell-model";
+import { Avatar } from "./Shell";
 import ui from "./ui.module.css";
 import { cx, ErrorLine } from "./useAction";
 
@@ -31,6 +36,22 @@ export function parseAmountMinor(text: string): number | null {
   if (!/^\d+(\.\d{1,2})?$/.test(clean)) return null;
   const value = minor(clean);
   return value > 0 ? value : null;
+}
+
+/** What a payment pays off, oldest sale first, as the server will: cents by sale. */
+export function paysOff(
+  unpaid: CounterCustomerAccount["unpaidSales"],
+  amountMinor: number,
+): Map<string, number> {
+  let left = amountMinor;
+  const out = new Map<string, number>();
+  for (const sale of [...unpaid].sort((a, b) => a.soldAt.localeCompare(b.soldAt))) {
+    const part = Math.min(left, sale.unpaidMinor);
+    if (part <= 0) break;
+    out.set(sale.saleId, part);
+    left -= part;
+  }
+  return out;
 }
 
 type Sheet =
@@ -60,7 +81,8 @@ export function CustomerPaymentTab({
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<CustomerView[] | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [customerId, setCustomerId] = useState<string | null>(null);
+  const [picked, setPicked] = useState<CustomerView | null>(null);
+  const customerId = picked?.customerId ?? null;
   const [account, setAccount] = useState<CounterCustomerAccount | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [method, setMethod] = useState<CounterCustomerPaymentMethod>("cash");
@@ -106,8 +128,8 @@ export function CustomerPaymentTab({
     else setSearchError(result.error.message);
   }
 
-  function pick(id: string) {
-    setCustomerId(id);
+  function pick(customer: CustomerView) {
+    setPicked(customer);
     setAccount(null);
     setAmountText("");
     setReference("");
@@ -207,45 +229,55 @@ export function CustomerPaymentTab({
     );
   }
 
+  const setAmount = (value: number) => setAmountText((value / 100).toFixed(2));
+  const paying = !tooMuch && amountMinor !== null ? amountMinor : 0;
+  const pays = account ? paysOff(account.unpaidSales, paying) : new Map<string, number>();
+  const oldest = account?.unpaidSales[0];
+  const tier = picked?.rewards?.tier;
+
   const reversing =
     sheet?.kind === "reverse" ? account?.payments.find((p) => p.customerPaymentId === sheet.customerPaymentId) : null;
 
   return (
-    <div className={styles.payoutBody}>
+    <div className={cx(styles.payoutBody, c.body)}>
       <div className={cx(ui.panel, styles.payoutList)}>
-        <div className={ui.ph}>
-          <h2>Find the customer</h2>
-        </div>
-        <form className={styles.inset} onSubmit={search} role="search">
+        <form className={c.find} onSubmit={search} role="search">
+          <Icon name="search" />
           <input
-            className={ui.in}
             aria-label="Customer name or mobile"
-            placeholder="Name or mobile number"
+            placeholder="Name or mobile number, then Enter"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          {query && (
+            <button
+              type="button"
+              className={cx(ui.btn, ui.ghost, ui.sm)}
+              onClick={() => {
+                setQuery("");
+                setFound(null);
+              }}
+              aria-label="Clear the search"
+            >
+              <Icon name="x" />
+            </button>
+          )}
         </form>
         <ErrorLine error={searchError} />
         {found !== null && found.length === 0 && <p className={styles.wait}>No customer matches that.</p>}
         {found && found.length > 0 && (
-          <ul className={styles.payoutQueue}>
-            {found.map((c) => {
-              const sel = c.customerId === customerId;
+          <ul className={c.found}>
+            {found.map((row) => {
+              const sel = row.customerId === customerId;
               return (
-                <li key={c.customerId}>
+                <li key={row.customerId}>
                   <button
                     type="button"
-                    className={cx(styles.payoutRow, sel && styles.payoutSel)}
+                    className={cx(sel && c.sel)}
                     aria-current={sel ? "true" : undefined}
-                    onClick={() => pick(c.customerId)}
+                    onClick={() => pick(row)}
                   >
-                    <span className={cx(ui.kind, styles.payoutIcon)}>
-                      <Icon name="user" />
-                    </span>
-                    <span className={styles.payoutMain}>
-                      <b>{c.fullName}</b>
-                      <small>{c.phone ?? "No mobile number"}</small>
-                    </span>
+                    <CustomerRow customer={row} />
                   </button>
                 </li>
               );
@@ -255,143 +287,222 @@ export function CustomerPaymentTab({
       </div>
 
       <section className={cx(ui.panel, styles.payoutDetail)} aria-label="Customer payment">
-        {!customerId ? (
-          <p className={styles.wait}>Find a customer to see what they owe on credit.</p>
+        {!picked ? (
+          <p className={c.blank}>Find a customer to see what they owe on credit.</p>
         ) : accountError ? (
           <ErrorLine error={accountError} />
         ) : !account ? (
-          <p className={styles.wait}>Loading what this customer owes…</p>
+          <p className={c.blank}>Loading what this customer owes…</p>
         ) : (
           <>
-            <div className={styles.dh}>
-              <span className={cx(ui.kind, styles.payoutKind)}>
-                <Icon name="wallet" />
-              </span>
-              <div>
-                <div className={ui.eyebrow}>Owes on credit</div>
-                <h2>Rs {money(account.owesMinor)}</h2>
-                <p className={styles.meta}>
+            <header className={c.head}>
+              <Avatar id={account.customerId} name={account.fullName} />
+              <div className={c.name}>
+                <h2>
                   {account.fullName}
-                  {account.creditLimitMinor !== null ? ` · limit Rs ${money(account.creditLimitMinor)}` : ""}
-                  {!account.creditAllowed ? " · credit is off" : ""}
-                </p>
+                  {tier && <TierBadge name={tier.name} rank={tier.rank} />}
+                </h2>
+                <small>{picked.phone ?? "No mobile number"}</small>
               </div>
-            </div>
-
-            {account.unpaidSales.length > 0 ? (
-              <div className={cx(ui.kvs, styles.inset)} aria-label="Unpaid sales, oldest first">
-                {account.unpaidSales.map((sale) => (
-                  <div key={sale.saleId} className={ui.kv}>
-                    <span>
-                      {sale.invoiceNo} · {dayTime(sale.soldAt)}
-                    </span>
-                    <b>Rs {money(sale.unpaidMinor)}</b>
-                  </div>
-                ))}
+              <div className={c.owes}>
+                <small>Owes on credit</small>
+                <strong>Rs {money(account.owesMinor)}</strong>
+                <small>
+                  {!account.creditAllowed
+                    ? "Credit is off"
+                    : account.creditLimitMinor !== null
+                      ? `of a Rs ${money(account.creditLimitMinor)} limit`
+                      : "No limit set"}
+                </small>
               </div>
-            ) : (
-              <p className={styles.wait}>Nothing is owed. Every credit sale is paid.</p>
-            )}
+            </header>
 
-            {account.owesMinor > 0 && (
-              <div className={styles.inset}>
-                <div className={ui.seg} role="group" aria-label="Paid by">
-                  {(Object.keys(METHOD_LABEL) as CounterCustomerPaymentMethod[]).map((m) => (
-                    <button key={m} type="button" aria-pressed={method === m} onClick={() => setMethod(m)}>
-                      {METHOD_LABEL[m]}
-                    </button>
-                  ))}
-                </div>
-                <div className={ui.label}>
-                  <label htmlFor="customer-payment-amount">Amount</label>
-                  <button
-                    type="button"
-                    className={cx(ui.btn, ui.ghost, ui.sm)}
-                    onClick={() => setAmountText((account.owesMinor / 100).toFixed(2))}
-                  >
-                    All of it
-                  </button>
-                </div>
-                <input
-                  id="customer-payment-amount"
-                  className={ui.in}
-                  inputMode="decimal"
-                  value={amountText}
-                  onChange={(e) => setAmountText(e.target.value)}
-                />
-                {method !== "cash" && (
+            <div className={c.columns}>
+              <div className={c.records}>
+                <h3>
+                  Unpaid sales <small>Oldest is paid first</small>
+                </h3>
+                {account.unpaidSales.length > 0 ? (
+                  <table className={c.table}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Unpaid sale</th>
+                        <th scope="col">Left to pay</th>
+                        <th scope="col">This pays</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {account.unpaidSales.map((sale) => {
+                        const part = pays.get(sale.saleId) ?? 0;
+                        return (
+                          <tr key={sale.saleId}>
+                            <td>
+                              <b>{sale.invoiceNo}</b>
+                              <small>{dayTime(sale.soldAt)}</small>
+                            </td>
+                            <td>Rs {money(sale.unpaidMinor)}</td>
+                            <td>
+                              {part > 0 ? (
+                                <>
+                                  <b className={c.pays}>Rs {money(part)}</b>
+                                  <small>{part >= sale.unpaidMinor ? "Paid in full" : "Part paid"}</small>
+                                </>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className={c.none}>Nothing is owed. Every credit sale is paid.</p>
+                )}
+
+                {account.payments.length > 0 && (
                   <>
-                    <label className={ui.label} htmlFor="customer-payment-reference">
-                      Reference <span>optional</span>
-                    </label>
-                    <input
-                      id="customer-payment-reference"
-                      className={ui.in}
-                      maxLength={128}
-                      value={reference}
-                      onChange={(e) => setReference(e.target.value)}
-                    />
+                    <h3>Recent payments</h3>
+                    <table className={c.table}>
+                      <thead>
+                        <tr>
+                          <th scope="col">Payment</th>
+                          <th scope="col">Amount</th>
+                          <th scope="col">
+                            <span className={c.hidden}>Reverse</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {account.payments.map((p) => (
+                          <tr key={p.customerPaymentId}>
+                            <td>
+                              <b>
+                                {p.paymentNo} · {METHOD_LABEL[p.method]}
+                              </b>
+                              <small>
+                                {dayTime(p.createdAt)}
+                                {p.takenBy ? ` · ${p.takenBy}` : ""} · {p.branchName}
+                              </small>
+                            </td>
+                            <td>Rs {money(p.amountMinor)}</td>
+                            <td>
+                              {p.reversed ? (
+                                <span className={cx(ui.pill, ui.warn)}>Reversed</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={cx(ui.btn, ui.outline, ui.sm)}
+                                  disabled={p.method === "cash" && !shiftMine}
+                                  title={
+                                    p.method === "cash" && !shiftMine ? "Open your shift to hand cash back" : undefined
+                                  }
+                                  onClick={() => openReverse(p.customerPaymentId)}
+                                >
+                                  <Icon name="rotate-ccw" />
+                                  Reverse
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </>
                 )}
-                {tooMuch && <ErrorLine error="That's more than the customer owes. Take what they owe or less." />}
-                {cashBlocked && (
-                  <ErrorLine error="Cash goes into your shift's drawer. Open your shift on This shift first." />
-                )}
               </div>
-            )}
 
-            <div className={ui.dfoot}>
-              <span className={styles.footText}>
-                {method === "cash"
-                  ? `Cash goes into ${device.enrollment?.counterLabel ?? "this till"}'s drawer. Oldest sales are paid first.`
-                  : "Recorded against the customer. Oldest sales are paid first."}
-              </span>
-              <span className={ui.grow} />
-              <button
-                type="button"
-                className={cx(ui.btn, ui.primary, ui.lg)}
-                disabled={!canTake}
-                onClick={openTake}
-              >
-                <Icon name="banknote" />
-                Take payment
-              </button>
-            </div>
-
-            {account.payments.length > 0 && (
-              <>
-                <h3 className={styles.inset}>Recent payments</h3>
-                <ul className={styles.payoutQueue}>
-                  {account.payments.map((p) => (
-                    <li key={p.customerPaymentId} className={styles.payoutRow}>
-                      <span className={styles.payoutMain}>
-                        <b>
-                          {p.paymentNo} · {METHOD_LABEL[p.method]}
-                        </b>
-                        <small>
-                          {dayTime(p.createdAt)}
-                          {p.takenBy ? ` · ${p.takenBy}` : ""} · {p.branchName}
-                        </small>
-                        {p.reversed && <span className={cx(ui.pill, ui.warn)}>Reversed</span>}
-                      </span>
-                      <span className={styles.payoutAmt}>Rs {money(p.amountMinor)}</span>
-                      {!p.reversed && (
+              {account.owesMinor > 0 && (
+                <div className={c.take}>
+                  <div>
+                    <div className={c.label}>Paid by</div>
+                    <div className={cx(ui.seg, c.seg)} role="group" aria-label="Paid by">
+                      {(Object.keys(METHOD_LABEL) as CounterCustomerPaymentMethod[]).map((m) => (
+                        <button key={m} type="button" aria-pressed={method === m} onClick={() => setMethod(m)}>
+                          {METHOD_LABEL[m]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className={c.label} htmlFor="customer-payment-amount">
+                      Amount
+                    </label>
+                    <div className={c.money}>
+                      <small aria-hidden="true">Rs</small>
+                      <input
+                        id="customer-payment-amount"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        placeholder="0.00"
+                        value={amountText}
+                        onChange={(e) => setAmountText(e.target.value)}
+                      />
+                    </div>
+                    <div className={c.presets} role="group" aria-label="Amounts">
+                      {oldest && account.unpaidSales.length > 1 && (
                         <button
                           type="button"
-                          className={cx(ui.btn, ui.ghost, ui.sm)}
-                          disabled={p.method === "cash" && !shiftMine}
-                          title={p.method === "cash" && !shiftMine ? "Open your shift to hand cash back" : undefined}
-                          onClick={() => openReverse(p.customerPaymentId)}
+                          aria-pressed={amountMinor === oldest.unpaidMinor}
+                          onClick={() => setAmount(oldest.unpaidMinor)}
                         >
-                          <Icon name="rotate-ccw" />
-                          Reverse
+                          Oldest sale, {shortRs(oldest.unpaidMinor / 100)}
                         </button>
                       )}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
+                      <button
+                        type="button"
+                        aria-pressed={amountMinor === account.owesMinor}
+                        onClick={() => setAmount(account.owesMinor)}
+                      >
+                        All of it, {shortRs(account.owesMinor / 100)}
+                      </button>
+                    </div>
+                  </div>
+                  {method !== "cash" && (
+                    <div>
+                      <label className={c.label} htmlFor="customer-payment-reference">
+                        Reference (optional)
+                      </label>
+                      <input
+                        id="customer-payment-reference"
+                        className={ui.in}
+                        maxLength={128}
+                        value={reference}
+                        onChange={(e) => setReference(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  {tooMuch && <ErrorLine error="That's more than the customer owes. Take what they owe or less." />}
+                  {cashBlocked && (
+                    <ErrorLine error="Cash goes into your shift's drawer. Open your shift on This shift first." />
+                  )}
+                  <dl className={c.sum}>
+                    <dt>Owes now</dt>
+                    <dd>Rs {money(account.owesMinor)}</dd>
+                    <dt>This payment</dt>
+                    <dd className={c.pays}>− Rs {money(paying)}</dd>
+                    <dt>Owes after</dt>
+                    <dd>Rs {money(account.owesMinor - paying)}</dd>
+                  </dl>
+                  <div className={c.go}>
+                    <p>
+                      {method === "cash"
+                        ? `Cash goes into ${device.enrollment?.counterLabel ?? "this till"}'s drawer.`
+                        : "Recorded against the customer."}
+                    </p>
+                    <button
+                      type="button"
+                      className={cx(ui.btn, ui.primary, c.takeBtn)}
+                      disabled={!canTake}
+                      onClick={openTake}
+                    >
+                      <Icon name="banknote" />
+                      {paying > 0 ? `Take Rs ${money(paying)}` : "Take a payment"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </>
         )}
       </section>

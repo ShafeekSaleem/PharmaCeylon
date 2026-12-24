@@ -606,7 +606,7 @@ describe("the member discount (C1 #397 phase 5c)", () => {
       ...base,
       discountTotal: "0.50",
       items: [{ ...base.items[0], discountAmount: "0.50", memberDiscountAmount: "0.50", lineTotal: "4.50" }],
-      loyaltyReceipt: { tierName: "Gold", pointsUsed: 0, pointsEarned: 4, balance: 120, mobile: "077***4521" },
+      loyaltyReceipt: { tierName: "Platinum", discountTierName: "Gold", pointsUsed: 0, pointsEarned: 4, balance: 120, mobile: "077***4521" },
     });
     const sale = await checkout.submit(
       [{ productId: paracetamol, qty: 2, memberDiscountMinor: 50 }],
@@ -614,7 +614,7 @@ describe("the member discount (C1 #397 phase 5c)", () => {
       { customerId },
     );
     expect(sale.lines[0]).toMatchObject({ discountAmount: "0.50", memberDiscountAmount: "0.50" });
-    expect(sale.loyalty).toEqual({ tierName: "Gold", pointsUsed: 0, pointsEarned: 4, balance: 120, mobile: "077***4521" });
+    expect(sale.loyalty).toEqual({ tierName: "Platinum", discountTierName: "Gold", pointsUsed: 0, pointsEarned: 4, balance: 120, mobile: "077***4521" });
   });
 
   it("leaves both off when the server sends none", async () => {

@@ -1288,8 +1288,13 @@ the cashier's own part counts toward `posMaxDiscountPercent`. A sale that takes 
 the member's part of its `discountAmount` (`"0.00"` for lines sold before, or with none). When the
 pharmacy has `receiptShowLoyaltyPoints` on (Settings › Receipts), the programme is on and the
 sale's customer is a member, the checkout response adds `loyaltyReceipt`:
-`{ tierName, pointsUsed, pointsEarned, balance, mobile }`, where `mobile` is masked
-(`"077***4521"`) and `balance` is after the sale. Otherwise the key is absent.
+`{ tierName, discountTierName, pointsUsed, pointsEarned, balance, mobile }`, where `mobile` is
+masked (`"077***4521"`) and `balance` is after the sale. `tierName` is the member's tier now, which
+the sale itself can have raised; `discountTierName` is the tier whose discount the sale took, or
+`null` when it took none. `pointsEarned` is less any points taken back since. Otherwise the key is
+absent.
+`GET /sales/pos/by-invoice` adds the same key on the same terms, for a reprint; its `balance` is
+the member's balance now.
 
 **Refunds** (`POST /sales/refund-requests/:id/approve`). The route now accepts `sales.refund` as
 well as `returns.approve`, and the body takes an optional `coSign` beside the review pin:
@@ -1652,7 +1657,7 @@ Points and tiers for enrolled customers. Types are in `@pharmaceylon/shared` (`l
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /customers/:customerId/loyalty` | `CustomerLoyaltyResponse`: `programEnabled`, the consent wording, `hasMobile` and `member` (null if they never joined). The member summary carries the tier in force (`tier`: the owner's hand-set tier while it lasts, else `reachedTier`), `override`, `perks`, `pointsBalance` and its LKR `pointsValue`, `expiringSoon` (points expiring in the next 30 days and the first date), the 12-month `qualifyingSpend`, `qualifyingVisits` and `averageBasket`, and `nextTier` with `spendLeft` and `visitsLeft`, and the `consent` record (the wording agreed to, who took it and at which branch). `program` gives the counter the redemption rules: `pointValue`, `minRedeemPoints`, `maxRedeemPercent` and `smsReady` (false until an SMS provider is set up). `loyalty.view`; counter route. |
+| `GET /customers/:customerId/loyalty` | `CustomerLoyaltyResponse`: `programEnabled`, the consent wording, `hasMobile` and `member` (null if they never joined). The member summary carries the tier in force (`tier`: the owner's hand-set tier while it lasts, else `reachedTier`), `override`, `perks`, `pointsBalance` and its LKR `pointsValue`, `expiringSoon` (points expiring in the next 30 days and the first date), the 12-month `qualifyingSpend`, `qualifyingVisits` and `averageBasket`, and `nextTier` with `spendLeft` and `visitsLeft`, and the `consent` record (the wording agreed to, who took it and at which branch). `program` gives the counter the redemption rules: `pointValue`, `minRedeemPoints`, `maxRedeemPercent`, `smsReady` (false until an SMS provider is set up), `codeLength` and `codeMinutes`; and what joining gets, told at sign-up: `pointsPerSpendUnit`, `spendUnit` and `tiers` with their perks, lowest first. For the tier beside each name in its customer search, the counter also calls `GET /loyalty/members` (a PIN-opened login may), whose answer carries `programEnabled`. `loyalty.view`; counter route. |
 | `GET /customers/:customerId/loyalty/ledger` | Points history, newest first: `page`, `pageSize` (max 100); each row has `kind`, signed `points`, `remainingPoints` and `expiresAt` for a lot, the sale's invoice, branch, who did it and the reason. `loyalty.view`. |
 | `GET /customers/:customerId/loyalty/tier-history` | `{ items: LoyaltyTierChangeItem[] }`, newest first, at most 50: `from` and `to` tier (null before joining or after leaving), `reason` (`enrolled`, `upgrade`, `downgrade`, `refund_undo`, `override`, `override_ended`, `left`), `note`, the sale that caused it and who did it. `loyalty.view`. |
 | `POST /customers/:customerId/loyalty/enrol` | `{ consentText, branchId? }`. `consentText` must be exactly the current wording (400 `LOYALTY_CONSENT_MISMATCH`); the customer needs a mobile number (400 `LOYALTY_MOBILE_REQUIRED`) and an active record (409 `CUSTOMER_INACTIVE`); the programme must be on (409 `LOYALTY_PROGRAM_OFF`); 409 `LOYALTY_ALREADY_MEMBER`. Posted, part-refunded sales from the last 12 months count toward the starting tier and visits, net of their refunds, and earn no points. A customer who left may join again, from zero points. A counter login records its own branch. Audit `loyalty.member.enrolled` / `rejoined`. `loyalty.enrol`; counter route. |

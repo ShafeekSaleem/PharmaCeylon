@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { CounterCustomerAccount, LocalShift } from "../../shared/ipc-contract";
 import { deviceState, ids, renderWithKeys, stubPos } from "../test/harness";
-import { CustomerPaymentTab, parseAmountMinor } from "./CustomerPaymentTab";
+import { CustomerPaymentTab, parseAmountMinor, paysOff } from "./CustomerPaymentTab";
 
 const customer = { customerId: "00000000-0000-4000-8000-00000000c001", fullName: "Kamal Perera", phone: "0771234567" };
 const cashPaymentId = "00000000-0000-4000-8000-00000000f001";
@@ -95,6 +95,24 @@ describe("customer payments on Cash & shift", () => {
     expect(parseAmountMinor("12.345")).toBeNull();
   });
 
+  it("pays the oldest sale first, then the next with what is left", () => {
+    const [first, second] = account.unpaidSales;
+    expect([...paysOff([second!, first!], 250_000)]).toEqual([
+      [first!.saleId, 200_000],
+      [second!.saleId, 50_000],
+    ]);
+    expect(paysOff(account.unpaidSales, 0).size).toBe(0);
+  });
+
+  it("shows the customer's tier beside their name", async () => {
+    pos.searchCustomers!.mockImplementation(async () => ({
+      ok: true,
+      value: [{ ...customer, rewards: { member: true, tier: { id: "t2", name: "Gold", rank: 2 } } }],
+    }));
+    await open();
+    expect(screen.getByRole("heading", { name: /Kamal Perera\s*Gold/ })).toBeTruthy();
+  });
+
   it("needs the server", async () => {
     await open(openShift, false);
     expect(screen.getByText("Customer payments need the server")).toBeTruthy();
@@ -103,10 +121,15 @@ describe("customer payments on Cash & shift", () => {
   it("shows what the customer owes, oldest sales first, and takes it all in cash", async () => {
     const onDrawerChanged = await open();
     expect(pos.customerAccount).toHaveBeenCalledWith({ customerId: customer.customerId });
-    expect(screen.getByRole("heading", { name: "Rs 4,500.00" })).toBeTruthy();
-    expect(screen.getByText(/C1R-000101/).textContent).toContain("C1R-000101");
-    fireEvent.click(screen.getByRole("button", { name: "All of it" }));
-    fireEvent.click(screen.getByRole("button", { name: "Take payment" }));
+    expect(screen.getByRole("heading", { name: "Kamal Perera" })).toBeTruthy();
+    expect(screen.getByText("of a Rs 10,000.00 limit")).toBeTruthy();
+    const oldest = screen.getByText("C1R-000101").closest("tr")!;
+    expect(within(oldest).getByText("—")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Oldest sale, Rs 2,000" }));
+    expect(within(oldest).getByText("Paid in full")).toBeTruthy();
+    expect(within(screen.getByText("C1R-000140").closest("tr")!).getByText("—")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "All of it, Rs 4,500" }));
+    fireEvent.click(screen.getByRole("button", { name: "Take Rs 4,500.00" }));
     const sheet = screen.getByRole("dialog");
     fireEvent.click(within(sheet).getByRole("button", { name: "Take payment" }));
     await act(async () => undefined);
@@ -124,10 +147,10 @@ describe("customer payments on Cash & shift", () => {
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "5000" } });
     expect(screen.getByText(/more than the customer owes/)).toBeTruthy();
     expect(screen.getByText(/Open your shift/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Take payment" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Take a payment" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Card" }));
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
-    expect((screen.getByRole("button", { name: "Take payment" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Take Rs 500.00" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("reverses a cash payment with a reason", async () => {

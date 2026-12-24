@@ -3,7 +3,7 @@
  * The server checks all of it again at checkout, and also limits points to the items that earn
  * them, which only it knows; its refusal then says how many points the bill can take.
  */
-import { DISPLAY_LOCALE, OFFLINE_LOYALTY_MOBILE_PATTERN } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, formatDayMonth, OFFLINE_LOYALTY_MOBILE_PATTERN } from "@pharmaceylon/shared";
 import type { CatalogProduct, CounterLoyalty, PointsCode } from "../../shared/ipc-contract";
 import { minor, money } from "./sell-model";
 
@@ -19,17 +19,79 @@ export function tierTone(rank: number): 1 | 2 | 3 | 4 {
   return Math.min(4, Math.max(1, Math.floor(rank) + 1)) as 1 | 2 | 3 | 4;
 }
 
-/** The perks a member has today, in a few words; null when there are none to tell. */
-export function perksText(perks: NonNullable<CounterLoyalty["member"]>["perks"]) {
-  if (!perks) return null;
-  const parts: string[] = [];
-  const discount = Number(perks.memberDiscountPercent);
-  if (discount > 0) parts.push(`${whole.format(discount)}% member discount`);
-  if (perks.freeDelivery) parts.push("free delivery");
-  if (perks.priority) parts.push("refill priority");
-  if (!parts.length) return null;
-  const text = parts.join(" · ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
+/** "Rs 100", or "Rs 12.50" when there are cents. */
+export function shortRs(amount: string | number) {
+  const cents = Math.round(Number(amount) * 100);
+  return `Rs ${cents % 100 === 0 ? whole.format(cents / 100) : money(cents)}`;
+}
+
+const percent = (value: string) => String(Number(Number(value).toFixed(2)));
+
+/** One short fact under the member's name: what it is, and a word on it. */
+export type MemberFact = { title: string; detail: string; warn?: boolean };
+
+/** The member's points and today's perks, for the strip under their name. */
+export function memberFacts(member: NonNullable<CounterLoyalty["member"]>): MemberFact[] {
+  const { expiringSoon, perks } = member;
+  const facts: MemberFact[] = [
+    expiringSoon
+      ? {
+          title: pointsText(member.pointsBalance),
+          detail: `${whole.format(expiringSoon.points)} expire on ${formatDayMonth(expiringSoon.firstOn, { timeZone: "UTC" })}`,
+          warn: true,
+        }
+      : { title: pointsText(member.pointsBalance), detail: `worth Rs ${money(minor(member.pointsValue))}` },
+  ];
+  if (!perks) return facts;
+  if (Number(perks.memberDiscountPercent) > 0)
+    facts.push({ title: `${percent(perks.memberDiscountPercent)}% off`, detail: "retail items" });
+  if (perks.freeDelivery)
+    facts.push({ title: "Free delivery", detail: perks.priority ? "and refill priority" : "on their orders" });
+  else if (perks.priority) facts.push({ title: "Refill priority", detail: "on prescriptions" });
+  return facts;
+}
+
+/** "Free delivery and refill priority". */
+const list = (parts: string[]) => parts.join(" and ");
+
+/** What joining gets the customer, told at sign-up. Empty from a server that doesn't say. */
+export function joinOffer(program: CounterLoyalty["program"]): string[] {
+  if (!program) return [];
+  const lines: string[] = [];
+  if (program.pointsPerSpendUnit && program.spendUnit)
+    lines.push(
+      `${pointsText(program.pointsPerSpendUnit)} for every ${shortRs(program.spendUnit)}, and each point is worth ${shortRs(program.pointValue)}.`,
+    );
+  // Each perk is told once, with the first tier that has it.
+  const tiers = [...(program.tiers ?? [])].sort((a, b) => a.rank - b.rank);
+  const told = new Set<string>();
+  let best = 0;
+  for (const tier of tiers) {
+    const perks: string[] = [];
+    const discount = Number(tier.memberDiscountPercent);
+    if (discount > best) {
+      best = discount;
+      perks.push(`${percent(tier.memberDiscountPercent)}% off retail items`);
+    }
+    if (tier.freeDelivery && !told.has("delivery")) {
+      told.add("delivery");
+      perks.push("free delivery");
+    }
+    if (tier.priority && !told.has("priority")) {
+      told.add("priority");
+      perks.push("refill priority");
+    }
+    if (perks.length === 0) continue;
+    const text = perks.length > 2 ? `${perks[0]}, ${list(perks.slice(1))}` : list(perks);
+    const sentence = tier.rank === tiers[0]!.rank ? `${text} from the start.` : `${text} from ${tier.name}.`;
+    lines.push(sentence.charAt(0).toUpperCase() + sentence.slice(1));
+  }
+  return lines;
+}
+
+/** Amounts to tap in the points sheet: the least, twice it, four times it, then the most. */
+export function pointsPresets(offer: Extract<PointsOffer, { on: true }>): number[] {
+  return [offer.min, offer.min * 2, offer.min * 4].filter((n) => n < offer.max).concat(offer.max);
 }
 
 /** The payment made with points on this sale, once the member's code is checked. */
@@ -52,7 +114,7 @@ export function pointsOffer(
   if (!online) return { on: false, reason: "Points can only be spent while the counter is online." };
   const member = loyalty?.member;
   if (!loyalty || !member || member.status !== "active")
-    return { on: false, reason: "Add a member to the sale to pay with points." };
+    return { on: false, reason: "Points are for members." };
   if (!loyalty.programEnabled) return { on: false, reason: "The rewards programme is turned off." };
   const program = loyalty.program;
   if (!program) return { on: false, reason: "This server can't take points at the counter yet." };
@@ -90,11 +152,6 @@ export function pointsFromInput(value: string): number | null {
   return Number(trimmed);
 }
 
-/** What the points pay, said on the tender line: "300 pts · Rs 300.00". */
-export function pointsPaymentText(payment: PointsPayment) {
-  return `${pointsText(payment.points)} · Rs ${money(payment.amountMinor)}`;
-}
-
 /**
  * C1 #397 offline: the member's mobile number as the cashier typed it, with spaces, dashes and
  * brackets taken out. `value` is what goes with the sale (null when nothing was typed); `ok` is
@@ -128,8 +185,8 @@ export function memberDiscountMinor(
   return Math.max(0, Math.min(discount, grossMinor - Math.max(0, otherDiscountMinor)));
 }
 
-/** "Member discount (Gold)", or without the tier when the counter doesn't know it. */
+/** "Gold discount", or "Member discount" when the counter doesn't know the tier. */
 export function memberDiscountLabel(loyalty: CounterLoyalty | null) {
   const tier = loyalty?.member?.tier?.name;
-  return tier ? `Member discount (${tier})` : "Member discount";
+  return tier ? `${tier} discount` : "Member discount";
 }

@@ -145,8 +145,9 @@ export class LoyaltyEarningService {
   }
 
   /**
-   * C1 #397 phase 6: the rewards box for a sale's printed receipt: the member's tier, points spent
-   * on and earned by this sale, the balance now and the masked mobile. Null unless the pharmacy
+   * C1 #397 phase 6: the rewards box for a sale's printed receipt: the member's tier, the tier
+   * whose discount the sale took, points spent on and earned by this sale (less any taken back
+   * since), the balance now and the masked mobile. Null unless the pharmacy
    * prints points on receipts, the programme is on and the sale's customer is a member. Read only.
    */
   async receiptFor(
@@ -175,16 +176,23 @@ export class LoyaltyEarningService {
         tenantId,
         memberId: member.id,
         saleId,
-        kind: { in: [LoyaltyLedgerKind.earn, LoyaltyLedgerKind.redeem] },
+        kind: { in: [LoyaltyLedgerKind.earn, LoyaltyLedgerKind.earn_reversal, LoyaltyLedgerKind.redeem] },
       },
       _sum: { points: true },
     });
     const sum = (kind: LoyaltyLedgerKind) => rows.find((r) => r.kind === kind)?._sum.points ?? 0;
     const tier = await this.effectiveTier(tx, tenantId, member, now);
+    // The sale can move its member up a tier, so the discount's tier is the one checkout recorded.
+    const discount = await tx.auditEvent.findFirst({
+      where: { tenantId, entityName: "sale", entityId: saleId, eventName: "sale.member_discount" },
+      select: { payload: true },
+    });
+    const discountTier = (discount?.payload as { tierName?: unknown } | undefined)?.tierName;
     return {
       tierName: tier?.name ?? null,
+      discountTierName: typeof discountTier === "string" ? discountTier : null,
       pointsUsed: Math.abs(sum(LoyaltyLedgerKind.redeem)),
-      pointsEarned: sum(LoyaltyLedgerKind.earn),
+      pointsEarned: Math.max(0, sum(LoyaltyLedgerKind.earn) + sum(LoyaltyLedgerKind.earn_reversal)),
       balance: member.pointsBalance,
       mobile: receiptMobile(sale.customer.phone),
     };

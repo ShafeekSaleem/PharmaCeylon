@@ -621,10 +621,21 @@ export const catalogSchema = z.object({
 export type CatalogView = z.infer<typeof catalogSchema>;
 export type QuickKey = NonNullable<CatalogView["quickKeys"]>[number];
 
+const loyaltyTierRefSchema = z.object({
+  id: uuid,
+  name: z.string(),
+  rank: z.number().int(),
+});
+
 export const customerSchema = z.object({
   customerId: uuid,
   fullName: z.string(),
   phone: z.string().nullable(),
+  /** C1 #397: their rewards standing, on search results. Left out when the programme is off or
+   *  the server didn't say. */
+  rewards: z
+    .object({ member: z.boolean(), tier: loyaltyTierRefSchema.nullable() })
+    .optional(),
 });
 export type CustomerView = z.infer<typeof customerSchema>;
 
@@ -685,15 +696,6 @@ export type Dispensing = z.infer<typeof dispensingSchema>;
 
 const money = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/);
 
-/**
- * C1 #397: the customer's membership as the counter shows it, from `GET /customers/:id/loyalty`.
- * Points are spent only at an online counter, after the member reads back a texted code.
- */
-const loyaltyTierRefSchema = z.object({
-  id: uuid,
-  name: z.string(),
-  rank: z.number().int(),
-});
 /** Customer payments: what a customer owes on credit, as the counter shows it. Money in minor units. */
 export const COUNTER_CUSTOMER_PAYMENT_METHODS = ["cash", "card", "mobile_wallet"] as const;
 export type CounterCustomerPaymentMethod = (typeof COUNTER_CUSTOMER_PAYMENT_METHODS)[number];
@@ -759,6 +761,10 @@ export const customerPaymentReversedSchema = z.object({
 });
 export type CustomerPaymentReversed = z.infer<typeof customerPaymentReversedSchema>;
 
+/**
+ * C1 #397: the customer's membership as the counter shows it, from `GET /customers/:id/loyalty`.
+ * Points are spent only at an online counter, after the member reads back a texted code.
+ */
 export const counterLoyaltySchema = z.object({
   programEnabled: z.boolean(),
   /** The wording read to the customer at sign-up; sent back exactly when they agree. */
@@ -790,6 +796,20 @@ export const counterLoyaltySchema = z.object({
       minRedeemPoints: z.number().int(),
       maxRedeemPercent: z.number(),
       smsReady: z.boolean(),
+      /** The rest is left out by a server older than these screens; each part then goes unsaid. */
+      codeLength: z.number().int().optional(),
+      codeMinutes: z.number().int().optional(),
+      pointsPerSpendUnit: z.number().int().optional(),
+      spendUnit: z.string().optional(),
+      tiers: z
+        .array(
+          loyaltyTierRefSchema.extend({
+            memberDiscountPercent: z.string(),
+            freeDelivery: z.boolean(),
+            priority: z.boolean(),
+          }),
+        )
+        .optional(),
     })
     .nullable(),
 });
@@ -870,6 +890,8 @@ export const completedSaleSchema = z.object({
   loyalty: z
     .object({
       tierName: z.string().nullable(),
+      /** The tier whose discount the sale took; an older server doesn't say. */
+      discountTierName: z.string().nullable().optional(),
       pointsUsed: z.number().int(),
       pointsEarned: z.number().int(),
       balance: z.number().int(),

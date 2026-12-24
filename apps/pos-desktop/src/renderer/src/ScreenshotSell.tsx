@@ -1,16 +1,16 @@
 /**
  * The real Sell page on fixture answers, for screenshot captures (UI1 #205). Not shipped in the
- * Electron app — built only into screenshot.html. `?page=sell&state=empty|long-shift|progress`.
+ * Electron app — built only into screenshot.html. `?page=sell&state=empty|long-shift|progress|member`.
  */
 import type { CatalogProduct } from "../../shared/ipc-contract";
 
-export type SellShotState = "empty" | "long-shift" | "progress" | "journey";
+export type SellShotState = "empty" | "long-shift" | "progress" | "journey" | "member";
 
 export function sellShotState(search: string): SellShotState | null {
   const params = new URLSearchParams(search);
   if (params.get("page") !== "sell") return null;
   const state = params.get("state");
-  return state === "long-shift" || state === "progress" || state === "journey"
+  return state === "long-shift" || state === "progress" || state === "journey" || state === "member"
     ? state
     : "empty";
 }
@@ -47,8 +47,8 @@ export const sellShotProducts: CatalogProduct[] = [
     requiresPrescription: true,
   }),
   product(14, "Piriton 4mg Tablets", "40.00", 0),
-  product(15, "Siddhalepa Balm 25g", "310.00", 18, { unit: "jar" }),
-  product(16, "Dettol Antiseptic 125ml", "450.00", 9, { unit: "bottle" }),
+  product(15, "Siddhalepa Balm 25g", "310.00", 18, { unit: "jar", loyaltyClass: "retail" }),
+  product(16, "Dettol Antiseptic 125ml", "450.00", 9, { unit: "bottle", loyaltyClass: "retail" }),
 ];
 
 export function installSellFixture() {
@@ -96,13 +96,78 @@ export function installSellFixture() {
   };
   // T1 #275: `state=journey` answers every call a whole sale makes, and keeps each request on
   // `window.__journey` so a browser test driven by the keyboard alone can check what was sent.
-  const journey =
-    new URLSearchParams(window.location.search).get("state") === "journey";
+  const state = new URLSearchParams(window.location.search).get("state");
+  const journey = state === "journey";
   Object.defineProperty(window, "pos", {
-    value: journey ? { ...pos, ...journeyAnswers(ok) } : pos,
+    value: journey
+      ? { ...pos, ...journeyAnswers(ok) }
+      : state === "member"
+        ? { ...pos, ...memberAnswers(ok) }
+        : pos,
     configurable: true,
     writable: true,
   });
+}
+
+/** C1 #397: `state=member` finds a Gold member with points to use, and one customer who never joined. */
+function memberAnswers(ok: <T>(value: T) => Promise<{ ok: true; value: T }>) {
+  const gold = { id: id(82), name: "Gold", rank: 2 };
+  const perks = { memberDiscountPercent: "5.00", freeDelivery: true, priority: true };
+  const code = (points: number, verified: boolean) => ({
+    codeId: id(83),
+    points,
+    value: `${points}.00`,
+    sentTo: "••• 4504",
+    expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    verified,
+    attemptsLeft: 3,
+    useBy: null,
+  });
+  let asked = 0;
+  return {
+    searchCustomers: () =>
+      ok([
+        { customerId: id(80), fullName: "Ruwan Silva", phone: "077 123 4504", rewards: { member: true, tier: gold } },
+        { customerId: id(81), fullName: "Gayani Silva", phone: "077 123 4513", rewards: { member: false, tier: null } },
+      ]),
+    customerLoyalty: ({ customerId }: { customerId: string }) =>
+      ok({
+        programEnabled: true,
+        consentText:
+          "I agree to join the PharmaCeylon rewards programme. My mobile number and purchases will be used to give me points and member benefits, and I can leave at any time.",
+        hasMobile: true,
+        member:
+          customerId === id(80)
+            ? {
+                status: "active",
+                tier: gold,
+                pointsBalance: 1240,
+                pointsValue: "1240.00",
+                expiringSoon: { points: 150, firstOn: "2027-01-08" },
+                perks,
+              }
+            : null,
+        program: {
+          pointValue: "1.00",
+          minRedeemPoints: 100,
+          maxRedeemPercent: 50,
+          smsReady: true,
+          codeLength: 6,
+          codeMinutes: 5,
+          pointsPerSpendUnit: 1,
+          spendUnit: "100.00",
+          tiers: [
+            { id: id(84), name: "Member", rank: 0, memberDiscountPercent: "0.00", freeDelivery: false, priority: false },
+            { ...gold, ...perks },
+          ],
+        },
+      }),
+    requestPointsCode: ({ points }: { points: number }) => {
+      asked = points;
+      return ok(code(points, false));
+    },
+    verifyPointsCode: () => ok(code(asked, true)),
+  };
 }
 
 /** A controlled prescription item, a customer, a prescription and the people who co-sign. */

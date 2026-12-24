@@ -75,7 +75,8 @@ describe("routes a PIN-opened counter login may call", () => {
     // C1 #397: the counter reads a member's points and tier and signs customers up. Adjusting,
     // the owner's hand-set tier, leaving and the settings stay on the web.
     [CustomerLoyaltyController, ["get", "enrol", "requestCode", "verifyCode"]],
-    [LoyaltyController, []],
+    // Tier badges beside the names in the counter's customer search.
+    [LoyaltyController, ["badges"]],
     [PrescriptionsController, ["search", "getOne"]],
     [TerminalCommandsController, ["prepare", "execute", "cosign"]],
     // P6 #52: `report` is "Something doesn't match"; answering it (`dismiss`) and reading it stay on the web.

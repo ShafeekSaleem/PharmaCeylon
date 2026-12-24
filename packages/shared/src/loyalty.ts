@@ -131,6 +131,20 @@ export type LoyaltyCounterRules = {
   maxRedeemPercent: number;
   /** False until an SMS provider is set up; no codes go out and points can't be spent. */
   smsReady: boolean;
+  /** Digits in the texted code, and how many minutes it works for. */
+  codeLength?: number;
+  codeMinutes?: number;
+  /** What joining gets them, told at sign-up: points for each amount spent (LKR), and the tiers. */
+  pointsPerSpendUnit?: number;
+  spendUnit?: string;
+  tiers?: LoyaltyCounterTier[];
+};
+
+/** A tier's perks as the counter tells them at sign-up, lowest tier first. */
+export type LoyaltyCounterTier = LoyaltyTierRef & {
+  memberDiscountPercent: string;
+  freeDelivery: boolean;
+  priority: boolean;
 };
 
 export type LoyaltyLedgerItem = {
@@ -287,9 +301,12 @@ export type LoyaltyRedemptionError = (typeof LOYALTY_REDEMPTION_ERRORS)[number];
  * C1 #397 phase 6: the rewards box on a member's printed receipt, from checkout. Only when the
  * pharmacy prints rewards points on receipts, the programme is on and the customer is a
  * member. `mobile` is masked ("077***4521"); `balance` is the member's balance after the sale.
+ * `tierName` is their tier when the receipt is read, which the sale itself can have raised;
+ * `discountTierName` is the tier whose discount the sale took, or null when it took none.
  */
 export type LoyaltyReceipt = {
   tierName: string | null;
+  discountTierName: string | null;
   pointsUsed: number;
   pointsEarned: number;
   balance: number;

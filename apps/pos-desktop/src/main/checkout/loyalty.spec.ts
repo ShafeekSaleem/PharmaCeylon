@@ -147,4 +147,38 @@ describe("counter loyalty (C1 #397)", () => {
       code: "LOYALTY_CODE_WRONG",
     });
   });
+
+  describe("who is in rewards among the customers found", () => {
+    const ana = { customerId: randomUUID(), fullName: "Ana", phone: null };
+    const nimal = { customerId: randomUUID(), fullName: "Nimal", phone: null };
+    const kamal = { customerId: randomUUID(), fullName: "Kamal", phone: null };
+    const gold = { id: randomUUID(), name: "Gold", rank: 2 };
+
+    it("adds each one's tier, and says who isn't a member", async () => {
+      const { service, calls } = setup(() => ({
+        programEnabled: true,
+        items: [
+          { customerId: ana.customerId, status: "active", tier: gold },
+          { customerId: kamal.customerId, status: "left", tier: null },
+        ],
+      }));
+      await expect(service.withRewards([ana, nimal, kamal])).resolves.toEqual([
+        { ...ana, rewards: { member: true, tier: gold } },
+        { ...nimal, rewards: { member: false, tier: null } },
+        { ...kamal, rewards: { member: false, tier: null } },
+      ]);
+      expect(calls[0]).toMatchObject({ method: "GET", opts: { branchId } });
+      expect(calls[0]!.path).toContain("/loyalty/members?customerIds=");
+    });
+
+    it("leaves the names as they came when the programme is off or the server can't say", async () => {
+      const off = setup(() => ({ programEnabled: false, items: [] }));
+      await expect(off.service.withRewards([ana])).resolves.toEqual([ana]);
+      const older = setup(() => {
+        throw new ApiError(403, "FORBIDDEN", "Not a counter route");
+      });
+      await expect(older.service.withRewards([ana])).resolves.toEqual([ana]);
+      await expect(older.service.withRewards([])).resolves.toEqual([]);
+    });
+  });
 });

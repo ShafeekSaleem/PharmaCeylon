@@ -70,6 +70,52 @@ const FIXTURES = [
   "reconnect=other",
   "app=unenrolled",
 ];
+/**
+ * A member on the sale (C1 #397): the search list, their card, the points and join sheets, and the
+ * points on the bill each fit, and the points row is on screen without scrolling the pay panel.
+ */
+async function memberSale(page, base, theme, at, errors) {
+  await page.goto(`${base}?page=sell&state=member&theme=${theme}`);
+  await page.getByLabel("Scan or search").waitFor();
+  const find = async (n) => {
+    await page.keyboard.press("F7");
+    await page.getByLabel("Find a customer").fill("silva");
+    await page.keyboard.press("Enter");
+    const row = page.getByRole("button", { name: /Silva/ }).nth(n);
+    await row.waitFor();
+    await check(page, `${at} member search`, errors);
+    await row.click();
+  };
+  // Siddhalepa Balm and Dettol, by barcode.
+  for (const barcode of ["4790000000015", "4790000000016"]) {
+    await page.getByLabel("Scan or search").fill(barcode);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(100);
+  }
+  await find(1);
+  await page.getByText("Not a rewards member").waitFor();
+  await page.keyboard.press("F3");
+  await page.getByRole("dialog", { name: "Join rewards" }).waitFor();
+  await check(page, `${at} member join`, errors);
+  await page.keyboard.press("Escape");
+  await find(0);
+  const points = page.getByRole("button", { name: /Use points/ });
+  await points.waitFor();
+  await check(page, `${at} member on sale`, errors);
+  const box = await points.boundingBox();
+  if (!box || box.y + box.height > page.viewportSize().height)
+    failures.push(`${at} member on sale: the points row is off screen`);
+  await page.keyboard.press("F4");
+  await page.getByRole("dialog", { name: "Use points" }).waitFor();
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Code the customer reads out").fill("4829");
+  await check(page, `${at} member points code`, errors);
+  await page.getByLabel("Code the customer reads out").fill("482913");
+  await page.keyboard.press("Enter");
+  await page.getByText(/pts used/).waitFor();
+  await check(page, `${at} member points used`, errors);
+}
+
 /** The rail of the real App, signed in and online. */
 const PAGES = [
   "Sell",
@@ -131,6 +177,11 @@ try {
         await check(page, `${at} ${fixture}`, errors);
         await page.close();
       }
+      const sale = await browser.newPage({ viewport: { width, height } });
+      const saleErrors = [];
+      sale.on("pageerror", (e) => saleErrors.push(e.message));
+      await memberSale(sale, base, theme, at, saleErrors);
+      await sale.close();
       const page = await browser.newPage({ viewport: { width, height } });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));

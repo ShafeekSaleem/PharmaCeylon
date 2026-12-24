@@ -92,8 +92,11 @@ export class LoyaltyMembersService {
 
   async forCustomer(tenantId: string, customerId: string, now = new Date()): Promise<CustomerLoyaltyResponse> {
     const customer = await this.customer(tenantId, customerId);
-    const program = await this.loyalty.getProgram(tenantId);
-    const member = await this.prisma.customerLoyalty.findFirst({ where: { tenantId, customerId } });
+    const [program, tiers, member] = await Promise.all([
+      this.loyalty.getProgram(tenantId),
+      this.loyalty.listTiers(tenantId),
+      this.prisma.customerLoyalty.findFirst({ where: { tenantId, customerId } }),
+    ]);
     return {
       programEnabled: program.enabled,
       consentText: LOYALTY_CONSENT_TEXT,
@@ -105,6 +108,18 @@ export class LoyaltyMembersService {
         minRedeemPoints: program.minRedeemPoints,
         maxRedeemPercent: program.maxRedeemPercent,
         smsReady: program.smsProvider !== null,
+        codeLength: program.smsCodeLength,
+        codeMinutes: Math.round(program.smsCodeTtlSeconds / 60),
+        pointsPerSpendUnit: program.pointsPerSpendUnit,
+        spendUnit: money(program.spendUnit),
+        tiers: [...tiers]
+          .sort((a, b) => a.rank - b.rank)
+          .map((tier) => ({
+            ...tierRef(tier),
+            memberDiscountPercent: money(tier.memberDiscountPercent),
+            freeDelivery: tier.freeDelivery,
+            priority: tier.priority,
+          })),
       },
     };
   }
@@ -221,14 +236,20 @@ export class LoyaltyMembersService {
   }
 
   /** The tier badge and balance for a page of the customer directory. */
-  async badges(tenantId: string, customerIds: string[], now = new Date()): Promise<{ items: LoyaltyMemberBadge[] }> {
+  async badges(
+    tenantId: string,
+    customerIds: string[],
+    now = new Date(),
+  ): Promise<{ programEnabled: boolean; items: LoyaltyMemberBadge[] }> {
     const ids = [...new Set(customerIds)].slice(0, 100);
-    if (ids.length === 0) return { items: [] };
+    const { enabled: programEnabled } = await this.loyalty.getProgram(tenantId);
+    if (ids.length === 0) return { programEnabled, items: [] };
     const [members, tiers] = await Promise.all([
       this.prisma.customerLoyalty.findMany({ where: { tenantId, customerId: { in: ids } } }),
       this.loyalty.listTiers(tenantId),
     ]);
     return {
+      programEnabled,
       items: members.map((member) => {
         const active = member.status === LoyaltyMemberStatus.active;
         const tierId = active ? (overrideActive(member, now) ? member.overrideTierId : member.tierId) : null;

@@ -114,7 +114,7 @@ describe("selling on the customer's account", () => {
     await scan(panadol.barcode!);
     fireEvent.click(onAccount());
     expect(onAccount().getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove customer" }));
     await act(async () => undefined);
     expect(screen.getByRole("button", { name: "Cash" }).getAttribute("aria-pressed")).toBe("true");
   });

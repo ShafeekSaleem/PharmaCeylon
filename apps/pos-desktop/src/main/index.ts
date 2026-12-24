@@ -788,13 +788,13 @@ function registerIpc(
           return sale;
         }),
       searchCustomers: ({ q }) =>
-        act(logger, "searchCustomers", () => {
+        act(logger, "searchCustomers", async () => {
           if (!dispensing)
             throw new ActionFailure(
               "NOT_READY",
               "The counter is still starting.",
             );
-          return dispensing.customers(q);
+          return requireLoyalty().withRewards(await dispensing.customers(q));
         }),
       customerLoyalty: ({ customerId }) =>
         act(logger, "customerLoyalty", () => requireLoyalty().customer(customerId)),
@@ -1888,6 +1888,7 @@ async function start(): Promise<void> {
           },
           {
             reprint: true,
+            reprintedAt: new Date(),
             status: status as "posted" | "voided" | "refunded" | "partially_refunded",
           },
         ),

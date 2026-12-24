@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Put, Query } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
@@ -28,6 +29,7 @@ export class LoyaltyController {
 
   @ApiOperation({ summary: "Tier badge and balance for up to 100 customers (comma-separated ids)" })
   @RequirePermission("loyalty.view")
+  @CounterRoute()
   @Get("members")
   badges(@CurrentUser() user: RequestUser, @Query("customerIds") customerIds?: string) {
     const ids = (customerIds ?? "")

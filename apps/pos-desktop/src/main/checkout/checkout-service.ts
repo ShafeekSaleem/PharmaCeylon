@@ -71,6 +71,7 @@ export type RawSale = {
   /** C1 #397: the rewards box, only when the pharmacy prints points and the customer is a member. */
   loyaltyReceipt?: {
     tierName: string | null;
+    discountTierName?: string | null;
     pointsUsed: number;
     pointsEarned: number;
     balance: number;
@@ -150,6 +151,7 @@ export const toSale = (sale: RawSale): CompletedSale => ({
     ? {
         loyalty: {
           tierName: sale.loyaltyReceipt.tierName,
+          discountTierName: sale.loyaltyReceipt.discountTierName ?? null,
           pointsUsed: sale.loyaltyReceipt.pointsUsed,
           pointsEarned: sale.loyaltyReceipt.pointsEarned,
           balance: sale.loyaltyReceipt.balance,

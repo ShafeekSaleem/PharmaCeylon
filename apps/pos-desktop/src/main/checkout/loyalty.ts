@@ -1,8 +1,9 @@
 import type {
   CustomerLoyaltyResponse,
+  LoyaltyMemberBadge,
   LoyaltyRedemptionCodeView,
 } from "@pharmaceylon/shared";
-import type { CounterLoyalty, PointsCode } from "../../shared/ipc-contract";
+import type { CounterLoyalty, CustomerView, PointsCode } from "../../shared/ipc-contract";
 import { ApiError, type ApiSession } from "../api/api-client";
 import {
   ActionFailure,
@@ -116,6 +117,31 @@ export class CounterLoyaltyService {
         { branchId: identity.branchId },
       ),
     );
+  }
+
+  /**
+   * Search results with who is in rewards, and in which tier. It only adds to the list: an older
+   * server, or one that doesn't answer, leaves the names as they came.
+   */
+  async withRewards(customers: CustomerView[]): Promise<CustomerView[]> {
+    if (customers.length === 0) return customers;
+    const { identity } = this.counter();
+    try {
+      const { programEnabled, items } = await this.deps.api.request<{
+        programEnabled?: boolean;
+        items: LoyaltyMemberBadge[];
+      }>("GET", `/loyalty/members?${new URLSearchParams({ customerIds: customers.map((c) => c.customerId).join(",") })}`, {
+        branchId: identity.branchId,
+      });
+      if (!programEnabled) return customers;
+      const active = new Map(items.filter((i) => i.status === "active").map((i) => [i.customerId, i]));
+      return customers.map((c) => ({
+        ...c,
+        rewards: { member: active.has(c.customerId), tier: active.get(c.customerId)?.tier ?? null },
+      }));
+    } catch {
+      return customers;
+    }
   }
 
   /** The counter's own branch is where they joined; the server takes it from the login. */
