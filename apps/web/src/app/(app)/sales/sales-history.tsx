@@ -280,6 +280,9 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   useEffect(() => {
     if (!panelOpen) return;
     function onKey(event: KeyboardEvent) {
+      // A dropdown in the panel (the refund's Reason) has already used this key to close its list,
+      // and by now no longer says it was open, so the checks below can't tell.
+      if (event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       // Leave keys to open menus, pickers and dialogs, and arrows to the panel so it scrolls.
       if (
@@ -619,6 +622,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
             {preset === "custom" ? (
               <DateRangeField
                 label="Sale dates"
+                size="sm"
                 from={filters.from}
                 to={filters.to}
                 onFromChange={(from) => setFilters((f) => ({ ...f, from }))}
@@ -711,6 +715,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                   <InventoryFilterSelect
                     label="Branch"
                     value={filters.branchScope}
+                    defaultValue="current"
                     options={branchOptions}
                     className={css.quickFilter}
                     onChange={(v) =>
@@ -797,13 +802,17 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
 
               {exportError ? <Alert variant="error">{exportError}</Alert> : null}
 
-              <ActiveFilterBanner
-                active={filtered}
-                summary={`Filtered · ${history.total} sale${history.total === 1 ? "" : "s"}`}
-                pills={pills}
-                onClear={clearFilters}
-                clearTooltip="Clear all filters"
-              />
+              {filtered ? (
+                <div className={css.filterBanner}>
+                  <ActiveFilterBanner
+                    active
+                    summary={`Filtered · ${history.total} sale${history.total === 1 ? "" : "s"}`}
+                    pills={pills}
+                    onClear={clearFilters}
+                    clearTooltip="Clear all filters"
+                  />
+                </div>
+              ) : null}
 
               {history.error ? <Alert variant="error">{history.error}</Alert> : null}
 

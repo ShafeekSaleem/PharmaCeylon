@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/alert";
-import { ActionButton, ApprovalEvidencePanel, CounterHandoff, StatusBadge } from "@/components/ui";
+import {
+  ActionButton,
+  ApprovalEvidencePanel,
+  CounterHandoff,
+  FormField,
+  SelectField,
+  StatusBadge,
+} from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
@@ -151,6 +158,7 @@ export function SaleRefundPanel({ sale, onChanged }: { sale: SaleDetail; onChang
               </span>
               <input
                 type="number"
+                className={css.refundQty}
                 min={0}
                 max={item.qty}
                 value={qtys[item.id] ?? "0"}
@@ -160,20 +168,20 @@ export function SaleRefundPanel({ sale, onChanged }: { sale: SaleDetail; onChang
               />
             </label>
           ))}
-          <label className={css.refundLine}>
-            <span>Reason</span>
-            <select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)} disabled={busy} aria-label="Reason">
-              {REFUND_REASON_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={css.refundLine}>
-            <span>Note</span>
-            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} disabled={busy} aria-label="Note" />
-          </label>
+          <SelectField
+            label="Reason"
+            value={reasonCode}
+            options={[...REFUND_REASON_OPTIONS]}
+            onChange={setReasonCode}
+            disabled={busy}
+          />
+          <FormField
+            label="Note"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={500}
+            disabled={busy}
+          />
           <div className={css.refundActions}>
             <ActionButton variant="secondary" onClick={() => setPreparing(false)} disabled={busy}>
               Back

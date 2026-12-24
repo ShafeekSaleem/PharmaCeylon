@@ -17,6 +17,10 @@
   height: 2.8rem;
 }
 
+.small {
+  height: 2.25rem;
+}
+
 .dateRange:hover {
   border-color: color-mix(in srgb, var(--pc-primary) 45%, var(--pc-border));
 }

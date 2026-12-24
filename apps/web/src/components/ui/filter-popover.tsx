@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { IconFilter, IconTrash } from "@/components/icons";
 import css from "./filter-popover.module.css";
 
@@ -11,8 +11,13 @@ type FilterPopoverProps = {
   triggerLabel?: string;
   panelTitle?: string;
   panelAriaLabel: string;
+  /** Match the height of neighbouring toolbar controls. */
+  size?: "md" | "lg";
   children: ReactNode;
 };
+
+/** Space kept between the open panel and the edge of the window. */
+const EDGE_GAP = 16;
 
 /**
  * "Filter" trigger button + click-outside popover panel — the shell used by the Products
@@ -24,10 +29,31 @@ export function FilterPopover({
   triggerLabel = "Filter",
   panelTitle = "Filter",
   panelAriaLabel,
+  size = "md",
   children,
 }: FilterPopoverProps) {
   const [open, setOpen] = useState(false);
+  const [panelLeft, setPanelLeft] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // The panel lines up with its button until that would run off the right of the window; then it
+  // slides left just far enough to fit, and never past the left edge.
+  useLayoutEffect(() => {
+    if (!open) return;
+    function place() {
+      const wrap = wrapRef.current;
+      const panel = panelRef.current;
+      if (!wrap || !panel) return;
+      const windowWidth = document.documentElement.clientWidth || window.innerWidth;
+      const start = wrap.getBoundingClientRect().left;
+      const overflow = start + panel.offsetWidth + EDGE_GAP - windowWidth;
+      setPanelLeft(overflow > 0 ? Math.max(-overflow, Math.min(0, EDGE_GAP - start)) : 0);
+    }
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -52,7 +78,7 @@ export function FilterPopover({
     <div className={css.wrap} ref={wrapRef}>
       <button
         type="button"
-        className={`${css.filterBtn} ${active ? css.filterBtnActive : ""}`}
+        className={`${css.filterBtn} ${size === "lg" ? css.filterBtnLarge : ""} ${active ? css.filterBtnActive : ""}`}
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -66,7 +92,13 @@ export function FilterPopover({
       </button>
 
       {open && (
-        <div className={css.panel} role="dialog" aria-label={panelAriaLabel}>
+        <div
+          ref={panelRef}
+          className={css.panel}
+          style={{ left: panelLeft }}
+          role="dialog"
+          aria-label={panelAriaLabel}
+        >
           <h3 className={css.panelTitle}>{panelTitle}</h3>
           {children}
         </div>

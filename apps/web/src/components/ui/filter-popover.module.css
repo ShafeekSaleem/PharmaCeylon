@@ -28,6 +28,17 @@
   background: var(--pc-muted-bg);
 }
 
+.filterBtn:focus-visible {
+  outline: none;
+  border-color: var(--pc-primary);
+  box-shadow: 0 0 0 3px var(--pc-focus-ring);
+}
+
+/* Same height as the filter selects beside it (InventoryFilterSelect). */
+.filterBtnLarge {
+  height: 2.8rem;
+}
+
 .filterBtnActive {
   border-color: color-mix(in srgb, var(--pc-primary) 50%, var(--pc-border));
   background: var(--pc-primary-soft, color-mix(in srgb, var(--pc-primary) 8%, var(--pc-card-bg)));
@@ -54,7 +65,7 @@
 .panel {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  /* `left` is set by the component, which keeps the panel inside the window. */
   z-index: 30;
   width: min(400px, calc(100vw - 2rem));
   padding: 0.85rem 0.9rem 0.75rem;

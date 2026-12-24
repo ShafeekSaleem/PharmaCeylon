@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { IconDownload, IconPackage } from "@/components/icons";
+import { StatusBadge } from "@/components/ui";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 import { fetchBatchTrace } from "../services/sales-api";
 import type { BatchTrace } from "../types";
@@ -116,7 +117,7 @@ export function BatchTraceStrip({
           Batch {trace.batchNo} · {trace.product.name} · expires{" "}
           {expiryWords(trace.expiryDate)}
           {trace.quarantined ? (
-            <span className={css.traceHeld}>Held</span>
+            <StatusBadge status="held" label="Held" variant="warning" />
           ) : null}
         </span>
         <span className={css.panelNote}>

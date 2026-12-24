@@ -377,18 +377,21 @@ export function Sales({
 
             <div className={x.actions}>
               {printers.length > 1 && (
-                <select
-                  className={ui.select}
-                  value={printer}
-                  onChange={(e) => setPrinter(e.target.value)}
-                  aria-label="Receipt printer"
-                >
-                  {printers.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.displayName}
-                    </option>
-                  ))}
-                </select>
+                <div className={ui.select}>
+                  <select
+                    className={ui.in}
+                    value={printer}
+                    onChange={(e) => setPrinter(e.target.value)}
+                    aria-label="Receipt printer"
+                  >
+                    {printers.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.displayName}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="chevron-down" />
+                </div>
               )}
               <div className={x.actionGrid}>
                 <button

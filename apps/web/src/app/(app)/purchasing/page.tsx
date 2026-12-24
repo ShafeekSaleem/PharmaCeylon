@@ -555,6 +555,7 @@ function PurchasingContent() {
               <InventoryFilterSelect
                 label="Branch"
                 value={branchId ?? ""}
+                defaultValue={branchId ?? ""}
                 options={
                   branchOptions.length
                     ? branchOptions
@@ -565,6 +566,7 @@ function PurchasingContent() {
               <InventoryFilterSelect
                 label="Period"
                 value={period}
+                defaultValue="last_30_days"
                 options={SUMMARY_PERIOD_OPTIONS}
                 onChange={(value) => setPeriod(value as SummaryPeriod)}
               />

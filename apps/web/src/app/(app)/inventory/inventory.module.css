@@ -151,7 +151,10 @@
   border-color: var(--pc-primary);
 }
 
+.inventoryFilterTrigger:focus-visible,
 .inventoryFilterTriggerOpen {
+  outline: none;
+  border-color: var(--pc-primary);
   box-shadow: 0 0 0 3px var(--pc-focus-ring);
 }
 

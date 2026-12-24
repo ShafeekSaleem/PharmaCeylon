@@ -133,6 +133,7 @@ export function SalesFilterPanel({
       triggerLabel="More filters"
       panelTitle="More filters"
       panelAriaLabel="Sales filters"
+      size="lg"
     >
       {showTillFilter ? (
         <FilterRow
