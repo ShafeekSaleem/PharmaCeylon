@@ -19,14 +19,14 @@ import l from "./loyalty-report.module.css";
 type Props = { days: number; onExportData: OnExportData };
 
 const MONTH = new Intl.DateTimeFormat(DISPLAY_LOCALE, { month: "short", timeZone: "UTC" });
-const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const COMPACT = new Intl.NumberFormat(DISPLAY_LOCALE, { notation: "compact", maximumFractionDigits: 1 });
 
 /** "Dec" for "2026-12". */
 export function monthLabel(key: string) {
   return MONTH.format(new Date(`${key}-01T00:00:00Z`));
 }
 
-/** The figure over a bar: whole up to 9,999, then "12.5K", so it stays as narrow as its bar. */
+/** The figure over a bar: whole up to 9,999, then "12.5k", so it stays as narrow as its bar. */
 export function barLabel(points: number): string {
   return points < 10_000 ? formatCount(points) : COMPACT.format(points);
 }

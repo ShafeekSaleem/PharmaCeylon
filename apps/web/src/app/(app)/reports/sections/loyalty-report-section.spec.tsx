@@ -68,7 +68,7 @@ describe("LoyaltyReportSection (C1 #397 phase 6)", () => {
 
   it("keeps the figure over a bar short", () => {
     expect(barLabel(9999)).toBe("9,999");
-    expect(barLabel(12_500)).toBe("12.5K");
+    expect(barLabel(12_500)).toBe("12.5k");
   });
 
   it("names the month", () => {
