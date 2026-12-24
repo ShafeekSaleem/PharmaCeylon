@@ -198,6 +198,12 @@ export type LoyaltyMemberBadge = {
   qualifyingSpend: string;
 };
 
+/** `GET /loyalty/members/counts`: active members in all and by the tier in force. A tier nobody is in is left out. */
+export type LoyaltyMemberCounts = {
+  members: number;
+  byTier: Array<{ tierId: string; members: number }>;
+};
+
 /** `GET /loyalty/report?from=&to=`. Counts are for the period; `outstanding` is as of now. */
 export type LoyaltyReport = {
   from: string;

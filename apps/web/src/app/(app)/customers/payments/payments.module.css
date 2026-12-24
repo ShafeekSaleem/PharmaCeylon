@@ -1,4 +1,4 @@
-/* Customer payments: the take-a-payment, reverse and credit dialogs. */
+/* Customer payments: the Account tab, and the take-a-payment, reverse and credit dialogs. */
 
 .form {
   display: flex;
@@ -6,52 +6,75 @@
   gap: 0.9rem;
 }
 
+/* Choices side by side in equal parts: a sunken track with the chosen one raised. */
 .segment {
-  display: inline-flex;
-  border: 1px solid var(--ui-line-strong);
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--ui-line);
   border-radius: var(--pc-radius-sm);
-  overflow: hidden;
+  background: var(--ui-surface-sunken);
 }
 
 .segment button {
-  padding: 0.45rem 0.9rem;
+  min-width: 0;
+  padding: 0.5rem 0.4rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: calc(var(--pc-radius-sm) - 2px);
+  background: transparent;
+  color: var(--ui-text-muted);
   font: inherit;
   font-size: 0.85rem;
   font-weight: 500;
-  border: 0;
-  background: var(--ui-surface);
-  color: var(--ui-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.segment button + button {
-  border-left: 1px solid var(--ui-line-strong);
+.segment button:hover:not([aria-pressed="true"]) {
+  color: var(--ui-text);
 }
 
 .segment button[aria-pressed="true"] {
-  background: var(--ui-accent-soft);
-  color: var(--ui-accent);
-  font-weight: 600;
-}
-
-.grid2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-  align-items: end;
-}
-
-.readValue {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.8rem;
-  color: var(--ui-text-2);
-}
-
-.readValue b {
-  font-size: 1.05rem;
+  background: var(--ui-surface);
   color: var(--ui-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ui-text) 18%, transparent);
+}
+
+.segment button:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+.fieldLabel {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--ui-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+/* What the dialog will leave them with, in one strip under the fields. */
+.result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--pc-radius-sm);
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-2);
+  font-size: 0.875rem;
+}
+
+.result b {
+  color: var(--ui-text);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .note {
@@ -100,4 +123,100 @@
   align-items: center;
   gap: 1rem;
   font-size: 0.9rem;
+}
+
+.amountRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.fillButton {
+  flex: 0 0 auto;
+  height: 2.5rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: var(--pc-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fillButton:hover {
+  background: var(--ui-surface-sunken);
+}
+
+.fillButton:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+
+/* ── Account tab: what they owe against their limit ── */
+
+.owed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.owedHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.owedActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.limitTrack {
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ui-surface-sunken);
+}
+
+.limitFill,
+.limitClose,
+.limitOver {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ui-accent);
+}
+
+.limitClose {
+  background: var(--ui-warn);
+}
+
+.limitOver {
+  background: var(--ui-danger);
+}
+
+.limitLine {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  color: var(--ui-text-muted);
+  font-size: 0.8125rem;
+}
+
+.closeText {
+  color: var(--ui-warn-ink);
+  font-weight: 500;
+}
+
+.overText {
+  color: var(--ui-danger-ink);
+  font-weight: 500;
 }

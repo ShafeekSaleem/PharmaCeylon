@@ -29,6 +29,22 @@ const CUSTOMER_SELECT = {
   createdAt: true,
 } satisfies Prisma.CustomerSelect;
 
+/** One purchase as the customer page lists it. */
+const PURCHASE_SELECT = {
+  id: true,
+  invoiceNo: true,
+  status: true,
+  soldAt: true,
+  grandTotal: true,
+  branch: { select: { name: true } },
+  prescription: { select: { id: true, rxNumber: true } },
+  _count: { select: { items: true } },
+} satisfies Prisma.SaleSelect;
+
+/** The most credit sales and prescriptions the profile carries; the page pages through them. */
+const PROFILE_CREDIT_SALES = 200;
+const PROFILE_PRESCRIPTIONS = 100;
+
 @Injectable()
 export class CustomersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -84,16 +100,9 @@ export class CustomersService {
             orderBy: { rank: "asc" },
           })
         : [];
-    const where: Prisma.CustomerWhereInput = {
+    // The search and rewards filter, without the status: what each status tab counts within.
+    const base: Prisma.CustomerWhereInput = {
       tenantId,
-      ...(filters.status === "owes"
-        ? { id: { in: [...owing.keys()] } }
-        : {}),
-      ...(filters.status === "active"
-        ? { isActive: true }
-        : filters.status === "inactive"
-          ? { isActive: false }
-          : {}),
       ...loyaltyFilter(filters.loyalty, now, tiers),
       ...(term
         ? {
@@ -105,19 +114,37 @@ export class CustomersService {
           }
         : {}),
     };
+    const owes: Prisma.CustomerWhereInput = { id: { in: [...owing.keys()] } };
+    const where: Prisma.CustomerWhereInput = {
+      ...base,
+      ...(filters.status === "owes"
+        ? // "Close to next tier" with no tier above anyone sets its own `id`, so keep both.
+          base.id
+          ? { AND: [owes] }
+          : owes
+        : filters.status === "active"
+          ? { isActive: true }
+          : filters.status === "inactive"
+            ? { isActive: false }
+            : {}),
+    };
 
-    const [items, total] = await Promise.all([
+    const [items, total, active, inactive, owingShown] = await Promise.all([
       this.prisma.customer.findMany({
         where,
         select: {
           ...CUSTOMER_SELECT,
           _count: { select: { sales: true, prescriptions: true } },
         },
-        orderBy: { fullName: "asc" },
+        // The id settles two people with one name, so neither is skipped or repeated across pages.
+        orderBy: [{ fullName: "asc" }, { id: "asc" }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
       this.prisma.customer.count({ where }),
+      this.prisma.customer.count({ where: { ...base, isActive: true } }),
+      this.prisma.customer.count({ where: { ...base, isActive: false } }),
+      owing.size === 0 ? 0 : this.prisma.customer.count({ where: { AND: [base, owes] } }),
     ]);
 
     const withActivity = await this.withListActivity(tenantId, items);
@@ -127,6 +154,8 @@ export class CustomersService {
       page,
       pageSize,
       owesCount: owing.size,
+      /** What each status tab holds under the same search and rewards filter. */
+      views: { all: active + inactive, owes: owingShown, active, inactive },
       owesTotal: [...owing.values()].reduce((sum, v) => sum.add(v), new Prisma.Decimal(0)).toFixed(2),
     };
   }
@@ -213,16 +242,7 @@ export class CustomersService {
     const [sales, prescriptions, totals, creditSales] = await Promise.all([
       this.prisma.sale.findMany({
         where: { tenantId, customerId: id },
-        select: {
-          id: true,
-          invoiceNo: true,
-          status: true,
-          soldAt: true,
-          grandTotal: true,
-          branch: { select: { name: true } },
-          prescription: { select: { id: true, rxNumber: true } },
-          _count: { select: { items: true } },
-        },
+        select: PURCHASE_SELECT,
         orderBy: { soldAt: "desc" },
         take: Math.min(Math.max(historyLimit, 1), 100),
       }),
@@ -239,7 +259,7 @@ export class CustomersService {
           ...PRESCRIPTION_PEOPLE_SELECT,
         },
         orderBy: { issuedOn: "desc" },
-        take: 20,
+        take: PROFILE_PRESCRIPTIONS,
       }),
       // Lifetime value counts posted sales only — a voided or refunded sale is
       // not spend, and showing it as such would misread the relationship.
@@ -254,7 +274,7 @@ export class CustomersService {
     ]);
 
     const onCredit = creditSales.filter((sale) => sale.credit.gt(0)).reverse();
-    const shown = onCredit.slice(0, 20);
+    const shown = onCredit.slice(0, PROFILE_CREDIT_SALES);
     const saleDetails = new Map(
       (
         await this.prisma.sale.findMany({
@@ -266,12 +286,21 @@ export class CustomersService {
     const owes = sumUnpaid(onCredit);
     const credit = await this.prisma.customer.findFirst({
       where: { id, tenantId },
-      select: { creditAllowed: true, creditLimit: true },
+      select: {
+        creditAllowed: true,
+        creditLimit: true,
+        _count: { select: { sales: true, prescriptions: true } },
+      },
     });
 
     return {
       customer,
       sales,
+      /** How many there are in all, voided sales included; `sales` holds only the latest. */
+      counts: {
+        purchases: credit?._count?.sales ?? sales.length,
+        prescriptions: credit?._count?.prescriptions ?? prescriptions.length,
+      },
       prescriptions: prescriptions.map(withPrescriptionPeople),
       account: {
         owes: owes.toFixed(2),
@@ -301,6 +330,25 @@ export class CustomersService {
         lastPurchaseAt: sales.find((s) => s.status === "posted")?.soldAt ?? null,
       },
     };
+  }
+
+  /** One page of everything the customer bought, at every branch, newest first. */
+  async purchases(tenantId: string, id: string, filters: { page?: number; pageSize?: number } = {}) {
+    await this.getOne(tenantId, id);
+    const pageSize = Math.min(Math.max(Math.trunc(filters.pageSize ?? 10) || 10, 1), 100);
+    const page = Math.max(Math.trunc(filters.page ?? 1) || 1, 1);
+    const where = { tenantId, customerId: id };
+    const [items, total] = await Promise.all([
+      this.prisma.sale.findMany({
+        where,
+        select: PURCHASE_SELECT,
+        orderBy: [{ soldAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.sale.count({ where }),
+    ]);
+    return { items, total, page, pageSize };
   }
 
   /**

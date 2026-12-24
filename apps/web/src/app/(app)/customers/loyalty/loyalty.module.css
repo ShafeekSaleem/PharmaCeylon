@@ -1,4 +1,4 @@
-/* C1 #397: tier badges and the loyalty dialogs. Colours come from the --ui-tier-* tokens. */
+/* C1 #397: tier badges, the rewards card and tab, and the rewards dialogs. Colours come from the --ui-tier-* tokens. */
 
 .tier {
   display: inline-flex;
@@ -48,83 +48,295 @@
   gap: 0.9rem;
 }
 
+/* The joining words, to read out. */
 .consent {
-  display: flex;
-  gap: 0.65rem;
-  align-items: flex-start;
-  padding: 0.75rem 0.85rem;
-  border: 1px solid var(--ui-line-strong);
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--ui-line);
   border-radius: var(--pc-radius-sm);
   background: var(--ui-surface-raised);
-  font-size: 0.85rem;
+  color: var(--ui-text);
+  font-size: 0.875rem;
   line-height: 1.5;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--ui-text);
+  font-size: 0.875rem;
+  font-weight: 500;
   cursor: pointer;
 }
 
-.consent input {
+.check input {
+  flex: none;
   width: 1.1rem;
   height: 1.1rem;
-  margin-top: 0.1rem;
-  flex: none;
+  margin: 0;
   accent-color: var(--ui-accent);
 }
 
-.consentTitle {
-  display: block;
-  font-weight: 600;
-  margin-bottom: 0.2rem;
-}
-
+/* Choices side by side in equal parts: a sunken track with the chosen one raised. */
 .segment {
-  display: inline-flex;
-  border: 1px solid var(--ui-line-strong);
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--ui-line);
   border-radius: var(--pc-radius-sm);
-  overflow: hidden;
+  background: var(--ui-surface-sunken);
 }
 
 .segment button {
-  padding: 0.45rem 0.9rem;
+  min-width: 0;
+  padding: 0.5rem 0.4rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: calc(var(--pc-radius-sm) - 2px);
+  background: transparent;
+  color: var(--ui-text-muted);
   font: inherit;
   font-size: 0.85rem;
   font-weight: 500;
-  border: 0;
-  background: var(--ui-surface);
-  color: var(--ui-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.segment button + button {
-  border-left: 1px solid var(--ui-line-strong);
-}
-
-.segment button[aria-pressed="true"] {
-  background: var(--ui-accent-soft);
-  color: var(--ui-accent);
-  font-weight: 600;
-}
-
-.grid2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-  align-items: end;
-}
-
-.readValue {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.8rem;
-  color: var(--ui-text-2);
-}
-
-.readValue b {
-  font-size: 1.05rem;
+.segment button:hover:not([aria-pressed="true"]) {
   color: var(--ui-text);
 }
 
+.segment button[aria-pressed="true"] {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ui-text) 18%, transparent);
+}
+
+.segment button:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+.fieldLabel {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--ui-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+/* What the dialog will leave them with, in one strip under the fields. */
+.result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--pc-radius-sm);
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-2);
+  font-size: 0.875rem;
+}
+
+.result b {
+  color: var(--ui-text);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .note {
-  font-size: 0.8rem;
-  color: var(--ui-text-muted);
   margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+/* What leaving does, one line each. */
+.effects {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  color: var(--ui-text);
+  font-size: 0.875rem;
+  list-style: none;
+}
+
+.effects li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.effects svg {
+  flex: 0 0 auto;
+  margin-top: 0.1rem;
+  color: var(--ui-text-muted);
+}
+
+/* ── Rewards card and progress ── */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--pc-radius-md);
+  background: var(--ui-surface);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.cardText {
+  margin: 0;
+  color: var(--ui-text-2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.progressLabel {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--ui-text);
+  font-size: 0.8125rem;
+}
+
+.progressPercent {
+  flex: 0 0 auto;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.progressTrack {
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ui-surface-sunken);
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ui-accent);
+}
+
+.expiring {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--ui-warn-line);
+  border-radius: var(--pc-radius-sm);
+  background: var(--ui-warn-soft);
+  color: var(--ui-warn-ink);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.perks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  color: var(--ui-text);
+  font-size: 0.8125rem;
+  list-style: none;
+}
+
+.perks li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.perks svg {
+  flex: 0 0 auto;
+  color: var(--ui-accent);
+}
+
+/* ── Rewards tab ── */
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.75rem 0.5rem;
+  margin: 0;
+  padding: 0 1rem 1rem;
+  list-style: none;
+}
+
+.step,
+.stepReached {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.step::before,
+.stepReached::before {
+  width: 100%;
+  height: 0.35rem;
+  border-radius: 999px;
+  background: var(--ui-surface-sunken);
+  content: "";
+}
+
+.stepReached::before {
+  background: var(--ui-accent);
+}
+
+.tierChange {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tierChange svg {
+  color: var(--ui-text-muted);
+}
+
+.plus,
+.minus {
+  font-variant-numeric: tabular-nums;
+}
+
+.plus {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.minus {
+  color: var(--ui-text-muted);
 }

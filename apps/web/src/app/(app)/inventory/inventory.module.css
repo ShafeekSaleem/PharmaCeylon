@@ -266,6 +266,15 @@
   cursor: pointer;
 }
 
+.inventoryFilterGroup {
+  padding: 0.55rem 0.6rem 0.2rem;
+  color: var(--pc-muted-fg);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .inventoryFilterOption:hover {
   background: var(--pc-muted-bg);
 }

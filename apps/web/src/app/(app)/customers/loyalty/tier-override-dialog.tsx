@@ -78,7 +78,7 @@ export function TierOverrideDialog({
       onClose={onClose}
       canDismiss={!saving}
       title="Change tier"
-      description={`${customerName} · ${now} now${member.override ? ", set by the owner" : ", by 12-month spend"}`}
+      description={`${customerName} · ${now} now${member.override ? ", set by the owner" : ", from 12-month spend"}`}
       footer={
         <ModalFooter>
           {member.override ? (
@@ -97,7 +97,7 @@ export function TierOverrideDialog({
               run(() => loyaltyApi.setTier(customerId, { tierId, reason: reason.trim(), until: untilIso! }))
             }
           >
-            {chosen && untilIso ? `Set ${chosen.name} until ${until}` : "Set tier"}
+            {chosen ? `Set to ${chosen.name}` : "Set tier"}
           </ModalButton>
         </ModalFooter>
       }
@@ -105,8 +105,8 @@ export function TierOverrideDialog({
       <div className={css.form}>
         {error ? <Alert variant="error">{error}</Alert> : null}
         <div>
-          <div className={css.readValue}>New tier</div>
-          <div className={css.segment} role="group" aria-label="New tier" style={{ marginTop: "0.35rem" }}>
+          <span className={css.fieldLabel}>New tier</span>
+          <div className={css.segment} role="group" aria-label="New tier">
             {tiers.map((t) => (
               <button key={t.id} type="button" aria-pressed={tierId === t.id} onClick={() => setTierId(t.id)}>
                 {t.name}
@@ -118,7 +118,7 @@ export function TierOverrideDialog({
           label="Until"
           type="date"
           required
-          hint="Within 24 months. After that, the nightly check decides again."
+          hint="Up to 24 months. After that, their spend decides again."
           value={until}
           onChange={(e) => setUntil(e.target.value)}
         />
@@ -130,7 +130,7 @@ export function TierOverrideDialog({
           onChange={(e) => setReason(e.target.value)}
           rows={3}
         />
-        <Alert variant="warning">Only the owner can change a tier. It is saved in tier history and the audit log.</Alert>
+        <p className={css.note}>Only the owner can change a tier. It is saved in the tier history and the audit log.</p>
       </div>
     </Modal>
   );

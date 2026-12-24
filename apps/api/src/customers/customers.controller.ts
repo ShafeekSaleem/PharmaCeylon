@@ -84,6 +84,21 @@ export class CustomersController {
     return this.customers.getProfile(user.tenantId, id);
   }
 
+  @ApiOperation({ summary: "Everything the customer bought, newest first, paged" })
+  @RequirePermission("customers.view")
+  @Get(":id/purchases")
+  purchases(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Query("page") page?: string,
+    @Query("pageSize") pageSize?: string,
+  ) {
+    return this.customers.purchases(user.tenantId, id, {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
+  }
+
   @ApiOperation({ summary: "What the customer owes on credit, at the counter: unpaid sales and recent payments" })
   @RequirePermission("customers.view")
   @CounterRoute()

@@ -1,13 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CustomerLoyaltyResponse, LoyaltyMemberSummary } from "@pharmaceylon/shared";
 import CustomerProfilePage from "./page";
 import type { CustomerProfile } from "../types";
 
-const push = jest.fn();
 const setLastSegmentLabel = jest.fn();
 jest.mock("next/navigation", () => ({
   useParams: () => ({ id: "c1" }),
-  useRouter: () => ({ push }),
 }));
 jest.mock("@/lib/page-chrome-context", () => ({ usePageChrome: () => ({ setLastSegmentLabel }) }));
 const apiJson = jest.fn();
@@ -41,6 +39,23 @@ const PROFILE: CustomerProfile = {
   stats: { postedSaleCount: 43, lifetimeValue: "112400.00", lastPurchaseAt: "2026-12-08T04:00:00Z" },
 };
 
+const tier = (rank: number, id: string, name: string, qualifyingSpend: string, minVisits: number) => ({
+  id,
+  rank,
+  name,
+  qualifyingSpend,
+  minVisits,
+  earnMultiplier: "1.00",
+  memberDiscountPercent: "0.00",
+  freeDelivery: false,
+  priority: false,
+});
+const TIERS = [
+  tier(0, "tier-member", "Member", "0.00", 0),
+  tier(1, "tier-silver", "Silver", "25000.00", 0),
+  tier(2, "tier-gold", "Gold", "75000.00", 4),
+  tier(3, "tier-plat", "Platinum", "200000.00", 6),
+];
 const GOLD = { id: "tier-gold", name: "Gold", rank: 2 };
 
 function member(overrides: Partial<LoyaltyMemberSummary> = {}): LoyaltyMemberSummary {
@@ -78,6 +93,9 @@ function serve(loyalty: CustomerLoyaltyResponse, profile: CustomerProfile = PROF
     if (url === "/customers/c1/profile") return Promise.resolve(profile);
     if (url === "/customers/c1/loyalty") return Promise.resolve(loyalty);
     if (url === "/customers/c1/payments") return Promise.resolve([]);
+    if (url.startsWith("/customers/c1/purchases")) {
+      return Promise.resolve({ items: profile.sales, total: profile.counts?.purchases ?? profile.sales.length, page: 1, pageSize: 10 });
+    }
     if (url.startsWith("/customers/c1/loyalty/ledger")) {
       return Promise.resolve({
         items: [
@@ -106,14 +124,13 @@ function serve(loyalty: CustomerLoyaltyResponse, profile: CustomerProfile = PROF
         ],
       });
     }
-    if (url === "/loyalty/settings") return Promise.resolve({ enabled: true, tiers: [] });
+    if (url === "/loyalty/settings") return Promise.resolve({ enabled: true, tiers: TIERS });
     return Promise.reject(new Error(`unexpected ${url}`));
   });
 }
 
 beforeEach(() => {
   apiJson.mockReset();
-  push.mockReset();
   permissionKeys = ["customers.manage", "loyalty.view", "loyalty.enrol", "loyalty.adjust", "loyalty.configure"];
   roles = ["manager"];
 });
@@ -121,11 +138,12 @@ beforeEach(() => {
 it("shows a manager the member's tier, perks and what the tier rests on (C1 #397)", async () => {
   serve({ programEnabled: true, consentText: "x", hasMobile: true, member: member() });
   render(<CustomerProfilePage />);
-  expect(await screen.findByText("Gold")).toBeInTheDocument();
-  expect(screen.getByText("Free delivery")).toBeInTheDocument();
-  expect(screen.getByText("Earns 1.5x points")).toBeInTheDocument();
+  const card = await screen.findByRole("region", { name: "Rewards" });
+  expect(within(card).getByText("Gold")).toBeInTheDocument();
+  expect(within(card).getByText("Free delivery")).toBeInTheDocument();
+  expect(within(card).getByText("Earns 1.5x points")).toBeInTheDocument();
   expect(screen.getByText("Spend, last 12 months")).toBeInTheDocument();
-  expect(screen.getByText(/To Platinum: LKR 87,600.00 more spend/)).toBeInTheDocument();
+  expect(within(card).getByText("LKR 87,600.00 more spend to Platinum")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "56");
   expect(screen.getByRole("button", { name: "Adjust points" })).toBeInTheDocument();
   // Only the owner sets a tier by hand.
@@ -138,39 +156,74 @@ it("gives a cashier the tier and balance but not the spend behind it", async () 
   roles = ["cashier"];
   serve({ programEnabled: true, consentText: "x", hasMobile: true, member: member() });
   render(<CustomerProfilePage />);
-  expect(await screen.findByText("Gold")).toBeInTheDocument();
+  const card = await screen.findByRole("region", { name: "Rewards" });
+  expect(within(card).getByText("Gold")).toBeInTheDocument();
   expect(screen.getByText("1,250 pts")).toBeInTheDocument();
   expect(screen.queryByText("Spend, last 12 months")).toBeNull();
+  expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.queryByRole("button", { name: "Adjust points" })).toBeNull();
 });
 
-it("lists the points ledger, the tier history and the consent record", async () => {
+it("puts the tiers, the tier history and the points in one tab, and the consent in the contact card", async () => {
   serve({ programEnabled: true, consentText: "x", hasMobile: true, member: member() });
   render(<CustomerProfilePage />);
-  await screen.findByText("Gold");
-  fireEvent.click(screen.getByRole("tab", { name: /Points/ }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Rewards/ }));
   expect(await screen.findByText("+87")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "INV-2612-000101" })).toHaveAttribute("href", "/sales/s1");
-  fireEvent.click(screen.getByRole("tab", { name: /Tier history/ }));
-  expect(await screen.findByText(/Silver → Gold/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: /Details/ }));
+  const steps = await screen.findByRole("list", { name: "Tiers" });
+  expect(within(steps).getByText(/^Since /)).toBeInTheDocument();
+  expect(within(steps).getByText("At LKR 200,000 and 6 visits")).toBeInTheDocument();
+  const move = (await screen.findByText("Moved up")).closest("tr") as HTMLElement;
+  expect(within(move).getByText("Silver")).toBeInTheDocument();
+  expect(within(move).getByText("Gold")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "See the wording" }));
   expect(screen.getByText("I agree to join the PharmaCeylon rewards programme.")).toBeInTheDocument();
   expect(screen.getByText(/at Kandy, taken by Nimal Perera/)).toBeInTheDocument();
 });
 
-it("offers to enrol a customer who isn't a member", async () => {
+it("offers to sign up a customer who isn't a member", async () => {
   serve({ programEnabled: true, consentText: "I agree.", hasMobile: true, member: null });
   render(<CustomerProfilePage />);
-  expect(await screen.findByText("Not a loyalty member.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Enrol in loyalty/ })).toBeInTheDocument();
-  expect(screen.queryByRole("tab", { name: /Points/ })).toBeNull();
+  expect(await screen.findByText(/^Not a member yet/)).toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: /^Rewards/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Join rewards" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("I agree.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Join rewards" })).toBeDisabled();
 });
 
-it("doesn't ask for loyalty without access to it", async () => {
+it("takes a member out of rewards when they ask, saying what they lose", async () => {
+  serve({ programEnabled: true, consentText: "x", hasMobile: true, member: member() });
+  const served = apiJson.getMockImplementation()!;
+  apiJson.mockImplementation((url: string, init?: RequestInit) =>
+    url === "/customers/c1/loyalty/leave"
+      ? Promise.resolve(member({ status: "left", leftAt: "2026-12-24T09:00:00Z", tier: null, perks: null, pointsBalance: 0 }))
+      : served(url, init),
+  );
+  render(<CustomerProfilePage />);
+  await screen.findByRole("region", { name: "Rewards" });
+  fireEvent.click(screen.getByRole("button", { name: "Actions for Gayani Silva" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Leave rewards" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText(/worth LKR 1,250.00/)).toBeInTheDocument();
+  const confirm = within(dialog).getByRole("button", { name: "Leave rewards" });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: "The customer asked to leave" }));
+  fireEvent.click(confirm);
+  expect(await screen.findByText("Gayani Silva left rewards.")).toBeInTheDocument();
+  expect(screen.getByText(/^Left rewards on /)).toBeInTheDocument();
+  // Their history stays, so the tab does too.
+  expect(screen.getByRole("tab", { name: /^Rewards/ })).toBeInTheDocument();
+  const call = apiJson.mock.calls.find(([u]) => u === "/customers/c1/loyalty/leave")!;
+  expect(call[1].body).toBe("{}");
+});
+
+it("doesn't ask for rewards without access to it", async () => {
   permissionKeys = ["customers.manage"];
   serve({ programEnabled: true, consentText: "x", hasMobile: true, member: member() });
   render(<CustomerProfilePage />);
-  expect(await screen.findByText("Lifetime value")).toBeInTheDocument();
+  expect(await screen.findByText("Bought in all")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Rewards" })).toBeNull();
   await waitFor(() => expect(apiJson.mock.calls.every(([u]) => !String(u).includes("loyalty"))).toBe(true));
 });
 
@@ -189,13 +242,54 @@ function sale(n: number) {
 
 it("opens on the overview: the latest purchases and points about to expire", async () => {
   const sales = [1, 2, 3, 4, 5, 6, 7].map(sale);
-  serve({ programEnabled: true, consentText: "x", hasMobile: true, member: member() }, { ...PROFILE, sales });
+  serve({ programEnabled: true, consentText: "x", hasMobile: true, member: member() }, { ...PROFILE, sales, counts: { purchases: 44, prescriptions: 0 } });
   render(<CustomerProfilePage />);
-  expect(await screen.findByText(/300 pts expire from/)).toBeInTheDocument();
+  expect(await screen.findByText(/^300 pts expire from/)).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: /Overview/ })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByText(/The last 5 of 43 purchases/)).toBeInTheDocument();
   expect(screen.getByText("INV-2612-000105")).toBeInTheDocument();
   expect(screen.queryByText("INV-2612-000106")).toBeNull();
+  // The tab counts them all, though the profile carries only the latest.
+  expect(screen.getByRole("tab", { name: /^Purchases\s*44$/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "See all 44" }));
+  expect(await screen.findByText("INV-2612-000106")).toBeInTheDocument();
+  expect(apiJson).toHaveBeenCalledWith("/customers/c1/purchases?page=1&pageSize=10");
+});
+
+it("marks a sale still owed on credit as that, not as paid", async () => {
+  const account = {
+    owes: "1000.00",
+    creditSaleCount: 1,
+    creditSales: [
+      { id: "s2", invoiceNo: "INV-2612-000102", status: "posted", soldAt: "2026-12-02T04:00:00Z", grandTotal: "1000.00", branch: { name: "Kandy" }, creditAmount: "1000.00", unpaidAmount: "1000.00" },
+    ],
+  };
+  serve({ programEnabled: true, consentText: "x", hasMobile: true, member: null }, { ...PROFILE, sales: [sale(1), sale(2)], account });
+  render(<CustomerProfilePage />);
+  const owed = (await screen.findByText("INV-2612-000102")).closest("tr") as HTMLElement;
+  expect(within(owed).getByText("On credit")).toBeInTheDocument();
+  const paid = screen.getByText("INV-2612-000101").closest("tr") as HTMLElement;
+  expect(within(paid).getByText("Paid")).toBeInTheDocument();
+});
+
+it("shows notes and prescriptions that are still good, with the one running out", async () => {
+  const people = { recordedBy: { id: "u1", fullName: "Nimal Perera" }, checkedBy: { id: "u2", fullName: "Anjali Fernando", slmcNumber: "4471" } };
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10) + "T00:00:00.000Z";
+  const rx = (n: number, validUntil: string) => ({ id: `rx${n}`, rxNumber: `RX-${n}`, patientName: "Gayani Silva", doctorName: "N. Perera", issuedOn: day(-30), validUntil, branch: { name: "Kandy" }, ...people });
+  serve(
+    { programEnabled: true, consentText: "x", hasMobile: true, member: null },
+    {
+      ...PROFILE,
+      customer: { ...PROFILE.customer, notes: "Allergic to penicillin." },
+      prescriptions: [rx(1, day(5)), rx(2, day(90)), rx(3, day(-5))],
+    },
+  );
+  render(<CustomerProfilePage />);
+  expect(await screen.findByText(/Allergic to penicillin/)).toBeInTheDocument();
+  expect(screen.getByText(/^Runs out /)).toBeInTheDocument();
+  expect(screen.getByText(/^Valid to /)).toBeInTheDocument();
+  expect(screen.queryByText("RX-3")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "See all 3" }));
+  expect(screen.getByText("Expired")).toBeInTheDocument();
 });
 
 it("shows what the customer owes on account and how credit sales earn points", async () => {
@@ -211,10 +305,9 @@ it("shows what the customer owes on account and how credit sales earn points", a
     { ...PROFILE, account },
   );
   render(<CustomerProfilePage />);
-  await screen.findByText("Gold");
+  await screen.findByRole("region", { name: "Rewards" });
   fireEvent.click(screen.getByRole("tab", { name: /Account/ }));
-  expect(await screen.findByText("Owed on credit")).toBeInTheDocument();
-  expect(screen.getAllByText("LKR 9,850.00").length).toBeGreaterThan(0);
+  expect(await screen.findByText("Owes LKR 9,850.00")).toBeInTheDocument();
   expect(screen.getByText("INV-2612-000109")).toBeInTheDocument();
   expect(screen.getByText(/earns points once it is paid/)).toBeInTheDocument();
 });
@@ -225,10 +318,106 @@ it("says nothing is owed when no sale was put on credit", async () => {
     { ...PROFILE, account: { owes: "0.00", creditSaleCount: 0, creditSales: [] } },
   );
   render(<CustomerProfilePage />);
-  await screen.findByText("Gold");
+  await screen.findByRole("region", { name: "Rewards" });
   fireEvent.click(screen.getByRole("tab", { name: /Account/ }));
-  expect(await screen.findByText("Nothing owed now")).toBeInTheDocument();
-  expect(screen.getByText("No sales on credit.")).toBeInTheDocument();
-  expect(screen.getByText(/earn points when they are made/)).toBeInTheDocument();
+  expect(await screen.findByText("Owes nothing now")).toBeInTheDocument();
+  expect(screen.getByText("No sales on credit")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Take a payment" })).toBeNull();
 });
 
+it("takes a payment from the header, and says what they owe now", async () => {
+  permissionKeys = ["customers.collect_payment", "customers.manage_credit"];
+  serve(
+    { programEnabled: true, consentText: "x", hasMobile: true, member: null },
+    {
+      ...PROFILE,
+      account: {
+        owes: "3000.00",
+        creditAllowed: true,
+        creditLimit: "25000.00",
+        creditSaleCount: 1,
+        creditSales: [
+          { id: "s1", invoiceNo: "INV-1", status: "posted", soldAt: "2026-11-01T04:00:00Z", grandTotal: "3000.00", branch: { name: "Kandy" }, creditAmount: "3000.00", paidAmount: "0.00", unpaidAmount: "3000.00" },
+        ],
+      },
+    },
+  );
+  const served = apiJson.getMockImplementation()!;
+  apiJson.mockImplementation((url: string, init?: RequestInit) =>
+    url === "/customers/c1/payments" && init?.method === "POST"
+      ? Promise.resolve({ payment: { paymentNo: "CPAY-00002", amount: "1200.00" }, owes: "1800.00", settledSaleIds: [], replayed: false })
+      : served(url, init),
+  );
+  render(<CustomerProfilePage />);
+  expect(await screen.findByText("LKR 22,000.00 left of the limit")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Take a payment" }));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "All of it" }));
+  expect(within(dialog).getByLabelText("Amount (LKR)")).toHaveValue("3000.00");
+  fireEvent.change(within(dialog).getByLabelText("Amount (LKR)"), { target: { value: "1200" } });
+  expect(within(dialog).getByText("LKR 1,800.00")).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Card" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Record LKR 1,200.00" }));
+  expect(await screen.findByText(/Recorded LKR 1,200.00 as CPAY-00002. They now owe LKR 1,800.00./)).toBeInTheDocument();
+  const post = apiJson.mock.calls.find(([, init]) => init?.method === "POST")!;
+  const body = JSON.parse(post[1].body as string);
+  expect(body).toMatchObject({ amount: "1200.00", method: "card" });
+  expect(body.allocations).toBeUndefined();
+  expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+it("reads the points again after a payment is reversed, which can take some back", async () => {
+  permissionKeys = ["customers.void_payment", "loyalty.view"];
+  const payment = {
+    id: "p1",
+    paymentNo: "CPAY-00001",
+    amount: "500.00",
+    method: "card",
+    reference: null,
+    notes: null,
+    createdAt: "2026-12-05T04:00:00Z",
+    branchName: "Kandy",
+    takenBy: "Nimal Perera",
+    voidedAt: null,
+    voidReason: null,
+    allocations: [],
+  };
+  serve(
+    { programEnabled: true, consentText: "x", hasMobile: true, member: member() },
+    { ...PROFILE, account: { owes: "0.00", creditSaleCount: 0, creditSales: [] } },
+  );
+  const served = apiJson.getMockImplementation()!;
+  let reversed = false;
+  apiJson.mockImplementation((url: string, init?: RequestInit) => {
+    if (url === "/customers/c1/payments/p1/void") {
+      reversed = true;
+      return Promise.resolve({ payment, owes: "500.00" });
+    }
+    if (url === "/customers/c1/payments") return Promise.resolve([payment]);
+    if (url === "/customers/c1/loyalty" && reversed) {
+      return Promise.resolve({ programEnabled: true, consentText: "x", hasMobile: true, member: member({ pointsBalance: 1245 }) });
+    }
+    return served(url, init);
+  });
+  render(<CustomerProfilePage />);
+  expect((await screen.findAllByText("1,250 pts")).length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("tab", { name: /Account/ }));
+  await screen.findByText("CPAY-00001");
+  fireEvent.click(screen.getByRole("button", { name: /CPAY-00001/ }));
+  fireEvent.click(await screen.findByText("Reverse payment"));
+  fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Wrong customer" } });
+  fireEvent.click(screen.getByRole("button", { name: "Reverse payment" }));
+  expect((await screen.findAllByText("1,245 pts")).length).toBeGreaterThan(0);
+});
+
+it("says so when the prescriptions tab holds only the latest", async () => {
+  const people = { recordedBy: { id: "u1", fullName: "Nimal Perera" }, checkedBy: { id: "u2", fullName: "Anjali Fernando", slmcNumber: "4471" } };
+  const rx = { id: "rx1", rxNumber: "RX-1", patientName: "Gayani Silva", doctorName: "N. Perera", issuedOn: "2026-01-01T00:00:00.000Z", validUntil: "2026-02-01T00:00:00.000Z", branch: { name: "Kandy" }, ...people };
+  serve(
+    { programEnabled: true, consentText: "x", hasMobile: true, member: null },
+    { ...PROFILE, prescriptions: [rx], counts: { purchases: 0, prescriptions: 130 } },
+  );
+  render(<CustomerProfilePage />);
+  fireEvent.click(await screen.findByRole("tab", { name: /^Prescriptions/ }));
+  expect(screen.getByText("The latest 1 of 130 are listed.")).toBeInTheDocument();
+});

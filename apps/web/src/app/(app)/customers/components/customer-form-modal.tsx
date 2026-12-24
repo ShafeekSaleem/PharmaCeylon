@@ -104,8 +104,8 @@ export function CustomerFormModal({
       title={isEdit ? "Edit customer" : "Add customer"}
       description={
         isEdit
-          ? "Corrections apply everywhere this customer appears, including past invoices."
-          : "Register someone at the counter so their purchases and prescriptions stay together."
+          ? "Changes show everywhere this customer appears, past receipts included."
+          : "A name and phone number is enough."
       }
       footer={
         <ModalFooter>
@@ -133,17 +133,17 @@ export function CustomerFormModal({
           value={values.phone}
           onChange={(e) => set("phone", e.target.value)}
           disabled={saving}
-          hint="Used to find a returning customer at the counter."
+          hint="Finds them at the counter, and takes their rewards codes."
         />
         <FormField
-          label="Email"
+          label="Email (optional)"
           type="email"
           value={values.email}
           onChange={(e) => set("email", e.target.value)}
           disabled={saving}
         />
         <FormField
-          label="Address"
+          label="Address (optional)"
           value={values.address}
           onChange={(e) => set("address", e.target.value)}
           disabled={saving}
@@ -152,11 +152,11 @@ export function CustomerFormModal({
       <FormField
         as="textarea"
         rows={3}
-        label="Notes"
+        label="Notes for the counter (optional)"
         value={values.notes}
         onChange={(e) => set("notes", e.target.value)}
         disabled={saving}
-        hint="Allergies, preferences, or anything the counter should know."
+        hint="Allergies or preferences. Shown at the top of their page."
       />
     </Modal>
   );

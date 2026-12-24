@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { IconCheck, IconChevronDown, IconSearch } from "@/components/icons";
 import css from "../inventory.module.css";
@@ -12,6 +12,8 @@ type Option = {
    *  `TreeMultiSelect`'s hierarchical options, so every filter dropdown in the app renders
    *  counts the same way instead of each page embedding "(N)" into the label text. */
   count?: number;
+  /** A small heading above the first option of each group, e.g. "By tier". */
+  group?: string;
 };
 
 type Props = {
@@ -157,34 +159,42 @@ export function InventoryFilterSelect({
         </div>
       )}
       <div className={css.inventoryFilterOptions}>
-        {visibleOptions.map((option) => {
+        {visibleOptions.map((option, index) => {
           const active = option.value === value;
+          const heading =
+            option.group && option.group !== visibleOptions[index - 1]?.group ? option.group : null;
           return (
-            <button
-              key={option.value}
-              type="button"
-              role="option"
-              aria-selected={active}
-              className={`${css.inventoryFilterOption} ${
-                active ? css.inventoryFilterOptionActive : ""
-              }`}
-              onClick={() => {
-                if (allowDeselect && active) {
-                  onChange(deselectValue);
-                } else {
-                  onChange(option.value);
-                }
-                setOpen(false);
-              }}
-            >
-              <span className={css.inventoryFilterOptionMain}>
-                <span>{option.label}</span>
-                {option.count !== undefined && (
-                  <span className={css.inventoryFilterOptionCount}>{option.count}</span>
-                )}
-              </span>
-              {active && <IconCheck size={14} />}
-            </button>
+            <Fragment key={option.value}>
+              {heading ? (
+                <div className={css.inventoryFilterGroup} role="presentation">
+                  {heading}
+                </div>
+              ) : null}
+              <button
+                type="button"
+                role="option"
+                aria-selected={active}
+                className={`${css.inventoryFilterOption} ${
+                  active ? css.inventoryFilterOptionActive : ""
+                }`}
+                onClick={() => {
+                  if (allowDeselect && active) {
+                    onChange(deselectValue);
+                  } else {
+                    onChange(option.value);
+                  }
+                  setOpen(false);
+                }}
+              >
+                <span className={css.inventoryFilterOptionMain}>
+                  <span>{option.label}</span>
+                  {option.count !== undefined && (
+                    <span className={css.inventoryFilterOptionCount}>{option.count}</span>
+                  )}
+                </span>
+                {active && <IconCheck size={14} />}
+              </button>
+            </Fragment>
           );
         })}
         {visibleOptions.length === 0 && (

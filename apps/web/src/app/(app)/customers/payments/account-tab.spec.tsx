@@ -1,6 +1,9 @@
+import type { ComponentProps } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CustomerPaymentView } from "@pharmaceylon/shared";
 import { AccountTab, creditLine } from "./account-tab";
+import { unpaidSales } from "./payments-display";
+import { TakePaymentDialog } from "./take-payment-dialog";
 
 const apiJson = jest.fn();
 jest.mock("@/lib/auth-client", () => ({ apiJson: (...args: unknown[]) => apiJson(...args) }));
@@ -31,21 +34,22 @@ const PAYMENT: CustomerPaymentView = {
   allocations: [{ saleId: "s2", invoiceNo: "INV-2", soldAt: "2026-12-01T04:00:00Z", amount: "500.00" }],
 };
 
-function renderTab(perms: { collect?: boolean; reverse?: boolean; credit?: boolean } = {}, onChanged = jest.fn()) {
+type Props = Partial<ComponentProps<typeof AccountTab>>;
+
+function renderTab(props: Props = {}) {
   render(
     <AccountTab
       customerId="c1"
-      customerName="Gayani Silva"
       account={ACCOUNT}
       member={null}
       creditEarnsWhenPaid={null}
-      canCollect={perms.collect ?? false}
-      canReverse={perms.reverse ?? false}
-      canManageCredit={perms.credit ?? false}
-      onChanged={onChanged}
+      canReverse={false}
+      onTakePayment={null}
+      onCreditSettings={null}
+      onReversed={jest.fn()}
+      {...props}
     />,
   );
-  return onChanged;
 }
 
 beforeEach(() => {
@@ -59,7 +63,10 @@ beforeEach(() => {
 it("shows what's owed, the credit allowed, each sale's paid and unpaid parts, and the payments", async () => {
   renderTab();
   expect(await screen.findByText("CPAY-00001")).toBeInTheDocument();
-  expect(screen.getByText("Up to LKR 25,000.00")).toBeInTheDocument();
+  expect(screen.getByText("Owes LKR 3,000.00")).toBeInTheDocument();
+  expect(screen.getByText("Limit LKR 25,000.00")).toBeInTheDocument();
+  expect(screen.getByText("LKR 22,000.00 left")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar", { name: "Credit used" })).toHaveAttribute("aria-valuenow", "12");
   expect(screen.getByText("LKR 2,000.00")).toBeInTheDocument();
   expect(screen.getByText("SLIP-9")).toBeInTheDocument();
   expect(screen.getByText("Kandy, taken by Nimal Perera")).toBeInTheDocument();
@@ -67,35 +74,28 @@ it("shows what's owed, the credit allowed, each sale's paid and unpaid parts, an
   expect(screen.queryByRole("button", { name: "Credit settings" })).toBeNull();
 });
 
-it("records a payment against the oldest sales with one request id", async () => {
-  const onChanged = renderTab({ collect: true });
-  await screen.findByText("CPAY-00001");
-  apiJson.mockImplementation((url: string, init?: RequestInit) => {
-    if (url === "/customers/c1/payments" && init?.method === "POST") {
-      return Promise.resolve({ payment: { ...PAYMENT, id: "p2", paymentNo: "CPAY-00002", amount: "1200.00" }, owes: "1800.00", settledSaleIds: ["s1"], replayed: false });
-    }
-    if (url === "/customers/c1/payments") return Promise.resolve([PAYMENT]);
-    return Promise.reject(new Error(`unexpected ${url}`));
-  });
-
-  fireEvent.click(screen.getByRole("button", { name: "Take a payment" }));
-  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "1200" } });
-  expect(screen.getByText("LKR 1,800.00")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Record LKR 1,200.00" }));
-
-  expect(await screen.findByText(/Recorded LKR 1,200.00 as CPAY-00002. They now owe LKR 1,800.00./)).toBeInTheDocument();
-  const post = apiJson.mock.calls.find(([, init]) => init?.method === "POST")!;
-  const body = JSON.parse(post[1].body as string);
-  expect(body).toMatchObject({ amount: "1200.00", method: "cash" });
-  expect(body.allocations).toBeUndefined();
-  expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
-  expect(onChanged).toHaveBeenCalled();
+it("warns when they are close to the limit, or over it", async () => {
+  renderTab({ account: { ...ACCOUNT, owes: "24204.00" } });
+  expect(await screen.findByText("Close to the limit: LKR 796.00 left")).toBeInTheDocument();
+  renderTab({ account: { ...ACCOUNT, owes: "26000.00" } });
+  expect(await screen.findByText("LKR 1,000.00 over the limit")).toBeInTheDocument();
 });
 
-it("lets staff choose the sales, oldest first in the list", async () => {
-  renderTab({ collect: true });
+it("offers the page's payment and credit dialogs to staff who may use them", async () => {
+  const onTakePayment = jest.fn();
+  const onCreditSettings = jest.fn();
+  renderTab({ onTakePayment, onCreditSettings });
   await screen.findByText("CPAY-00001");
   fireEvent.click(screen.getByRole("button", { name: "Take a payment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Credit settings" }));
+  expect(onTakePayment).toHaveBeenCalled();
+  expect(onCreditSettings).toHaveBeenCalled();
+});
+
+it("lets staff choose the sales, oldest first in the list", () => {
+  render(
+    <TakePaymentDialog open customerId="c1" customerName="Gayani Silva" owes={ACCOUNT.owes} sales={unpaidSales(ACCOUNT)} onClose={jest.fn()} onDone={jest.fn()} />,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Choose sales" }));
   const inputs = screen.getAllByRole("textbox", { name: /Amount for/ });
   expect(inputs.map((i) => i.getAttribute("aria-label"))).toEqual(["Amount for INV-1", "Amount for INV-2"]);
@@ -104,7 +104,8 @@ it("lets staff choose the sales, oldest first in the list", async () => {
 });
 
 it("lets a manager reverse a payment with a reason", async () => {
-  const onChanged = renderTab({ reverse: true });
+  const onReversed = jest.fn();
+  renderTab({ canReverse: true, onReversed });
   await screen.findByText("CPAY-00001");
   apiJson.mockImplementation((url: string) => {
     if (url === "/customers/c1/payments/p1/void") return Promise.resolve({ payment: PAYMENT, owes: "3500.00" });
@@ -115,9 +116,8 @@ it("lets a manager reverse a payment with a reason", async () => {
   fireEvent.click(await screen.findByText("Reverse payment"));
   fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Wrong customer" } });
   fireEvent.click(screen.getByRole("button", { name: "Reverse payment" }));
-  expect(await screen.findByText("Reversed CPAY-00001.")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByText("Reversed: Wrong customer")).toBeInTheDocument());
-  expect(onChanged).toHaveBeenCalled();
+  expect(onReversed).toHaveBeenCalledWith("CPAY-00001");
 });
 
 it("describes the customer's credit in a few words", () => {

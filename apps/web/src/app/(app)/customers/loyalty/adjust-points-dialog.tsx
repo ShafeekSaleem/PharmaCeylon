@@ -89,7 +89,7 @@ export function AdjustPointsDialog({
       onClose={onClose}
       canDismiss={!saving}
       title="Adjust points"
-      description={`${customerName} · balance ${formatPoints(balance)}`}
+      description={`${customerName} · ${formatPoints(balance)} now`}
       footer={
         <ModalFooter>
           <ModalButton onClick={onClose} disabled={saving}>
@@ -111,18 +111,7 @@ export function AdjustPointsDialog({
             Remove points
           </button>
         </div>
-        <div className={css.grid2}>
-          <FormField
-            label="Points"
-            inputMode="numeric"
-            value={points}
-            onChange={(e) => setPoints(e.target.value)}
-          />
-          <div className={css.readValue}>
-            New balance
-            <b>{newBalance === null ? "—" : formatPoints(newBalance)}</b>
-          </div>
-        </div>
+        <FormField label="Points" inputMode="numeric" value={points} onChange={(e) => setPoints(e.target.value)} />
         <FormField
           as="textarea"
           label="Reason"
@@ -133,6 +122,10 @@ export function AdjustPointsDialog({
           rows={3}
         />
         {!ready && (points.trim() || reason.trim()) ? <p className={css.note}>{result.problem}</p> : null}
+        <div className={css.result} aria-live="polite">
+          <span>New balance</span>
+          <b>{newBalance === null ? "—" : formatPoints(newBalance)}</b>
+        </div>
         {direction === "add" ? <p className={css.note}>Added points expire like earned points.</p> : null}
       </div>
     </Modal>

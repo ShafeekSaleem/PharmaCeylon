@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson } from "@/lib/auth-client";
+import { directoryParams } from "../export-customers";
 import {
   PAGE_SIZE,
   type CustomerListItem,
@@ -13,47 +14,53 @@ export function useCustomersList(filters: {
   q: string;
   status: string;
   page: number;
-  /** C1 #397: "members" or one tier's id; empty for everyone. */
-  loyalty?: string;
+  /** C1 #397: "members", one tier's id or a follow-up list; empty for everyone. */
+  loyalty: string;
 }) {
   const [rows, setRows] = useState<CustomerListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [owing, setOwing] = useState<{ count: number; total: string } | null>(null);
+  const [views, setViews] = useState<CustomerListResponse["views"]>(undefined);
+  /** Every customer there is, from the last answer with no search or rewards filter on. */
+  const [everyone, setEveryone] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** Only the newest request may fill the list, whatever order the answers come back in. */
+  const latest = useRef(0);
 
+  const { q, status, page, loyalty } = filters;
   const reload = useCallback(async () => {
+    const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams();
-      if (filters.q.trim()) params.set("q", filters.q.trim());
-      if (filters.status !== "all") params.set("status", filters.status);
-      if (filters.loyalty) params.set("loyalty", filters.loyalty);
-      params.set("page", String(filters.page));
+      const params = directoryParams({ q, status, loyalty });
+      params.set("page", String(page));
       params.set("pageSize", String(PAGE_SIZE));
-      const res = await apiJson<CustomerListResponse>(
-        `/customers/directory?${params.toString()}`,
-      );
+      const res = await apiJson<CustomerListResponse>(`/customers/directory?${params.toString()}`);
+      if (request !== latest.current) return;
       setRows(res.items);
       setTotal(res.total);
+      setViews(res.views);
+      if (!q.trim() && !loyalty) setEveryone(res.views?.all ?? (status === "all" ? res.total : null));
       setOwing(
         res.owesCount === undefined ? null : { count: res.owesCount, total: res.owesTotal ?? "0.00" },
       );
     } catch (err) {
+      if (request !== latest.current) return;
       setError(err instanceof Error ? err.message : "Failed to load customers");
       setRows([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, [filters.q, filters.status, filters.page, filters.loyalty]);
+  }, [q, status, page, loyalty]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  return { rows, total, owing, loading, error, reload };
+  return { rows, total, owing, views, everyone, loading, error, reload };
 }
 
 /** Loads the record behind a customer's page. `null` id loads nothing. */
@@ -61,21 +68,26 @@ export function useCustomerProfile(customerId: string | null) {
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const latest = useRef(0);
 
   const reload = useCallback(async () => {
+    const request = ++latest.current;
     if (!customerId) {
       setProfile(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      setProfile(await apiJson<CustomerProfile>(`/customers/${customerId}/profile`));
+      const next = await apiJson<CustomerProfile>(`/customers/${customerId}/profile`);
+      if (request === latest.current) setProfile(next);
     } catch (err) {
+      if (request !== latest.current) return;
       setError(err instanceof Error ? err.message : "Failed to load customer");
       setProfile(null);
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   }, [customerId]);
 

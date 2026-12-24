@@ -22,6 +22,7 @@ import {
   type LoyaltyLedgerKindName,
   type LoyaltyLedgerPage,
   type LoyaltyMemberBadge,
+  type LoyaltyMemberCounts,
   type LoyaltyMemberSummary,
   type LoyaltyReport,
   type LoyaltySettings,
@@ -241,6 +242,18 @@ export class LoyaltyMembersService {
           qualifyingSpend: new Prisma.Decimal(member.qualifyingSpend).toFixed(2),
         };
       }),
+    };
+  }
+
+  /** Active members in all and by the tier in force, for the rewards filter and Settings. */
+  async memberCounts(tenantId: string, now = new Date()): Promise<LoyaltyMemberCounts> {
+    const members = await this.prisma.customerLoyalty.findMany({
+      where: { tenantId, status: LoyaltyMemberStatus.active },
+      select: { tierId: true, overrideTierId: true, overrideUntil: true },
+    });
+    return {
+      members: members.length,
+      byTier: [...countByTier(members, now)].map(([tierId, count]) => ({ tierId, members: count })),
     };
   }
 
@@ -827,11 +840,7 @@ export class LoyaltyMembersService {
       }),
     ]);
     const sum = (kind: LoyaltyLedgerKind) => byKind.find((row) => row.kind === kind)?._sum.points ?? 0;
-    const tierCounts = new Map<string, number>();
-    for (const member of activeMembers) {
-      const tierId = overrideActive(member, now) ? member.overrideTierId : member.tierId;
-      if (tierId) tierCounts.set(tierId, (tierCounts.get(tierId) ?? 0) + 1);
-    }
+    const tierCounts = countByTier(activeMembers, now);
     const outstandingPoints = outstanding._sum.pointsBalance ?? 0;
     return {
       from: from.toISOString(),
@@ -1111,6 +1120,19 @@ export function validateTiers(tiers: LoyaltySettingsDto["tiers"]) {
       if (tier.minVisits < below.minVisits) fail(`${name} can't need fewer visits than ${below.name.trim()}.`);
     }
   });
+}
+
+/** How many of these members have each tier in force: the owner's hand-set tier while it lasts. */
+function countByTier(
+  members: Array<Pick<CustomerLoyalty, "tierId" | "overrideTierId" | "overrideUntil">>,
+  now: Date,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const member of members) {
+    const tierId = overrideActive(member, now) ? member.overrideTierId : member.tierId;
+    if (tierId) counts.set(tierId, (counts.get(tierId) ?? 0) + 1);
+  }
+  return counts;
 }
 
 function parseDate(value: string, field: string) {

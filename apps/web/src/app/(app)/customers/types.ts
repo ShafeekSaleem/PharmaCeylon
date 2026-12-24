@@ -35,6 +35,8 @@ export type CustomerListResponse = {
   /** How many customers owe money, and how much together (#365); absent from an older API. */
   owesCount?: number;
   owesTotal?: string;
+  /** What each status tab holds under the same search and rewards filter; absent from an older API. */
+  views?: Record<CustomerStatusFilter, number>;
 };
 
 export type CustomerSale = {
@@ -47,6 +49,9 @@ export type CustomerSale = {
   prescription: { id: string; rxNumber: string } | null;
   _count: { items: number };
 };
+
+/** `GET /customers/:id/purchases`: everything they bought, a page at a time. */
+export type CustomerPurchasePage = { items: CustomerSale[]; total: number; page: number; pageSize: number };
 
 export type CustomerPrescription = PrescriptionPeople & {
   id: string;
@@ -79,6 +84,8 @@ export type CustomerProfile = {
   customer: Customer;
   sales: CustomerSale[];
   prescriptions: CustomerPrescription[];
+  /** How many there are in all; `sales` holds only the latest. Absent from an older API. */
+  counts?: { purchases: number; prescriptions: number };
   account?: {
     owes: string;
     /** Whether new sales may go on credit, and the most they may owe; absent from an older API. */

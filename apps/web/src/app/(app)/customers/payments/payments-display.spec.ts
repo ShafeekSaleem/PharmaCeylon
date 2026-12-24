@@ -1,4 +1,4 @@
-import { creditPlan, paymentPlan, toCents } from "./payments-display";
+import { creditPlan, creditRoom, paymentPlan, toCents, unpaidSales } from "./payments-display";
 
 const sales = [
   { id: "s1", invoiceNo: "INV-1", unpaidAmount: "1000.00" },
@@ -51,5 +51,27 @@ describe("creditPlan", () => {
     expect(creditPlan(true, " ")).toEqual({ creditAllowed: true, creditLimit: null });
     expect(creditPlan(true, "25,000")).toEqual({ creditAllowed: true, creditLimit: "25000.00" });
     expect(creditPlan(true, "lots")).toHaveProperty("problem");
+  });
+});
+
+describe("creditRoom", () => {
+  it("says what is left of the limit, and when it is nearly gone or passed", () => {
+    expect(creditRoom("5000.00", "25000.00")).toEqual({ percent: 20, amount: "20000.00", over: false, close: false });
+    expect(creditRoom("24204.00", "25000.00")).toEqual({ percent: 97, amount: "796.00", over: false, close: true });
+    expect(creditRoom("26000.00", "25000.00")).toEqual({ percent: 100, amount: "1000.00", over: true, close: true });
+    expect(creditRoom("5000.00", null)).toBeNull();
+  });
+
+  it("takes a limit of 0 as a limit, so any debt is over it", () => {
+    expect(creditRoom("5000.00", "0.00")).toEqual({ percent: 100, amount: "5000.00", over: true, close: true });
+    expect(creditRoom("0.00", "0.00")).toEqual({ percent: 0, amount: "0.00", over: false, close: false });
+  });
+});
+
+describe("unpaidSales", () => {
+  it("lists what is still owed, oldest first", () => {
+    const sale = (id: string, soldAt: string, unpaidAmount?: string) => ({ id, invoiceNo: id, soldAt, creditAmount: "900.00", unpaidAmount });
+    const account = { creditSales: [sale("c", "2026-12-03"), sale("b", "2026-12-02", "0.00"), sale("a", "2026-12-01", "250.00")] };
+    expect(unpaidSales(account).map((s) => [s.id, s.unpaidAmount])).toEqual([["a", "250.00"], ["c", "900.00"]]);
   });
 });
