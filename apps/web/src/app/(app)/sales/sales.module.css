@@ -569,8 +569,9 @@
   animation: datePanelIn 0.15s ease;
 }
 
-.dateRange {
+.datePanel .dateRange {
   display: flex;
+  width: 100%;
 }
 
 @keyframes datePanelIn {
