@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Modal } from "./modal";
 
 function dialog(title: string, props: Partial<React.ComponentProps<typeof Modal>> = {}) {
@@ -22,6 +22,25 @@ describe("Modal", () => {
     inside.removeEventListener("keydown", used);
     fireEvent.keyDown(inside, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes focus itself when it opens with nothing inside to focus yet", async () => {
+    render(<button type="button">Opener</button>);
+    screen.getByRole("button", { name: "Opener" }).focus();
+    const loading = (content: React.ReactNode) => (
+      <Modal open onClose={jest.fn()} title="Refund">
+        {content}
+      </Modal>
+    );
+    const view = render(loading(<p>Loading refund…</p>));
+    const sheet = screen.getByRole("dialog", { name: "Refund" });
+    await waitFor(() => expect(sheet).toHaveFocus());
+
+    // Once it has loaded, Shift+Tab goes round to its last button, not out to the page behind.
+    view.rerender(loading(<button type="button">Approve</button>));
+    expect(sheet).toHaveFocus();
+    fireEvent.keyDown(sheet, { key: "Tab", shiftKey: true });
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveFocus();
   });
 
   it("gives focus back when it closes, and when its page stops rendering it", () => {

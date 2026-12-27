@@ -66,7 +66,9 @@ export function Modal({
         const first = dialogRef.current?.querySelector<HTMLElement>(
           "input:not([type=hidden]),select,textarea,button:not([data-dismiss])",
         );
-        first?.focus();
+        // A dialog that opens while it loads has nothing to focus yet: it takes focus itself, so
+        // a screen reader announces it and keys stop reaching the page behind.
+        (first ?? dialogRef.current)?.focus();
       });
     }
   }, [open]);
@@ -97,7 +99,7 @@ export function Modal({
       // Focus is in another dialog, opened over this one: that dialog keeps its own Tab order.
       if (!withinDialog && active?.closest('[aria-modal="true"]')) return;
       if (e.shiftKey) {
-        if (active === first || !withinDialog) {
+        if (active === first || active === dialogRef.current || !withinDialog) {
           e.preventDefault();
           last.focus();
         }
@@ -137,6 +139,7 @@ export function Modal({
         className={`${styles.dialog} ${sizeCls}${variant === "sheet" ? ` ${styles.sheet}` : ""}`}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
       >
