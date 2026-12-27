@@ -21,7 +21,7 @@ function isSalesHistoryView(raw: string | null): raw is SalesHistoryView {
   return HISTORY_VIEWS.includes(raw as SalesHistoryView);
 }
 
-/** The queue pages SH1 folded into the Needs a look tab. Their links still arrive. */
+/** The queue pages SH1 folded into Needs a look. Their links still arrive. */
 const LEGACY_QUEUE_VIEWS = ["pending-approvals", "incident-notes", "payment-recovery", "unresolved-money"];
 
 export default function SalesPage() {
@@ -111,30 +111,22 @@ function NeedsLookOnly({ initialItem }: { initialItem: string | null }) {
         subtitleOnly
         description="Refunds over the counter limit and what the counter sent that needs a look."
       />
-      <div className={css.historyWork}>
-        <section className={css.historyCard} aria-label="Needs a look">
-          <NeedsLookTable
-            items={needsLook.items}
-            total={needsLook.total}
-            loading={needsLook.loading}
-            error={needsLook.error}
-            selectedId={itemId}
-            narrow={itemId !== null}
-            onSelect={select}
-          />
-        </section>
-        {itemId ? (
-          <aside className={css.detailsAside} aria-label="Needs a look details">
-            <NeedsLookDetails
-              itemId={itemId}
-              item={needsLook.items.find((item) => item.id === itemId)}
-              branchId={branchId}
-              onClose={() => select(null)}
-              onDecided={needsLook.reload}
-            />
-          </aside>
-        ) : null}
-      </div>
+      <NeedsLookTable
+        items={needsLook.items}
+        total={needsLook.total}
+        loading={needsLook.loading}
+        error={needsLook.error}
+        onSelect={select}
+      />
+      {itemId ? (
+        <NeedsLookDetails
+          itemId={itemId}
+          item={needsLook.items.find((item) => item.id === itemId)}
+          branchId={branchId}
+          onClose={() => select(null)}
+          onDecided={needsLook.reload}
+        />
+      ) : null}
     </div>
   );
 }

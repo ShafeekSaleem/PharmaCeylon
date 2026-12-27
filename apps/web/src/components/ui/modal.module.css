@@ -30,6 +30,11 @@
   overflow: hidden;
 }
 
+/* Focused only by script, while it has nothing inside to focus; a ring round it all says little. */
+.dialog:focus {
+  outline: none;
+}
+
 @keyframes slideUp {
   from { transform: translateY(12px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
@@ -157,6 +162,28 @@
   align-items: center;
   justify-content: flex-end;
   gap: 0.5rem;
+}
+
+.footerWithLinks {
+  flex-wrap: wrap;
+}
+
+.footerLinks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-right: auto;
+}
+
+.footerLinks a {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--pc-primary);
+  text-decoration: none;
+}
+
+.footerLinks a:hover {
+  text-decoration: underline;
 }
 
 /* ── Buttons ── */

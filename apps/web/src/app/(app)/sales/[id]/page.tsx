@@ -49,7 +49,7 @@ export default function SaleDetailPage() {
         <IconChevronLeft size={16} aria-hidden /> Sales history
       </Link>
       <div className={css.salePage}>
-        <SaleDetails sale={sale} mode="page" onReceiptCopy={() => setReceiptOpen(true)} onChanged={reload} />
+        <SaleDetails sale={sale} onReceiptCopy={() => setReceiptOpen(true)} onChanged={reload} />
       </div>
 
       <SaleReceiptCopy sale={sale} open={receiptOpen} onClose={() => setReceiptOpen(false)} />

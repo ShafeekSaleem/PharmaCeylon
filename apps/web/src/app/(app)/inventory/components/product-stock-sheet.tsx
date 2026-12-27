@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Alert } from "@/components/alert";
-import { Modal, ModalButton, RowMenu, type RowMenuAction } from "@/components/ui";
+import { Modal, ModalButton, ModalFooter, RowMenu, type RowMenuAction } from "@/components/ui";
 import { ProductStockBadge } from "../../products/components/product-stock-badge";
 import { formatMovementDateTime, formatMovementType } from "../../products/utils/format";
 import type { InventoryAccess } from "../hooks/use-inventory-access";
@@ -81,25 +81,21 @@ export function ProductStockSheet({ productId, access, onClose, onAdjust }: Prop
         }
         footer={
           productId ? (
-            <div className={css.sheetFooter}>
-              <span className={css.sheetFooterLinks}>
-                <Link
-                  href={`/inventory/movements?productId=${productId}`}
-                  className={css.sheetFooterLink}
-                >
-                  Movement history
-                </Link>
-                <Link href={`/products/${productId}`} className={css.sheetFooterLink}>
-                  Product record
-                </Link>
-              </span>
+            <ModalFooter
+              links={
+                <>
+                  <Link href={`/inventory/movements?productId=${productId}`}>Movement history</Link>
+                  <Link href={`/products/${productId}`}>Product record</Link>
+                </>
+              }
+            >
               {(access.canAdjustIn || access.canWriteOff) && (
                 <ModalButton onClick={() => onAdjust(productId)}>Adjust stock</ModalButton>
               )}
               <ModalButton variant="primary" onClick={onClose}>
                 Done
               </ModalButton>
-            </div>
+            </ModalFooter>
           ) : undefined
         }
       >

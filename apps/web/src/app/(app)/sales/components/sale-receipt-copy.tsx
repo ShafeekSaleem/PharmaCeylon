@@ -176,13 +176,15 @@ type Props = {
   sale: SaleDetail | null;
   open: boolean;
   onClose: () => void;
+  /** Opened from a sale's sheet, so it sits above that and Esc closes only the copy. */
+  overSheet?: boolean;
 };
 
 /**
  * A copy of a sale's receipt, in the tenant's receipt layout and marked "Copy" on screen and on
  * paper. Printing goes through the browser's dialog, which is also how it's saved as a PDF.
  */
-export function SaleReceiptCopy({ sale, open, onClose }: Props) {
+export function SaleReceiptCopy({ sale, open, onClose, overSheet = false }: Props) {
   const { preferences, organization } = useReceiptLayout(open);
   const [printedAt, setPrintedAt] = useState(() => new Date().toISOString());
 
@@ -216,6 +218,7 @@ export function SaleReceiptCopy({ sale, open, onClose }: Props) {
         title="Receipt copy"
         description={sale ? `${sale.invoiceNo} · ${sale.branch.name}` : undefined}
         size="md"
+        elevated={overSheet}
         footer={
           <ModalFooter>
             <ModalButton onClick={onClose}>Close</ModalButton>

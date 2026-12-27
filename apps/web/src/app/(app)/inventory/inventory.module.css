@@ -1695,32 +1695,6 @@
   color: var(--pc-muted-fg);
 }
 
-.sheetFooter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-
-.sheetFooterLinks {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin-right: auto;
-}
-
-.sheetFooterLink {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--pc-primary);
-  text-decoration: none;
-}
-
-.sheetFooterLink:hover {
-  text-decoration: underline;
-}
-
 @media (max-width: 520px) {
   .sheetTotals {
     grid-template-columns: repeat(2, minmax(0, 1fr));

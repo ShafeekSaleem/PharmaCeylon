@@ -556,6 +556,11 @@
   text-align: right;
 }
 
+/* One action instead of a menu: the same square as the menu's trigger. */
+.viewButton {
+  composes: trigger from "./row-menu.module.css";
+}
+
 .listWrap .pagination {
   border-top-color: var(--ui-line);
 }

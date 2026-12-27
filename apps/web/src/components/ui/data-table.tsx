@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { IconEye } from "@/components/icons";
 import styles from "./data-table.module.css";
 import { RowMenu, type RowMenuAction } from "./row-menu";
 
@@ -477,6 +478,41 @@ export function rowMenuColumn<T>(
         </span>
       );
     },
+  };
+}
+
+/**
+ * The last column of a list whose rows have one thing to do: open. A single eye button in the
+ * same place and size as the row menu, so the two kinds of list line up.
+ */
+export function rowViewColumn<T>(
+  onView: (row: T) => void,
+  /** Names the button for screen readers and its tooltip: "View sale" + "INV-0042". */
+  action: string,
+  rowLabel: (row: T) => string,
+): Column<T> {
+  return {
+    key: "view",
+    header: <span className={styles.srOnly}>{action}</span>,
+    mobileLabel: "",
+    width: "48px",
+    align: "right",
+    cellClassName: styles.actionsCell,
+    render: (row) => (
+      <button
+        type="button"
+        className={styles.viewButton}
+        aria-label={`${action} ${rowLabel(row)}`}
+        data-tooltip={action}
+        onClick={(event) => {
+          // The row opens too; one click must not open it twice.
+          event.stopPropagation();
+          onView(row);
+        }}
+      >
+        <IconEye size={16} aria-hidden />
+      </button>
+    ),
   };
 }
 

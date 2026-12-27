@@ -35,7 +35,7 @@ it("shows the sales history, with Needs a look for someone who can act on it", (
   render(<SalesPage />);
   expect(screen.getByText("History content")).toBeInTheDocument();
   expect(screen.getByText("Needs a look offered")).toBeInTheDocument();
-  // The four queue boxes are gone: the work is one tab now.
+  // The four queue boxes are gone: the work is one chip now.
   expect(screen.queryByRole("link", { name: /Refunds to approve/ })).not.toBeInTheDocument();
 });
 
@@ -73,7 +73,7 @@ it("gives an approver who can't read sales only the work, never the history", as
   expect(await screen.findByText("All clear")).toBeInTheDocument();
 });
 
-it("opens the list on the tab named in the link, and ignores one it doesn't know", () => {
+it("opens the list on the chip named in the link, and ignores one it doesn't know", () => {
   mockParams = new URLSearchParams("tab=refunds");
   const view = render(<SalesPage />);
   expect(screen.getByText("Tab refunds")).toBeInTheDocument();

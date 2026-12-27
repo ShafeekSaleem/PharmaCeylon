@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import SalesHistory, { presetFor, presetRange } from "./sales-history";
+import { pickedDatesLabel } from "./components/sales-date-control";
 import { apiJson } from "@/lib/auth-client";
 import { salesHistoryQuery } from "./services/sales-api";
 import type { SaleListRow, SalesHistoryPage, SalesHistoryViewCounts } from "./types";
@@ -107,6 +108,20 @@ function renderList(props: Partial<React.ComponentProps<typeof SalesHistory>> = 
   return render(<SalesHistory showNeedsLook {...props} />);
 }
 
+const chip = (name: RegExp) =>
+  within(screen.getByRole("group", { name: "Which sales" })).getByRole("button", { name });
+
+/** Everything that narrows the list sits behind Filter, as on Products. */
+async function openFilters() {
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  return screen.findByRole("dialog", { name: "Sales filters" });
+}
+async function choose(panel: HTMLElement, filter: RegExp, option: string) {
+  fireEvent.click(within(panel).getByRole("button", { name: filter }));
+  fireEvent.click(await within(panel).findByRole("option", { name: option }));
+}
+const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
 beforeEach(() => {
   branchId = "branch-a";
   mockPermissionKeys = ["sales.view", "customers.view"];
@@ -145,62 +160,71 @@ it("lists today's sales with the board's columns, one status per row", async () 
   expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
 });
 
-it("shows the tab counts, with Needs a look in the attention tone", async () => {
+it("splits the list with chips that carry their counts, opening on All", async () => {
   renderList();
   await screen.findByText("INV-2610-000042");
 
-  const tabs = screen.getByRole("tablist", { name: "Views" });
-  await waitFor(() => expect(within(tabs).getByRole("tab", { name: /All sales/ })).toHaveTextContent("128"));
-  expect(within(tabs).getByRole("tab", { name: /Needs a look/ })).toHaveTextContent("5");
-  expect(within(tabs).getByText("5")).toHaveAccessibleName("5 waiting");
-  expect(within(tabs).getByRole("tab", { name: /Refunds/ })).toHaveTextContent("6");
-  expect(within(tabs).getByRole("tab", { name: /Sent from offline/ })).toHaveTextContent("3");
+  await waitFor(() => expect(chip(/^All/)).toHaveTextContent("All128"));
+  expect(chip(/^All/)).toHaveAttribute("aria-pressed", "true");
+  expect(chip(/^Needs a look/)).toHaveTextContent("5");
+  expect(chip(/^Refunds/)).toHaveTextContent("6");
+  expect(chip(/^Voided/)).toHaveTextContent("1");
+  expect(chip(/^Sent from offline/)).toHaveTextContent("3");
   expect(viewCalls().at(-1)).not.toContain("view=");
 });
 
-it("hides Needs a look from someone who can't act on it, and its count when nothing waits", async () => {
-  viewCounts = { ...viewCounts, needsLook: 0 };
-  const { unmount } = renderList();
-  await screen.findByText("INV-2610-000042");
-  await waitFor(() => expect(screen.getByRole("tab", { name: /All sales/ })).toHaveTextContent("128"));
-  expect(screen.getByRole("tab", { name: /Needs a look/ })).toHaveTextContent(/^Needs a look$/);
-  unmount();
-
+it("hides Needs a look from someone who can't act on it", async () => {
   renderList({ showNeedsLook: false });
   await screen.findByText("INV-2610-000042");
-  expect(screen.queryByRole("tab", { name: /Needs a look/ })).not.toBeInTheDocument();
+  expect(chip(/^Refunds/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Needs a look/ })).not.toBeInTheDocument();
 });
 
-it("narrows the list to a tab and keeps the tab in the URL", async () => {
+it("narrows the list to a chip, keeps it in the URL, and goes back to All when pressed again", async () => {
   renderList();
   await screen.findByText("INV-2610-000042");
 
-  fireEvent.click(screen.getByRole("tab", { name: /Refunds/ }));
+  fireEvent.click(chip(/^Refunds/));
   await waitFor(() => expect(lastHistoryQuery().get("view")).toBe("refunds"));
   expect(replace).toHaveBeenCalledWith("/sales?tab=refunds", { scroll: false });
 
-  fireEvent.click(screen.getByRole("tab", { name: /Needs a look/ }));
+  fireEvent.click(chip(/^Refunds/));
+  await waitFor(() => expect(lastHistoryQuery().get("view")).toBeNull());
+  expect(replace).toHaveBeenLastCalledWith("/sales", { scroll: false });
+
+  fireEvent.click(chip(/^Needs a look/));
   expect(await screen.findByText("All clear")).toBeInTheDocument();
   expect(replace).toHaveBeenLastCalledWith("/sales?tab=needs-look", { scroll: false });
 });
 
-it("opens on the tab a link asked for", async () => {
+it("keeps Filter, search and Export in place on Needs a look, greyed out", async () => {
+  mockPermissionKeys = ["sales.view", "sales.export"];
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  expect(screen.getByRole("button", { name: "Filter" })).toBeEnabled();
+
+  fireEvent.click(chip(/^Needs a look/));
+  await screen.findByText("All clear");
+  expect(screen.getByRole("button", { name: "Filter" })).toBeDisabled();
+  expect(screen.getByRole("searchbox", { name: "Search sales" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+});
+
+it("opens on the chip a link asked for", async () => {
   renderList({ initialView: "voided" });
   await screen.findByText("INV-2610-000042");
   expect(lastHistoryQuery().get("view")).toBe("voided");
-  expect(screen.getByRole("tab", { name: /Voided/ })).toHaveAttribute("aria-selected", "true");
+  expect(chip(/^Voided/)).toHaveAttribute("aria-pressed", "true");
 });
 
-it("follows the tab in the URL after the page has opened", async () => {
+it("follows the URL after the page has opened", async () => {
   const view = renderList({ initialView: "refunds" });
   await screen.findByText("INV-2610-000042");
-  expect(screen.getByRole("tab", { name: /Refunds/ })).toHaveAttribute("aria-selected", "true");
+  expect(chip(/^Refunds/)).toHaveAttribute("aria-pressed", "true");
 
   // The sidebar link drops ?tab=, so the page is given "all" again.
   view.rerender(<SalesHistory showNeedsLook initialView="all" />);
-  await waitFor(() =>
-    expect(screen.getByRole("tab", { name: /All sales/ })).toHaveAttribute("aria-selected", "true"),
-  );
+  await waitFor(() => expect(chip(/^All/)).toHaveAttribute("aria-pressed", "true"));
   await waitFor(() => expect(lastHistoryQuery().get("view")).toBeNull());
 
   view.rerender(<SalesHistory showNeedsLook initialView="needs-look" />);
@@ -235,8 +259,31 @@ it("moves the dates with the presets and offers a custom range", async () => {
   await waitFor(() => expect(lastHistoryQuery().get("from")).toBe(presetRange("7d", today).from));
   expect(lastHistoryQuery().get("to")).toBe(today);
 
+  // The dates open under the button; nothing is chosen until one is changed.
   fireEvent.click(screen.getByRole("button", { name: "Pick dates" }));
-  expect(screen.getByRole("button", { name: "Pick dates" })).toHaveAttribute("aria-pressed", "true");
+  const dates = screen.getByRole("dialog", { name: "Pick dates" });
+  expect(screen.getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(within(dates).getByRole("button", { name: /^Sale dates: from/ }));
+  // Pressing a day in the calendar, which lives on <body>, leaves the panel open.
+  const day = document.querySelector<HTMLElement>(`[data-day="${presetRange("yesterday", today).to}"]`)!;
+  fireEvent.mouseDown(day);
+  fireEvent.click(day);
+  await waitFor(() => expect(lastHistoryQuery().get("from")).toBe(presetRange("yesterday", today).to));
+  expect(lastHistoryQuery().get("to")).toBe(today);
+  expect(screen.getByRole("dialog", { name: "Pick dates" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Pick dates: / })).toHaveAttribute("aria-pressed", "true");
+
+  fireEvent.mouseDown(document.body);
+  expect(screen.queryByRole("dialog", { name: "Pick dates" })).not.toBeInTheDocument();
+});
+
+it("shows the picked range in the button, with the year only when it isn't this one", () => {
+  expect(pickedDatesLabel("2026-11-28", "2026-12-27", "2026-12-27")).toBe("28 Nov – 27 Dec");
+  expect(pickedDatesLabel("2026-12-28", "2027-01-03", "2027-01-03")).toBe("28 Dec 26 – 3 Jan 27");
+  expect(pickedDatesLabel("2026-12-05", "2026-12-05", "2026-12-27")).toBe("5 Dec");
+  expect(pickedDatesLabel("2026-12-05", "", "2026-12-27")).toBe("From 5 Dec");
+  expect(pickedDatesLabel("", "2026-12-05", "2026-12-27")).toBe("Up to 5 Dec");
+  expect(pickedDatesLabel("", "", "2026-12-27")).toBe("Any date");
 });
 
 it("works out date presets from today", () => {
@@ -246,18 +293,20 @@ it("works out date presets from today", () => {
   expect(presetFor("2026-12-01", "2026-12-05", "2026-12-21")).toBe("custom");
 });
 
-it("filters by counter and payment beside the search", async () => {
+it("filters by counter and payment", async () => {
   renderList();
   await screen.findByText("INV-2610-000042");
 
-  fireEvent.click(screen.getByRole("button", { name: /^Counter/ }));
+  const panel = await openFilters();
+  fireEvent.click(within(panel).getByRole("button", { name: /^Counter/ }));
   expect(screen.queryByRole("option", { name: "Counter 1" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("option", { name: "Counter 1 Floor 2" }));
-  await waitFor(() => expect(lastHistoryQuery().get("registerId")).toBe("reg-1"));
-
-  fireEvent.click(screen.getByRole("button", { name: /^Payment/ }));
-  fireEvent.click(await screen.findByRole("option", { name: "Cash" }));
-  await waitFor(() => expect(lastHistoryQuery().get("paymentMethod")).toBe("cash"));
+  await choose(panel, /^Payment/, "Cash");
+  apply();
+  await waitFor(() => {
+    expect(lastHistoryQuery().get("registerId")).toBe("reg-1");
+    expect(lastHistoryQuery().get("paymentMethod")).toBe("cash");
+  });
 
   fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
   await waitFor(() => {
@@ -276,17 +325,17 @@ it("shows branch suffix on counter options when no branch is selected", async ()
   renderList();
   await screen.findByText("INV-2610-000042");
 
-  fireEvent.click(screen.getByRole("button", { name: /^Counter/ }));
+  const panel = await openFilters();
+  fireEvent.click(within(panel).getByRole("button", { name: /^Counter/ }));
   expect(screen.getByRole("option", { name: "Counter 1 Floor 2 · Colombo" })).toBeInTheDocument();
   expect(screen.getByRole("option", { name: "Counter 1 · Kandy" })).toBeInTheDocument();
 });
 
-it("keeps origin, shift, staff and sync under More filters", async () => {
+it("filters by origin, shift, staff and sync", async () => {
   renderList();
   await screen.findByText("INV-2610-000042");
 
-  fireEvent.click(screen.getByRole("button", { name: "More filters" }));
-  const panel = await screen.findByRole("dialog", { name: "Sales filters" });
+  const panel = await openFilters();
   fireEvent.click(within(panel).getByRole("button", { name: /^Shift/ }));
   expect(screen.getByRole("option", { name: /Counter 1 Floor 2 · S-1/ })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: /Counter 1 · S-2/ })).not.toBeInTheDocument();
@@ -307,8 +356,8 @@ it("resets branch-scoped filters when the branch changes", async () => {
   const { rerender } = renderList();
   await screen.findByText("INV-2610-000042");
 
-  fireEvent.click(screen.getByRole("button", { name: /^Counter/ }));
-  fireEvent.click(await screen.findByRole("option", { name: "Counter 1 Floor 2" }));
+  await choose(await openFilters(), /^Counter/, "Counter 1 Floor 2");
+  apply();
   await waitFor(() => expect(lastHistoryQuery().get("registerId")).toBe("reg-1"));
 
   branchId = "branch-b";
@@ -341,8 +390,8 @@ it("searches by receipt once typing pauses, scoped to the chosen counter", async
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /^Counter/ }));
-    fireEvent.click(await screen.findByRole("option", { name: "Counter 1 Floor 2" }));
+    await choose(await openFilters(), /^Counter/, "Counter 1 Floor 2");
+    apply();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search sales" }), {
       target: { value: "186" },
     });
@@ -359,19 +408,19 @@ it("searches by receipt once typing pauses, scoped to the chosen counter", async
       expect(query.get("from")).toBeNull();
       expect(query.get("to")).toBeNull();
     });
-    expect(screen.getByText("Searching all dates")).toBeInTheDocument();
+    expect(screen.getByText(/searching all dates/)).toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }
 });
 
-it("says what is empty in words that match the dates and tab", async () => {
+it("says what is empty in words that match the dates and chip", async () => {
   historyPages = [{ items: [], total: 0, page: 1, pageSize: 25 }];
   renderList();
   expect(await screen.findByText("No sales today")).toBeInTheDocument();
 
   historyPages = [{ items: [], total: 0, page: 1, pageSize: 25 }];
-  fireEvent.click(screen.getByRole("tab", { name: /Voided/ }));
+  fireEvent.click(chip(/^Voided/));
   expect(await screen.findByText("No voided sales today")).toBeInTheDocument();
 });
 
@@ -382,8 +431,8 @@ it("shows no-results when filters match nothing", async () => {
   ];
   renderList();
   await screen.findByText("INV-2610-000042");
-  fireEvent.click(screen.getByRole("button", { name: /^Payment/ }));
-  fireEvent.click(await screen.findByRole("option", { name: "Cash" }));
+  await choose(await openFilters(), /^Payment/, "Cash");
+  apply();
   expect(await screen.findByText("No sales match these filters")).toBeInTheDocument();
 });
 
@@ -503,53 +552,76 @@ function detailFor(id: string, invoiceNo: string) {
   };
 }
 
-it("opens a sale in the panel beside the list, and keeps its full page a link away", async () => {
-  historyPages = [
-    {
-      items: [row(), row({ id: "sale-2", invoiceNo: "INV-2610-000043", summary: "1× Vitamin C" })],
-      total: 2,
-      page: 1,
-      pageSize: 25,
-    },
-  ];
+function mockSales() {
   const base = jest.mocked(apiJson).getMockImplementation()!;
   jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
     if (path === "/sales/history/sale-1") return detailFor("sale-1", "INV-2610-000042");
-    if (path === "/sales/history/sale-2") return detailFor("sale-2", "INV-2610-000043");
+    if (path === "/tenant/settings") return {};
+    if (path === "/tenant/profile") return { displayName: "PharmaCeylon", logoUrl: null };
+    return base(path, init as never);
+  });
+}
+
+it("opens a sale over the list from its view icon, with its full page a link away", async () => {
+  mockSales();
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  // One icon that opens the sale, and no menu.
+  expect(screen.queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
+  const view = screen.getByRole("button", { name: "View sale INV-2610-000042" });
+  view.focus();
+  fireEvent.click(view);
+  expect(push).not.toHaveBeenCalled();
+
+  const sheet = await screen.findByRole("dialog", { name: "INV-2610-000042" });
+  expect(await within(sheet).findByRole("tab", { name: "Items" })).toBeInTheDocument();
+  expect(within(sheet).getByRole("link", { name: "Open full page" })).toHaveAttribute("href", "/sales/sale-1");
+  // The list underneath keeps every column.
+  expect(screen.getByRole("columnheader", { name: "Payment" })).toBeInTheDocument();
+
+  fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(view).toHaveFocus();
+});
+
+it("opens a sale from anywhere on its row, and closes it with Esc", async () => {
+  mockSales();
+  renderList();
+  fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
+  await screen.findByRole("dialog", { name: "INV-2610-000042" });
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("opens the receipt copy over the sale, and Esc closes only the copy", async () => {
+  mockSales();
+  renderList();
+  fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
+  const sheet = await screen.findByRole("dialog", { name: "INV-2610-000042" });
+  fireEvent.click(await within(sheet).findByRole("button", { name: "Receipt copy" }));
+  expect(await screen.findByRole("dialog", { name: "Receipt copy" })).toBeInTheDocument();
+
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: "Receipt copy" })).not.toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "INV-2610-000042" })).toBeInTheDocument();
+});
+
+it("says why a sale couldn't be opened, and can still be closed", async () => {
+  const base = jest.mocked(apiJson).getMockImplementation()!;
+  jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
+    if (path === "/sales/history/sale-1") throw new Error("Sale not found");
     return base(path, init as never);
   });
   renderList();
   fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
-  expect(push).not.toHaveBeenCalled();
-
-  const panel = await screen.findByRole("region", { name: "Sale INV-2610-000042" });
-  expect(within(panel).getByRole("link", { name: "Open full page" })).toHaveAttribute("href", "/sales/sale-1");
-  // The list folds to four columns while the panel is open.
-  expect(screen.getByRole("columnheader", { name: "Time · where" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "INV-2610-000042" })).toHaveAttribute("href", "/sales/sale-1");
-
-  fireEvent.keyDown(document.body, { key: "ArrowDown" });
-  expect(await screen.findByRole("region", { name: "Sale INV-2610-000043" })).toBeInTheDocument();
-
-  fireEvent.keyDown(document.body, { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("region", { name: /^Sale INV/ })).not.toBeInTheDocument());
-  expect(screen.getByRole("columnheader", { name: "Payment" })).toBeInTheDocument();
+  const sheet = await screen.findByRole("dialog", { name: "INV-2610-000042" });
+  expect(await within(sheet).findByText("Sale not found")).toBeInTheDocument();
+  expect(within(sheet).queryByRole("button", { name: "Receipt copy" })).not.toBeInTheDocument();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("opens the sale's own page on a narrow screen, where the panel would sit under the list", async () => {
-  const original = window.matchMedia;
-  window.matchMedia = ((query: string) => ({ ...original(query), matches: query === "(max-width: 1100px)" })) as never;
-  try {
-    renderList();
-    fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
-    expect(push).toHaveBeenCalledWith("/sales/sale-1");
-    expect(screen.queryByRole("complementary", { name: "Sale details" })).not.toBeInTheDocument();
-  } finally {
-    window.matchMedia = original;
-  }
-});
-
-it("shows the offline counter's receipt number in the header when it differs", async () => {
+it("shows the offline counter's receipt number when it differs", async () => {
   const base = jest.mocked(apiJson).getMockImplementation()!;
   jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
     if (path === "/sales/history/sale-1") {
@@ -562,62 +634,29 @@ it("shows the offline counter's receipt number in the header when it differs", a
   });
   renderList();
   fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
-  const panel = await screen.findByRole("region", { name: "Sale INV-2610-000042" });
-  expect(within(panel).getByText("Counter receipt C2-0187")).toBeInTheDocument();
+  const sheet = await screen.findByRole("dialog", { name: "INV-2610-000042" });
+  expect(await within(sheet).findByText("Counter receipt C2-0187")).toBeInTheDocument();
 });
 
-it("leaves Esc and arrows to an open row menu while the panel is open", async () => {
-  const base = jest.mocked(apiJson).getMockImplementation()!;
-  jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
-    if (path === "/sales/history/sale-1") return detailFor("sale-1", "INV-2610-000042");
-    return base(path, init as never);
-  });
+it("keeps the sale open when a control in it has already used Esc", async () => {
+  mockSales();
   renderList();
   fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
-  await screen.findByRole("region", { name: "Sale INV-2610-000042" });
-  const menu = document.createElement("div");
-  menu.setAttribute("role", "menu");
-  document.body.appendChild(menu);
-  fireEvent.keyDown(menu, { key: "Escape" });
-  expect(screen.getByRole("region", { name: "Sale INV-2610-000042" })).toBeInTheDocument();
-  menu.remove();
-});
-
-it("keeps the panel open when a control in it has already used Esc", async () => {
-  const base = jest.mocked(apiJson).getMockImplementation()!;
-  jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
-    if (path === "/sales/history/sale-1") return detailFor("sale-1", "INV-2610-000042");
-    return base(path, init as never);
-  });
-  renderList();
-  fireEvent.click(await screen.findByText("2× Paracetamol, 1× Cetirizine"));
-  await screen.findByRole("region", { name: "Sale INV-2610-000042" });
-  // Like SelectField in a browser: its list is closed again by the time the page hears the key,
+  await screen.findByRole("dialog", { name: "INV-2610-000042" });
+  // Like SelectField in a browser: its list is closed again by the time the sheet hears the key,
   // so only the handled event says so.
   const dropdown = document.createElement("button");
-  dropdown.setAttribute("aria-expanded", "true");
-  dropdown.addEventListener("keydown", (event) => {
-    event.preventDefault();
-    dropdown.setAttribute("aria-expanded", "false");
-  });
+  dropdown.addEventListener("keydown", (event) => event.preventDefault());
   document.body.appendChild(dropdown);
   fireEvent.keyDown(dropdown, { key: "Escape" });
-  expect(screen.getByRole("region", { name: "Sale INV-2610-000042" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "INV-2610-000042" })).toBeInTheDocument();
   dropdown.remove();
 });
 
-it("routes receipt copy from the row menu", async () => {
+it("filters by amount and, for someone who may see customers, by phone", async () => {
   renderList();
   await screen.findByText("INV-2610-000042");
-  fireEvent.click(screen.getByRole("button", { name: /Actions for INV-2610-000042/ }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Receipt copy" }));
-  expect(push).toHaveBeenCalledWith("/sales/sale-1?receipt=1");
-});
-
-it("filters by amount and, for someone who may see customers, by phone under More filters", async () => {
-  renderList();
-  await screen.findByText("INV-2610-000042");
-  fireEvent.click(screen.getByRole("button", { name: /More filters/ }));
+  await openFilters();
   fireEvent.change(screen.getByRole("textbox", { name: "Lowest total" }), { target: { value: "5000" } });
   fireEvent.change(screen.getByRole("textbox", { name: "Highest total" }), { target: { value: "100" } });
   expect(screen.getByRole("alert")).toHaveTextContent("The lowest amount is more than the highest");
@@ -638,7 +677,7 @@ it("doesn't offer a phone search without customers.view", async () => {
   mockPermissionKeys = ["sales.view"];
   renderList();
   await screen.findByText("INV-2610-000042");
-  fireEvent.click(screen.getByRole("button", { name: /More filters/ }));
+  await openFilters();
   expect(screen.getByRole("textbox", { name: "Lowest total" })).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "Customer phone" })).not.toBeInTheDocument();
 });
@@ -647,14 +686,21 @@ it("reads every branch at once and names the branch on each row", async () => {
   renderList();
   await screen.findByText("INV-2610-000042");
   expect(lastHistoryQuery().get("branchId")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /^Branch/ }));
-  fireEvent.click(screen.getByRole("option", { name: "All 2" }));
-  await waitFor(() => expect(lastHistoryQuery().get("branchId")).toBe("all"));
-  expect(viewCalls().at(-1)).toContain("branchId=all");
+  const panel = await openFilters();
+  await choose(panel, /^Counter/, "Counter 1 Floor 2");
+  await choose(panel, /^Branch/, "All 2 branches");
   // Counters belong to one branch, so the Counter pick steps aside.
-  expect(screen.queryByRole("button", { name: /^Counter/ })).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("button", { name: /^Counter/ })).not.toBeInTheDocument();
+  apply();
+  await waitFor(() => expect(lastHistoryQuery().get("branchId")).toBe("all"));
+  expect(lastHistoryQuery().has("registerId")).toBe(false);
+  expect(viewCalls().at(-1)).toContain("branchId=all");
   expect(await screen.findByText("Colombo · Counter 1 Floor 2")).toBeInTheDocument();
   expect(screen.getByText(/All branches · the 2 branches you can see/)).toBeInTheDocument();
+
+  // It is a filter like the others, so clearing the filters comes back to this branch.
+  fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+  await waitFor(() => expect(lastHistoryQuery().get("branchId")).toBeNull());
 });
 
 function fakeResponse(status: number, body: string): Response {

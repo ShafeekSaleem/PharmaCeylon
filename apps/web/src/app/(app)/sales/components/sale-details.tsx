@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { IconPrinter, IconX } from "@/components/icons";
+import { Alert } from "@/components/alert";
+import { IconPrinter } from "@/components/icons";
+import { Modal, ModalButton, ModalFooter } from "@/components/ui";
 import { formatMoney } from "@/lib/money";
 import { PAYMENT_METHOD_LABELS } from "../constants";
 import { saleDisplayStatusBadge } from "../sale-row-display";
 import { saleTillLabel } from "../till-display";
-import type { SaleDetail } from "../types";
+import type { SaleDetail, SaleListRow } from "../types";
 import {
   BUSINESS_TIME_ZONE,
   channelLabel,
@@ -49,88 +51,65 @@ export function saleWhereLine(sale: SaleDetail): string {
   return parts.join(" · ");
 }
 
-type Props = {
-  sale: SaleDetail;
-  /** `panel` sits beside the list (420 px); `page` is `/sales/[id]`. */
-  mode: "panel" | "page";
-  onClose?: () => void;
-  onReceiptCopy: () => void;
-  /** A refund was prepared, approved or cancelled: re-read the sale (and the list). */
-  onChanged?: () => void;
-};
+/** Why an offline counter's sale isn't fully in yet, and where to sort it out. */
+function OfflineNote({ sale }: { sale: SaleDetail }) {
+  if (sale.offlineSyncState === "held") {
+    return (
+      <p className={css.heldNote} role="note">
+        Sent from an offline counter. Its stock waits on an open stock case
+        {sale.reconciliationCaseId ? (
+          <>
+            {" "}
+            (
+            <Link
+              href={`/inventory/stock-cases?caseId=${encodeURIComponent(sale.reconciliationCaseId)}`}
+            >
+              open the case
+            </Link>
+            )
+          </>
+        ) : null}
+        .
+      </p>
+    );
+  }
+  if (sale.offlineSyncState === "pending_stock_posting") {
+    return (
+      <p className={css.syncNote} role="note">
+        Sent from an offline counter. Its stock is still being posted.
+      </p>
+    );
+  }
+  return null;
+}
 
-/**
- * One sale, read-only (SH1 #530, board 3): what was sold from which batch, how it was paid and
- * whether anything came back. The same body serves the panel beside the list and the full page,
- * so a sale reads the same wherever it is opened. Refunds and voids happen at a counter.
- */
-export function SaleDetails({ sale, mode, onClose, onReceiptCopy, onChanged }: Props) {
+/** The number on the customer's paper receipt from an offline counter, when it isn't the sale's. */
+function counterReceiptNumber(sale: SaleDetail): string | null {
+  const number = sale.offlineReceipt?.receiptNumber;
+  return number && number !== sale.invoiceNo ? number : null;
+}
+
+/** Items, Payments, Returns and Activity: the same in the sheet over the list and on the page. */
+function SaleTabs({
+  sale,
+  idPrefix,
+  bodyClassName,
+  onChanged,
+}: {
+  sale: SaleDetail;
+  idPrefix: string;
+  bodyClassName: string;
+  onChanged?: () => void;
+}) {
   const [tab, setTab] = useState<SaleDetailsTab>("items");
   const refunded = sale.refunds.reduce(
     (sum, refund) => sum + Number(refund.amount),
     0,
   );
-  const tabId = (id: SaleDetailsTab) => `sale-${mode}-tab-${id}`;
+  const tabId = (id: SaleDetailsTab) => `${idPrefix}-tab-${id}`;
 
   return (
-    <section
-      className={`${css.saleDetails}${mode === "panel" ? ` ${css.saleDetailsPanel}` : ""}`}
-      aria-label={`Sale ${sale.invoiceNo}`}
-    >
-      <header className={css.saleDetailsHead}>
-        <div className={css.saleDetailsTitleRow}>
-          <h2 className={css.saleDetailsTitle}>{sale.invoiceNo}</h2>
-          {saleDisplayStatusBadge(sale)}
-          <span className={css.spacer} />
-          {mode === "panel" ? (
-            <button
-              type="button"
-              className={css.iconButton}
-              aria-label="Close details"
-              onClick={onClose}
-            >
-              <IconX size={18} />
-            </button>
-          ) : null}
-        </div>
-        {sale.offlineReceipt && sale.offlineReceipt.receiptNumber !== sale.invoiceNo ? (
-          // The number on the customer's paper receipt from an offline counter.
-          <p className={css.saleDetailsMeta}>Counter receipt {sale.offlineReceipt.receiptNumber}</p>
-        ) : null}
-        <p className={css.saleDetailsMeta}>
-          {formatDateTime(sale.soldAt)} {BUSINESS_TIME_ZONE} ·{" "}
-          {sale.branch.name}
-        </p>
-        <p
-          className={css.saleDetailsMeta}
-          title={sale.shift ? formatShiftDetail(sale.shift) : undefined}
-        >
-          {saleWhereLine(sale)}
-        </p>
-        {sale.offlineSyncState === "held" ? (
-          <p className={css.heldNote} role="note">
-            Sent from an offline counter. Its stock waits on an open stock case
-            {sale.reconciliationCaseId ? (
-              <>
-                {" "}
-                (
-                <Link
-                  href={`/inventory/stock-cases?caseId=${encodeURIComponent(sale.reconciliationCaseId)}`}
-                >
-                  open the case
-                </Link>
-                )
-              </>
-            ) : null}
-            .
-          </p>
-        ) : sale.offlineSyncState === "pending_stock_posting" ? (
-          <p className={css.syncNote} role="note">
-            Sent from an offline counter. Its stock is still being posted.
-          </p>
-        ) : null}
-      </header>
-
+    <>
       <div className={css.detailTabs} role="tablist" aria-label="Sale details">
         {TABS.map((item) => (
           <button
@@ -140,19 +119,19 @@ export function SaleDetails({ sale, mode, onClose, onReceiptCopy, onChanged }: P
             id={tabId(item.id)}
             aria-selected={tab === item.id}
             aria-controls={`${tabId(item.id)}-panel`}
-            className={css.viewTab}
+            className={css.detailTab}
             onClick={() => setTab(item.id)}
           >
             {item.label}
             {item.id === "returns" && sale.refunds.length > 0 ? (
-              <span className={css.viewCount}>{sale.refunds.length}</span>
+              <span className={css.detailTabCount}>{sale.refunds.length}</span>
             ) : null}
           </button>
         ))}
       </div>
 
       <div
-        className={css.saleDetailsBody}
+        className={bodyClassName}
         role="tabpanel"
         id={`${tabId(tab)}-panel`}
         aria-labelledby={tabId(tab)}
@@ -347,6 +326,53 @@ export function SaleDetails({ sale, mode, onClose, onReceiptCopy, onChanged }: P
           </>
         )}
       </div>
+    </>
+  );
+}
+
+type SaleDetailsProps = {
+  sale: SaleDetail;
+  onReceiptCopy: () => void;
+  /** A refund was prepared, approved or cancelled: re-read the sale. */
+  onChanged?: () => void;
+};
+
+/**
+ * One sale on its own page, `/sales/[id]`, read-only (SH1 #530, board 3): what was sold from
+ * which batch, how it was paid and whether anything came back. Refunds and voids happen at a
+ * counter. `SaleSheet` shows the same over the list.
+ */
+export function SaleDetails({ sale, onReceiptCopy, onChanged }: SaleDetailsProps) {
+  const counterReceipt = counterReceiptNumber(sale);
+  return (
+    <section className={css.saleDetails} aria-label={`Sale ${sale.invoiceNo}`}>
+      <header className={css.saleDetailsHead}>
+        <div className={css.saleDetailsTitleRow}>
+          <h2 className={css.saleDetailsTitle}>{sale.invoiceNo}</h2>
+          {saleDisplayStatusBadge(sale)}
+        </div>
+        {counterReceipt ? (
+          <p className={css.saleDetailsMeta}>Counter receipt {counterReceipt}</p>
+        ) : null}
+        <p className={css.saleDetailsMeta}>
+          {formatDateTime(sale.soldAt)} {BUSINESS_TIME_ZONE} ·{" "}
+          {sale.branch.name}
+        </p>
+        <p
+          className={css.saleDetailsMeta}
+          title={sale.shift ? formatShiftDetail(sale.shift) : undefined}
+        >
+          {saleWhereLine(sale)}
+        </p>
+        <OfflineNote sale={sale} />
+      </header>
+
+      <SaleTabs
+        sale={sale}
+        idPrefix="sale-page"
+        bodyClassName={css.saleDetailsBody}
+        onChanged={onChanged}
+      />
 
       <footer className={css.saleDetailsFoot}>
         <button
@@ -357,12 +383,95 @@ export function SaleDetails({ sale, mode, onClose, onReceiptCopy, onChanged }: P
           <IconPrinter size={15} aria-hidden />
           Receipt copy
         </button>
-        {mode === "panel" ? (
-          <Link href={`/sales/${sale.id}`} className={css.secondaryLink}>
-            Open full page
-          </Link>
-        ) : null}
       </footer>
     </section>
+  );
+}
+
+type SaleSheetProps = {
+  open: boolean;
+  /** The list's row, which names the sale while its details load. */
+  row: Pick<SaleListRow, "id" | "invoiceNo" | "soldAt" | "branch"> | null;
+  /** The sale once it has loaded. */
+  sale: SaleDetail | null;
+  error: string | null;
+  onClose: () => void;
+  onReceiptCopy: () => void;
+  onChanged?: () => void;
+};
+
+/**
+ * One sale over the list it was opened from: the same sheet a product's stock opens in on
+ * Inventory, so the list keeps its place underneath.
+ */
+export function SaleSheet({
+  open,
+  row,
+  sale,
+  error,
+  onClose,
+  onReceiptCopy,
+  onChanged,
+}: SaleSheetProps) {
+  const named = sale ?? row;
+  const counterReceipt = sale ? counterReceiptNumber(sale) : null;
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      variant="sheet"
+      size="lg"
+      title={named?.invoiceNo ?? "Sale details"}
+      description={
+        named
+          ? `${formatDateTime(named.soldAt)} ${BUSINESS_TIME_ZONE} · ${named.branch.name}`
+          : undefined
+      }
+      footer={
+        <ModalFooter
+          links={named ? <Link href={`/sales/${named.id}`}>Open full page</Link> : undefined}
+        >
+          {sale ? (
+            <ModalButton onClick={onReceiptCopy}>
+              <IconPrinter size={15} aria-hidden />
+              Receipt copy
+            </ModalButton>
+          ) : null}
+          <ModalButton variant="primary" onClick={onClose}>
+            Done
+          </ModalButton>
+        </ModalFooter>
+      }
+    >
+      {error ? <Alert variant="error">{error}</Alert> : null}
+      {!sale && !error ? (
+        <p className={css.sheetPending} role="status">
+          Loading sale…
+        </p>
+      ) : null}
+      {sale ? (
+        <>
+          <div className={css.sheetHead}>
+            {saleDisplayStatusBadge(sale)}
+            <span
+              className={css.sheetHeadMeta}
+              title={sale.shift ? formatShiftDetail(sale.shift) : undefined}
+            >
+              {saleWhereLine(sale)}
+            </span>
+          </div>
+          {counterReceipt ? (
+            <p className={css.saleDetailsMeta}>Counter receipt {counterReceipt}</p>
+          ) : null}
+          <OfflineNote sale={sale} />
+          <SaleTabs
+            sale={sale}
+            idPrefix="sale-sheet"
+            bodyClassName={css.sheetPanel}
+            onChanged={onChanged}
+          />
+        </>
+      ) : null}
+    </Modal>
   );
 }

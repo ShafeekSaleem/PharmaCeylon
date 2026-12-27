@@ -20,28 +20,6 @@
   margin-bottom: 0;
 }
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.55rem;
-  min-height: 0;
-  padding: 0.65rem 0.75rem;
-  background: var(--pc-card-bg);
-  border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-md, 8px);
-  margin-bottom: 0;
-}
-
-.toolbarGroup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .statusPills {
   display: flex;
   flex-wrap: wrap;
@@ -101,29 +79,13 @@
   composes: roseTone from "../../../components/ui/tone-chip.module.css";
 }
 
-.toolbarActions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-left: auto;
-}
-
 @media (max-width: 640px) {
-  .toolbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
   .searchWrap {
     max-width: none;
   }
   .filterField {
     min-width: auto;
     width: 100%;
-  }
-  .toolbarActions {
-    margin-left: 0;
-    width: 100%;
-    justify-content: flex-end;
   }
   .basicGrid {
     grid-template-columns: 1fr;

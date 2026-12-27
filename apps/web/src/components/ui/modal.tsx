@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import styles from "./modal.module.css";
 
@@ -41,14 +41,16 @@ export function Modal({
   variant = "dialog",
 }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  // Two dialogs can be open at once (a receipt over a sale), so each names itself.
+  const titleId = useId();
   const allowDismiss = canDismiss;
 
   // Prefer capture for elevated (nested) modals so Esc closes the top overlay first.
   useEffect(() => {
     if (!open || !closeOnEsc || !allowDismiss) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
+      // A dropdown inside has already used this Esc to close its list: leave the dialog open.
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       e.stopPropagation();
       onClose();
     }
@@ -64,20 +66,20 @@ export function Modal({
         const first = dialogRef.current?.querySelector<HTMLElement>(
           "input:not([type=hidden]),select,textarea,button:not([data-dismiss])",
         );
-        first?.focus();
+        // A dialog that opens while it loads has nothing to focus yet: it takes focus itself, so
+        // a screen reader announces it and keys stop reaching the page behind.
+        (first ?? dialogRef.current)?.focus();
       });
     }
   }, [open]);
 
   // Capture the previously-focused element before opening, restore it on close so
-  // keyboard/screen-reader users don't lose their place in the page behind the dialog.
+  // keyboard/screen-reader users don't lose their place in the page behind the dialog. As a
+  // cleanup it also covers a dialog its page stops rendering instead of passing `open={false}`.
   useEffect(() => {
-    if (open) {
-      previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
-    } else if (previouslyFocusedRef.current) {
-      previouslyFocusedRef.current.focus();
-      previouslyFocusedRef.current = null;
-    }
+    if (!open) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    return () => previouslyFocused?.focus();
   }, [open]);
 
   // Focus trap: while open, Tab/Shift+Tab cycles between the dialog's first and last
@@ -94,8 +96,10 @@ export function Modal({
       const last = focusable[focusable.length - 1]!;
       const active = document.activeElement;
       const withinDialog = active instanceof Node && dialogRef.current?.contains(active);
+      // Focus is in another dialog, opened over this one: that dialog keeps its own Tab order.
+      if (!withinDialog && active?.closest('[aria-modal="true"]')) return;
       if (e.shiftKey) {
-        if (active === first || !withinDialog) {
+        if (active === first || active === dialogRef.current || !withinDialog) {
           e.preventDefault();
           last.focus();
         }
@@ -135,12 +139,13 @@ export function Modal({
         className={`${styles.dialog} ${sizeCls}${variant === "sheet" ? ` ${styles.sheet}` : ""}`}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-title"
+        tabIndex={-1}
+        aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={styles.header}>
           <div>
-            <h2 id="modal-title" className={styles.title}>{title}</h2>
+            <h2 id={titleId} className={styles.title}>{title}</h2>
             {description && <p className={styles.description}>{description}</p>}
           </div>
           <button
@@ -165,12 +170,22 @@ export function Modal({
 
 export function ModalFooter({
   children,
+  links,
   className,
 }: {
   children: ReactNode;
+  /** Quiet links at the left of a sheet's footer: where else this record can be opened. */
+  links?: ReactNode;
   className?: string;
 }) {
-  return <div className={`${styles.footerButtons}${className ? ` ${className}` : ""}`}>{children}</div>;
+  return (
+    <div
+      className={`${styles.footerButtons}${links ? ` ${styles.footerWithLinks}` : ""}${className ? ` ${className}` : ""}`}
+    >
+      {links ? <span className={styles.footerLinks}>{links}</span> : null}
+      {children}
+    </div>
+  );
 }
 
 type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
