@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { apiJson } from "@/lib/auth-client";
 import type {
   NeedsLookItem,
@@ -120,8 +120,6 @@ describe("Needs a look list", () => {
         total={3}
         loading={false}
         error={null}
-        selectedId={null}
-        narrow={false}
         onSelect={onSelect}
       />,
     );
@@ -147,8 +145,6 @@ describe("Needs a look list", () => {
         total={1}
         loading={false}
         error={null}
-        selectedId={null}
-        narrow={false}
         branchNames={new Map([["branch-b", "Kandy"]])}
         onSelect={jest.fn()}
       />,
@@ -163,8 +159,6 @@ describe("Needs a look list", () => {
         total={0}
         loading={false}
         error={null}
-        selectedId={null}
-        narrow={false}
         onSelect={jest.fn()}
       />,
     );
@@ -178,8 +172,6 @@ describe("Needs a look list", () => {
         total={240}
         loading={false}
         error={null}
-        selectedId={null}
-        narrow={false}
         onSelect={jest.fn()}
       />,
     );
@@ -217,7 +209,7 @@ describe("Needs a look list", () => {
   });
 });
 
-describe("Refund review beside the list", () => {
+describe("Refund review over the list", () => {
   function renderRefund(onDecided = jest.fn()) {
     render(
       <NeedsLookDetails
@@ -310,6 +302,21 @@ describe("Refund review beside the list", () => {
     expect(
       screen.queryByRole("button", { name: "Decline…" }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+  });
+
+  it("offers nothing to press where Approve will be until the refund has loaded", async () => {
+    let show: (value: SaleRefundRequest) => void = () => {};
+    jest.mocked(apiJson).mockReturnValue(
+      new Promise<SaleRefundRequest>((resolve) => {
+        show = resolve;
+      }) as never,
+    );
+    renderRefund();
+    expect(screen.getByRole("dialog", { name: "Refund to review" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    await act(async () => show(request));
+    expect(screen.getByRole("button", { name: "Approve refund" })).toBeInTheDocument();
   });
 });
 

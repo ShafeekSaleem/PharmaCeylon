@@ -360,6 +360,150 @@ try {
     },
   );
 
+  // Sales history, Dec 27: "pick dates changes the positions of other options, make them static",
+  // no stray scroll bar on top, and a sale opens over the list, not side by side.
+  await journey(
+    "SH2: Sales history's controls stay put, and a sale opens over the list",
+    async () => {
+      const { page, context, errors } = await signedIn(OWNER, MAIN);
+      const dates = page.getByRole("group", { name: "Dates" });
+      const chips = page.getByRole("group", { name: "Which sales" });
+      const places = async (names) => {
+        const out = {};
+        for (const [name, locator] of Object.entries(names)) {
+          const box = await locator.boundingBox();
+          assert.ok(box, `${name} is on the page`);
+          out[name] = [box.x, box.y, box.width].map(Math.round).join(",");
+        }
+        return out;
+      };
+      const header = {
+        ...Object.fromEntries(
+          ["Today", "Yesterday", "7 days", "30 days"].map((name) => [
+            name,
+            dates.getByRole("button", { name, exact: true }),
+          ]),
+        ),
+        "Pick dates": dates.getByRole("button", { name: /^Pick dates/ }),
+        Filter: page.getByRole("button", { name: "Filter", exact: true }),
+        Search: page.getByRole("searchbox", { name: "Search sales" }),
+        Export: page.getByRole("button", { name: "Export", exact: true }),
+      };
+      const chipPlaces = {
+        All: chips.getByRole("button", { name: /^All/ }),
+        Refunds: chips.getByRole("button", { name: /^Refunds/ }),
+        Voided: chips.getByRole("button", { name: /^Voided/ }),
+        Offline: chips.getByRole("button", { name: /^Sent from offline/ }),
+      };
+      const settled = async () => {
+        await page.waitForLoadState("networkidle").catch(() => {});
+        await page.waitForTimeout(300);
+      };
+
+      await open(page, "/sales");
+      await header["30 days"].click();
+      const row = page.locator("tbody tr[role='button']").first();
+      await row.waitFor();
+      await settled();
+      const before = await places({ ...header, ...chipPlaces });
+      await shot(page, "sh2-list");
+
+      // Pick dates: opening it, and choosing a day, moves nothing.
+      await header["Pick dates"].click();
+      const picker = page.getByRole("dialog", { name: "Pick dates", exact: true });
+      await picker.waitFor();
+      assert.deepEqual(await places({ ...header, ...chipPlaces }), before, "opening Pick dates");
+      await picker.getByRole("button", { name: /^Sale dates: from/ }).click();
+      const calendar = page.getByRole("dialog", { name: /from: choose a date$/ });
+      await calendar.waitFor();
+      await calendar.getByRole("button", { name: "Next month" }).waitFor();
+      await calendar.locator("[data-day]:not([disabled])").first().click();
+      await settled();
+      assert.deepEqual(await places(header), Object.fromEntries(
+        Object.keys(header).map((name) => [name, before[name]]),
+      ), "choosing a date");
+      await shot(page, "sh2-pick-dates");
+      await page.keyboard.press("Escape");
+      await picker.waitFor({ state: "hidden" });
+
+      // Each chip: the toolbar stays as it was, whatever the list under it can use.
+      await header["30 days"].click();
+      await settled();
+      for (const chip of [chipPlaces.Refunds, chips.getByRole("button", { name: /^Needs a look/ }), chipPlaces.All]) {
+        await chip.click();
+        await settled();
+        assert.deepEqual(await places({ ...header, ...chipPlaces }), before, "choosing a chip");
+      }
+
+      // Nothing above the table scrolls on its own, and the toolbar is one line at this width.
+      const scrolls = await page.evaluate(() => {
+        const table = document.querySelector("table");
+        return [...document.querySelectorAll("main *")]
+          .filter((el) => el.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .filter((el) => !el.contains(table))
+          .filter((el) => {
+            const { overflowX, overflowY } = getComputedStyle(el);
+            return (
+              (/auto|scroll/.test(overflowY) && el.scrollHeight > el.clientHeight) ||
+              (/auto|scroll/.test(overflowX) && el.scrollWidth > el.clientWidth)
+            );
+          })
+          .map((el) => el.className);
+      });
+      assert.deepEqual(scrolls, [], "scroll bars above the list");
+      const lines = await Promise.all(
+        [header.Filter, chipPlaces.All, chipPlaces.Offline, header.Export].map((l) => l.boundingBox()),
+      );
+      const middles = lines.map((box) => box.y + box.height / 2);
+      assert.ok(Math.max(...middles) - Math.min(...middles) < 4, `one toolbar line: ${middles}`);
+
+      // The view icon opens the sale over the page; the list keeps its width underneath.
+      const table = page.locator("table").first();
+      const width = (await table.boundingBox()).width;
+      const view = page.getByRole("button", { name: /^View sale / }).first();
+      await view.click();
+      const sheet = page.getByRole("dialog");
+      await sheet.getByRole("tab", { name: "Items" }).waitFor();
+      await settled();
+      assert.equal((await table.boundingBox()).width, width, "the list keeps its width");
+      const box = await sheet.boundingBox();
+      assert.ok(Math.abs(box.x + box.width - 1366) <= 20 && box.height >= 760, "a full-height sheet");
+      await sheet.getByRole("link", { name: "Open full page" }).waitFor();
+      await shot(page, "sh2-sale-open");
+
+      // The receipt copy opens over it, and Esc closes one at a time.
+      await sheet.getByRole("button", { name: "Receipt copy" }).click();
+      const receipt = page.getByRole("dialog", { name: "Receipt copy" });
+      await receipt.waitFor();
+      await page.keyboard.press("Escape");
+      await receipt.waitFor({ state: "hidden" });
+      assert.equal(await page.getByRole("dialog").count(), 1, "the sale is still open");
+      await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+      await shot(page, "sh2-sale-open-dark");
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "hidden" });
+      await shot(page, "sh2-list-dark");
+
+      // On a phone the sheet is the screen, and nothing runs off the side.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page, "/sales");
+      await header["Pick dates"].click();
+      await picker.waitFor();
+      let m = await measureWidth(page);
+      assert.ok(m.sw <= m.cw + 1, `Pick dates at 390px: ${m.sw} > ${m.cw}`);
+      await shot(page, "sh2-phone-dates");
+      await header["30 days"].click();
+      await row.click({ position: { x: 20, y: 34 } });
+      await sheet.getByRole("tab", { name: "Items" }).waitFor();
+      m = await measureWidth(page);
+      assert.ok(m.sw <= m.cw + 1, `a sale at 390px: ${m.sw} > ${m.cw}`);
+      await shot(page, "sh2-phone-sale");
+
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
+
   // W2 #64: "No web page links to checkout at a live branch outside a fallback."
   await journey(
     "W2: no page links to web checkout at a live branch",

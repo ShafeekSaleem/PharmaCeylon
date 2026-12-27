@@ -23,6 +23,9 @@ import {
   ActionButton,
   ActiveFilterBanner,
   FilterChips,
+  ListToolbar,
+  ListToolbarActions,
+  ListToolbarFilters,
   PageHeader,
   StartTiles,
   usePracticeExampleTile,
@@ -710,8 +713,8 @@ export function ProductsPageContent() {
           canViewReference={canViewReference}
         />
 
-        <div className={css.toolbar}>
-          <div className={css.toolbarGroup}>
+        <ListToolbar>
+          <ListToolbarFilters>
             <ProductsFilterPanel
               facets={filterFacets}
               applied={appliedFilters}
@@ -752,9 +755,9 @@ export function ProductsPageContent() {
               active={activePill}
               onChange={toggleStatFilter}
             />
-          </div>
+          </ListToolbarFilters>
 
-          <div className={css.toolbarActions}>
+          <ListToolbarActions>
             {canWrite && (
               <div className={css.columnsWrap} ref={importRef}>
                 <button
@@ -921,8 +924,8 @@ export function ProductsPageContent() {
                 </div>
               )}
             </div>
-          </div>
-        </div>
+          </ListToolbarActions>
+        </ListToolbar>
 
         {list.listError && (
           <Alert variant="error" className={css.listAlert}>

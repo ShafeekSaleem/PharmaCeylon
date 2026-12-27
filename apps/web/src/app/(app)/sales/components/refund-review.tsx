@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
-import { IconX } from "@/components/icons";
 import {
   ActionButton,
   ApprovalEvidencePanel,
   CounterHandoff,
+  Modal,
+  ModalButton,
+  ModalFooter,
 } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { formatMoney } from "@/lib/money";
@@ -28,7 +30,7 @@ type Props = {
 };
 
 /**
- * A refund over the counter limit, reviewed beside the Needs a look list. Approving sends it
+ * A refund over the counter limit, reviewed in a sheet over the Needs a look list. Approving sends it
  * back to the counter to be paid out; declining cancels it for good. Both carry the approval
  * evidence the API checks, so a request that changed since it was opened is refused and
  * reloaded rather than approved blind.
@@ -151,41 +153,70 @@ export function RefundReview({
     !selfBlocked &&
     Boolean(review?.approvalReview);
 
-  return (
-    <section
-      className={`${css.saleDetails} ${css.saleDetailsPanel}`}
-      aria-label="Refund to review"
-    >
-      <header className={css.saleDetailsHead}>
-        <div className={css.saleDetailsTitleRow}>
-          <h2 className={css.saleDetailsTitle}>
-            {review
-              ? `Refund of ${formatMoney(review.amount)}`
-              : "Refund to review"}
-          </h2>
-          <span className={css.spacer} />
-          <button
-            type="button"
-            className={css.iconButton}
-            aria-label="Close details"
-            onClick={onClose}
-          >
-            <IconX size={18} />
-          </button>
-        </div>
-        {review ? (
-          <p className={css.saleDetailsMeta}>
-            {review.requestNumber} · sale{" "}
-            <Link href={`/sales/${review.saleId}`}>
-              {review.invoiceNo ?? "without a receipt number"}
-            </Link>
-          </p>
-        ) : null}
-      </header>
+  // Nothing until it is settled who may do what: a "Done" that turned into "Approve refund"
+  // under the pointer could approve by accident.
+  const settled = !permissionsLoading && !(loading && !review);
+  const footer = !settled ? undefined : !mayAct ? (
+    <ModalFooter>
+      <ModalButton key="done" variant="primary" onClick={onClose}>
+        Done
+      </ModalButton>
+    </ModalFooter>
+  ) : confirmingDecline ? (
+    <ModalFooter>
+      <ModalButton
+        key="keep"
+        disabled={busy}
+        onClick={() => setConfirmingDecline(false)}
+      >
+        Keep refund
+      </ModalButton>
+      <ModalButton
+        key="confirm"
+        variant="danger"
+        disabled={busy || loading}
+        onClick={() => void decide("decline")}
+      >
+        {busy ? "Declining…" : "Confirm decline"}
+      </ModalButton>
+    </ModalFooter>
+  ) : (
+    <ModalFooter>
+      <ModalButton
+        key="decline"
+        disabled={busy || loading}
+        onClick={() => setConfirmingDecline(true)}
+      >
+        Decline…
+      </ModalButton>
+      {mayApprove ? (
+        <ModalButton
+          key="approve"
+          variant="primary"
+          disabled={busy || loading}
+          onClick={() => void decide("approve")}
+        >
+          {busy ? "Approving…" : "Approve refund"}
+        </ModalButton>
+      ) : null}
+    </ModalFooter>
+  );
 
-      <div className={css.saleDetailsBody}>
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      variant="sheet"
+      size="lg"
+      title={
+        review ? `Refund of ${formatMoney(review.amount)}` : "Refund to review"
+      }
+      description={review?.requestNumber}
+      footer={footer}
+    >
+      <div className={css.sheetStack}>
         {loading && !review ? (
-          <p className={css.notice} role="status">
+          <p className={css.sheetPending} role="status">
             Loading refund…
           </p>
         ) : null}
@@ -202,6 +233,12 @@ export function RefundReview({
         ) : null}
         {review ? (
           <>
+            <p className={css.saleDetailsMeta}>
+              Sale{" "}
+              <Link href={`/sales/${review.saleId}`}>
+                {review.invoiceNo ?? "without a receipt number"}
+              </Link>
+            </p>
             <div className={css.refundAsk}>
               <strong>{review.reason}</strong>
               <span className={css.panelNote}>
@@ -301,47 +338,6 @@ export function RefundReview({
           </>
         ) : null}
       </div>
-
-      {mayAct ? (
-        <footer className={css.saleDetailsFoot}>
-          {confirmingDecline ? (
-            <>
-              <ActionButton
-                variant="danger"
-                disabled={busy || loading}
-                onClick={() => void decide("decline")}
-              >
-                {busy ? "Declining…" : "Confirm decline"}
-              </ActionButton>
-              <ActionButton
-                variant="secondary"
-                disabled={busy}
-                onClick={() => setConfirmingDecline(false)}
-              >
-                Keep refund
-              </ActionButton>
-            </>
-          ) : (
-            <>
-              {mayApprove ? (
-                <ActionButton
-                  disabled={busy || loading}
-                  onClick={() => void decide("approve")}
-                >
-                  {busy ? "Approving…" : "Approve refund"}
-                </ActionButton>
-              ) : null}
-              <ActionButton
-                variant="secondary"
-                disabled={busy || loading}
-                onClick={() => setConfirmingDecline(true)}
-              >
-                Decline…
-              </ActionButton>
-            </>
-          )}
-        </footer>
-      ) : null}
-    </section>
+    </Modal>
   );
 }

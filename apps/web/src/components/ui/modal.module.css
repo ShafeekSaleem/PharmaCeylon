@@ -159,6 +159,28 @@
   gap: 0.5rem;
 }
 
+.footerWithLinks {
+  flex-wrap: wrap;
+}
+
+.footerLinks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-right: auto;
+}
+
+.footerLinks a {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--pc-primary);
+  text-decoration: none;
+}
+
+.footerLinks a:hover {
+  text-decoration: underline;
+}
+
 /* ── Buttons ── */
 
 .btn {

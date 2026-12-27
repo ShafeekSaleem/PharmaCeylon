@@ -23,7 +23,12 @@
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
 }
 
-.filterBtn:hover {
+.filterBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.filterBtn:hover:not(:disabled) {
   border-color: var(--pc-primary);
   background: var(--pc-muted-bg);
 }
@@ -32,11 +37,6 @@
   outline: none;
   border-color: var(--pc-primary);
   box-shadow: 0 0 0 3px var(--pc-focus-ring);
-}
-
-/* Same height as the filter selects beside it (InventoryFilterSelect). */
-.filterBtnLarge {
-  height: 2.8rem;
 }
 
 .filterBtnActive {

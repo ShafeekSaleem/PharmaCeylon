@@ -1,6 +1,7 @@
 export {
   DataTable,
   rowMenuColumn,
+  rowViewColumn,
   type Column,
   type DataTableProps,
   type SortDir,
@@ -56,6 +57,7 @@ export { DatePicker, formatPickerDate } from "./date-picker";
 export { DateTimeField } from "./date-time-field";
 export { PageSubnav, type PageSubnavTab } from "./page-subnav";
 export { TablePager } from "./table-pager";
+export { ListToolbar, ListToolbarActions, ListToolbarFilters } from "./list-toolbar";
 export { FilterPopover, FilterRow } from "./filter-popover";
 export { ActiveFilterBanner, type FilterPill } from "./active-filter-banner";
 export {

@@ -1,7 +1,7 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.85rem;
 }
 
 .backLink {
@@ -11,31 +11,15 @@
   text-decoration: none;
 }
 
-.toolbar {
+/* The search of the list's toolbar: the size it has on Products, as high as Filter beside it. */
+.listSearch {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.75rem;
-  border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-md);
-  background: var(--pc-card-bg);
-}
-
-.listToolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.55rem;
-}
-
-.receiptSearch {
-  display: flex;
-  align-items: stretch;
-  flex: 1 1 240px;
-  min-width: min(100%, 220px);
-  max-width: 28rem;
-  height: 2.5rem;
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 320px;
+  height: 2.25rem;
   border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-sm);
   background: var(--pc-input-bg);
@@ -46,44 +30,39 @@
 }
 
 /* The box draws the ring for the input inside it, like every other search box. */
-.receiptSearch:focus-within {
+.listSearch:focus-within {
   border-color: var(--pc-primary);
   box-shadow: 0 0 0 3px var(--pc-focus-ring);
 }
 
-.receiptSearchField {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
+.listSearch:has(.listSearchInput:disabled) {
+  opacity: 0.5;
 }
 
-.receiptSearchInput {
-  width: 100%;
+.listSearchInput {
+  flex: 1 1 auto;
+  min-width: 0;
   height: 100%;
   box-sizing: border-box;
-  padding: 0 0.75rem 0 2.1rem;
+  padding: 0 0.7rem 0 2rem;
   border: 0;
   background: transparent;
-  color: var(--ui-text);
+  color: var(--pc-foreground);
   font-family: inherit;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+  text-overflow: ellipsis;
 }
 
-.receiptSearchInput:focus {
+.listSearchInput::placeholder {
+  color: var(--pc-muted-fg);
+}
+
+.listSearchInput:focus {
   outline: none;
 }
 
-.receiptScope {
-  display: flex;
-  align-items: center;
-  border-left: 1px solid var(--ui-line);
-  background: var(--ui-surface-raised);
-}
-
-.receiptScopeSelect {
-  min-width: 7.5rem;
+.listSearchInput:disabled {
+  cursor: not-allowed;
 }
 
 .tableStage {
@@ -155,13 +134,6 @@
   font-size: 0.8rem;
 }
 
-.searchWrap {
-  position: relative;
-  flex: 1 1 220px;
-  min-width: min(100%, 200px);
-  max-width: 280px;
-}
-
 .searchIcon {
   position: absolute;
   left: 0.7rem;
@@ -169,43 +141,6 @@
   transform: translateY(-50%);
   color: var(--pc-muted-fg);
   pointer-events: none;
-}
-
-.searchInput {
-  width: 100%;
-  height: 2.5rem;
-  box-sizing: border-box;
-  padding: 0.55rem 0.75rem 0.55rem 2.1rem;
-  border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-sm);
-  background: var(--pc-input-bg, var(--pc-card-bg));
-  color: var(--pc-foreground);
-  font-family: inherit;
-  font-size: 0.85rem;
-}
-
-.searchInput:focus {
-  outline: none;
-  border-color: var(--pc-primary);
-  box-shadow: 0 0 0 3px var(--pc-focus-ring);
-}
-
-.quickRange {
-  height: 2.5rem;
-  padding: 0 0.85rem;
-  border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-sm);
-  background: var(--pc-card-bg);
-  color: var(--pc-foreground);
-  font: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.quickRange[aria-pressed="true"] {
-  border-color: var(--pc-primary);
-  color: var(--pc-primary);
-  font-weight: 600;
 }
 
 .muted {
@@ -549,15 +484,15 @@
 /* ── Sales history (SH1 #530, board 2) ── */
 
 .dateControls {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
 }
 
 .dateSeg {
   display: inline-flex;
-  height: 2.25rem;
+  min-height: 2.25rem;
+  box-sizing: border-box;
   padding: 3px;
   border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-sm);
@@ -567,6 +502,7 @@
 .dateSeg button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.3rem;
   padding: 0 0.65rem;
   border: 0;
@@ -578,67 +514,108 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    box-shadow 0.15s;
 }
 
-.dateSeg button:hover:not([aria-pressed="true"]) {
+.dateSeg button:hover:not([aria-pressed="true"]),
+.dateSeg button[aria-expanded="true"] {
   color: var(--pc-foreground);
 }
 
+/* The weight stays the same when chosen: a bolder label is wider and would push the others. */
 .dateSeg button[aria-pressed="true"] {
   background: var(--pc-card-bg);
   color: var(--pc-foreground);
-  font-weight: 600;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--pc-foreground) 18%, transparent);
 }
 
 .dateSeg button:focus-visible,
-.viewTab:focus-visible {
+.detailTab:focus-visible {
   outline: 2px solid var(--pc-primary);
   outline-offset: -2px;
 }
 
-.historyWork {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.9rem;
-  min-width: 0;
+/* One width for "Pick dates" and for the longest range it can show ("28 Dec 26 – 13 Jan 27"). */
+.dateSeg .datePick {
+  width: 11.5rem;
 }
 
-.historyCard {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  min-width: 0;
+.datePick svg {
+  flex: 0 0 auto;
+}
+
+.datePickLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Laid over the page under the button, so opening it moves nothing. */
+.datePanel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: min(23rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: 0.75rem;
   border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-md);
   background: var(--pc-card-bg);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+  animation: datePanelIn 0.15s ease;
 }
 
-.historyCard .listToolbar {
-  padding: 0.75rem 1rem 0;
-}
-
-.historyCard .tableStage {
-  padding: 0.5rem 0 0;
-}
-
-.historyCard > [role="tabpanel"] {
+.dateRange {
   display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-width: 0;
 }
 
-.viewTabs {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0 1rem;
-  border-bottom: 1px solid var(--pc-border);
-  overflow-x: auto;
-  scrollbar-width: thin;
+@keyframes datePanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 
-.viewTab {
+@media (prefers-reduced-motion: reduce) {
+  .datePanel {
+    animation: none;
+  }
+}
+
+/* A phone has no room for five in a row: the picked dates take a line of their own. */
+@media (max-width: 640px) {
+  .dateSeg {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .dateSeg button {
+    flex: 1 1 auto;
+    height: 1.9rem;
+  }
+
+  .dateSeg .datePick {
+    flex-basis: 100%;
+    width: auto;
+  }
+
+  .datePanel {
+    left: 0;
+    width: auto;
+  }
+
+  .listSearch {
+    max-width: none;
+  }
+}
+
+/* Tabs inside one sale. */
+.detailTab {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -657,17 +634,17 @@
   cursor: pointer;
 }
 
-.viewTab:hover:not([aria-selected="true"]) {
+.detailTab:hover:not([aria-selected="true"]) {
   color: var(--pc-foreground);
 }
 
-.viewTab[aria-selected="true"] {
+.detailTab[aria-selected="true"] {
   border-bottom-color: var(--pc-primary);
   color: var(--pc-foreground);
   font-weight: 600;
 }
 
-.viewCount {
+.detailTabCount {
   padding: 0 0.45rem;
   border-radius: 999px;
   background: var(--pc-muted-bg);
@@ -676,15 +653,6 @@
   font-weight: 600;
   line-height: 1.15rem;
   font-variant-numeric: tabular-nums;
-}
-
-.viewCountAttention {
-  background: color-mix(in srgb, var(--pc-tone-warning) 16%, var(--pc-card-bg));
-  color: var(--pc-tone-warning-strong);
-}
-
-.quickFilter {
-  flex: 0 0 auto;
 }
 
 .receiptLink {
@@ -720,16 +688,6 @@
   background: var(--ui-ok);
 }
 
-/* Same height as the Counter and Payment pickers beside it. */
-.historyCard .receiptSearch {
-  height: 2.8rem;
-}
-
-/* In from the card's edges, in line with the toolbar above it. */
-.filterBanner {
-  margin: 0 1rem;
-}
-
 /* "Searching all dates" sits at the end of the receipt box while a number is typed. */
 .searchScope {
   align-self: center;
@@ -740,37 +698,10 @@
   white-space: nowrap;
 }
 
-/* ── Sale details: the panel beside the list and the full page (SH1 #530, board 3) ── */
-
-.detailsAside {
-  position: sticky;
-  top: 1rem;
-  flex: 0 0 420px;
-  max-width: 100%;
-  max-height: calc(100vh - 6rem);
-  display: flex;
-  min-width: 0;
-}
-
-@media (max-width: 1100px) {
-  .historyWork {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .detailsAside {
-    position: static;
-    flex-basis: auto;
-    max-height: none;
-  }
-}
+/* ── Sale details: the sheet over the list and the full page (SH1 #530, board 3) ── */
 
 .salePage {
   max-width: 46rem;
-}
-
-.rowSelected td {
-  background: var(--pc-primary-soft);
 }
 
 .saleDetails {
@@ -809,52 +740,6 @@
   white-space: nowrap;
 }
 
-.spacer {
-  flex: 1;
-}
-
-.secondaryLink {
-  display: inline-flex;
-  align-items: center;
-  height: 2.25rem;
-  padding: 0 0.85rem;
-  border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-sm);
-  background: var(--pc-card-bg);
-  color: var(--pc-foreground);
-  font-size: 0.875rem;
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.secondaryLink:hover {
-  background: var(--pc-hover-overlay);
-}
-
-.iconButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border: 0;
-  border-radius: var(--pc-radius-sm);
-  background: none;
-  color: var(--pc-muted-fg);
-  cursor: pointer;
-}
-
-.iconButton:hover {
-  background: var(--pc-hover-overlay);
-  color: var(--pc-foreground);
-}
-
-.iconButton:focus-visible {
-  outline: 2px solid var(--pc-primary);
-  outline-offset: 1px;
-}
-
 .saleDetailsMeta {
   margin: 0;
   color: var(--pc-muted-fg);
@@ -878,9 +763,38 @@
   overflow: auto;
 }
 
-.saleDetailsBody > section {
+.saleDetailsBody > section,
+.sheetPanel > section {
   border: 0;
   padding: 0;
+}
+
+/* The sheet brings its own padding and scrolling (Modal), so its parts only stack. */
+.sheetStack,
+.sheetPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.sheetPanel {
+  padding-top: 0.9rem;
+}
+
+.sheetHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 0.6rem;
+}
+
+.sheetHeadMeta,
+.sheetPending {
+  margin: 0;
+  color: var(--pc-muted-fg);
+  font-size: 0.8125rem;
 }
 
 .itemList {
@@ -1007,13 +921,8 @@
   outline-offset: 2px;
 }
 
-.saleDetailsPanel {
-  min-height: 0;
-}
-
 .lookIntro {
   margin: 0;
-  padding: 0.75rem 1rem 0.25rem;
   color: var(--pc-muted-fg);
   font-size: 0.8125rem;
 }
@@ -1305,7 +1214,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  margin: 0 1rem 0.75rem;
   padding: 0.75rem 0.9rem;
   border: 1px solid color-mix(in srgb, var(--pc-primary) 35%, transparent);
   border-radius: var(--pc-radius-md);
@@ -1338,13 +1246,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-}
-
-/* Loading or error inside the details panel: still closable. */
-.panelPending {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.5rem;
-  width: 100%;
 }

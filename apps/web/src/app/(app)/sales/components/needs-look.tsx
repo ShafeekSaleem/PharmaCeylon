@@ -3,8 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Alert } from "@/components/alert";
-import { IconX } from "@/components/icons";
-import { DataTable, type Column } from "@/components/ui";
+import {
+  DataTable,
+  Modal,
+  ModalButton,
+  ModalFooter,
+  type Column,
+} from "@/components/ui";
 import { formatMoney } from "@/lib/money";
 import {
   fetchCollectedMoneyByPaymentId,
@@ -94,7 +99,7 @@ export function waitingFor(
 
 /**
  * Old links (Daily work, notifications, bookmarks) named a queue page and a record:
- * `?view=pending-approvals&request=…`. They now open the record in the Needs a look tab.
+ * `?view=pending-approvals&request=…`. They now open the record in Needs a look.
  */
 export function needsLookItemFromLegacy(
   params: URLSearchParams,
@@ -169,21 +174,17 @@ type TableProps = {
   total: number;
   loading: boolean;
   error: string | null;
-  selectedId: string | null;
-  narrow: boolean;
   /** Under All branches: names each row's branch. */
   branchNames?: ReadonlyMap<string, string>;
   onSelect: (id: string) => void;
 };
 
-/** The Needs a look tab: one row per record, refunds then oldest first, as Daily work. */
+/** The Needs a look list: one row per record, refunds then oldest first, as Daily work. */
 export function NeedsLookTable({
   items,
   total,
   loading,
   error,
-  selectedId,
-  narrow,
   branchNames,
   onSelect,
 }: TableProps) {
@@ -211,67 +212,65 @@ export function NeedsLookTable({
   const waiting: Column<NeedsLookItem> = {
     key: "waiting",
     header: "Waiting",
-    width: narrow ? "6.5rem" : "8rem",
+    width: "8rem",
     render: (item) => (
       <span className={css.cellSub}>{waitingFor(item.createdAt)}</span>
     ),
   };
-  const columns: Column<NeedsLookItem>[] = narrow
-    ? [what, waiting]
-    : [
-        what,
-        {
-          key: "sale",
-          header: "Sale",
-          width: "12rem",
-          render: (item) =>
-            item.sale ? (
-              <Link
-                href={`/sales/${item.sale.id}`}
-                className={css.receiptLink}
-                onClick={(event) => event.stopPropagation()}
-              >
-                {item.sale.invoiceNo ?? "Open sale"}
-              </Link>
-            ) : (
-              <span className={css.cellSub}>
-                {item.kind === "collected_money" ? "No receipt" : DASH}
-              </span>
-            ),
-        },
-        {
-          key: "amount",
-          header: "Amount",
-          align: "right",
-          width: "9rem",
-          render: (item) =>
-            item.amount === null ? (
-              DASH
-            ) : (
-              <strong>{formatMoney(item.amount)}</strong>
-            ),
-        },
-        waiting,
-        {
-          key: "action",
-          header: <span className="pc-sr-only">Open</span>,
-          mobileLabel: "",
-          align: "right",
-          width: "6.5rem",
-          render: (item) => (
-            <button
-              type="button"
-              className={css.lookButton}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelect(item.id);
-              }}
-            >
-              {KIND[item.kind].action}
-            </button>
-          ),
-        },
-      ];
+  const columns: Column<NeedsLookItem>[] = [
+    what,
+    {
+      key: "sale",
+      header: "Sale",
+      width: "12rem",
+      render: (item) =>
+        item.sale ? (
+          <Link
+            href={`/sales/${item.sale.id}`}
+            className={css.receiptLink}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {item.sale.invoiceNo ?? "Open sale"}
+          </Link>
+        ) : (
+          <span className={css.cellSub}>
+            {item.kind === "collected_money" ? "No receipt" : DASH}
+          </span>
+        ),
+    },
+    {
+      key: "amount",
+      header: "Amount",
+      align: "right",
+      width: "9rem",
+      render: (item) =>
+        item.amount === null ? (
+          DASH
+        ) : (
+          <strong>{formatMoney(item.amount)}</strong>
+        ),
+    },
+    waiting,
+    {
+      key: "action",
+      header: <span className="pc-sr-only">Open</span>,
+      mobileLabel: "",
+      align: "right",
+      width: "6.5rem",
+      render: (item) => (
+        <button
+          type="button"
+          className={css.lookButton}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect(item.id);
+          }}
+        >
+          {KIND[item.kind].action}
+        </button>
+      ),
+    },
+  ];
 
   return (
     <>
@@ -286,15 +285,12 @@ export function NeedsLookTable({
       <div className={css.tableStage}>
         <DataTable
           variant="list"
-          minTableWidth={narrow ? "420px" : "760px"}
+          minTableWidth="760px"
           columns={columns}
           data={items}
           rowKey={(item) => item.id}
           loading={loading}
           onRowClick={(item) => onSelect(item.id)}
-          rowClassName={(item) =>
-            item.id === selectedId ? css.rowSelected : undefined
-          }
           fixedLayout
           emptyTitle="All clear"
           emptyDescription="Nothing needs a look. Refunds over the counter limit, card payments that didn't go through and notes from the counter show here."
@@ -319,7 +315,7 @@ const RECORD_TITLES: Record<Exclude<NeedsLookKind, "refund">, string> = {
   incident_note: "Incident note",
 };
 
-/** The panel beside the list: the refund to approve, or what the counter sent. */
+/** The sheet over the list: the refund to approve, or what the counter sent. */
 export function NeedsLookDetails({
   itemId,
   item,
@@ -422,29 +418,25 @@ function CounterRecord({
       : RECORD_TITLES[kind];
 
   return (
-    <section
-      className={`${css.saleDetails} ${css.saleDetailsPanel}`}
-      aria-label={title}
+    <Modal
+      open
+      onClose={onClose}
+      variant="sheet"
+      size="lg"
+      title={title}
+      description="Sent from the counter"
+      footer={
+        <ModalFooter>
+          <ModalButton variant="primary" onClick={onClose}>
+            Done
+          </ModalButton>
+        </ModalFooter>
+      }
     >
-      <header className={css.saleDetailsHead}>
-        <div className={css.saleDetailsTitleRow}>
-          <h2 className={css.saleDetailsTitle}>{title}</h2>
-          <span className={css.spacer} />
-          <button
-            type="button"
-            className={css.iconButton}
-            aria-label="Close details"
-            onClick={onClose}
-          >
-            <IconX size={18} />
-          </button>
-        </div>
-        <p className={css.saleDetailsMeta}>Sent from the counter</p>
-      </header>
-      <div className={css.saleDetailsBody}>
+      <div className={css.sheetStack}>
         {error ? <Alert variant="error">{error}</Alert> : null}
         {!record && !error ? (
-          <p className={css.notice} role="status">
+          <p className={css.sheetPending} role="status">
             Loading…
           </p>
         ) : null}
@@ -465,6 +457,6 @@ function CounterRecord({
           </p>
         ) : null}
       </div>
-    </section>
+    </Modal>
   );
 }

@@ -3,9 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { FilterPopover, FilterRow } from "@/components/ui";
 import { InventoryFilterSelect } from "../../inventory/components/inventory-filter-select";
-import { CHANNEL_OPTIONS, DEFAULT_FILTERS, offlineSyncFilterOptions } from "../constants";
+import {
+  BRANCH_SCOPED_FILTER_DEFAULTS,
+  CHANNEL_OPTIONS,
+  DEFAULT_FILTERS,
+  offlineSyncFilterOptions,
+  PAYMENT_METHOD_OPTIONS,
+} from "../constants";
 import { shiftOptionLabel, shiftsForPicker } from "../shift-options";
 import {
+  counterFilterOptions,
   hasTillFilterOptions,
   tillFilterOptions,
   type RegisterPickOption,
@@ -14,11 +21,14 @@ import type { SalesFilters, SalesHistoryOptions, SalesHistoryShiftOption } from 
 import css from "../sales.module.css";
 
 /**
- * "More filters" (SH1 #530): what people reach for less often. Dates, counter and payment sit on
- * the page itself.
+ * Every filter of the sales list behind one Filter button, as on Products. Dates sit in the
+ * header, and the quick chips beside the search split the list by what happened to the sale.
  */
 export type SalesPanelFilters = Pick<
   SalesFilters,
+  | "branchScope"
+  | "registerId"
+  | "paymentMethod"
   | "soldBy"
   | "tillId"
   | "shiftId"
@@ -33,6 +43,9 @@ const MONEY = /^\d{1,10}(\.\d{1,2})?$/;
 
 export function salesPanelFiltersAreActive(filters: SalesPanelFilters): boolean {
   return (
+    filters.branchScope !== "current" ||
+    filters.registerId !== "all" ||
+    filters.paymentMethod !== "all" ||
     filters.soldBy !== "all" ||
     filters.channel !== "all" ||
     filters.tillId !== "all" ||
@@ -44,6 +57,9 @@ export function salesPanelFiltersAreActive(filters: SalesPanelFilters): boolean 
 
 export function salesPanelFiltersFrom(filters: SalesFilters): SalesPanelFilters {
   return {
+    branchScope: filters.branchScope,
+    registerId: filters.registerId,
+    paymentMethod: filters.paymentMethod,
     soldBy: filters.soldBy,
     channel: filters.channel,
     tillId: filters.tillId,
@@ -64,8 +80,9 @@ type Props = {
   onClear: () => void;
   /** Phone search needs `customers.view`; without it the row isn't offered. */
   mayViewCustomers?: boolean;
-  /** Under All branches the tills and shifts on offer are this branch's, so they're hidden. */
-  allBranches?: boolean;
+  /** The list on show has no filters (Needs a look): the button stays put, greyed out. */
+  disabled?: boolean;
+  hint?: string;
 };
 
 export function SalesFilterPanel({
@@ -76,9 +93,13 @@ export function SalesFilterPanel({
   onApply,
   onClear,
   mayViewCustomers = false,
-  allBranches = false,
+  disabled = false,
+  hint,
 }: Props) {
   const [draft, setDraft] = useState(applied);
+  // Under All branches the counters, tills and shifts on offer are this branch's, so they're
+  // hidden.
+  const allBranches = draft.branchScope === "all";
 
   useEffect(() => {
     setDraft(applied);
@@ -92,6 +113,17 @@ export function SalesFilterPanel({
     [options.sellers],
   );
 
+  const branchOptions = useMemo(
+    () => [
+      { value: "current", label: options.branches.find((b) => b.id === branchId)?.name ?? "This branch" },
+      { value: "all", label: `All ${options.branches.length} branches` },
+    ],
+    [options.branches, branchId],
+  );
+  const counterOptions = useMemo(
+    () => counterFilterOptions(registerPicks, "All counters"),
+    [registerPicks],
+  );
   const tillOptions = useMemo(() => tillFilterOptions(registerPicks), [registerPicks]);
   const showTillFilter = !allBranches && hasTillFilterOptions(registerPicks);
 
@@ -130,11 +162,64 @@ export function SalesFilterPanel({
   return (
     <FilterPopover
       active={active}
-      triggerLabel="More filters"
-      panelTitle="More filters"
       panelAriaLabel="Sales filters"
-      size="lg"
+      disabled={disabled}
+      hint={hint}
     >
+      {options.branches.length > 1 ? (
+        <FilterRow
+          label="Branch"
+          hasSelection={allBranches}
+          onClear={() =>
+            setDraft((d) => ({ ...d, ...BRANCH_SCOPED_FILTER_DEFAULTS, branchScope: "current" }))
+          }
+        >
+          <InventoryFilterSelect
+            label="Branch"
+            value={draft.branchScope}
+            defaultValue="current"
+            options={branchOptions}
+            onChange={(v) =>
+              setDraft((d) => ({
+                ...d,
+                ...BRANCH_SCOPED_FILTER_DEFAULTS,
+                branchScope: v === "all" ? "all" : "current",
+              }))
+            }
+          />
+        </FilterRow>
+      ) : null}
+
+      {allBranches ? null : (
+        <FilterRow
+          label="Counter"
+          hasSelection={draft.registerId !== "all"}
+          onClear={() => setDraft((d) => ({ ...d, registerId: "all" }))}
+        >
+          <InventoryFilterSelect
+            label="Counter"
+            value={draft.registerId}
+            options={counterOptions}
+            onChange={(v) => setDraft((d) => ({ ...d, registerId: v || "all", tillId: "all" }))}
+          />
+        </FilterRow>
+      )}
+
+      <FilterRow
+        label="Payment"
+        hasSelection={draft.paymentMethod !== "all"}
+        onClear={() => setDraft((d) => ({ ...d, paymentMethod: "all" }))}
+      >
+        <InventoryFilterSelect
+          label="Payment"
+          value={draft.paymentMethod}
+          options={PAYMENT_METHOD_OPTIONS}
+          onChange={(v) =>
+            setDraft((d) => ({ ...d, paymentMethod: (v || "all") as SalesFilters["paymentMethod"] }))
+          }
+        />
+      </FilterRow>
+
       {showTillFilter ? (
         <FilterRow
           label="Till"

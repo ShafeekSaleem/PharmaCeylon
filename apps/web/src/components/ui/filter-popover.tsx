@@ -11,8 +11,10 @@ type FilterPopoverProps = {
   triggerLabel?: string;
   panelTitle?: string;
   panelAriaLabel: string;
-  /** Match the height of neighbouring toolbar controls. */
-  size?: "md" | "lg";
+  /** Keeps the trigger in its place, greyed out, while the list on show can't be filtered. */
+  disabled?: boolean;
+  /** Says why it is disabled. */
+  hint?: string;
   children: ReactNode;
 };
 
@@ -29,7 +31,8 @@ export function FilterPopover({
   triggerLabel = "Filter",
   panelTitle = "Filter",
   panelAriaLabel,
-  size = "md",
+  disabled = false,
+  hint,
   children,
 }: FilterPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -56,6 +59,10 @@ export function FilterPopover({
   }, [open]);
 
   useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
+  useEffect(() => {
     if (!open) return;
     function onDocClick(e: MouseEvent) {
       const target = e.target as Node;
@@ -78,8 +85,10 @@ export function FilterPopover({
     <div className={css.wrap} ref={wrapRef}>
       <button
         type="button"
-        className={`${css.filterBtn} ${size === "lg" ? css.filterBtnLarge : ""} ${active ? css.filterBtnActive : ""}`}
+        className={`${css.filterBtn} ${active ? css.filterBtnActive : ""}`}
         onClick={() => setOpen((o) => !o)}
+        disabled={disabled}
+        title={hint}
         aria-expanded={open}
         aria-haspopup="dialog"
       >
