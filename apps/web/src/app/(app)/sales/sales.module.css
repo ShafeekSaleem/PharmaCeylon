@@ -11,14 +11,14 @@
   text-decoration: none;
 }
 
-/* The search of the list's toolbar: the size it has on Products, as high as Filter beside it. */
+/* The search of the list's toolbar, as high as Filter beside it. One width per screen size: if it
+   took whatever the chips left, a count going from 583 to 1,204 would resize it. */
 .listSearch {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 220px;
-  min-width: 180px;
-  max-width: 320px;
+  flex: 0 0 auto;
+  width: 15rem;
   height: 2.25rem;
   border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-sm);
@@ -33,6 +33,12 @@
 .listSearch:focus-within {
   border-color: var(--pc-primary);
   box-shadow: 0 0 0 3px var(--pc-focus-ring);
+}
+
+@media (min-width: 1500px) {
+  .listSearch {
+    width: 20rem;
+  }
 }
 
 .listSearch:has(.listSearchInput:disabled) {
@@ -611,7 +617,8 @@
   }
 
   .listSearch {
-    max-width: none;
+    flex: 1 1 180px;
+    width: auto;
   }
 }
 
@@ -687,16 +694,6 @@
   height: 0.45rem;
   border-radius: 50%;
   background: var(--ui-ok);
-}
-
-/* "Searching all dates" sits at the end of the receipt box while a number is typed. */
-.searchScope {
-  align-self: center;
-  flex: 0 0 auto;
-  padding: 0 0.75rem;
-  color: var(--pc-muted-fg);
-  font-size: 0.75rem;
-  white-space: nowrap;
 }
 
 /* ── Sale details: the sheet over the list and the full page (SH1 #530, board 3) ── */

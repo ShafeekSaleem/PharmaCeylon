@@ -540,11 +540,6 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
               disabled={lookList}
               title={lookList ? NOT_ON_NEEDS_LOOK : undefined}
             />
-            {searchingAllDates && !lookList ? (
-              <span className={css.searchScope} role="status">
-                Searching all dates
-              </span>
-            ) : null}
           </div>
           <FilterChips
             label="Which sales"
@@ -624,7 +619,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
           {filtered || allBranches ? (
             <ActiveFilterBanner
               active
-              summary={`Filtered · ${history.total} sale${history.total === 1 ? "" : "s"}`}
+              summary={`Filtered · ${history.total} sale${history.total === 1 ? "" : "s"}${searchingAllDates ? " · searching all dates" : ""}`}
               pills={pills}
               onClear={clearFilters}
               clearTooltip="Clear all filters"

@@ -493,6 +493,7 @@ try {
       assert.ok(m.sw <= m.cw + 1, `Pick dates at 390px: ${m.sw} > ${m.cw}`);
       await shot(page, "sh2-phone-dates");
       await header["30 days"].click();
+      await settled();
       await row.click({ position: { x: 20, y: 34 } });
       await sheet.getByRole("tab", { name: "Items" }).waitFor();
       m = await measureWidth(page);

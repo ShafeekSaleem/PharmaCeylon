@@ -408,7 +408,7 @@ it("searches by receipt once typing pauses, scoped to the chosen counter", async
       expect(query.get("from")).toBeNull();
       expect(query.get("to")).toBeNull();
     });
-    expect(screen.getByText("Searching all dates")).toBeInTheDocument();
+    expect(screen.getByText(/searching all dates/)).toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }
