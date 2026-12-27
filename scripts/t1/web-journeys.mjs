@@ -125,7 +125,7 @@ async function signedIn(
   branchId,
   viewport = { width: 1366, height: 768 },
 ) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   const errors = [];
@@ -504,6 +504,54 @@ try {
       await context.close();
     },
   );
+
+  await journey("SHOTS: Sales history pictures", async () => {
+    const { page, context } = await signedIn(OWNER, MAIN, { width: 1440, height: 900 });
+    const dates = page.getByRole("group", { name: "Dates" });
+    const settled = async () => {
+      await page.waitForLoadState("networkidle").catch(() => {});
+      await page.waitForTimeout(500);
+    };
+    await open(page, "/sales");
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await dates.getByRole("button", { name: "30 days", exact: true }).click();
+    await page.locator("tbody tr[role='button']").first().waitFor();
+    await settled();
+    await shot(page, "01-list");
+    const step = async (name, run) => {
+      try {
+        await run();
+      } catch (error) {
+        console.log(`${name}: ${error.message}`);
+        await shot(page, `failed-${name}`);
+      }
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await settled();
+    };
+    await step("sale", async () => {
+      await page.getByRole("button", { name: /^View sale / }).first().click();
+      await page.getByRole("dialog").getByRole("tab", { name: "Items" }).waitFor();
+      await settled();
+      await shot(page, "02-sale-open");
+    });
+    await step("dates", async () => {
+      await dates.getByRole("button", { name: /^Pick dates/ }).click();
+      await page.getByRole("dialog", { name: "Pick dates", exact: true }).waitFor();
+      await settled();
+      await shot(page, "03-pick-dates");
+    });
+    await step("filter", async () => {
+      await page.getByRole("button", { name: "Filter", exact: true }).click();
+      await settled();
+      await shot(page, "04-filter");
+    });
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await page.mouse.move(5, 5);
+    await settled();
+    await shot(page, "05-list-dark");
+    await context.close();
+  });
 
   // W2 #64: "No web page links to checkout at a live branch outside a fallback."
   await journey(
