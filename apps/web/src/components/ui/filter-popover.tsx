@@ -15,7 +15,11 @@ type FilterPopoverProps = {
   disabled?: boolean;
   /** Says why it is disabled. */
   hint?: string;
-  children: ReactNode;
+  /**
+   * The rows. A panel with its own Apply button takes `close`, to close the panel once the
+   * filters are applied; focus goes back to the trigger.
+   */
+  children: ReactNode | ((close: () => void) => ReactNode);
 };
 
 /** Space kept between the open panel and the edge of the window. */
@@ -39,6 +43,12 @@ export function FilterPopover({
   const [panelLeft, setPanelLeft] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  function close() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
 
   // The panel lines up with its button until that would run off the right of the window; then it
   // slides left just far enough to fit, and never past the left edge.
@@ -84,6 +94,7 @@ export function FilterPopover({
   return (
     <div className={css.wrap} ref={wrapRef}>
       <button
+        ref={triggerRef}
         type="button"
         className={`${css.filterBtn} ${active ? css.filterBtnActive : ""}`}
         onClick={() => setOpen((o) => !o)}
@@ -109,7 +120,7 @@ export function FilterPopover({
           aria-label={panelAriaLabel}
         >
           <h3 className={css.panelTitle}>{panelTitle}</h3>
-          {children}
+          {typeof children === "function" ? children(close) : children}
         </div>
       )}
     </div>

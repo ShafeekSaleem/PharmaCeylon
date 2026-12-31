@@ -166,211 +166,218 @@ export function SalesFilterPanel({
       disabled={disabled}
       hint={hint}
     >
-      {options.branches.length > 1 ? (
-        <FilterRow
-          label="Branch"
-          hasSelection={allBranches}
-          onClear={() =>
-            setDraft((d) => ({ ...d, ...BRANCH_SCOPED_FILTER_DEFAULTS, branchScope: "current" }))
-          }
-        >
-          <InventoryFilterSelect
-            label="Branch"
-            value={draft.branchScope}
-            defaultValue="current"
-            options={branchOptions}
-            onChange={(v) =>
-              setDraft((d) => ({
-                ...d,
-                ...BRANCH_SCOPED_FILTER_DEFAULTS,
-                branchScope: v === "all" ? "all" : "current",
-              }))
-            }
-          />
-        </FilterRow>
-      ) : null}
-
-      {allBranches ? null : (
-        <FilterRow
-          label="Counter"
-          hasSelection={draft.registerId !== "all"}
-          onClear={() => setDraft((d) => ({ ...d, registerId: "all" }))}
-        >
-          <InventoryFilterSelect
-            label="Counter"
-            value={draft.registerId}
-            options={counterOptions}
-            onChange={(v) => setDraft((d) => ({ ...d, registerId: v || "all", tillId: "all" }))}
-          />
-        </FilterRow>
-      )}
-
-      <FilterRow
-        label="Payment"
-        hasSelection={draft.paymentMethod !== "all"}
-        onClear={() => setDraft((d) => ({ ...d, paymentMethod: "all" }))}
-      >
-        <InventoryFilterSelect
-          label="Payment"
-          value={draft.paymentMethod}
-          options={PAYMENT_METHOD_OPTIONS}
-          onChange={(v) =>
-            setDraft((d) => ({ ...d, paymentMethod: (v || "all") as SalesFilters["paymentMethod"] }))
-          }
-        />
-      </FilterRow>
-
-      {showTillFilter ? (
-        <FilterRow
-          label="Till"
-          hasSelection={draft.tillId !== "all"}
-          onClear={() => setDraft((d) => ({ ...d, tillId: "all" }))}
-        >
-          <InventoryFilterSelect
-            label="Till"
-            value={draft.tillId}
-            options={tillOptions}
-            onChange={(v) => setDraft((d) => ({ ...d, tillId: v || "all" }))}
-          />
-        </FilterRow>
-      ) : null}
-
-      {showShiftFilter ? (
-        <FilterRow
-          label="Shift"
-          hasSelection={draft.shiftId !== "all"}
-          onClear={() => setDraft((d) => ({ ...d, shiftId: "all" }))}
-        >
-          <InventoryFilterSelect
-            label="Shift"
-            value={draft.shiftId}
-            options={shiftSelectOptions}
-            onChange={(v) => setDraft((d) => ({ ...d, shiftId: v || "all" }))}
-          />
-        </FilterRow>
-      ) : null}
-
-      <FilterRow
-        label="Sold by"
-        hasSelection={draft.soldBy !== "all"}
-        onClear={() => setDraft((d) => ({ ...d, soldBy: "all" }))}
-      >
-        <InventoryFilterSelect
-          label="Staff"
-          value={draft.soldBy}
-          options={sellerOptions}
-          searchable
-          searchPlaceholder="Find a person…"
-          onChange={(v) => setDraft((d) => ({ ...d, soldBy: v || "all" }))}
-        />
-      </FilterRow>
-
-      <FilterRow
-        label="Sold from"
-        hasSelection={draft.channel !== "all"}
-        onClear={() => setDraft((d) => ({ ...d, channel: "all" }))}
-      >
-        <InventoryFilterSelect
-          label="Sold from"
-          value={draft.channel}
-          options={CHANNEL_OPTIONS}
-          onChange={(v) =>
-            setDraft((d) => ({ ...d, channel: (v || "all") as SalesFilters["channel"] }))
-          }
-        />
-      </FilterRow>
-
-      <FilterRow
-        label="Amount"
-        hasSelection={Boolean(min || max)}
-        onClear={() => setDraft((d) => ({ ...d, minTotal: "", maxTotal: "" }))}
-      >
-        <div className={css.amountRange}>
-          <input
-            className={css.panelInput}
-            inputMode="decimal"
-            aria-label="Lowest total"
-            placeholder="From"
-            value={draft.minTotal}
-            onChange={(e) => setDraft((d) => ({ ...d, minTotal: e.target.value }))}
-          />
-          <span aria-hidden>to</span>
-          <input
-            className={css.panelInput}
-            inputMode="decimal"
-            aria-label="Highest total"
-            placeholder="To"
-            value={draft.maxTotal}
-            onChange={(e) => setDraft((d) => ({ ...d, maxTotal: e.target.value }))}
-          />
-        </div>
-        {amountError ? (
-          <p className={css.panelError} role="alert">
-            {amountError}
-          </p>
-        ) : null}
-      </FilterRow>
-
-      {mayViewCustomers ? (
-        <FilterRow
-          label="Customer phone"
-          hasSelection={Boolean(draft.customerPhone.trim())}
-          onClear={() => setDraft((d) => ({ ...d, customerPhone: "" }))}
-        >
-          <input
-            className={css.panelInput}
-            inputMode="tel"
-            aria-label="Customer phone"
-            placeholder="071 482 0937"
-            value={draft.customerPhone}
-            onChange={(e) => setDraft((d) => ({ ...d, customerPhone: e.target.value }))}
-          />
-          {phoneError ? (
-            <p className={css.panelError} role="alert">
-              {phoneError}
-            </p>
+      {(close) => (
+        <>
+          {options.branches.length > 1 ? (
+            <FilterRow
+              label="Branch"
+              hasSelection={allBranches}
+              onClear={() =>
+                setDraft((d) => ({ ...d, ...BRANCH_SCOPED_FILTER_DEFAULTS, branchScope: "current" }))
+              }
+            >
+              <InventoryFilterSelect
+                label="Branch"
+                value={draft.branchScope}
+                defaultValue="current"
+                options={branchOptions}
+                onChange={(v) =>
+                  setDraft((d) => ({
+                    ...d,
+                    ...BRANCH_SCOPED_FILTER_DEFAULTS,
+                    branchScope: v === "all" ? "all" : "current",
+                  }))
+                }
+              />
+            </FilterRow>
           ) : null}
-        </FilterRow>
-      ) : null}
 
-      <FilterRow
-        label="Sync"
-        hasSelection={draft.offlineSyncState !== "all"}
-        onClear={() => setDraft((d) => ({ ...d, offlineSyncState: "all" }))}
-      >
-        <InventoryFilterSelect
-          label="Sync"
-          value={draft.offlineSyncState}
-          options={syncOptions}
-          onChange={(v) =>
-            setDraft((d) => ({
-              ...d,
-              offlineSyncState: (v || "all") as SalesFilters["offlineSyncState"],
-            }))
-          }
-        />
-      </FilterRow>
+          {allBranches ? null : (
+            <FilterRow
+              label="Counter"
+              hasSelection={draft.registerId !== "all"}
+              onClear={() => setDraft((d) => ({ ...d, registerId: "all" }))}
+            >
+              <InventoryFilterSelect
+                label="Counter"
+                value={draft.registerId}
+                options={counterOptions}
+                onChange={(v) => setDraft((d) => ({ ...d, registerId: v || "all", tillId: "all" }))}
+              />
+            </FilterRow>
+          )}
 
-      <div className={css.filterPanelActions}>
-        <button
-          type="button"
-          className={css.filterPanelGhost}
-          onClick={() => {
-            setDraft(salesPanelFiltersFrom(DEFAULT_FILTERS));
-            onClear();
-          }}
-        >
-          Clear
-        </button>
-        <button
-          type="button"
-          className={css.filterPanelApply}
-          disabled={Boolean(amountError || phoneError)}
-          onClick={() => onApply(draft)}
-        >
-          Apply
-        </button>
-      </div>
+          <FilterRow
+            label="Payment"
+            hasSelection={draft.paymentMethod !== "all"}
+            onClear={() => setDraft((d) => ({ ...d, paymentMethod: "all" }))}
+          >
+            <InventoryFilterSelect
+              label="Payment"
+              value={draft.paymentMethod}
+              options={PAYMENT_METHOD_OPTIONS}
+              onChange={(v) =>
+                setDraft((d) => ({ ...d, paymentMethod: (v || "all") as SalesFilters["paymentMethod"] }))
+              }
+            />
+          </FilterRow>
+
+          {showTillFilter ? (
+            <FilterRow
+              label="Till"
+              hasSelection={draft.tillId !== "all"}
+              onClear={() => setDraft((d) => ({ ...d, tillId: "all" }))}
+            >
+              <InventoryFilterSelect
+                label="Till"
+                value={draft.tillId}
+                options={tillOptions}
+                onChange={(v) => setDraft((d) => ({ ...d, tillId: v || "all" }))}
+              />
+            </FilterRow>
+          ) : null}
+
+          {showShiftFilter ? (
+            <FilterRow
+              label="Shift"
+              hasSelection={draft.shiftId !== "all"}
+              onClear={() => setDraft((d) => ({ ...d, shiftId: "all" }))}
+            >
+              <InventoryFilterSelect
+                label="Shift"
+                value={draft.shiftId}
+                options={shiftSelectOptions}
+                onChange={(v) => setDraft((d) => ({ ...d, shiftId: v || "all" }))}
+              />
+            </FilterRow>
+          ) : null}
+
+          <FilterRow
+            label="Sold by"
+            hasSelection={draft.soldBy !== "all"}
+            onClear={() => setDraft((d) => ({ ...d, soldBy: "all" }))}
+          >
+            <InventoryFilterSelect
+              label="Staff"
+              value={draft.soldBy}
+              options={sellerOptions}
+              searchable
+              searchPlaceholder="Find a person…"
+              onChange={(v) => setDraft((d) => ({ ...d, soldBy: v || "all" }))}
+            />
+          </FilterRow>
+
+          <FilterRow
+            label="Sold from"
+            hasSelection={draft.channel !== "all"}
+            onClear={() => setDraft((d) => ({ ...d, channel: "all" }))}
+          >
+            <InventoryFilterSelect
+              label="Sold from"
+              value={draft.channel}
+              options={CHANNEL_OPTIONS}
+              onChange={(v) =>
+                setDraft((d) => ({ ...d, channel: (v || "all") as SalesFilters["channel"] }))
+              }
+            />
+          </FilterRow>
+
+          <FilterRow
+            label="Amount"
+            hasSelection={Boolean(min || max)}
+            onClear={() => setDraft((d) => ({ ...d, minTotal: "", maxTotal: "" }))}
+          >
+            <div className={css.amountRange}>
+              <input
+                className={css.panelInput}
+                inputMode="decimal"
+                aria-label="Lowest total"
+                placeholder="From"
+                value={draft.minTotal}
+                onChange={(e) => setDraft((d) => ({ ...d, minTotal: e.target.value }))}
+              />
+              <span aria-hidden>to</span>
+              <input
+                className={css.panelInput}
+                inputMode="decimal"
+                aria-label="Highest total"
+                placeholder="To"
+                value={draft.maxTotal}
+                onChange={(e) => setDraft((d) => ({ ...d, maxTotal: e.target.value }))}
+              />
+            </div>
+            {amountError ? (
+              <p className={css.panelError} role="alert">
+                {amountError}
+              </p>
+            ) : null}
+          </FilterRow>
+
+          {mayViewCustomers ? (
+            <FilterRow
+              label="Customer phone"
+              hasSelection={Boolean(draft.customerPhone.trim())}
+              onClear={() => setDraft((d) => ({ ...d, customerPhone: "" }))}
+            >
+              <input
+                className={css.panelInput}
+                inputMode="tel"
+                aria-label="Customer phone"
+                placeholder="071 482 0937"
+                value={draft.customerPhone}
+                onChange={(e) => setDraft((d) => ({ ...d, customerPhone: e.target.value }))}
+              />
+              {phoneError ? (
+                <p className={css.panelError} role="alert">
+                  {phoneError}
+                </p>
+              ) : null}
+            </FilterRow>
+          ) : null}
+
+          <FilterRow
+            label="Sync"
+            hasSelection={draft.offlineSyncState !== "all"}
+            onClear={() => setDraft((d) => ({ ...d, offlineSyncState: "all" }))}
+          >
+            <InventoryFilterSelect
+              label="Sync"
+              value={draft.offlineSyncState}
+              options={syncOptions}
+              onChange={(v) =>
+                setDraft((d) => ({
+                  ...d,
+                  offlineSyncState: (v || "all") as SalesFilters["offlineSyncState"],
+                }))
+              }
+            />
+          </FilterRow>
+
+          <div className={css.filterPanelActions}>
+            <button
+              type="button"
+              className={css.filterPanelGhost}
+              onClick={() => {
+                setDraft(salesPanelFiltersFrom(DEFAULT_FILTERS));
+                onClear();
+              }}
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              className={css.filterPanelApply}
+              disabled={Boolean(amountError || phoneError)}
+              onClick={() => {
+                onApply(draft);
+                close();
+              }}
+            >
+              Apply
+            </button>
+          </div>
+        </>
+      )}
     </FilterPopover>
   );
 }

@@ -725,6 +725,29 @@ it("filters by amount and, for someone who may see customers, by phone", async (
   });
 });
 
+it("closes the filter menu on Apply, with something chosen or not, and keeps it open on Clear", async () => {
+  renderList();
+  await screen.findByText("INV-2610-000042");
+  const trigger = screen.getByRole("button", { name: "Filter" });
+
+  await choose(await openFilters(), /^Payment/, "Card");
+  apply();
+  expect(screen.queryByRole("dialog", { name: "Sales filters" })).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+  await waitFor(() => expect(lastHistoryQuery().get("paymentMethod")).toBe("card"));
+
+  // Opened again it shows what is applied, and Apply with nothing changed closes it too.
+  const panel = await openFilters();
+  expect(within(panel).getByRole("button", { name: /^Payment/ })).toHaveTextContent("Card");
+  apply();
+  expect(screen.queryByRole("dialog", { name: "Sales filters" })).not.toBeInTheDocument();
+  expect(lastHistoryQuery().get("paymentMethod")).toBe("card");
+
+  fireEvent.click(within(await openFilters()).getByRole("button", { name: "Clear" }));
+  await waitFor(() => expect(lastHistoryQuery().has("paymentMethod")).toBe(false));
+  expect(screen.getByRole("dialog", { name: "Sales filters" })).toBeInTheDocument();
+});
+
 it("doesn't offer a phone search without customers.view", async () => {
   mockPermissionKeys = ["sales.view"];
   renderList();

@@ -655,6 +655,12 @@ try {
       await panel.getByRole("button", { name: /^Payment/ }).click();
       await panel.getByRole("option", { name: "Card", exact: true }).click();
       await panel.getByRole("button", { name: "Apply" }).click();
+      await panel.waitFor({ state: "hidden" });
+      assert.match(
+        await page.evaluate(() => document.activeElement?.textContent ?? ""),
+        /^Filter/,
+        "focus goes back to Filter",
+      );
       await page.getByRole("button", { name: "Clear filter" }).waitFor();
       await settled();
       const paidBy = await page.locator("tbody tr[role='button'] td:nth-child(4)").allTextContents();

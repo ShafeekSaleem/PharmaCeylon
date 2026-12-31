@@ -42,4 +42,22 @@ describe("FilterPopover", () => {
     act(() => void window.dispatchEvent(new Event("resize")));
     expect(panel.style.left).toBe("0px");
   });
+
+  it("lets a panel close itself, and gives focus back to its button", () => {
+    render(
+      <FilterPopover active={false} panelAriaLabel="Sales filters">
+        {(close) => (
+          <button type="button" onClick={close}>
+            Apply
+          </button>
+        )}
+      </FilterPopover>,
+    );
+    const trigger = screen.getByRole("button", { name: "Filter" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
 });
