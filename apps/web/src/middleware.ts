@@ -45,7 +45,8 @@ export function middleware(request: NextRequest) {
   const hasAuthCookie = request.cookies.has("pc_csrf");
   if (!hasAuthCookie) {
     const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("redirect", pathname);
+    // With its query: `/sales?sale=…` names the sale to open once they are in.
+    loginUrl.searchParams.set("redirect", pathname + request.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 

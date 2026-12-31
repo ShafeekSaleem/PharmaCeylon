@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
 import {
   clearsOnUploadBadge,
@@ -14,6 +13,7 @@ import type {
   SaleIncidentNoteRow,
 } from "../types";
 import { DASH, formatDateTime, minorToMoney } from "../utils";
+import { SaleRef } from "./sale-ref";
 import css from "../sales.module.css";
 
 /**
@@ -38,19 +38,9 @@ function Fact({
   );
 }
 
-function SaleLink({
-  sale,
-}: {
-  sale: { id: string; invoiceNo: string } | null | undefined;
-}) {
-  return sale ? (
-    <Link href={`/sales/${sale.id}`}>{sale.invoiceNo}</Link>
-  ) : (
-    <>{DASH}</>
-  );
-}
+type OpensSale = { onOpenSale?: (saleId: string) => void };
 
-export function PaymentRecoveryFacts({ row }: { row: PaymentRecoveryRow }) {
+export function PaymentRecoveryFacts({ row, onOpenSale }: { row: PaymentRecoveryRow } & OpensSale) {
   return (
     <dl className={css.facts}>
       <Fact label="Counter">{row.terminalLabel}</Fact>
@@ -71,7 +61,7 @@ export function PaymentRecoveryFacts({ row }: { row: PaymentRecoveryRow }) {
       <Fact label="Recorded">{formatDateTime(row.recordedAt)}</Fact>
       <Fact label="Reached the server">{formatDateTime(row.receivedAt)}</Fact>
       <Fact label="Linked sale">
-        <SaleLink sale={row.sale} />
+        {row.sale ? <SaleRef sale={row.sale} onOpen={onOpenSale} /> : DASH}
       </Fact>
       <Fact label="Clears on upload">
         {row.clearsOnUpload ? (
@@ -105,7 +95,7 @@ export function CollectedMoneyFacts({ row }: { row: CollectedMoneyRow }) {
   );
 }
 
-export function IncidentNoteFacts({ row }: { row: SaleIncidentNoteRow }) {
+export function IncidentNoteFacts({ row, onOpenSale }: { row: SaleIncidentNoteRow } & OpensSale) {
   return (
     <dl className={css.facts}>
       <Fact label="Counter">{row.terminalLabel}</Fact>
@@ -124,7 +114,7 @@ export function IncidentNoteFacts({ row }: { row: SaleIncidentNoteRow }) {
       <Fact label="Reached the server">{formatDateTime(row.receivedAt)}</Fact>
       <Fact label="Recorded by">{row.recordedBy?.fullName ?? DASH}</Fact>
       <Fact label="Linked sale">
-        <SaleLink sale={row.sale} />
+        {row.sale ? <SaleRef sale={row.sale} onOpen={onOpenSale} /> : DASH}
       </Fact>
     </dl>
   );

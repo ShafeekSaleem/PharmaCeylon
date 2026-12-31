@@ -7,6 +7,7 @@ import { Alert } from "@/components/alert";
 import { IconFileText, IconReceipt } from "@/components/icons";
 import { DataTable, StatusBadge, type Column } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
+import { saleHref } from "@/lib/sale-href";
 import type { CustomerPrescription, CustomerPurchasePage, CustomerSale } from "../types";
 import { formatDate, formatMoney } from "../utils";
 import { RUNS_OUT_SOON_DAYS } from "../customer-row-display";
@@ -34,7 +35,7 @@ function purchaseColumns(unpaidSaleIds: ReadonlySet<string>): Column<CustomerSal
       header: "Receipt",
       render: (sale) => (
         <span className={css.cellStack}>
-          <Link href={`/sales/${sale.id}`} className={css.recordLink}>
+          <Link href={saleHref(sale.id)} className={css.recordLink}>
             {sale.invoiceNo}
           </Link>
           <span className={css.cellSub}>

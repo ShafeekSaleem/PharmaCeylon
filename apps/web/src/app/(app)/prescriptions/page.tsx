@@ -20,6 +20,7 @@ import {
 import { apiJson } from "@/lib/auth-client";
 import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
 import { useAuth } from "@/lib/use-auth";
+import { saleHref } from "@/lib/sale-href";
 import { validityLabel } from "./rx-row-display";
 import css from "../customers/customers.module.css";
 import {
@@ -241,7 +242,7 @@ function PrescriptionsPageContent() {
             <span className={r._count.sales ? css.nameMain : css.muted}>{label.main}</span>
             {label.detail && latest ? (
               <span className={css.nameSub}>
-                <Link href={`/sales/${latest.saleId}`} title={label.detail} aria-label={label.detail}>
+                <Link href={saleHref(latest.saleId)} title={label.detail} aria-label={label.detail}>
                   {formatDayMonth(latest.dispensedAt)} · {latest.invoiceNo}
                 </Link>
               </span>

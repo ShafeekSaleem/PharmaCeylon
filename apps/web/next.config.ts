@@ -18,6 +18,16 @@ const nextConfig: NextConfig = {
   experimental: {
     proxyTimeout: 10 * 60 * 1000,
   },
+  async redirects() {
+    // A sale has no page of its own: it opens in a panel over Sales history. These keep saved
+    // addresses, older phone apps and old notifications opening the same sale.
+    const id = ":id([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})";
+    return [`/sales/${id}`, `/sales/history/${id}`].map((source) => ({
+      source,
+      destination: "/sales?sale=:id",
+      permanent: false,
+    }));
+  },
   async rewrites() {
     return [
       {

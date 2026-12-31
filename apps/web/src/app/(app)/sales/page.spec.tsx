@@ -562,7 +562,7 @@ function mockSales() {
   });
 }
 
-it("opens a sale over the list from its view icon, with its full page a link away", async () => {
+it("opens a sale over the list from its view icon, keeps it in the address, and has no page to go to", async () => {
   mockSales();
   renderList();
   await screen.findByText("INV-2610-000042");
@@ -574,14 +574,66 @@ it("opens a sale over the list from its view icon, with its full page a link awa
   expect(push).not.toHaveBeenCalled();
 
   const sheet = await screen.findByRole("dialog", { name: "INV-2610-000042" });
-  expect(await within(sheet).findByRole("tab", { name: "Items" })).toBeInTheDocument();
-  expect(within(sheet).getByRole("link", { name: "Open full page" })).toHaveAttribute("href", "/sales/sale-1");
+  expect(await within(sheet).findByRole("tab", { name: "Items & payment" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Open full page|INV-2610-000042/ })).not.toBeInTheDocument();
+  expect(replace).toHaveBeenLastCalledWith("/sales?sale=sale-1", { scroll: false });
   // The list underneath keeps every column.
   expect(screen.getByRole("columnheader", { name: "Payment" })).toBeInTheDocument();
 
   fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(view).toHaveFocus();
+  expect(replace).toHaveBeenLastCalledWith("/sales", { scroll: false });
+});
+
+it("opens the sale its address names, whatever the list shows, and follows the address to another", async () => {
+  mockSales();
+  historyPages = [{ items: [], total: 0, page: 1, pageSize: 25 }];
+  const view = renderList({ linkedSale: "sale-1" });
+  expect(await screen.findByRole("dialog", { name: "INV-2610-000042" })).toBeInTheDocument();
+  // The list settles its dates once the timezone is in; the sale stays open.
+  await waitFor(() => expect(historyCalls().length).toBeGreaterThan(0));
+  expect(screen.getByRole("dialog", { name: "INV-2610-000042" })).toBeInTheDocument();
+
+  view.rerender(<SalesHistory showNeedsLook linkedSale={null} />);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  view.rerender(<SalesHistory showNeedsLook linkedSale="sale-1" />);
+  expect(await screen.findByRole("dialog", { name: "INV-2610-000042" })).toBeInTheDocument();
+});
+
+it("opens a refund's sale in place of the review, and comes back to the review", async () => {
+  mockSales();
+  mockPermissionKeys = ["sales.view", "returns.approve"];
+  const base = jest.mocked(apiJson).getMockImplementation()!;
+  const refund = {
+    id: "refund:r-1", kind: "refund", status: "prepared", detail: "Asked by Kamal", reference: "r-1",
+    branchId: "branch-a", createdAt: "2026-10-20T04:00:00.000Z", amount: 500,
+    sale: { id: "sale-1", invoiceNo: "INV-2610-000042" },
+  };
+  jest.mocked(apiJson).mockImplementation(async (path: string, init?: unknown) => {
+    if (path.startsWith("/sales/history/needs-look")) return { items: [refund], total: 1 };
+    if (path === "/sales/refund-requests/r-1") {
+      return {
+        id: "r-1", requestNumber: "RFR-00001", saleId: "sale-1", invoiceNo: "INV-2610-000042", status: "prepared",
+        lines: [], amount: "500.00", refundMethod: null, reasonCode: null, reason: "Damaged", approvalRequired: true,
+        executionApprovalId: null, approvalRevoked: false, readyAtCounter: false,
+        approvalReview: { expectedVersion: 1, expectedDigest: "d" }, approvalVersion: 1,
+        requester: { id: "u-2", fullName: "Kamal Silva" }, requestedAt: "2026-10-20T04:00:00.000Z",
+        approver: null, approvedAt: null, executor: null, executedAt: null, goodsReturnId: null,
+        cancelledBy: null, cancelledAt: null,
+      };
+    }
+    return base(path, init as never);
+  });
+  renderList({ initialView: "needs-look", initialItem: "refund:r-1" });
+  const review = await screen.findByRole("dialog", { name: "Refund of LKR 500.00" });
+  fireEvent.click(within(review).getByRole("button", { name: "INV-2610-000042" }));
+
+  // One panel at a time.
+  const sheet = await screen.findByRole("dialog", { name: "INV-2610-000042" });
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
+  expect(await screen.findByRole("dialog", { name: "Refund of LKR 500.00" })).toBeInTheDocument();
 });
 
 it("opens a sale from anywhere on its row, and closes it with Esc", async () => {

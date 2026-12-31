@@ -71,6 +71,11 @@ describe("middleware auth gate", () => {
       expect(redirectTarget(res)).toBe("/login?redirect=%2Fproducts%2Fmanage");
     });
 
+    it("keeps the query, which names the sale or refund to open after signing in", () => {
+      const res = middleware(req("/sales?sale=sale-1"));
+      expect(redirectTarget(res)).toBe("/login?redirect=%2Fsales%3Fsale%3Dsale-1");
+    });
+
     it("lets a signed-in user reach /dashboard", () => {
       expect(isPassThrough(middleware(req("/dashboard", { signedIn: true })))).toBe(
         true,

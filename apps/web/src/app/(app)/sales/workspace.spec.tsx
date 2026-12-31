@@ -15,12 +15,13 @@ jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId: "branch-a" }) }
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn().mockResolvedValue({ total: 0, items: [] }) }));
 jest.mock("./sales-history", () => ({
   __esModule: true,
-  default: (props: { showNeedsLook: boolean; initialView?: string; initialItem?: string | null }) => (
+  default: (props: { showNeedsLook: boolean; initialView?: string; initialItem?: string | null; linkedSale?: string | null }) => (
     <div>
       <p>History content</p>
       <p>Tab {props.initialView}</p>
       <p>{props.showNeedsLook ? "Needs a look offered" : "No needs a look"}</p>
       <p>Item {props.initialItem ?? "none"}</p>
+      <p>Sale {props.linkedSale ?? "none"}</p>
     </div>
   ),
 }));
@@ -64,6 +65,13 @@ it("passes the record a link names to the list", () => {
   render(<SalesPage />);
   expect(screen.getByText("Tab needs-look")).toBeInTheDocument();
   expect(screen.getByText("Item refund:r-9")).toBeInTheDocument();
+});
+
+it("passes the sale a link names to the list", () => {
+  mockParams = new URLSearchParams("sale=sale-9");
+  render(<SalesPage />);
+  expect(screen.getByText("Sale sale-9")).toBeInTheDocument();
+  expect(replace).not.toHaveBeenCalled();
 });
 
 it("gives an approver who can't read sales only the work, never the history", async () => {

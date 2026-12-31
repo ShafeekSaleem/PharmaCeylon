@@ -1,4 +1,5 @@
 import type { AuthUser } from "@/lib/auth-types";
+import { saleHref } from "@/lib/sale-href";
 import { formatDate, formatDateTime, formatMoney } from "../purchasing/utils";
 import { SCOPE_LABELS, VARIANCE_REASON_OPTIONS } from "./constants";
 import {
@@ -446,7 +447,7 @@ export function movementHref(ref: StocktakeMovementRef): string | null {
       return `/transfers`;
     case "sale":
       // W2 #64: a sale is looked up on the Sales page, not by opening a till.
-      return `/sales/${ref.referenceId}`;
+      return saleHref(ref.referenceId);
     default:
       return null;
   }

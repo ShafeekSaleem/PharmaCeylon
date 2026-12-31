@@ -13,6 +13,7 @@ import {
 import { Alert } from "@/components/alert";
 import { IconChevronRight } from "@/components/icons";
 import { DataTable, type Column } from "@/components/ui";
+import { saleHref } from "@/lib/sale-href";
 import { formatDate, formatMoney } from "../utils";
 import { loyaltyApi } from "./loyalty-api";
 import { LEDGER_KIND_LABELS, TIER_CHANGE_LABELS, formatPoints, signedPoints } from "./loyalty-display";
@@ -220,7 +221,7 @@ const TIER_COLUMNS: Column<LoyaltyTierChangeItem>[] = [
             {item.sale ? (
               <>
                 {" · "}
-                <Link href={`/sales/${item.sale.id}`} className={recordCss.recordLink}>
+                <Link href={saleHref(item.sale.id)} className={recordCss.recordLink}>
                   {item.sale.invoiceNo}
                 </Link>
               </>
@@ -249,7 +250,7 @@ const LEDGER_COLUMNS: Column<LoyaltyLedgerItem>[] = [
           {r.sale ? (
             <>
               {" · "}
-              <Link href={`/sales/${r.sale.id}`} className={recordCss.recordLink}>
+              <Link href={saleHref(r.sale.id)} className={recordCss.recordLink}>
                 {r.sale.invoiceNo}
               </Link>
             </>

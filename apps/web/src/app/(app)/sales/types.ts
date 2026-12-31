@@ -176,6 +176,11 @@ export type SaleDetail = SaleAttribution & {
   offlineSyncState?: OfflineSaleSyncState | null;
   reconciliationCaseId?: string | null;
   offlineReceipt?: { receiptNumber: string; recordedAt: string; syncedAt: string } | null;
+  /**
+   * What the customer has paid back on this sale's credit and still owes. Null for a sale not
+   * on credit, a voided one, or a reader without `customers.view` at its branch.
+   */
+  credit?: { paidBack: string; owed: string } | null;
   displayStatus?: SaleDisplayStatus;
 };
 

@@ -12,6 +12,7 @@ import {
   IconUsers,
   type IconProps,
 } from "@/components/icons";
+import { saleHref } from "@/lib/sale-href";
 import type { AuditDateRangeFilter, AuditEventRow, AuditProvenanceView } from "./types";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
@@ -123,7 +124,7 @@ export function auditEntityHref(entityName: string, entityId: string): string | 
     case "supplier":
       return `/suppliers?supplier=${entityId}`;
     case "sale":
-      return `/sales/${entityId}`;
+      return saleHref(entityId);
     default:
       return null;
   }
