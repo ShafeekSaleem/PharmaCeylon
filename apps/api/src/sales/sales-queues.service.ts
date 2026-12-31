@@ -242,7 +242,7 @@ export class SalesQueuesService {
         : null,
       sale: sale ? { id: sale.id, invoiceNo: sale.invoiceNo } : null,
       offlineCommandId: row.saleCommandId,
-      href: sale ? `/sales/history/${sale.id}` : null,
+      href: sale ? `/sales?sale=${sale.id}` : null,
       review: row.incidentReview
         ? {
             reviewedBy: {

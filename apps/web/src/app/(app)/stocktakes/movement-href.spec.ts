@@ -11,7 +11,7 @@ const ref = (referenceType: string) => ({
 });
 
 it("opens a sale on the Sales page rather than the web till (W2 #64)", () => {
-  expect(movementHref(ref("sale"))).toBe("/sales/ref-1");
+  expect(movementHref(ref("sale"))).toBe("/sales?sale=ref-1");
 });
 
 it("sends a supplier return to Purchasing and a customer refund to Returns", () => {

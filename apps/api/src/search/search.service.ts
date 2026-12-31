@@ -188,7 +188,7 @@ export class SearchService {
         title: row.invoiceNo,
         subtitle: `${row.customer?.fullName ?? "Walk-in customer"} · ${row.branch.name}`,
         meta: `LKR ${Number(row.grandTotal).toLocaleString("en-LK", { minimumFractionDigits: 2 })}`,
-        href: `/sales/${row.id}`,
+        href: `/sales?sale=${row.id}`,
         badge: row.status,
       })),
     };

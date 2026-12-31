@@ -10,6 +10,7 @@ import {
 import { Alert } from "@/components/alert";
 import { IconFileText, IconX } from "@/components/icons";
 import { ActionButton, StatusBadge } from "@/components/ui";
+import { saleHref } from "@/lib/sale-href";
 import { useCustomerProfile } from "../hooks/use-customers";
 import { loyaltyApi } from "../loyalty/loyalty-api";
 import { formatPoints } from "../loyalty/loyalty-display";
@@ -165,7 +166,7 @@ export function CustomerPanel({
             <div key={sale.id} className={css.panelRow}>
               <span className={css.panelRowMain}>
                 {formatDayMonth(sale.soldAt)} ·{" "}
-                <Link href={`/sales/${sale.id}`} className={css.quietLink}>
+                <Link href={saleHref(sale.id)} className={css.quietLink}>
                   {sale.invoiceNo}
                 </Link>
               </span>

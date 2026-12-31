@@ -95,6 +95,7 @@ beforeEach(() => {
 
 describe("Needs a look list", () => {
   it("says what each record is, its sale, amount and the action it needs", () => {
+    const onOpenSale = jest.fn();
     const onSelect = jest.fn();
     render(
       <NeedsLookTable
@@ -121,14 +122,16 @@ describe("Needs a look list", () => {
         loading={false}
         error={null}
         onSelect={onSelect}
+        onOpenSale={onOpenSale}
       />,
     );
     expect(
       screen.getByText("Refund over the counter limit"),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "INV-MAIN-12745" }),
-    ).toHaveAttribute("href", "/sales/sale-1");
+    // The receipt opens the sale; the rest of the row opens the record.
+    fireEvent.click(screen.getByRole("button", { name: "INV-MAIN-12745" }));
+    expect(onOpenSale).toHaveBeenCalledWith("sale-1");
+    expect(onSelect).not.toHaveBeenCalled();
     expect(screen.getByText("LKR 4,200.00")).toBeInTheDocument();
     expect(screen.getByText("Card money with no sale")).toBeInTheDocument();
     expect(screen.getByText("No receipt")).toBeInTheDocument();
@@ -352,10 +355,11 @@ it("shows what the counter sent about a card payment, read-only", async () => {
     "/sales/payment-recovery/a-1",
     { headers: { "x-branch-id": "branch-a" } },
   );
-  expect(screen.getByRole("link", { name: "INV-MAIN-12743" })).toHaveAttribute(
-    "href",
-    "/sales/sale-9",
-  );
+  // Without a way to see sales, the receipt number is only text.
+  expect(screen.getByText("INV-MAIN-12743")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "INV-MAIN-12743" }),
+  ).not.toBeInTheDocument();
   expect(screen.getByRole("note")).toHaveTextContent(/Read-only for now/);
   expect(
     screen.queryByRole("button", { name: /Approve/ }),

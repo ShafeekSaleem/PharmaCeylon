@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { Alert } from "@/components/alert";
 import {
   ActionButton,
@@ -18,6 +17,7 @@ import { useAuth } from "@/lib/use-auth";
 import { PAYMENT_METHOD_LABELS } from "../constants";
 import type { SaleRefundRequest } from "../types";
 import { formatDateTime } from "../utils";
+import { SaleRef } from "./sale-ref";
 import css from "../sales.module.css";
 
 type Props = {
@@ -27,6 +27,8 @@ type Props = {
   onClose: () => void;
   /** Approved or declined: the list and the tab count refresh. */
   onDecided: () => void;
+  /** Opens the refund's sale in place of this review; closing the sale comes back to it. */
+  onOpenSale?: (saleId: string) => void;
 };
 
 /**
@@ -40,6 +42,7 @@ export function RefundReview({
   branchId,
   onClose,
   onDecided,
+  onOpenSale,
 }: Props) {
   const { user } = useAuth();
   const {
@@ -235,9 +238,13 @@ export function RefundReview({
           <>
             <p className={css.saleDetailsMeta}>
               Sale{" "}
-              <Link href={`/sales/${review.saleId}`}>
-                {review.invoiceNo ?? "without a receipt number"}
-              </Link>
+              <SaleRef
+                sale={{ id: review.saleId, invoiceNo: review.invoiceNo }}
+                fallback="without a receipt number"
+                onOpen={onOpenSale}
+                // Leaving mid-answer would drop what the approval or decline came back with.
+                disabled={busy}
+              />
             </p>
             <div className={css.refundAsk}>
               <strong>{review.reason}</strong>

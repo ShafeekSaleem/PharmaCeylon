@@ -10,6 +10,7 @@ import {
 import { Alert } from "@/components/alert";
 import { IconReceipt, IconWallet } from "@/components/icons";
 import { ActionButton, DataTable, StatusBadge, rowMenuColumn, type Column } from "@/components/ui";
+import { saleHref } from "@/lib/sale-href";
 import type { CustomerProfile } from "../types";
 import { formatDate, formatMoney } from "../utils";
 import recordCss from "../customers.module.css";
@@ -103,7 +104,7 @@ export function AccountTab({
             // What they owed before PharmaCeylon: there is no sale to open.
             <span className={recordCss.cellMain}>{s.invoiceNo}</span>
           ) : (
-            <Link href={`/sales/${s.id}`} className={recordCss.recordLink}>
+            <Link href={saleHref(s.id)} className={recordCss.recordLink}>
               {s.invoiceNo}
             </Link>
           )}

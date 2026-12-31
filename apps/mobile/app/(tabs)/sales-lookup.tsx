@@ -224,7 +224,7 @@ function SaleDetails({ id }: { id: string }) {
           {[sale.customer.fullName, sale.customer.phone].filter(Boolean).join(" · ")}
         </Text>
       ) : null}
-      <WebLink path={`/sales/${encodeURIComponent(sale.id)}`} label={t(ownerWords.openOnWeb)} />
+      <WebLink path={`/sales?sale=${encodeURIComponent(sale.id)}`} label={t(ownerWords.openOnWeb)} />
     </View>
   );
 }

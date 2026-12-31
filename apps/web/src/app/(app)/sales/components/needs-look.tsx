@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { Alert } from "@/components/alert";
 import {
   DataTable,
@@ -32,6 +31,7 @@ import {
   PaymentRecoveryFacts,
 } from "./needs-look-facts";
 import { RefundReview } from "./refund-review";
+import { SaleRef } from "./sale-ref";
 import css from "../sales.module.css";
 
 const KIND: Record<
@@ -177,6 +177,8 @@ type TableProps = {
   /** Under All branches: names each row's branch. */
   branchNames?: ReadonlyMap<string, string>;
   onSelect: (id: string) => void;
+  /** Opens a record's sale over this list; absent for someone who may not see sales. */
+  onOpenSale?: (saleId: string) => void;
 };
 
 /** The Needs a look list: one row per record, refunds then oldest first, as Daily work. */
@@ -187,6 +189,7 @@ export function NeedsLookTable({
   error,
   branchNames,
   onSelect,
+  onOpenSale,
 }: TableProps) {
   const what: Column<NeedsLookItem> = {
     key: "what",
@@ -225,13 +228,7 @@ export function NeedsLookTable({
       width: "12rem",
       render: (item) =>
         item.sale ? (
-          <Link
-            href={`/sales/${item.sale.id}`}
-            className={css.receiptLink}
-            onClick={(event) => event.stopPropagation()}
-          >
-            {item.sale.invoiceNo ?? "Open sale"}
-          </Link>
+          <SaleRef sale={item.sale} onOpen={onOpenSale} />
         ) : (
           <span className={css.cellSub}>
             {item.kind === "collected_money" ? "No receipt" : DASH}
@@ -307,6 +304,7 @@ type DetailsProps = {
   branchId: string | null;
   onClose: () => void;
   onDecided: () => void;
+  onOpenSale?: (saleId: string) => void;
 };
 
 const RECORD_TITLES: Record<Exclude<NeedsLookKind, "refund">, string> = {
@@ -322,6 +320,7 @@ export function NeedsLookDetails({
   branchId,
   onClose,
   onDecided,
+  onOpenSale,
 }: DetailsProps) {
   const split = itemId.indexOf(":");
   const prefix = itemId.slice(0, split);
@@ -336,6 +335,7 @@ export function NeedsLookDetails({
         branchId={refundBranch}
         onClose={onClose}
         onDecided={onDecided}
+        onOpenSale={onOpenSale}
       />
     );
   }
@@ -355,6 +355,7 @@ export function NeedsLookDetails({
       reference={reference}
       branchId={item?.branchId ?? branchId}
       onClose={onClose}
+      onOpenSale={onOpenSale}
     />
   );
 }
@@ -369,11 +370,13 @@ function CounterRecord({
   reference,
   branchId,
   onClose,
+  onOpenSale,
 }: {
   kind: Exclude<NeedsLookKind, "refund">;
   reference: string;
   branchId: string | null;
   onClose: () => void;
+  onOpenSale?: (saleId: string) => void;
 }) {
   const [record, setRecord] = useState<CounterRecordRow | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -441,13 +444,13 @@ function CounterRecord({
           </p>
         ) : null}
         {record?.kind === "payment_recovery" ? (
-          <PaymentRecoveryFacts row={record.row} />
+          <PaymentRecoveryFacts row={record.row} onOpenSale={onOpenSale} />
         ) : null}
         {record?.kind === "collected_money" ? (
           <CollectedMoneyFacts row={record.row} />
         ) : null}
         {record?.kind === "incident_note" ? (
-          <IncidentNoteFacts row={record.row} />
+          <IncidentNoteFacts row={record.row} onOpenSale={onOpenSale} />
         ) : null}
         {record ? (
           <p className={css.panelNote} role="note">

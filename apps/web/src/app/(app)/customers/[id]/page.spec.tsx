@@ -169,7 +169,7 @@ it("puts the tiers, the tier history and the points in one tab, and the consent 
   render(<CustomerProfilePage />);
   fireEvent.click(await screen.findByRole("tab", { name: /^Rewards/ }));
   expect(await screen.findByText("+87")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "INV-2612-000101" })).toHaveAttribute("href", "/sales/s1");
+  expect(screen.getByRole("link", { name: "INV-2612-000101" })).toHaveAttribute("href", "/sales?sale=s1");
   const steps = await screen.findByRole("list", { name: "Tiers" });
   expect(within(steps).getByText(/^Since /)).toBeInTheDocument();
   expect(within(steps).getByText("At LKR 200,000 and 6 visits")).toBeInTheDocument();

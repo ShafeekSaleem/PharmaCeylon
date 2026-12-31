@@ -6,7 +6,6 @@ import { Alert } from "@/components/alert";
 import { IconPrinter } from "@/components/icons";
 import { Modal, ModalButton, ModalFooter } from "@/components/ui";
 import { formatMoney } from "@/lib/money";
-import { PAYMENT_METHOD_LABELS } from "../constants";
 import { saleDisplayStatusBadge } from "../sale-row-display";
 import { saleTillLabel } from "../till-display";
 import type { SaleDetail, SaleListRow } from "../types";
@@ -18,24 +17,17 @@ import {
   formatShiftDetail,
 } from "../utils";
 import { SaleActivity } from "./sale-activity";
+import { SalePayment } from "./sale-payment";
 import { SaleRefundPanel } from "./sale-refund-panel";
 import css from "../sales.module.css";
 
-export type SaleDetailsTab = "items" | "payments" | "returns" | "activity";
+export type SaleDetailsTab = "items" | "returns" | "activity";
 
 const TABS: { id: SaleDetailsTab; label: string }[] = [
-  { id: "items", label: "Items" },
-  { id: "payments", label: "Payments" },
+  { id: "items", label: "Items & payment" },
   { id: "returns", label: "Returns" },
   { id: "activity", label: "Activity" },
 ];
-
-function paymentLabel(payment: SaleDetail["payments"][number]): string {
-  const method = PAYMENT_METHOD_LABELS[payment.method] ?? payment.method;
-  return Number(payment.amount) < 0
-    ? `Refund to ${method.toLowerCase()}`
-    : method;
-}
 
 /** "Counter 2 · sold by Dinesh W. · Shift 215", whichever parts the sale has. */
 export function saleWhereLine(sale: SaleDetail): string {
@@ -89,24 +81,16 @@ function counterReceiptNumber(sale: SaleDetail): string | null {
   return number && number !== sale.invoiceNo ? number : null;
 }
 
-/** Items, Payments, Returns and Activity: the same in the sheet over the list and on the page. */
+/** What was sold and how it was paid; what came back; and everything that happened to the sale. */
 function SaleTabs({
   sale,
-  idPrefix,
-  bodyClassName,
   onChanged,
 }: {
   sale: SaleDetail;
-  idPrefix: string;
-  bodyClassName: string;
   onChanged?: () => void;
 }) {
   const [tab, setTab] = useState<SaleDetailsTab>("items");
-  const refunded = sale.refunds.reduce(
-    (sum, refund) => sum + Number(refund.amount),
-    0,
-  );
-  const tabId = (id: SaleDetailsTab) => `${idPrefix}-tab-${id}`;
+  const tabId = (id: SaleDetailsTab) => `sale-tab-${id}`;
 
   return (
     <>
@@ -131,7 +115,7 @@ function SaleTabs({
       </div>
 
       <div
-        className={bodyClassName}
+        className={css.sheetPanel}
         role="tabpanel"
         id={`${tabId(tab)}-panel`}
         aria-labelledby={tabId(tab)}
@@ -186,13 +170,8 @@ function SaleTabs({
                   {formatMoney(sale.grandTotal)}
                 </span>
               </div>
-              {refunded > 0 ? (
-                <div className={`${css.totalsRow} ${css.refundRow}`}>
-                  <span>Refunded</span>
-                  <span className={css.amount}>− {formatMoney(refunded)}</span>
-                </div>
-              ) : null}
             </div>
+            <SalePayment sale={sale} />
             <dl className={css.saleFacts}>
               <dt>Customer</dt>
               <dd>
@@ -238,58 +217,21 @@ function SaleTabs({
                   <dd>{sale.notes}</dd>
                 </>
               ) : null}
+              {sale.offlineReceipt ? (
+                <>
+                  <dt>Counter receipt</dt>
+                  <dd>{sale.offlineReceipt.receiptNumber}</dd>
+                  <dt>Recorded</dt>
+                  <dd>{formatDateTime(sale.offlineReceipt.recordedAt)}</dd>
+                  {sale.offlineReceipt.syncedAt ? (
+                    <>
+                      <dt>Reached the server</dt>
+                      <dd>{formatDateTime(sale.offlineReceipt.syncedAt)}</dd>
+                    </>
+                  ) : null}
+                </>
+              ) : null}
             </dl>
-          </>
-        ) : tab === "payments" ? (
-          <>
-            <ul className={css.itemList}>
-              {sale.payments.map((payment) => (
-                <li key={payment.id} className={css.itemRow}>
-                  <div className={css.itemMain}>
-                    <span className={css.itemName}>
-                      {paymentLabel(payment)}
-                    </span>
-                    <span className={css.cellSub}>
-                      {formatDateTime(payment.createdAt)}
-                      {payment.reference ? ` · ${payment.reference}` : ""}
-                    </span>
-                  </div>
-                  <span
-                    className={`${css.itemAmount}${Number(payment.amount) < 0 ? ` ${css.refundRow}` : ""}`}
-                  >
-                    {formatMoney(payment.amount)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className={css.totals}>
-              <div className={css.totalsRow}>
-                <span>Paid</span>
-                <span className={css.amount}>
-                  {formatMoney(sale.amountPaid)}
-                </span>
-              </div>
-              <div className={css.totalsRow}>
-                <span>Change</span>
-                <span className={css.amount}>
-                  {formatMoney(sale.changeDue)}
-                </span>
-              </div>
-            </div>
-            {sale.offlineReceipt ? (
-              <dl className={css.saleFacts}>
-                <dt>Counter receipt</dt>
-                <dd>{sale.offlineReceipt.receiptNumber}</dd>
-                <dt>Recorded</dt>
-                <dd>{formatDateTime(sale.offlineReceipt.recordedAt)}</dd>
-                {sale.offlineReceipt.syncedAt ? (
-                  <>
-                    <dt>Reached the server</dt>
-                    <dd>{formatDateTime(sale.offlineReceipt.syncedAt)}</dd>
-                  </>
-                ) : null}
-              </dl>
-            ) : null}
           </>
         ) : tab === "activity" ? (
           <SaleActivity saleId={sale.id} />
@@ -330,64 +272,6 @@ function SaleTabs({
   );
 }
 
-type SaleDetailsProps = {
-  sale: SaleDetail;
-  onReceiptCopy: () => void;
-  /** A refund was prepared, approved or cancelled: re-read the sale. */
-  onChanged?: () => void;
-};
-
-/**
- * One sale on its own page, `/sales/[id]`, read-only (SH1 #530, board 3): what was sold from
- * which batch, how it was paid and whether anything came back. Refunds and voids happen at a
- * counter. `SaleSheet` shows the same over the list.
- */
-export function SaleDetails({ sale, onReceiptCopy, onChanged }: SaleDetailsProps) {
-  const counterReceipt = counterReceiptNumber(sale);
-  return (
-    <section className={css.saleDetails} aria-label={`Sale ${sale.invoiceNo}`}>
-      <header className={css.saleDetailsHead}>
-        <div className={css.saleDetailsTitleRow}>
-          <h2 className={css.saleDetailsTitle}>{sale.invoiceNo}</h2>
-          {saleDisplayStatusBadge(sale)}
-        </div>
-        {counterReceipt ? (
-          <p className={css.saleDetailsMeta}>Counter receipt {counterReceipt}</p>
-        ) : null}
-        <p className={css.saleDetailsMeta}>
-          {formatDateTime(sale.soldAt)} {BUSINESS_TIME_ZONE} ·{" "}
-          {sale.branch.name}
-        </p>
-        <p
-          className={css.saleDetailsMeta}
-          title={sale.shift ? formatShiftDetail(sale.shift) : undefined}
-        >
-          {saleWhereLine(sale)}
-        </p>
-        <OfflineNote sale={sale} />
-      </header>
-
-      <SaleTabs
-        sale={sale}
-        idPrefix="sale-page"
-        bodyClassName={css.saleDetailsBody}
-        onChanged={onChanged}
-      />
-
-      <footer className={css.saleDetailsFoot}>
-        <button
-          type="button"
-          className={css.primaryButton}
-          onClick={onReceiptCopy}
-        >
-          <IconPrinter size={15} aria-hidden />
-          Receipt copy
-        </button>
-      </footer>
-    </section>
-  );
-}
-
 type SaleSheetProps = {
   open: boolean;
   /** The list's row, which names the sale while its details load. */
@@ -401,8 +285,10 @@ type SaleSheetProps = {
 };
 
 /**
- * One sale over the list it was opened from: the same sheet a product's stock opens in on
- * Inventory, so the list keeps its place underneath.
+ * One sale over the list (SH1 #530, board 3), read-only: what was sold from which batch, how it
+ * was paid and whether anything came back. Refunds and voids happen at a counter. It is the same
+ * sheet a product's stock opens in on Inventory, and the only place a sale opens: `saleHref`
+ * links to it.
  */
 export function SaleSheet({
   open,
@@ -428,9 +314,7 @@ export function SaleSheet({
           : undefined
       }
       footer={
-        <ModalFooter
-          links={named ? <Link href={`/sales/${named.id}`}>Open full page</Link> : undefined}
-        >
+        <ModalFooter>
           {sale ? (
             <ModalButton onClick={onReceiptCopy}>
               <IconPrinter size={15} aria-hidden />
@@ -464,12 +348,7 @@ export function SaleSheet({
             <p className={css.saleDetailsMeta}>Counter receipt {counterReceipt}</p>
           ) : null}
           <OfflineNote sale={sale} />
-          <SaleTabs
-            sale={sale}
-            idPrefix="sale-sheet"
-            bodyClassName={css.sheetPanel}
-            onChanged={onChanged}
-          />
+          <SaleTabs sale={sale} onChanged={onChanged} />
         </>
       ) : null}
     </Modal>

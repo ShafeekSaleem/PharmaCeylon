@@ -30,6 +30,7 @@ import {
   safeTimeZone,
   startOfBusinessDay,
 } from "../common/business-date.util";
+import { creditSaleBalances } from "../customers/receivables";
 import { LoyaltyEarningService } from "../loyalty/loyalty-earning.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
@@ -1194,6 +1195,7 @@ export class SaleReadService {
     ]);
     return {
       ...detail,
+      credit: await this.saleCredit(user, sale),
       displayStatus: saleDisplayStatus({
         status: sale.status,
         offlineSyncState: detail.offlineSyncState,
@@ -1201,6 +1203,22 @@ export class SaleReadService {
         paymentIssue: flags.paymentIssue.has(sale.id),
       }),
     };
+  }
+
+  /**
+   * What the customer has paid back on this sale's credit and still owes, by the same rule as
+   * their Account tab. That is customer information, so it needs `customers.view` at the branch.
+   */
+  private async saleCredit(
+    user: RequestUser,
+    sale: { id: string; branchId: string; payments: ReadonlyArray<{ method: PaymentMethod }> },
+  ): Promise<{ paidBack: string; owed: string } | null> {
+    if (!sale.payments.some((payment) => payment.method === PaymentMethod.credit)) return null;
+    if (!(await this.hasAtAll(user, [sale.branchId], "customers.view"))) return null;
+    const [balance] = await creditSaleBalances(this.prisma, user.tenantId, { saleIds: [sale.id] });
+    return balance
+      ? { paidBack: balance.paid.toFixed(2), owed: balance.unpaid.toFixed(2) }
+      : null;
   }
 
   private async openDiscrepancyCaseIds(

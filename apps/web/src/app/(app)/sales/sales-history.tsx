@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { Alert } from "@/components/alert";
 import { IconDownload, IconReceipt, IconSearch } from "@/components/icons";
 import {
@@ -126,6 +125,8 @@ type Props = {
   showNeedsLook: boolean;
   /** A Needs a look record to open, e.g. `refund:<id>` from an old queue link. */
   initialItem?: string | null;
+  /** The sale the address names (`saleHref`), opened over the list whatever the list shows. */
+  linkedSale?: string | null;
 };
 
 /**
@@ -133,7 +134,13 @@ type Props = {
  * one toolbar with Filter, search, quick chips and Export; each row says in one word what state
  * the sale is in, and opens over the list as a sheet, like a product's stock in Inventory.
  */
-export default function SalesHistory({ initialDate, initialView = "all", showNeedsLook, initialItem = null }: Props) {
+export default function SalesHistory({
+  initialDate,
+  initialView = "all",
+  showNeedsLook,
+  initialItem = null,
+  linkedSale = null,
+}: Props) {
   const router = useRouter();
   const { branchId } = useAuth();
   const { permissionKeys } = usePermissions();
@@ -175,7 +182,8 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
   const zone = options.timezone;
 
   // A row opens the sale in a sheet over the list, which keeps its place underneath.
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // It is in the address too, so a link from another page opens it and a reload keeps it.
+  const [selectedId, setSelectedId] = useState<string | null>(linkedSale);
   const selected = useSaleDetail(selectedId ?? undefined);
   // Until the chosen sale has loaded, `selected.data` is still the one opened before it.
   const openedSale = selected.data && selected.data.id === selectedId ? selected.data : null;
@@ -230,6 +238,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
       setFilters((f) => ({ ...f, ...BRANCH_SCOPED_FILTER_DEFAULTS }));
       // The open Needs a look record belonged to the old branch's list.
       if (lookItemId) selectLook(null);
+      if (selectedId) selectSale(null);
     }
     prevBranchId.current = branchId;
     setPage(1);
@@ -239,8 +248,12 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
 
   useEffect(() => {
     setPage(1);
-    setSelectedId(null);
   }, [filters]);
+
+  // Search, an alert or the audit log can name another sale while this page is open.
+  useEffect(() => {
+    setSelectedId(linkedSale);
+  }, [linkedSale]);
 
   // The chip follows the URL, so the sidebar link or a Daily work link works while on the page.
   useEffect(() => {
@@ -261,9 +274,15 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zone]);
 
-  function closeSale() {
+  /** Opens a sale over the list, or closes it; the list, its chip and dates stay as they are. */
+  function selectSale(id: string | null) {
     setReceiptOpen(false);
-    setSelectedId(null);
+    setSelectedId(id);
+    const params = new URLSearchParams(window.location.search);
+    if (id) params.set("sale", id);
+    else params.delete("sale");
+    const query = params.toString();
+    router.replace(query ? `/sales?${query}` : "/sales", { scroll: false });
   }
 
   /** From or To in the date panel: the dates are the person's own from here, whatever they equal. */
@@ -403,13 +422,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
       width: "15rem",
       render: (row) => (
         <span className={css.cellStack}>
-          <Link
-            href={`/sales/${row.id}`}
-            className={css.receiptLink}
-            onClick={(event) => event.stopPropagation()}
-          >
-            {row.invoiceNo}
-          </Link>
+          <span className={css.receiptNo}>{row.invoiceNo}</span>
           <span className={css.cellSub} title={row.summary}>
             {row.summary || `${row.itemCount} item${row.itemCount === 1 ? "" : "s"}`}
           </span>
@@ -474,7 +487,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
       width: "9rem",
       render: (row) => saleDisplayStatusBadge(row),
     },
-    rowViewColumn((row) => setSelectedId(row.id), "View sale", (row) => row.invoiceNo),
+    rowViewColumn((row) => selectSale(row.id), "View sale", (row) => row.invoiceNo),
   ];
 
   const chips: FilterChip<SalesHistoryView>[] = VIEW_CHIPS.filter(
@@ -571,6 +584,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
           error={needsLook.error}
           branchNames={allBranches ? branchNames : undefined}
           onSelect={selectLook}
+          onOpenSale={selectSale}
         />
       ) : (
         <>
@@ -641,7 +655,7 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
                 pageSize={PAGE_SIZE}
                 total={history.total}
                 onPageChange={setPage}
-                onRowClick={(row) => setSelectedId(row.id)}
+                onRowClick={(row) => selectSale(row.id)}
                 fixedLayout
                 stickyHeader
                 emptyIcon={<IconReceipt size={40} />}
@@ -664,13 +678,15 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
         </>
       )}
 
-      {lookItemId && lookList ? (
+      {/* One panel at a time: a record's sale takes its place, and closing the sale comes back. */}
+      {lookItemId && lookList && !selectedId ? (
         <NeedsLookDetails
           itemId={lookItemId}
           item={needsLook.items.find((item) => item.id === lookItemId)}
           branchId={branchId}
           onClose={() => selectLook(null)}
           onDecided={lookDecided}
+          onOpenSale={selectSale}
         />
       ) : null}
 
@@ -680,12 +696,13 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
         open={selectedId !== null}
         sale={openedSale}
         error={selected.error}
-        onClose={closeSale}
+        onClose={() => selectSale(null)}
         onReceiptCopy={() => setReceiptOpen(true)}
         onChanged={() => {
           selected.reload();
           void history.reload();
-          setCountsVersion((v) => v + 1);
+          // Only reads when Needs a look is the list on show.
+          lookDecided();
         }}
       />
       {openedSale ? (
@@ -693,7 +710,6 @@ export default function SalesHistory({ initialDate, initialView = "all", showNee
           sale={openedSale}
           open={receiptOpen}
           onClose={() => setReceiptOpen(false)}
-          overSheet
         />
       ) : null}
     </div>

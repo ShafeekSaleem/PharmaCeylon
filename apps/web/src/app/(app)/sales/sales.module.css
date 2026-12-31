@@ -4,13 +4,6 @@
   gap: 0.85rem;
 }
 
-.backLink {
-  align-self: flex-start;
-  color: var(--pc-primary);
-  font-weight: 600;
-  text-decoration: none;
-}
-
 /* The search of the list's toolbar, as high as Filter beside it. One width per screen size: if it
    took whatever the chips left, a count going from 583 to 1,204 would resize it. */
 .listSearch {
@@ -663,16 +656,39 @@
   font-variant-numeric: tabular-nums;
 }
 
+.receiptNo,
 .receiptLink {
   color: var(--pc-foreground);
   font-weight: 600;
   white-space: nowrap;
-  text-decoration: none;
 }
 
-.receiptLink:hover {
-  color: var(--pc-primary);
+/* A record's sale, opened over the list: a button that reads as the receipt number it shows. */
+.receiptLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
   text-decoration: underline;
+  text-decoration-color: var(--pc-border);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.receiptLink:hover:not(:disabled) {
+  color: var(--pc-primary);
+  text-decoration-color: currentColor;
+}
+
+.receiptLink:focus-visible {
+  outline: 2px solid var(--pc-primary);
+  outline-offset: 2px;
+}
+
+.receiptLink:disabled {
+  cursor: default;
 }
 
 .amountVoided {
@@ -696,47 +712,7 @@
   background: var(--ui-ok);
 }
 
-/* ── Sale details: the sheet over the list and the full page (SH1 #530, board 3) ── */
-
-.salePage {
-  max-width: 46rem;
-}
-
-.saleDetails {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-md);
-  background: var(--pc-card-bg);
-}
-
-.saleDetailsHead {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  padding: 1rem 1.1rem 0.65rem;
-}
-
-.saleDetailsTitleRow {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-width: 0;
-}
-
-.saleDetailsTitle {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin: 0;
-  font-size: 1.125rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
+/* ── Sale details: the sheet over the list (SH1 #530, board 3) ── */
 
 .saleDetailsMeta {
   margin: 0;
@@ -751,17 +727,6 @@
   border-bottom: 1px solid var(--pc-border);
 }
 
-.saleDetailsBody {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 0.85rem;
-  min-height: 0;
-  padding: 0.9rem 1.1rem;
-  overflow: auto;
-}
-
-.saleDetailsBody > section,
 .sheetPanel > section {
   border: 0;
   padding: 0;
@@ -860,6 +825,35 @@
   font-weight: 700;
 }
 
+/* How the sale was paid, set off from the items and total above it. */
+.paymentSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.35rem;
+}
+
+.paymentSection .heldNote {
+  margin: 0;
+}
+
+/* One rule between the money that moved and what it comes to. */
+.paymentSection .itemRow:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.paymentSection .totals {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--pc-border);
+}
+
+.paymentSection .totalsGrand:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .saleFacts {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -883,15 +877,6 @@
 .rxFact a {
   color: var(--pc-tone-violet-strong);
   font-weight: 600;
-}
-
-.saleDetailsFoot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.75rem 1.1rem;
-  border-top: 1px solid var(--pc-border);
-  background: var(--pc-muted-bg);
 }
 
 .primaryButton {

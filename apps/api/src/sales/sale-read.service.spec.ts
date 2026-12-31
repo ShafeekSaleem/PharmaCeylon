@@ -672,6 +672,34 @@ describe("SaleReadService.detail", () => {
     expect((await service.detail(owner, "sale-1")).displayStatus).toBe("refund_waiting");
   });
 
+  it("says what is still owed on a credit sale, only with customers.view", async () => {
+    const { prisma, service } = setup();
+    const row = detailRow("branch-b");
+    const onCredit = { ...row, payments: [{ ...row.payments[0]!, method: PaymentMethod.credit }] };
+    prisma.sale.findFirst.mockResolvedValue(onCredit);
+    prisma.$queryRaw
+      .mockResolvedValueOnce([
+        {
+          saleId: "sale-1", customerId: "customer-1", branchId: "branch-b", invoiceNo: "INV-2610-000042",
+          soldAt: onCredit.soldAt, credit: "1000.00", paid: "250.00",
+        },
+      ])
+      .mockResolvedValue([]);
+
+    expect((await service.detail(owner, "sale-1")).credit).toEqual({ paidBack: "250.00", owed: "750.00" });
+
+    prisma.$queryRaw.mockClear();
+    expect((await service.detail(multiBranch, "sale-1")).credit).toBeNull();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing about credit for a sale that has none", async () => {
+    const { prisma, service } = setup();
+    prisma.sale.findFirst.mockResolvedValue(detailRow("branch-b"));
+    expect((await service.detail(owner, "sale-1")).credit).toBeNull();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
   it("returns items, payments, customer, prescription and refunds", async () => {
     const { prisma, service } = setup();
     prisma.sale.findFirst.mockResolvedValue(detailRow("branch-b"));

@@ -75,7 +75,7 @@ describe("what was dispensed, and where it happens (W5 #67)", () => {
     const row = (await screen.findByText("RX-00041")).closest("tr")!;
     expect(within(row).getByText("2 times")).toBeInTheDocument();
     const latest = within(row).getByRole("link", { name: "Last INV-0009 · Dilshan Wickramasinghe · SLMC PH-1234" });
-    expect(latest).toHaveAttribute("href", "/sales/sale-9");
+    expect(latest).toHaveAttribute("href", "/sales?sale=sale-9");
     expect(latest).toHaveTextContent("5 Nov · INV-0009");
     const other = screen.getByText("RX-00042").closest("tr")!;
     expect(within(other).getByText("Not yet")).toBeInTheDocument();

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { StatusBadge } from "@/components/ui";
 import { formatMoney, formatRelativeTime } from "@/app/(app)/inventory/utils";
+import { saleHref } from "@/lib/sale-href";
 import { DashboardPanel } from "../components/dashboard-panel";
 import { PaginationControls } from "../components/pagination-controls";
 import type { DashboardData } from "../hooks/use-dashboard-data";
@@ -55,7 +56,7 @@ export function CashierRecentTransactionsWidget({ data }: { data: DashboardData 
             </thead>
             <tbody>
               {paginate(todaySales, page, RECENT_SALES_PAGE_SIZE).map((sale) => (
-                <tr key={sale.id} {...rowLinkProps(router, `/sales/${encodeURIComponent(sale.id)}`)}>
+                <tr key={sale.id} {...rowLinkProps(router, saleHref(sale.id))}>
                   <td className={css.muted}>{formatRelativeTime(sale.soldAt)}</td>
                   <td>
                     <span className={css.invoiceLink}>{sale.invoiceNo}</span>

@@ -468,7 +468,7 @@ try {
       assert.equal((await table.boundingBox()).width, width, "the list keeps its width");
       const box = await sheet.boundingBox();
       assert.ok(Math.abs(box.x + box.width - 1366) <= 20 && box.height >= 760, "a full-height sheet");
-      await sheet.getByRole("link", { name: "Open full page" }).waitFor();
+      assert.equal(await sheet.getByRole("link", { name: /full page/ }).count(), 0, "no full page");
       await shot(page, "sh2-sale-open");
 
       // The receipt copy opens over it, and Esc closes one at a time.
@@ -499,6 +499,202 @@ try {
       m = await measureWidth(page);
       assert.ok(m.sw <= m.cw + 1, `a sale at 390px: ${m.sw} > ${m.cw}`);
       await shot(page, "sh2-phone-sale");
+
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
+
+  // Sales history, Dec 31: "we dont need full page", "combine items and payments into one sub tab",
+  // "make sure everything else is properly working".
+  await journey(
+    "SH3: a sale opens only in its panel, with its payment under the total, and the rest works",
+    async () => {
+      const [cases] = await prisma.$queryRaw`
+        WITH s AS (
+          SELECT s.id, s.status::text, s.change_due, s.offline_command_id, s.stock_posting::text,
+                 s.branch_id, s.sold_at, s.customer_id,
+                 count(DISTINCT p.method) FILTER (WHERE p.amount > 0) AS methods,
+                 bool_or(p.method = 'credit' AND p.amount > 0) AS credit,
+                 count(p.id) AS lines
+          FROM sale s LEFT JOIN sale_payment p ON p.sale_id = s.id
+          WHERE s.tenant_id = ${tenant.id}::uuid
+          GROUP BY s.id
+        )
+        SELECT
+          (SELECT id FROM s WHERE status = 'posted' AND change_due > 0 ORDER BY sold_at DESC LIMIT 1) AS change,
+          (SELECT id FROM s WHERE status = 'posted' AND methods > 1 ORDER BY sold_at DESC LIMIT 1) AS split,
+          (SELECT id FROM s WHERE status = 'posted' AND credit ORDER BY sold_at DESC LIMIT 1) AS credit,
+          (SELECT id FROM s WHERE status IN ('partially_refunded', 'refunded') AND lines > 0 AND NOT credit ORDER BY sold_at DESC LIMIT 1) AS refunded,
+          (SELECT id FROM s WHERE status = 'voided' ORDER BY sold_at DESC LIMIT 1) AS voided,
+          (SELECT id FROM s WHERE lines = 0 ORDER BY sold_at DESC LIMIT 1) AS unrecorded,
+          (SELECT id FROM s WHERE status = 'posted' AND branch_id = ${MAIN}::uuid AND lines > 0 AND NOT credit
+             AND offline_command_id IS NULL AND stock_posting = 'posted'
+             AND NOT EXISTS (SELECT 1 FROM sale_refund_request r WHERE r.sale_id = s.id)
+           ORDER BY sold_at DESC LIMIT 1) AS plain`;
+      assert.ok(cases.plain && cases.credit, `demo sales to open: ${JSON.stringify(cases)}`);
+      const sale = await prisma.sale.findUniqueOrThrow({ where: { id: cases.plain } });
+
+      // A saved address of the old page, opened signed out: it still ends on the sale.
+      const out = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+      await out.addInitScript((b) => localStorage.setItem("pharmaceylon_branch_id", b), MAIN);
+      const fresh = await out.newPage();
+      await fresh.goto(`${WEB}/sales/${sale.id}`);
+      await fresh.waitForURL(/\/login\?redirect=/);
+      await fresh.getByLabel("Email", { exact: true }).fill(OWNER.email);
+      await fresh.getByLabel("Password", { exact: true }).fill(OWNER.password);
+      await fresh.getByRole("button", { name: "Sign in", exact: true }).click();
+      await fresh.getByRole("dialog", { name: sale.invoiceNo }).waitFor({ timeout: 30_000 });
+      assert.equal(new URL(fresh.url()).pathname + new URL(fresh.url()).search, `/sales?sale=${sale.id}`);
+      await out.close();
+
+      const { page, context, errors } = await signedIn(OWNER, MAIN);
+      const sheet = page.getByRole("dialog");
+      const items = sheet.getByRole("tab", { name: "Items & payment", exact: true });
+      const settled = async () => {
+        await page.waitForLoadState("networkidle").catch(() => {});
+        await page.waitForTimeout(300);
+      };
+      const dark = (on) =>
+        page.evaluate((theme) => document.documentElement.setAttribute("data-theme", theme), on ? "dark" : "light");
+      const openSale = async (id) => {
+        await open(page, `/sales?sale=${id}`);
+        await items.waitFor();
+      };
+
+      // The address the reports used until now.
+      await open(page, `/sales/history/${sale.id}`);
+      await page.getByRole("dialog", { name: sale.invoiceNo }).waitFor();
+      assert.equal(new URL(page.url()).search, `?sale=${sale.id}`);
+
+      // The top search finds the sale and opens the same panel.
+      await open(page, "/dashboard");
+      await page.getByRole("combobox", { name: /^Search products, sales/ }).fill(sale.invoiceNo);
+      await page.getByRole("option", { name: new RegExp(sale.invoiceNo) }).first().click();
+      await page.getByRole("dialog", { name: sale.invoiceNo }).waitFor();
+
+      // Every way of paying: the lines add up to what is under them, and nothing runs off the side.
+      const amount = (text) => {
+        const value = Number(text.replace(/[^0-9.]/g, ""));
+        return Math.round(value * 100) * (/^\s*−/.test(text) ? -1 : 1);
+      };
+      for (const [name, id] of Object.entries(cases)) {
+        if (!id) {
+          console.log(`  SH3: no ${name} sale in the demo data`);
+          continue;
+        }
+        await openSale(id);
+        const payment = sheet.getByRole("region", { name: "Payment" });
+        await payment.waitFor();
+        const read = await payment.evaluate((part) => {
+          const pairs = (rows) =>
+            [...rows].map((row) => [row.querySelector("span").textContent, row.lastElementChild.textContent]);
+          const box = part.closest('[role="tabpanel"]');
+          return {
+            moved: pairs(part.querySelectorAll("li")),
+            // The totals are the part's only block; a sale without any ends on its list or a note.
+            totals: pairs(part.querySelectorAll(":scope > div:last-child > div")),
+            wide: box.scrollWidth > box.clientWidth + 1,
+            afterTotal: [...box.querySelectorAll("div")].some(
+              (el) => /^Total/.test(el.textContent) &&
+                el.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+          };
+        });
+        const shown = JSON.stringify(read);
+        assert.equal(read.wide, false, `${name} fits: ${shown}`);
+        assert.ok(read.afterTotal, `${name}: the payment is under the total`);
+        const totals = Object.fromEntries(read.totals.map(([label, value]) => [label, amount(value)]));
+        if (name === "voided" || name === "unrecorded") {
+          assert.deepEqual(totals, {}, `${name} is never called paid: ${shown}`);
+        } else {
+          const moved = read.moved.reduce((sum, [, value]) => sum + amount(value), 0);
+          const paid = totals.Paid ?? totals["Paid after refunds"] ?? 0;
+          const onCredit = totals["On credit"] ?? totals["Still owed"] ?? 0;
+          assert.equal(moved, paid + onCredit, `${name} adds up: ${shown}`);
+        }
+        if (name === "credit") {
+          assert.ok("Still owed" in totals, `credit owed: ${shown}`);
+          if ("On credit" in totals)
+            assert.equal(totals["Still owed"], totals["On credit"] + totals["Paid back since"], shown);
+        }
+        console.log(`  SH3 ${name}: ${read.moved.concat(read.totals).map((r) => r.join(" ")).join("; ")}`);
+        await shot(page, `sh3-${name}`);
+      }
+      await openSale(cases.refunded ?? sale.id);
+      await dark(true);
+      await shot(page, "sh3-dark");
+      await dark(false);
+
+      // Keyboard only: find the sale, open it, stay inside the panel, and come back to the list.
+      await open(page, "/sales");
+      await page.getByRole("searchbox", { name: "Search sales" }).fill(sale.invoiceNo);
+      const view = page.getByRole("button", { name: `View sale ${sale.invoiceNo}`, exact: true });
+      await view.waitFor();
+      await settled();
+      await view.focus();
+      await page.keyboard.press("Enter");
+      await items.waitFor();
+      for (let press = 0; press < 12; press += 1) {
+        await page.keyboard.press(press % 5 === 4 ? "Shift+Tab" : "Tab");
+        assert.ok(
+          await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]'))),
+          `Tab ${press + 1} stays in the panel`,
+        );
+      }
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "hidden" });
+      assert.match((await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) ?? "", /^View sale/);
+      await page.waitForURL((url) => !url.searchParams.has("sale"));
+
+      // Filter narrows the list, and clearing it brings the list back.
+      await page.getByRole("searchbox", { name: "Search sales" }).fill("");
+      await page.getByRole("button", { name: "30 days", exact: true }).click();
+      await page.getByRole("button", { name: "Filter", exact: true }).click();
+      const panel = page.getByRole("dialog", { name: "Sales filters" });
+      await panel.getByRole("button", { name: /^Payment/ }).click();
+      await panel.getByRole("option", { name: "Card", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply" }).click();
+      await page.getByRole("button", { name: "Clear filter" }).waitFor();
+      await settled();
+      const paidBy = await page.locator("tbody tr[role='button'] td:nth-child(4)").allTextContents();
+      assert.ok(paidBy.length > 0 && paidBy.every((text) => /Card/.test(text)), `card sales: ${paidBy}`);
+      await page.getByRole("button", { name: "Clear filter" }).click();
+      await page.getByRole("button", { name: "Clear filter" }).waitFor({ state: "hidden" });
+
+      // Returns: prepare a refund, review it, step into its sale and back, then cancel it.
+      await openSale(sale.id);
+      await sheet.getByRole("tab", { name: /^Returns/ }).click();
+      await sheet.getByRole("button", { name: "Prepare a refund" }).click();
+      await sheet.getByRole("spinbutton").first().fill("1");
+      await sheet.getByRole("button", { name: "Prepare refund", exact: true }).click();
+      await sheet.getByRole("button", { name: "Cancel refund" }).waitFor();
+      await sheet.getByText("Refund waiting", { exact: true }).waitFor();
+      assert.equal(
+        await sheet.getByRole("tab", { name: /^Returns/ }).getAttribute("aria-selected"),
+        "true",
+        "the panel stays on Returns",
+      );
+      const request = await prisma.saleRefundRequest.findFirstOrThrow({ where: { saleId: sale.id } });
+      await open(page, `/sales?request=${request.id}`);
+      const review = page.getByRole("dialog", { name: /^Refund of/ });
+      await review.getByRole("button", { name: sale.invoiceNo, exact: true }).click();
+      await page.getByRole("dialog", { name: sale.invoiceNo }).waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 1, "one panel at a time");
+      await sheet.getByRole("button", { name: "Done" }).click();
+      await review.waitFor();
+      await openSale(sale.id);
+      await sheet.getByRole("tab", { name: /^Returns/ }).click();
+      await sheet.getByRole("button", { name: "Cancel refund" }).click();
+      await sheet.getByText("Refund waiting", { exact: true }).waitFor({ state: "hidden" });
+
+      // Activity: a note is added and stays.
+      await sheet.getByRole("tab", { name: "Activity" }).click();
+      const note = `Checked ${randomUUID().slice(0, 8)}`;
+      await sheet.getByRole("textbox", { name: "Note for the team" }).fill(note);
+      await sheet.getByRole("button", { name: "Add note" }).click();
+      await sheet.getByRole("list", { name: "Sale activity" }).getByText(note).waitFor();
+      await shot(page, "sh3-activity");
 
       assert.deepEqual(errors, []);
       await context.close();

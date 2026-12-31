@@ -106,7 +106,7 @@ describe("SearchService", () => {
         type: "sale",
         title: "INV-2610-000042",
         subtitle: "Walk-in customer · Colombo",
-        href: "/sales/sale-1",
+        href: "/sales?sale=sale-1",
       }),
     );
   });

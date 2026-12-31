@@ -70,6 +70,7 @@ function SalesWorkspace() {
         initialView={isSalesHistoryView(tab) ? tab : "all"}
         showNeedsLook={mayLook}
         initialItem={params.get("item")}
+        linkedSale={params.get("sale")}
       />
     );
   }

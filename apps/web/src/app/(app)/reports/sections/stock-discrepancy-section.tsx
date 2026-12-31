@@ -5,6 +5,7 @@ import Link from "next/link";
 import { IconAlertTriangle, IconCheckCircle, IconClipboardList, IconPackage } from "@/components/icons";
 import { StatGrid, StatCard } from "@/components/ui/stat-card";
 import { DataTable, type Column } from "@/components/ui/data-table";
+import { saleHref } from "@/lib/sale-href";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 import { BarRows, type BarRow } from "../components/bar-rows";
 import { ReportSelect } from "../components/report-select";
@@ -132,7 +133,7 @@ export function StockDiscrepancySection({ scope, isOwner, days, onExportData }: 
       width: "7.5rem",
       render: (r) => (
         <>
-          <Link href={`/sales/history/${r.sale.id}`} className={css.skucode}>
+          <Link href={saleHref(r.sale.id)} className={css.skucode}>
             {r.sale.invoiceNo}
           </Link>
           <div className={css.mutedcell}>{r.sale.seller?.name ?? ""}</div>
