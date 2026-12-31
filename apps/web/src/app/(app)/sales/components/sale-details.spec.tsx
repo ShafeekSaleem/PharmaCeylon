@@ -187,7 +187,6 @@ it("takes a refund to credit off the credit, not off the money", () => {
   expect(paymentLines()).toEqual([
     "Credit LKR 950.00",
     "Refund to credit − LKR 237.50",
-    "On credit LKR 712.50",
     "Still owed LKR 712.50",
   ]);
 });

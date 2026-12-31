@@ -151,15 +151,15 @@ export function SalePayment({ sale }: { sale: SaleDetail }) {
               strong={!hasCredit}
             />
           ) : null}
-          {hasCredit ? <Row label="On credit" value={credit} strong={!owed} /> : null}
-          {owed ? (
+          {hasCredit && !owed ? <Row label="On credit" value={credit} strong /> : null}
+          {/* Until the customer pays some back, what is on credit is what is owed: said once. */}
+          {owed && cents(owed.paidBack) > 0 ? (
             <>
-              {cents(owed.paidBack) > 0 ? (
-                <Row label="Paid back since" value={-cents(owed.paidBack)} />
-              ) : null}
-              <Row label="Still owed" value={cents(owed.owed)} strong />
+              <Row label="On credit" value={credit} />
+              <Row label="Paid back since" value={-cents(owed.paidBack)} />
             </>
           ) : null}
+          {owed ? <Row label="Still owed" value={cents(owed.owed)} strong /> : null}
         </div>
       )}
     </section>

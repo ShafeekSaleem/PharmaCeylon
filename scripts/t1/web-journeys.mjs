@@ -610,14 +610,13 @@ try {
         } else {
           const moved = read.moved.reduce((sum, [, value]) => sum + amount(value), 0);
           const paid = totals.Paid ?? totals["Paid after refunds"] ?? 0;
-          assert.equal(moved, paid + (totals["On credit"] ?? 0), `${name} adds up: ${shown}`);
+          const onCredit = totals["On credit"] ?? totals["Still owed"] ?? 0;
+          assert.equal(moved, paid + onCredit, `${name} adds up: ${shown}`);
         }
         if (name === "credit") {
-          assert.equal(
-            totals["Still owed"],
-            totals["On credit"] + (totals["Paid back since"] ?? 0),
-            `credit owed: ${shown}`,
-          );
+          assert.ok("Still owed" in totals, `credit owed: ${shown}`);
+          if ("On credit" in totals)
+            assert.equal(totals["Still owed"], totals["On credit"] + totals["Paid back since"], shown);
         }
         console.log(`  SH3 ${name}: ${read.moved.concat(read.totals).map((r) => r.join(" ")).join("; ")}`);
         await shot(page, `sh3-${name}`);
