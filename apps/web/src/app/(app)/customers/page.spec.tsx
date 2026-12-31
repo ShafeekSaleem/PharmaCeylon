@@ -148,7 +148,7 @@ describe("opening a customer beside the list", () => {
     expect(await within(panel).findByText(/Allergic to penicillin/)).toBeInTheDocument();
     expect(within(panel).getByText("LKR 14,200.00")).toBeInTheDocument();
     expect(within(panel).getByText("of LKR 25,000.00 limit")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "INV-2612-000101" })).toHaveAttribute("href", "/sales/s1");
+    expect(within(panel).getByRole("link", { name: "INV-2612-000101" })).toHaveAttribute("href", "/sales?sale=s1");
     expect(within(panel).getByRole("link", { name: "Open full page" })).toHaveAttribute("href", "/customers/c1");
     expect(within(panel).getByRole("button", { name: "Take a payment" })).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
