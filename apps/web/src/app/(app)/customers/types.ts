@@ -84,7 +84,7 @@ export type CustomerPrescription = PrescriptionPeople & {
   branch: { name: string };
 };
 
-/** C1 #397: a sale put on credit, for the customer page's Account tab. */
+/** C1 #397: a sale put on credit, for the customer page's credit and purchases. */
 export type CustomerCreditSale = {
   id: string;
   /** "opening": what they owed when the pharmacy started (OB1 C3), listed like a sale. */

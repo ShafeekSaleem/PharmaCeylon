@@ -193,13 +193,12 @@ describe("opening a customer over the list", () => {
     expect(await within(panel).findByText(/Allergic to penicillin/)).toBeInTheDocument();
     expect(within(panel).getByText("LKR 14,200.00")).toBeInTheDocument();
     expect(within(panel).getByText("of LKR 25,000.00 limit")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "INV-2612-000101" })).toHaveAttribute("href", "/sales?sale=s1");
     expect(within(panel).getByRole("link", { name: "Open full page" })).toHaveAttribute("href", "/customers/c1");
     expect(within(panel).getByRole("button", { name: "Take a payment" })).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("splits what they owe by age on the Account tab, and says how much is old", async () => {
+  it("splits what they owe by age on the overview, and says how much is old", async () => {
     const account = {
       ...PROFILE.account,
       creditLimit: null,
@@ -215,10 +214,10 @@ describe("opening a customer over the list", () => {
     fireEvent.click(await screen.findByText("Gayani Silva"));
     const panel = await screen.findByRole("dialog", { name: "Gayani Silva" });
     expect(await within(panel).findByText("LKR 10,000.00 over 90 days old")).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole("tab", { name: "Account" }));
+    expect(within(panel).getAllByRole("tab").map((t) => t.textContent)).toEqual([expect.stringMatching(/^Overview/), expect.stringMatching(/^Purchases/)]);
     expect(within(panel).getByText("Over 90 days").closest("div")).toHaveTextContent("LKR 10,000.001 sale");
     expect(within(panel).getByText("31 to 60 days").closest("div")).toHaveTextContent("LKR 4,200.003 sales");
-    expect(within(panel).getByText("No payment yet")).toBeInTheDocument();
+    expect(within(panel).getByText(/No payment yet/)).toBeInTheDocument();
   });
 
   it("closes with Esc, but Esc in the payment dialog closes only that", async () => {

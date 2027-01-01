@@ -1207,7 +1207,7 @@ export class SaleReadService {
 
   /**
    * What the customer has paid back on this sale's credit and still owes, by the same rule as
-   * their Account tab. That is customer information, so it needs `customers.view` at the branch.
+   * their customer page. That is customer information, so it needs `customers.view` at the branch.
    */
   private async saleCredit(
     user: RequestUser,

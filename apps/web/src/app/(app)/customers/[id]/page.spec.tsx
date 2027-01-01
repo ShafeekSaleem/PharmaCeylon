@@ -240,35 +240,49 @@ function sale(n: number) {
   };
 }
 
-it("opens on the overview: the latest purchases and points about to expire", async () => {
+it("lists purchases on their own tab only, and points about to expire on the first", async () => {
   const sales = [1, 2, 3, 4, 5, 6, 7].map(sale);
   serve({ programEnabled: true, consentText: "x", hasMobile: true, member: member() }, { ...PROFILE, sales, counts: { purchases: 44, prescriptions: 0 } });
   render(<CustomerProfilePage />);
-  expect(await screen.findByText(/^300 pts expire from/)).toBeInTheDocument();
+  expect(await screen.findByText(/300 expire from/)).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: /Overview/ })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByText("INV-2612-000105")).toBeInTheDocument();
-  expect(screen.queryByText("INV-2612-000106")).toBeNull();
+  expect(screen.queryByText("INV-2612-000105")).toBeNull();
   // The tab counts them all, though the profile carries only the latest.
-  expect(screen.getByRole("tab", { name: /^Purchases\s*44$/ })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "See all 44" }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Purchases\s*44$/ }));
   expect(await screen.findByText("INV-2612-000106")).toBeInTheDocument();
   expect(apiJson).toHaveBeenCalledWith("/customers/c1/purchases?page=1&pageSize=10");
+  // Nothing was ever bought on credit, so there is nothing to filter by.
+  expect(screen.queryByRole("group", { name: "Which purchases" })).toBeNull();
 });
 
-it("marks a sale still owed on credit as that, not as paid", async () => {
+it("marks a sale still owed on credit as that, not as paid, and filters to what is unpaid", async () => {
+  const credit = { status: "posted", grandTotal: "1000.00", branch: { name: "Kandy" }, creditAmount: "1000.00" };
   const account = {
-    owes: "1000.00",
-    creditSaleCount: 1,
+    owes: "1400.00",
+    creditSaleCount: 3,
     creditSales: [
-      { id: "s2", invoiceNo: "INV-2612-000102", status: "posted", soldAt: "2026-12-02T04:00:00Z", grandTotal: "1000.00", branch: { name: "Kandy" }, creditAmount: "1000.00", unpaidAmount: "1000.00" },
+      { id: "s3", invoiceNo: "INV-2612-000103", soldAt: "2026-12-03T04:00:00Z", paidAmount: "0.00", unpaidAmount: "1000.00", ...credit },
+      { id: "s2", invoiceNo: "INV-2612-000102", soldAt: "2026-12-02T04:00:00Z", paidAmount: "600.00", unpaidAmount: "400.00", ...credit },
+      { id: "s1", invoiceNo: "INV-2612-000101", soldAt: "2026-12-01T04:00:00Z", paidAmount: "1000.00", unpaidAmount: "0.00", ...credit },
     ],
   };
-  serve({ programEnabled: true, consentText: "x", hasMobile: true, member: null }, { ...PROFILE, sales: [sale(1), sale(2)], account });
+  serve({ programEnabled: true, consentText: "x", hasMobile: true, member: null }, { ...PROFILE, sales: [sale(1), sale(2), sale(3)], account });
   render(<CustomerProfilePage />);
+  fireEvent.click(await screen.findByRole("tab", { name: /^Purchases/ }));
   const owed = (await screen.findByText("INV-2612-000102")).closest("tr") as HTMLElement;
   expect(within(owed).getByText("On credit")).toBeInTheDocument();
   const paid = screen.getByText("INV-2612-000101").closest("tr") as HTMLElement;
   expect(within(paid).getByText("Paid")).toBeInTheDocument();
+
+  // The overview's link goes straight to what is unpaid, oldest first, with what is left on each.
+  fireEvent.click(screen.getByRole("tab", { name: /^Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: "See the 2 unpaid sales" }));
+  expect(screen.getByRole("button", { name: /^Unpaid/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getAllByRole("link", { name: /^INV-/ }).map((a) => a.textContent)).toEqual(["INV-2612-000102", "INV-2612-000103"]);
+  expect(screen.getByText("LKR 400.00")).toBeInTheDocument();
+  // A credit sale paid off since is still there to look up.
+  fireEvent.click(screen.getByRole("button", { name: /^Bought on credit/ }));
+  expect(screen.getByText("INV-2612-000101")).toBeInTheDocument();
 });
 
 it("shows notes and prescriptions that are still good, with the one running out", async () => {
@@ -306,8 +320,8 @@ it("shows what the customer owes on account and how credit sales earn points", a
   );
   render(<CustomerProfilePage />);
   await screen.findByRole("region", { name: "Rewards" });
-  fireEvent.click(screen.getByRole("tab", { name: /Account/ }));
-  expect(await screen.findByText("Owes LKR 9,850.00")).toBeInTheDocument();
+  expect(screen.getByText("LKR 9,850.00")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "See the unpaid sale" }));
   expect(screen.getByText("INV-2612-000109")).toBeInTheDocument();
   expect(screen.getByText(/earns points once it is paid/)).toBeInTheDocument();
 });
@@ -319,9 +333,9 @@ it("says nothing is owed when no sale was put on credit", async () => {
   );
   render(<CustomerProfilePage />);
   await screen.findByRole("region", { name: "Rewards" });
-  fireEvent.click(screen.getByRole("tab", { name: /Account/ }));
-  expect(await screen.findByText("Owes nothing now")).toBeInTheDocument();
-  expect(screen.getByText("No sales on credit")).toBeInTheDocument();
+  const credit = screen.getByRole("region", { name: "Credit" });
+  expect(within(credit).getByText("Owes nothing now")).toBeInTheDocument();
+  expect(screen.queryByText("Payments")).toBeNull();
   expect(screen.queryByRole("button", { name: "Take a payment" })).toBeNull();
 });
 
@@ -401,7 +415,6 @@ it("reads the points again after a payment is reversed, which can take some back
   });
   render(<CustomerProfilePage />);
   expect((await screen.findAllByText("1,250 pts")).length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByRole("tab", { name: /Account/ }));
   await screen.findByText("CPAY-00001");
   fireEvent.click(screen.getByRole("button", { name: /CPAY-00001/ }));
   fireEvent.click(await screen.findByText("Reverse payment"));
@@ -422,7 +435,7 @@ it("says so when the prescriptions tab holds only the latest", async () => {
   expect(screen.getByText("The latest 1 of 130 are listed.")).toBeInTheDocument();
 });
 
-it("leads with what is over 90 days old, and keeps credit beside every tab", async () => {
+it("says how much is over 90 days old under what they owe, and opens the credit settings", async () => {
   permissionKeys = ["customers.manage_credit"];
   const none = { amount: "0.00", sales: 0 };
   serve(
@@ -441,12 +454,10 @@ it("leads with what is over 90 days old, and keeps credit beside every tab", asy
     },
   );
   render(<CustomerProfilePage />);
-  expect(await screen.findByText("LKR 16,436.00")).toBeInTheDocument();
-  expect(screen.getByText("From 16 sales")).toBeInTheDocument();
-  expect(screen.getByText("23 unpaid sales")).toBeInTheDocument();
+  expect(await screen.findByText("LKR 16,436.00 over 90 days old")).toBeInTheDocument();
   const credit = screen.getByRole("region", { name: "Credit" });
-  expect(within(credit).getByText("Allowed, no limit")).toBeInTheDocument();
-  expect(within(credit).getByText("None yet")).toBeInTheDocument();
+  expect(within(credit).getByText("Allowed, no limit · No payment yet")).toBeInTheDocument();
+  expect(within(credit).getByRole("button", { name: "See the 23 unpaid sales" })).toBeInTheDocument();
   fireEvent.click(within(credit).getByRole("button", { name: "Change credit settings" }));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });

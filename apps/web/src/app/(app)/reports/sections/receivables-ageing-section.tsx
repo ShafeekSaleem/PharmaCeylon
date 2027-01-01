@@ -170,7 +170,7 @@ export function ReceivablesAgeingSection({ onExportData }: Props) {
           </div>
           <p className="pc-muted">
             A part-paid sale&apos;s remainder stays in the band of the sale date. Payments go to a customer&apos;s oldest
-            sales first unless staff chose the sales. Take a payment from the customer&apos;s Account tab.
+            sales first unless staff chose the sales. Take a payment from the customer&apos;s page.
           </p>
         </div>
       </div>

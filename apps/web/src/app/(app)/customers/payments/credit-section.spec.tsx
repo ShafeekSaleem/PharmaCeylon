@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CustomerPaymentView } from "@pharmaceylon/shared";
-import { AccountTab, creditLine } from "./account-tab";
+import { CreditSection, creditLine } from "./credit-section";
 import { unpaidSales } from "./payments-display";
 import { TakePaymentDialog } from "./take-payment-dialog";
 
@@ -34,16 +34,15 @@ const PAYMENT: CustomerPaymentView = {
   allocations: [{ saleId: "s2", invoiceNo: "INV-2", soldAt: "2026-12-01T04:00:00Z", amount: "500.00" }],
 };
 
-type Props = Partial<ComponentProps<typeof AccountTab>>;
+type Props = Partial<ComponentProps<typeof CreditSection>>;
 
-function renderTab(props: Props = {}) {
+function renderSection(props: Props = {}) {
   render(
-    <AccountTab
+    <CreditSection
       customerId="c1"
       account={ACCOUNT}
-      member={null}
-      creditEarnsWhenPaid={null}
       canReverse={false}
+      onUnpaid={jest.fn()}
       onReversed={jest.fn()}
       {...props}
     />,
@@ -58,23 +57,24 @@ beforeEach(() => {
   });
 });
 
-it("shows what's owed, the credit allowed, each sale's paid and unpaid parts, and the payments", async () => {
-  renderTab();
+it("shows the credit allowed and used, the payments, and the way to the unpaid sales", async () => {
+  const onUnpaid = jest.fn();
+  renderSection({ onUnpaid });
   expect(await screen.findByText("CPAY-00001")).toBeInTheDocument();
-  expect(screen.getByText("Owes LKR 3,000.00")).toBeInTheDocument();
   expect(screen.getByText("Limit LKR 25,000.00")).toBeInTheDocument();
   expect(screen.getByText("LKR 22,000.00 left")).toBeInTheDocument();
   expect(screen.getByRole("progressbar", { name: "Credit used" })).toHaveAttribute("aria-valuenow", "12");
-  expect(screen.getByText("LKR 2,000.00")).toBeInTheDocument();
   expect(screen.getByText("SLIP-9")).toBeInTheDocument();
   expect(screen.getByText("Kandy, taken by Nimal Perera")).toBeInTheDocument();
-  expect(screen.getByText("Last paid LKR 500.00 on 5 Dec 2026")).toBeInTheDocument();
+  expect(screen.getByText("Up to LKR 25,000.00 · Last paid LKR 500.00 on 5 Dec 2026")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "See the 2 unpaid sales" }));
+  expect(onUnpaid).toHaveBeenCalled();
 });
 
 it("warns when they are close to the limit, or over it", async () => {
-  renderTab({ account: { ...ACCOUNT, owes: "24204.00" } });
+  renderSection({ account: { ...ACCOUNT, owes: "24204.00" } });
   expect(await screen.findByText("Close to the limit: LKR 796.00 left")).toBeInTheDocument();
-  renderTab({ account: { ...ACCOUNT, owes: "26000.00" } });
+  renderSection({ account: { ...ACCOUNT, owes: "26000.00" } });
   expect(await screen.findByText("LKR 1,000.00 over the limit")).toBeInTheDocument();
 });
 
@@ -142,7 +142,7 @@ it("closes only the sales list on Esc or a click outside it", () => {
 
 it("lets a manager reverse a payment with a reason", async () => {
   const onReversed = jest.fn();
-  renderTab({ canReverse: true, onReversed });
+  renderSection({ canReverse: true, onReversed });
   await screen.findByText("CPAY-00001");
   apiJson.mockImplementation((url: string) => {
     if (url === "/customers/c1/payments/p1/void") return Promise.resolve({ payment: PAYMENT, owes: "3500.00" });

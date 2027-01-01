@@ -12,11 +12,9 @@ import {
 import { Alert } from "@/components/alert";
 import {
   IconCalendar,
-  IconClock,
   IconEdit,
   IconFileText,
   IconGift,
-  IconReceipt,
   IconShoppingBag,
   IconUser,
   IconWallet,
@@ -30,8 +28,8 @@ import { useRoleAccess } from "@/lib/use-role-access";
 import {
   PrescriptionsTable,
   PurchasesTab,
-  PurchasesTable,
   isActivePrescription,
+  type PurchaseView,
 } from "../components/customer-history";
 import { CustomerFormModal } from "../components/customer-form-modal";
 import { CustomerNotes } from "../components/customer-notes";
@@ -48,7 +46,7 @@ import { RewardsCard } from "../loyalty/rewards-card";
 import { RewardsTab } from "../loyalty/rewards-tab";
 import { TierBadge } from "../loyalty/tier-badge";
 import { TierOverrideDialog } from "../loyalty/tier-override-dialog";
-import { AccountTab, creditLine } from "../payments/account-tab";
+import { CreditSection, creditSalesNote, unpaidCount } from "../payments/credit-section";
 import { CreditSettingsDialog } from "../payments/credit-settings-dialog";
 import { creditRoom, unpaidSales } from "../payments/payments-display";
 import { paymentNotice } from "../payments/payment-notice";
@@ -58,17 +56,16 @@ import { formatDate, formatMoney } from "../utils";
 import recordCss from "../customers.module.css";
 import css from "./profile.module.css";
 
-type Tab = "overview" | "purchases" | "prescriptions" | "rewards" | "account";
+type Tab = "overview" | "purchases" | "prescriptions" | "rewards";
 type Dialog = "edit" | "join" | "adjust" | "tier" | "leave" | "payment" | "credit" | "status" | null;
 
-/** How many recent purchases the Overview tab lists; the Purchases tab has them all. */
-const OVERVIEW_PURCHASES = 5;
 const PANEL_ID = "customer-record";
 
 /**
- * C1 #397: a customer's own page. The dispensing record (purchases and prescriptions across every
- * branch), what they owe and their rewards, in tabs under one panel laid out as the product page's, with
- * their contact details, credit and rewards beside every one of them.
+ * C1 #397: a customer's own page, in tabs under one panel laid out as the product page's: their credit,
+ * payments and active prescriptions first, then everything they bought at any branch, their
+ * prescriptions and their rewards. Each is listed in one place. Their contact details and rewards
+ * stay beside every tab.
  *
  * Cashiers see the tier, the balance and the perks they act on at the counter. The 12-month spend
  * behind a tier is for managers and the owner.
@@ -96,6 +93,7 @@ export default function CustomerProfilePage() {
   const [loyaltyError, setLoyaltyError] = useState<string | null>(null);
   const [tiers, setTiers] = useState<LoyaltyTierView[]>([]);
   const [tab, setTab] = useState<Tab>("overview");
+  const [purchaseView, setPurchaseView] = useState<PurchaseView>("all");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -173,7 +171,6 @@ export default function CustomerProfilePage() {
       icon: <IconFileText size={15} />,
     },
     ...(member ? [{ id: "rewards" as const, label: "Rewards", icon: <IconGift size={15} /> }] : []),
-    ...(account ? [{ id: "account" as const, label: "Account", icon: <IconWallet size={15} /> }] : []),
   ];
   const shownTab = tabs.some((t) => t.id === tab) ? tab : "overview";
 
@@ -282,18 +279,44 @@ export default function CustomerProfilePage() {
             className={css.tabBody}
           >
             {shownTab === "overview" ? (
-              <Overview
-                profile={profile}
-                unpaidIds={unpaidIds}
-                purchaseCount={purchaseCount}
-                prescriptionCount={prescriptionCount}
-                onOpen={setTab}
-              />
+              <>
+                {account ? (
+                  <CreditSection
+                    customerId={customer.id}
+                    account={account}
+                    canReverse={canReverse}
+                    version={version}
+                    onChange={mayChangeCredit ? () => setDialog("credit") : null}
+                    onUnpaid={() => {
+                      setPurchaseView("unpaid");
+                      setTab("purchases");
+                    }}
+                    onReversed={(paymentNo) => {
+                      setNotice(`Reversed ${paymentNo}.`);
+                      setVersion((v) => v + 1);
+                      void reload();
+                      // Points a credit sale earned when it was paid are taken back with the payment.
+                      void loadLoyalty();
+                    }}
+                  />
+                ) : null}
+                <ActivePrescriptions
+                  prescriptions={profile.prescriptions}
+                  total={prescriptionCount}
+                  onSeeAll={() => setTab("prescriptions")}
+                />
+              </>
             ) : null}
             {shownTab === "purchases" ? (
-              <section className={recordCss.box}>
-                <PurchasesTab customerId={customer.id} unpaidSaleIds={unpaidIds} />
-              </section>
+              <PurchasesTab
+                customerId={customer.id}
+                unpaidSaleIds={unpaidIds}
+                account={account}
+                purchaseCount={purchaseCount}
+                view={purchaseView}
+                onView={setPurchaseView}
+                creditNote={creditSalesNote(activeMember, loyalty?.creditEarnsWhenPaid ?? null)}
+              />
             ) : null}
             {shownTab === "prescriptions" ? (
               <section className={recordCss.box}>
@@ -309,35 +332,15 @@ export default function CustomerProfilePage() {
                 version={version}
               />
             ) : null}
-            {shownTab === "account" && account ? (
-              <AccountTab
-                customerId={customer.id}
-                account={account}
-                member={activeMember}
-                creditEarnsWhenPaid={loyalty?.creditEarnsWhenPaid ?? null}
-                canReverse={canReverse}
-                version={version}
-                onReversed={(paymentNo) => {
-                  setNotice(`Reversed ${paymentNo}.`);
-                  setVersion((v) => v + 1);
-                  void reload();
-                  // Points a credit sale earned when it was paid are taken back with the payment.
-                  void loadLoyalty();
-                }}
-              />
-            ) : null}
           </div>
         </div>
 
-        <aside className={css.aside} aria-label="Contact, credit and rewards">
+        <aside className={css.aside} aria-label="Contact and rewards">
           <ContactCard
             customer={customer}
             member={member}
             onEdit={canManage ? () => setDialog("edit") : null}
           />
-          {account?.creditAllowed === undefined ? null : (
-            <CreditCard account={account} onChange={mayChangeCredit ? () => setDialog("credit") : null} />
-          )}
           {showRewards ? (
             <RewardsCard
               loyalty={loyalty}
@@ -473,27 +476,20 @@ function figures(
   const showSpend = member !== null && seesSpend;
   const average = stats.postedSaleCount > 0 ? Number(stats.lifetimeValue) / stats.postedSaleCount : null;
   const old = account?.unpaidByAge?.d90_plus;
-  const ages = account?.unpaidByAge;
-  const owing = ages ? Object.values(ages).reduce((n, band) => n + band.sales, 0) : unpaidSaleCount;
+  const overdue = old && Number(old.amount) > 0 ? `${formatMoney(old.amount)} over 90 days old` : null;
+  const owing = account?.unpaidByAge ? unpaidCount(account) : unpaidSaleCount;
+  const basket = showSpend ? member.averageBasket : average === null ? null : String(average);
+  const withBasket = (count: string) => (basket ? `${count}, ${formatMoney(basket)} on average` : count);
   return [
     ...(account
       ? [
           {
             label: "Owes",
             value: formatMoney(account.owes),
-            sub: account.creditLimit || owing === 0 ? creditSub(account) : plural(owing, "unpaid sale"),
+            sub:
+              overdue ?? (account.creditLimit || owing === 0 ? creditSub(account) : plural(owing, "unpaid sale")),
+            alert: overdue !== null,
             icon: <IconWallet size={15} />,
-          },
-        ]
-      : []),
-    ...(old && Number(old.amount) > 0
-      ? [
-          {
-            label: "Over 90 days",
-            value: formatMoney(old.amount),
-            sub: `From ${plural(old.sales, "sale")}`,
-            icon: <IconClock size={15} />,
-            alert: true,
           },
         ]
       : []),
@@ -515,29 +511,15 @@ function figures(
       ? {
           label: "Spend, last 12 months",
           value: formatMoney(member.qualifyingSpend),
-          sub: plural(member.qualifyingVisits, "visit"),
+          sub: withBasket(plural(member.qualifyingVisits, "visit")),
           icon: <IconShoppingBag size={15} />,
         }
       : {
           label: "Bought in all",
           value: formatMoney(stats.lifetimeValue),
-          sub: plural(stats.postedSaleCount, "purchase"),
+          sub: withBasket(plural(stats.postedSaleCount, "purchase")),
           icon: <IconShoppingBag size={15} />,
         },
-    ...(showSpend || (average !== null && !member)
-      ? [
-          {
-            label: "Average basket",
-            value: showSpend
-              ? member.averageBasket
-                ? formatMoney(member.averageBasket)
-                : "—"
-              : formatMoney(average ?? 0),
-            sub: showSpend ? "Last 12 months" : "All purchases",
-            icon: <IconReceipt size={15} />,
-          },
-        ]
-      : []),
     {
       label: "Last visit",
       value: stats.lastPurchaseAt ? formatDate(stats.lastPurchaseAt) : "Never",
@@ -556,47 +538,32 @@ function initials(name: string): string {
   return picked.map((word) => [...word][0]?.toUpperCase() ?? "").join("");
 }
 
-/** The first tab: the latest purchases, and the prescriptions still good to dispense. */
-function Overview({
-  profile,
-  unpaidIds,
-  purchaseCount,
-  prescriptionCount,
-  onOpen,
+/** The prescriptions still good to dispense, on the first tab. */
+function ActivePrescriptions({
+  prescriptions,
+  total,
+  onSeeAll,
 }: {
-  profile: CustomerProfile;
-  unpaidIds: ReadonlySet<string>;
-  purchaseCount: number;
-  prescriptionCount: number;
-  onOpen: (tab: Tab) => void;
+  prescriptions: CustomerProfile["prescriptions"];
+  total: number;
+  onSeeAll: () => void;
 }) {
-  const recent = profile.sales.slice(0, OVERVIEW_PURCHASES);
-  const active = profile.prescriptions.filter((rx) => isActivePrescription(rx));
+  const active = prescriptions.filter((rx) => isActivePrescription(rx));
   return (
-    <>
-      <section className={recordCss.box}>
-        <SectionHead title="Recent purchases">
-          {purchaseCount > recent.length ? (
-            <button type="button" className={recordCss.textButton} onClick={() => onOpen("purchases")}>
-              See all {purchaseCount}
-            </button>
-          ) : null}
-        </SectionHead>
-        <PurchasesTable sales={recent} unpaidSaleIds={unpaidIds} />
-      </section>
+    <section className={recordCss.box}>
+      <SectionHead title="Active prescriptions">
+        {total > active.length ? (
+          <button type="button" className={recordCss.textButton} onClick={onSeeAll}>
+            See all {total}
+          </button>
+        ) : null}
+      </SectionHead>
       {active.length > 0 ? (
-        <section className={recordCss.box}>
-          <SectionHead title="Active prescriptions">
-            {prescriptionCount > active.length ? (
-              <button type="button" className={recordCss.textButton} onClick={() => onOpen("prescriptions")}>
-                See all {prescriptionCount}
-              </button>
-            ) : null}
-          </SectionHead>
-          <PrescriptionsTable prescriptions={active} />
-        </section>
-      ) : null}
-    </>
+        <PrescriptionsTable prescriptions={active} />
+      ) : (
+        <p className={recordCss.tableNote}>No prescription is valid today.</p>
+      )}
+    </section>
   );
 }
 
@@ -670,48 +637,6 @@ function ContactCard({
             </dd>
           </>
         ) : null}
-      </dl>
-    </section>
-  );
-}
-
-/** Whether they may buy on credit, how much, and when they last paid any back. */
-function CreditCard({
-  account,
-  onChange,
-}: {
-  account: NonNullable<CustomerProfile["account"]>;
-  onChange: (() => void) | null;
-}) {
-  const { lastPayment } = account;
-  return (
-    <section className={css.card} aria-label="Credit">
-      <div className={css.cardHead}>
-        <h2 className={recordCss.sectionTitle}>Credit</h2>
-        {onChange ? (
-          <button
-            type="button"
-            className={recordCss.textButton}
-            onClick={onChange}
-            aria-label="Change credit settings"
-          >
-            Change
-          </button>
-        ) : null}
-      </div>
-      <dl className={css.facts}>
-        <dt>Credit</dt>
-        <dd>{creditLine(account)}</dd>
-        {lastPayment === undefined ? null : (
-          <>
-            <dt>Last payment</dt>
-            <dd>
-              {lastPayment
-                ? `${formatMoney(lastPayment.amount)} on ${formatDate(lastPayment.paidAt)}`
-                : "None yet"}
-            </dd>
-          </>
-        )}
       </dl>
     </section>
   );
