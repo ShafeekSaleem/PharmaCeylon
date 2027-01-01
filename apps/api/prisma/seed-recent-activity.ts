@@ -24,6 +24,10 @@
  * trade side by side: each has its own lane, played in time order, and everything that isn't a
  * sale shares one more lane, so tenant-wide document numbers still follow the clock too.
  *
+ * The first run on the demo pharmacy also turns Customer loyalty on and gives it members in every
+ * tier, with months of points behind them (see "Loyalty members"); from then on they earn on the
+ * sales above like anyone else.
+ *
  * Exits with an error when any step failed, after playing the rest and listing what went wrong.
  *
  * A branch live on PharmaCeylon POS (W8 #70) is left alone at the till: the web refuses checkout,
@@ -41,7 +45,19 @@ import "reflect-metadata";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { ConfigService } from "@nestjs/config";
-import { GoodsReturnStatus, PaymentMethod, PoStatus, Prisma, StocktakeStatus, TransferStatus } from "@prisma/client";
+import {
+  GoodsReturnStatus,
+  GoodsReturnType,
+  LoyaltyMemberStatus,
+  LoyaltyTierChangeReason,
+  PaymentMethod,
+  PoStatus,
+  Prisma,
+  SaleStatus,
+  StocktakeStatus,
+  TransferStatus,
+} from "@prisma/client";
+import { LOYALTY_CONSENT_TEXT } from "@pharmaceylon/shared";
 import { PrismaService } from "../src/prisma/prisma.service";
 import { AuditService } from "../src/audit/audit.service";
 import { StockService } from "../src/inventory/stock/stock.service";
@@ -66,6 +82,10 @@ import { SupplierLedgerService } from "../src/purchasing/ledger/supplier-ledger.
 import { TransfersService } from "../src/transfers/transfers.service";
 import { StocktakesService } from "../src/stocktakes/stocktakes.service";
 import { ReturnsService } from "../src/returns/returns.service";
+import { LoyaltyService } from "../src/loyalty/loyalty.service";
+import { LoyaltyEarningService } from "../src/loyalty/loyalty-earning.service";
+import { LoyaltyJobsService } from "../src/loyalty/loyalty-jobs.service";
+import { LoyaltyMembersService } from "../src/loyalty/loyalty-members.service";
 import type { RequestUser } from "../src/security/interfaces/authenticated-request.interface";
 
 // ── Clock ───────────────────────────────────────────────────────────────────
@@ -168,18 +188,29 @@ const approvals = new ManagementApprovalsService(access, audit);
 const notifications = new NotificationsService(prisma, permissions, new DailyWorkService(prisma, access), stockRead);
 // Controlled checkouts check the dispenser's SLMC registration, and so do co-signer lists.
 const registrations = new PharmacistRegistrationService(prisma, access, audit);
-const sales = new SalesService(
-  prisma,
-  audit,
-  new TaxService(config),
-  new PharmacistApprovalService(prisma, audit, permissions, registrations, new PinAlerts(prisma, notifications)),
-  // The demo tenant is set up; the readiness gate is for brand-new pharmacies.
-  { assertCanSell: async () => undefined } as Partial<SetupReadinessService> as SetupReadinessService,
-  stock,
-  undefined,
-  undefined,
-  registrations,
-);
+const loyalty = new LoyaltyService(prisma);
+const earning = new LoyaltyEarningService(loyalty);
+const members = new LoyaltyMembersService(prisma, loyalty, earning, audit);
+const loyaltyJobs = new LoyaltyJobsService(prisma, loyalty, earning);
+const salesWith = (loyaltyEarning?: LoyaltyEarningService) =>
+  new SalesService(
+    prisma,
+    audit,
+    new TaxService(config),
+    new PharmacistApprovalService(prisma, audit, permissions, registrations, new PinAlerts(prisma, notifications)),
+    // The demo tenant is set up; the readiness gate is for brand-new pharmacies.
+    { assertCanSell: async () => undefined } as Partial<SetupReadinessService> as SetupReadinessService,
+    stock,
+    undefined,
+    undefined,
+    registrations,
+    undefined,
+    undefined,
+    loyaltyEarning,
+  );
+const sales = salesWith();
+/** For sales with a customer on them. Looking for a member on the rest is round trips for nothing. */
+const customerSales = salesWith(earning);
 const purchasing = new PurchasingService(prisma, audit, stock, stockRead);
 const heldDeliveries = new HeldDeliveryService(prisma, purchasing, notifications, audit, access, approvals);
 const ledger = new SupplierLedgerService(prisma, audit);
@@ -416,35 +447,19 @@ async function planSales(offset: number, customers: ReadonlyArray<{ id: string }
         const seller = await actor(pick(rng, cashiersOf[b.code] ?? cashiersOf.MAIN!));
         const customerId = customers.length && rng() < 0.2 ? pick(rng, customers).id : undefined;
         const ring = async () => {
-          const lots = await shelfAt(b.id, when);
+          const shelf = await shelfAt(b.id, when);
+          // Known customers pick up small things: at full baskets, weeks of demo sales would carry
+          // every member to the top tier.
+          const small = customerId ? shelf.filter((lot) => Number(lot.sellingPrice) <= 600) : [];
+          const lots = small.length > 0 ? small : shelf;
           if (lots.length === 0) return false;
-          const basket = new Map<string, { lot: Lot; qty: number }>();
+          const basket = new Map<string, BasketLine>();
           const lineCount = 1 + Math.floor(rng() * 3);
           for (let l = 0; l < lineCount; l++) {
             const lot = pick(rng, lots);
             if (!basket.has(lot.productId)) basket.set(lot.productId, { lot, qty: Math.min(lot.available, 1 + Math.floor(rng() * 3)) });
           }
-          const lines = [...basket.values()];
-          const total = lines.reduce((sum, { lot, qty }) => sum + Number(lot.sellingPrice.toFixed(2)) * qty, 0);
-          await sales.checkout(
-            tenantId,
-            b.id,
-            seller.id,
-            seller.user.branchRoles,
-            {
-              items: lines.map(({ lot, qty }) => ({
-                productId: lot.productId,
-                batchId: lot.batchId,
-                qty,
-                unitPrice: lot.sellingPrice.toFixed(2),
-                taxAmount: "0",
-              })),
-              payments: paymentsFor(total, rng),
-              ...(customerId ? { customerId } : {}),
-            },
-            key,
-          );
-          for (const { lot, qty } of lines) lot.available -= qty;
+          await ringUp(b, seller, [...basket.values()], key, rng, customerId);
           return true;
         };
         // Someone using the demo meanwhile may have sold what the kept shelf still shows: look again
@@ -457,6 +472,32 @@ async function planSales(offset: number, customers: ReadonlyArray<{ id: string }
       });
     });
   }
+}
+
+type BasketLine = { lot: Lot; qty: number };
+
+/** Check a basket out, and take it off the kept shelf its lots came from. */
+async function ringUp(b: Branch, seller: Actor, lines: BasketLine[], key: string, rng: () => number, customerId?: string) {
+  const total = lines.reduce((sum, { lot, qty }) => sum + Number(lot.sellingPrice.toFixed(2)) * qty, 0);
+  await (customerId ? customerSales : sales).checkout(
+    tenantId,
+    b.id,
+    seller.id,
+    seller.user.branchRoles,
+    {
+      items: lines.map(({ lot, qty }) => ({
+        productId: lot.productId,
+        batchId: lot.batchId,
+        qty,
+        unitPrice: lot.sellingPrice.toFixed(2),
+        taxAmount: "0",
+      })),
+      payments: paymentsFor(total, rng),
+      ...(customerId ? { customerId } : {}),
+    },
+    key,
+  );
+  for (const { lot, qty } of lines) lot.available -= qty;
 }
 
 function paymentsFor(total: number, rng: () => number): Array<{ method: PaymentMethod; amount: string; reference?: string }> {
@@ -477,6 +518,226 @@ function paymentsFor(total: number, rng: () => number): Array<{ method: PaymentM
     { method: PaymentMethod.cash, amount: cash.toFixed(2) },
     { method: PaymentMethod.card, amount: (total - cash).toFixed(2), reference: `AUTH${Math.floor(rng() * 1e6)}` },
   ];
+}
+
+// ── Loyalty members ─────────────────────────────────────────────────────────
+
+/** Members' history stops here: nearer days are the ordinary sales' to fill. */
+const HISTORY_ENDS = -31;
+
+type DemoMember = {
+  /** Demo customers are seeded with fixed mobiles; anyone not listed stays a non-member to try joining with. */
+  phone: string;
+  /** Days ago they joined. */
+  joined: number;
+  /** What their last 12 months should count for at least, and over how many visits it is made up. */
+  spend: number;
+  visits: number;
+  /** Points a manager added for goodwill, `daysAgo`. */
+  goodwill?: { points: number; reason: string; daysAgo: number };
+  /** The owner's hand-set tier, by rank. */
+  handSet?: { rank: number; reason: string; daysAgo: number };
+  left?: { reason: string; daysAgo: number };
+};
+
+// Spend is in rupees against the starting tiers: Silver 25,000, Gold 75,000, Platinum 200,000.
+const DEMO_MEMBERS: readonly DemoMember[] = [
+  { phone: "0771234515", joined: 170, spend: 215_000, visits: 12 },
+  { phone: "0771234507", joined: 150, spend: 95_000, visits: 7 },
+  { phone: "0771234501", joined: 125, spend: 85_000, visits: 7 },
+  { phone: "0771234516", joined: 140, spend: 45_000, visits: 5 },
+  { phone: "0771234512", joined: 95, spend: 38_000, visits: 4 },
+  {
+    phone: "0771234513",
+    joined: 110,
+    spend: 32_000,
+    visits: 4,
+    goodwill: { points: 150, reason: "Goodwill: waited two days for an item we had run out of", daysAgo: 50 },
+  },
+  {
+    phone: "0771234508",
+    joined: 80,
+    spend: 34_000,
+    visits: 3,
+    handSet: { rank: 2, reason: "Cares for three patients we supply", daysAgo: 45 },
+  },
+  { phone: "0771234505", joined: 130, spend: 0, visits: 3 },
+  { phone: "0771234522", joined: 75, spend: 0, visits: 2 },
+  { phone: "0771234518", joined: 55, spend: 0, visits: 2 },
+  { phone: "0771234502", joined: 120, spend: 0, visits: 3, left: { reason: "Moving to another town", daysAgo: 40 } },
+];
+
+/**
+ * Plan the demo members' history: they join with the sales they already had, shop now and then,
+ * and every sale since they joined earns at the tier held that day, through the same services the
+ * counter uses. So the points, the ledger and the tier history agree with their purchases.
+ *
+ * Each step is made once. A run that was cut off is carried on; what a person did to a member
+ * since (left, rejoined, cleared a hand-set tier) is left as they set it.
+ */
+async function planLoyalty() {
+  const owner = await actor("owner@pharmaceylon.demo");
+  const customers = await prisma.customer.findMany({
+    where: { tenantId, isActive: true, phone: { in: DEMO_MEMBERS.map((m) => m.phone) } },
+    select: { id: true, phone: true, loyalty: { select: { id: true, status: true, enrolledAt: true } } },
+  });
+  const settings = await members.getSettings(tenantId);
+  if (!settings.enabled) {
+    // Off with members in it is someone's choice; off without any is how every pharmacy starts.
+    if (await prisma.customerLoyalty.count({ where: { tenantId } })) return count("Loyalty members (rewards are off)", "skipped");
+    await members.saveSettings(owner.user, {
+      ...settings,
+      enabled: true,
+      spendUnit: Number(settings.spendUnit),
+      pointValue: Number(settings.pointValue),
+      tiers: settings.tiers.map((tier) => ({
+        ...tier,
+        qualifyingSpend: Number(tier.qualifyingSpend),
+        earnMultiplier: Number(tier.earnMultiplier),
+        memberDiscountPercent: Number(tier.memberDiscountPercent),
+      })),
+    });
+  }
+  const customerIds = customers.map((c) => c.id);
+  const [tiers, bought, shopped, tierMoves, adjusted, unearned] = await Promise.all([
+    prisma.loyaltyTier.findMany({ where: { tenantId }, select: { id: true, rank: true } }),
+    // What counts toward tiers: everything but prescription-only and controlled items.
+    prisma.saleItem.findMany({
+      where: {
+        tenantId,
+        sale: { customerId: { in: customerIds }, status: SaleStatus.posted },
+        product: { isControlled: false, requiresPrescription: false },
+      },
+      select: { lineTotal: true, taxAmount: true, sale: { select: { customerId: true } } },
+    }),
+    prisma.idempotencyRecord.findMany({
+      where: { tenantId, idempotencyKey: { startsWith: "demo-member-" } },
+      select: { idempotencyKey: true },
+    }),
+    prisma.customerTierChange.findMany({
+      where: {
+        tenantId,
+        member: { customerId: { in: customerIds } },
+        reason: { in: [LoyaltyTierChangeReason.override, LoyaltyTierChangeReason.left] },
+      },
+      select: { memberId: true, reason: true },
+    }),
+    prisma.loyaltyLedgerEntry.findMany({
+      where: { tenantId, member: { customerId: { in: customerIds } }, dedupeKey: { startsWith: "adjust:" } },
+      select: { memberId: true },
+    }),
+    // Sales that haven't counted for anyone yet. One with a return is left out: its points would
+    // have to be earned and taken back again to show nothing.
+    prisma.sale.findMany({
+      where: {
+        tenantId,
+        customerId: { in: customerIds },
+        status: SaleStatus.posted,
+        loyaltySale: { is: null },
+        goodsReturns: { none: { type: GoodsReturnType.customer } },
+      },
+      select: { id: true, customerId: true, soldAt: true, soldBy: true },
+    }),
+  ]);
+  const shoppedKeys = new Set(shopped.map((row) => row.idempotencyKey));
+  const counters = branches.filter((b) => !liveBranchIds.has(b.id));
+
+  DEMO_MEMBERS.forEach((plan, index) => {
+    const customer = customers.find((c) => c.phone === plan.phone);
+    if (!customer) return;
+    const member = customer.loyalty;
+    const rng = rngFor(`member-${plan.phone}`);
+    const joinedAt = member?.enrolledAt ?? dayAt(-plan.joined, 9 + Math.floor(rng() * 8), Math.floor(rng() * 60));
+    const historyEnd = dayAt(HISTORY_ENDS, 20);
+    // Someone signed up by hand lately, or who has left, has no history of ours to fill in.
+    const settled = member && (joinedAt > historyEnd || member.status === LoyaltyMemberStatus.left);
+    if (member) count("Loyalty members", "skipped");
+    if (settled) return;
+
+    const lane = `member-${plan.phone}`;
+    const home = counters[index % counters.length];
+    const leftAt = plan.left && dayAt(-plan.left.daysAgo, 12, 20);
+    if (!member) {
+      schedule(joinedAt, `loyalty join ${plan.phone}`, [lane], async () => {
+        const host = await actor(managerOf[home?.code ?? "MAIN"]!);
+        await members.enrol(host.user, customer.id, { consentText: LOYALTY_CONSENT_TEXT, branchId: home?.id });
+        count("Loyalty members", "ok");
+      });
+    }
+
+    // Shopping since they joined, making up what their past sales don't reach.
+    const until = leftAt ?? historyEnd;
+    const visits = Array.from({ length: plan.visits }, (_, i) => {
+      const at = new RealDate(joinedAt.getTime() + ((until.getTime() - joinedAt.getTime()) * (i + 0.5)) / plan.visits);
+      at.setHours(9 + Math.floor(rng() * 11), Math.floor(rng() * 60), 0, 0);
+      return { at, key: `demo-member-${plan.phone}-${i}` };
+    }).filter((visit) => !shoppedKeys.has(visit.key));
+    const spent = bought
+      .filter((line) => line.sale.customerId === customer.id)
+      .reduce((sum, line) => sum + Number(line.lineTotal) - Number(line.taxAmount), 0);
+    const perVisit = Math.max(1_500, (plan.spend - spent) / Math.max(1, visits.length));
+    for (const { at, key } of home ? visits : []) {
+      schedule(at, `loyalty purchase ${plan.phone}`, [lane, home!.id], async () => {
+        const seller = await actor(cashiersOf[home!.code]?.[0] ?? cashiersOf.MAIN![0]!);
+        const basket = basketWorth(perVisit, await shelfAt(home!.id, now), rng);
+        if (basket.length === 0) return count("Loyalty purchases", "skipped");
+        await ringUp(home!, seller, basket, key, rng, customer.id);
+        count("Loyalty purchases", "ok");
+      });
+    }
+
+    // The sales they already had since joining, each in its place among the purchases.
+    for (const sale of unearned) {
+      if (sale.customerId !== customer.id || sale.soldAt <= joinedAt || (leftAt && sale.soldAt >= leftAt)) continue;
+      schedule(sale.soldAt, `loyalty points ${plan.phone}`, [lane], async () => {
+        await prisma.$transaction((tx) => earning.earnForSale(tx, { tenantId, saleId: sale.id, actorUserId: sale.soldBy }));
+        count("Loyalty points on earlier sales", "ok");
+      });
+    }
+
+    const moved = (reason: LoyaltyTierChangeReason) => tierMoves.some((move) => move.memberId === member?.id && move.reason === reason);
+    const { goodwill, handSet, left } = plan;
+    if (goodwill && !adjusted.some((entry) => entry.memberId === member?.id)) {
+      schedule(dayAt(-goodwill.daysAgo, 15, 10), `loyalty goodwill ${plan.phone}`, [lane], async () => {
+        const manager = await actor(managerOf[home?.code ?? "MAIN"]!);
+        await members.adjust(manager.user, customer.id, { points: goodwill.points, reason: goodwill.reason, requestId: randomUUID() });
+        count("Loyalty corrections", "ok");
+      });
+    }
+    const handSetTier = handSet && tiers.find((tier) => tier.rank === handSet.rank);
+    if (handSet && handSetTier && !moved(LoyaltyTierChangeReason.override)) {
+      const at = dayAt(-handSet.daysAgo, 16, 30);
+      schedule(at, `loyalty hand-set tier ${plan.phone}`, [lane], async () => {
+        const aYearOn = new RealDate(at.getTime() + 365 * 86_400_000).toISOString();
+        await members.setOverride(owner.user, customer.id, { tierId: handSetTier.id, reason: handSet.reason, until: aYearOn });
+        count("Loyalty hand-set tiers", "ok");
+      });
+    }
+    // Someone who rejoined after leaving stays.
+    if (left && leftAt && !moved(LoyaltyTierChangeReason.left)) {
+      schedule(leftAt, `loyalty leave ${plan.phone}`, [lane], async () => {
+        const host = await actor(managerOf[home?.code ?? "MAIN"]!);
+        await members.leave(host.user, customer.id, { reason: left.reason });
+        count("Loyalty members who left", "ok");
+      });
+    }
+  });
+}
+
+/** Lines worth about `amount` or a little more, without clearing out any one lot. */
+function basketWorth(amount: number, shelf: Lot[], rng: () => number): BasketLine[] {
+  const basket = new Map<string, BasketLine>();
+  let left = amount;
+  const lots = shelf.filter((lot) => lot.available >= 4 && Number(lot.sellingPrice) <= Math.max(amount / 2, 500));
+  for (let tries = 0; left > 0 && lots.length > 0 && tries < 60; tries++) {
+    const lot = pick(rng, lots);
+    if (basket.has(lot.productId)) continue;
+    const price = Number(lot.sellingPrice);
+    const qty = Math.min(Math.floor(lot.available / 4), 5, Math.ceil(left / price));
+    basket.set(lot.productId, { lot, qty });
+    left -= price * qty;
+  }
+  return [...basket.values()];
 }
 
 // ── Purchasing: order → delivery → invoice → payment ───────────────────────
@@ -1081,7 +1342,15 @@ async function main() {
   );
   console.log(`Recent activity for ${tenant.displayName}: the last ${days} days through ${ymd(now)}`);
 
-  const customers = await prisma.customer.findMany({ where: { tenantId }, select: { id: true }, take: 40 });
+  // Members first: a sale only earns for someone who has already joined.
+  const failures: string[] = [];
+  const withLoyalty = !dashboard && tenantCode === "demo";
+  if (withLoyalty) {
+    await planLoyalty();
+    failures.push(...(await play()));
+  }
+
+  const customers = await prisma.customer.findMany({ where: { tenantId, isActive: true }, select: { id: true }, take: 40 });
   await Promise.all(Array.from({ length: days }, (_, i) => planSales(i - days + 1, customers)));
   // The base seed already supplies operational queues. Leave those documents
   // intact when refreshing just the two dashboard comparison periods.
@@ -1093,7 +1362,9 @@ async function main() {
     planSupplierReturns();
   }
 
-  const failures = await play();
+  failures.push(...(await play()));
+  // What the nightly pass does: a member shopping at two branches ends on the same standing.
+  if (withLoyalty && (await loyalty.getProgram(tenantId)).enabled) await loyaltyJobs.runForTenant(tenantId, now);
 
   console.log("\nDone:");
   for (const [section, s] of [...stats.entries()].sort()) {

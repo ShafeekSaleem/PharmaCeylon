@@ -63,6 +63,12 @@ try {
     "Supplier returns",
     "Supplier returns sent",
     "Adjustments",
+    "Loyalty members",
+    "Loyalty purchases",
+    "Loyalty points on earlier sales",
+    "Loyalty corrections",
+    "Loyalty hand-set tiers",
+    "Loyalty members who left",
   ]) {
     assert.ok(first[section] > 0, `the first run added no "${section}"`);
   }
@@ -70,8 +76,18 @@ try {
   const again = Object.entries(seedRecent()).filter(([, added]) => added > 0);
   assert.deepEqual(again, [], "a second run added something again");
 
+  const db = new pg.Client({ connectionString: target.toString() });
+  await db.connect();
+  const { rows } = await db
+    .query(`SELECT t.name, count(m.id)::int AS members FROM loyalty_tier t LEFT JOIN customer_loyalty m ON m.tier_id = t.id AND m.status = 'active' GROUP BY t.name, t.rank ORDER BY t.rank`)
+    .finally(() => db.end());
+  console.log(rows.map((tier) => `${tier.name}: ${tier.members}`).join(", "));
+  assert.equal(rows.length, 4);
+  for (const tier of rows) assert.ok(tier.members > 0, `nobody reached ${tier.name}`);
+
   execFileSync("npm", ["run", "reconcile:stock"], { cwd, env, stdio: "inherit" });
-  console.log("ok - recent activity seeds every section once, and stock still adds up");
+  execFileSync("npm", ["run", "reconcile:loyalty"], { cwd, env, stdio: "inherit" });
+  console.log("ok - recent activity seeds every section once, and stock and points still add up");
 } finally {
   await onServer(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
 }
