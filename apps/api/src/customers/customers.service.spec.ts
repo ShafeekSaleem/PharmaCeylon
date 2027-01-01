@@ -286,7 +286,7 @@ describe("CustomersService", () => {
       expect(result.stats.lastPurchaseAt).toBeNull();
     });
 
-    it("adds the Account tab's credit sales with what was paid on each, newest first, and what is left", async () => {
+    it("adds the customer's credit sales with what was paid on each, newest first, and what is left", async () => {
       const { Prisma } = await import("@prisma/client");
       prisma.$queryRaw.mockResolvedValueOnce([
         balance({ saleId: "s1", invoiceNo: "INV-1", credit: "2000.00", paid: "2000.00", soldAt: new Date("2026-11-01") }),

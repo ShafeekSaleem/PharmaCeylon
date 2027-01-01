@@ -285,6 +285,24 @@ it("marks a sale still owed on credit as that, not as paid, and filters to what 
   expect(screen.getByText("INV-2612-000101")).toBeInTheDocument();
 });
 
+it("doesn't say nothing is left to pay when the unpaid sales are older than those listed", async () => {
+  const none = { amount: "0.00", sales: 0 };
+  const account = {
+    owes: "500.00",
+    creditSaleCount: 201,
+    creditSales: [
+      { id: "s3", invoiceNo: "INV-2612-000103", status: "posted", soldAt: "2026-12-03T04:00:00Z", grandTotal: "1000.00", branch: { name: "Kandy" }, creditAmount: "1000.00", paidAmount: "1000.00", unpaidAmount: "0.00" },
+    ],
+    unpaidByAge: { d0_30: none, d31_60: none, d61_90: none, d90_plus: { amount: "500.00", sales: 1 } },
+  };
+  serve({ programEnabled: false, consentText: "x", hasMobile: true, member: null }, { ...PROFILE, account });
+  render(<CustomerProfilePage />);
+  fireEvent.click(await screen.findByRole("button", { name: "See the unpaid sale" }));
+  expect(screen.getByText(/0 of 1 are listed here/)).toBeInTheDocument();
+  expect(screen.getByText("The unpaid sales are older than those listed")).toBeInTheDocument();
+  expect(screen.queryByText("Nothing left to pay")).toBeNull();
+});
+
 it("shows notes and prescriptions that are still good, with the one running out", async () => {
   const people = { recordedBy: { id: "u1", fullName: "Nimal Perera" }, checkedBy: { id: "u2", fullName: "Anjali Fernando", slmcNumber: "4471" } };
   const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10) + "T00:00:00.000Z";

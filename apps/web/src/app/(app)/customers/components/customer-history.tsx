@@ -149,7 +149,10 @@ export function PurchasesTab({
           <CreditSalesTable
             key={shown}
             sales={listed}
-            emptyTitle={shown === "unpaid" ? "Nothing left to pay" : undefined}
+            // The profile lists only the latest credit sales, so every unpaid one can be older than those.
+            emptyTitle={
+              shown !== "unpaid" ? undefined : unpaid === 0 ? "Nothing left to pay" : "The unpaid sales are older than those listed"
+            }
           />
         </>
       )}
