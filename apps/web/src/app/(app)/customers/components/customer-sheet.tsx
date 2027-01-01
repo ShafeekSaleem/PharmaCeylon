@@ -11,27 +11,25 @@ import { loyaltyApi } from "../loyalty/loyalty-api";
 import { formatPoints } from "../loyalty/loyalty-display";
 import { TierBadge } from "../loyalty/tier-badge";
 import { TierProgress } from "../loyalty/tier-progress";
-import { AccountSummary, CreditSalesTable, creditLine } from "../payments/account-tab";
+import { CreditSummary } from "../payments/credit-section";
 import { unpaidSales } from "../payments/payments-display";
 import { TakePaymentDialog } from "../payments/take-payment-dialog";
 import type { CustomerListItem, CustomerProfile } from "../types";
 import { formatDate, formatMoney } from "../utils";
-import { PurchasesTab, PurchasesTable, isActivePrescription, prescriptionValidity } from "./customer-history";
+import { PurchasesTab, isActivePrescription, prescriptionValidity, type PurchaseView } from "./customer-history";
 import { CustomerNotes } from "./customer-notes";
 import { MetricStrip, type Metric } from "./metric-strip";
 import { RecordTabs, type RecordTab } from "./record-tabs";
 import css from "../customers.module.css";
 
-type Tab = "overview" | "purchases" | "account";
+type Tab = "overview" | "purchases";
 
-const LAST_PURCHASES = 3;
 const ACTIVE_PRESCRIPTIONS = 3;
-const LAST_CREDIT_SALES = 5;
 const PANEL_ID = "customer-sheet";
 
 /**
  * A customer over the list, in the same sheet a sale opens in on Sales history: what staff ask
- * first (what they owe, their points, what they take and bought last). The full page has the rest.
+ * first (what they owe, their points, what they take), then what they bought. The full page has the rest.
  */
 export function CustomerSheet({
   row,
@@ -53,6 +51,7 @@ export function CustomerSheet({
   const { profile, error, reload } = useCustomerProfile(row.id);
   const [rewards, setRewards] = useState<CustomerLoyaltyResponse | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
+  const [purchaseView, setPurchaseView] = useState<PurchaseView>("all");
   const [paying, setPaying] = useState(false);
   /** Bumped after a payment here: a paid credit sale can earn points. */
   const [paid, setPaid] = useState(0);
@@ -80,7 +79,6 @@ export function CustomerSheet({
   const tabs: RecordTab<Tab>[] = [
     { id: "overview", label: "Overview" },
     { id: "purchases", label: "Purchases", count: profile?.counts?.purchases },
-    ...(account ? [{ id: "account" as const, label: "Account" }] : []),
   ];
 
   return (
@@ -129,9 +127,6 @@ export function CustomerSheet({
                 )}
                 <TierBadge tier={member?.tier} />
               </span>
-              {account?.creditAllowed === undefined ? null : (
-                <span className={css.sheetMeta}>Credit: {creditLine(account)}</span>
-              )}
             </div>
             {profile.customer.notes ? <CustomerNotes notes={profile.customer.notes} /> : null}
             <RecordTabs label="Customer details" tabs={tabs} active={tab} panelId={PANEL_ID} onChange={setTab} />
@@ -146,32 +141,23 @@ export function CustomerSheet({
                   profile={profile}
                   member={member}
                   seesSpend={seesSpend}
-                  unpaidIds={unpaidIds}
-                  onPurchases={() => setTab("purchases")}
+                  onUnpaid={() => {
+                    setPurchaseView("unpaid");
+                    setTab("purchases");
+                  }}
                 />
               ) : null}
               {tab === "purchases" ? (
-                <section className={css.box}>
-                  <PurchasesTab key={paid} customerId={row.id} unpaidSaleIds={unpaidIds} narrow />
-                </section>
-              ) : null}
-              {tab === "account" && account ? (
-                <>
-                  <section className={css.box}>
-                    <AccountSummary account={account} />
-                  </section>
-                  <section className={css.box}>
-                    <div className={css.sectionHead}>
-                      <h3 className={css.sectionTitle}>Sales on credit</h3>
-                      {account.creditSaleCount > LAST_CREDIT_SALES ? (
-                        <span className={css.sheetMeta}>
-                          Latest {LAST_CREDIT_SALES} of {account.creditSaleCount}
-                        </span>
-                      ) : null}
-                    </div>
-                    <CreditSalesTable sales={account.creditSales.slice(0, LAST_CREDIT_SALES)} />
-                  </section>
-                </>
+                <PurchasesTab
+                  key={paid}
+                  customerId={row.id}
+                  unpaidSaleIds={unpaidIds}
+                  account={account}
+                  purchaseCount={profile.counts?.purchases}
+                  view={purchaseView}
+                  onView={setPurchaseView}
+                  narrow
+                />
               ) : null}
             </div>
           </>
@@ -203,20 +189,16 @@ function Overview({
   profile,
   member,
   seesSpend,
-  unpaidIds,
-  onPurchases,
+  onUnpaid,
 }: {
   profile: CustomerProfile;
   member: CustomerLoyaltyResponse["member"];
   seesSpend: boolean;
-  unpaidIds: ReadonlySet<string>;
-  onPurchases: () => void;
+  onUnpaid: () => void;
 }) {
   const { account, stats } = profile;
   const old = account?.unpaidByAge?.d90_plus;
   const prescriptions = profile.prescriptions.filter((rx) => isActivePrescription(rx));
-  const purchases = profile.sales.slice(0, LAST_PURCHASES);
-  const purchaseCount = profile.counts?.purchases ?? profile.sales.length;
 
   const metrics: Metric[] = [
     ...(account
@@ -230,6 +212,7 @@ function Overview({
                 : account.creditLimit
                   ? `of ${formatMoney(account.creditLimit)} limit`
                   : undefined,
+            alert: Boolean(old && Number(old.amount) > 0),
             icon: <IconWallet size={15} />,
           },
         ]
@@ -269,6 +252,7 @@ function Overview({
     <>
       <MetricStrip metrics={metrics} />
       {member && seesSpend ? <TierProgress member={member} /> : null}
+      {account ? <CreditSummary account={account} onUnpaid={onUnpaid} /> : null}
 
       {prescriptions.length > 0 ? (
         <section className={css.box}>
@@ -297,17 +281,6 @@ function Overview({
         </section>
       ) : null}
 
-      <section className={css.box}>
-        <div className={css.sectionHead}>
-          <h3 className={css.sectionTitle}>Last purchases</h3>
-          {purchaseCount > purchases.length ? (
-            <button type="button" className={css.textButton} onClick={onPurchases}>
-              See all {purchaseCount}
-            </button>
-          ) : null}
-        </div>
-        <PurchasesTable sales={purchases} unpaidSaleIds={unpaidIds} narrow />
-      </section>
     </>
   );
 }

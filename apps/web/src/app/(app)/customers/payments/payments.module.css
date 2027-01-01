@@ -1,4 +1,4 @@
-/* Customer payments: the Account tab, and the take-a-payment, reverse and credit dialogs. */
+/* Customer payments: the credit box, and the take-a-payment, reverse and credit dialogs. */
 
 .form {
   display: flex;
@@ -155,13 +155,13 @@
   outline-offset: 1px;
 }
 
-/* ── Account tab: what they owe against their limit ── */
+/* ── The credit box: what they owe against their limit ── */
 
 .owed {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  padding: 0.9rem 1rem 1rem;
+  padding: 0.15rem 1rem 1rem;
 }
 
 /* How old the debt is: a bar in the proportions, then each band's amount. */

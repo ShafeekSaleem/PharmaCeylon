@@ -6,7 +6,7 @@ export type Metric = {
   value: string;
   sub?: string;
   icon: ReactNode;
-  /** Money that has gone unpaid too long. */
+  /** The line under it says money has gone unpaid too long. */
   alert?: boolean;
 };
 
@@ -17,9 +17,9 @@ export function MetricStrip({ metrics, label = "At a glance" }: { metrics: Metri
       {metrics.map((metric) => (
         <div key={metric.label} className={css.metric}>
           <dt>{metric.label}</dt>
-          <dd className={metric.alert ? css.metricAlert : undefined}>
+          <dd>
             {metric.value}
-            {metric.sub ? <span className={css.metricSub}>{metric.sub}</span> : null}
+            {metric.sub ? <span className={`${css.metricSub}${metric.alert ? ` ${css.metricAlert}` : ""}`}>{metric.sub}</span> : null}
           </dd>
           <span className={css.metricIcon} aria-hidden>
             {metric.icon}

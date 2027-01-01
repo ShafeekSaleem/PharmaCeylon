@@ -5,10 +5,11 @@ import Link from "next/link";
 import { formatDayMonth } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import { IconFileText, IconReceipt } from "@/components/icons";
-import { DataTable, StatusBadge, type Column } from "@/components/ui";
+import { DataTable, FilterChips, StatusBadge, type Column, type FilterChip } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { saleHref } from "@/lib/sale-href";
-import type { CustomerPrescription, CustomerPurchasePage, CustomerSale } from "../types";
+import { CreditSalesTable, unpaidCount, unpaidCreditSales } from "../payments/credit-section";
+import type { CustomerPrescription, CustomerProfile, CustomerPurchasePage, CustomerSale } from "../types";
 import { formatDate, formatMoney } from "../utils";
 import { RUNS_OUT_SOON_DAYS } from "../customer-row-display";
 import css from "../customers.module.css";
@@ -87,48 +88,84 @@ function purchaseColumns(unpaidSaleIds: ReadonlySet<string>, narrow = false): Co
   ];
 }
 
+/** Everything they bought, or only what went on credit or is still unpaid. */
+export type PurchaseView = "all" | "unpaid" | "credit";
+
 /**
- * The dispensing record behind a customer: purchases and prescriptions across every branch,
- * because a customer who filled a prescription at one shop and returns to another is ordinary,
- * not an edge case.
+ * Everything a customer bought, across every branch, because one who shops at two is ordinary, not
+ * an edge case. Anyone who has bought on credit gets quick filters for what is unpaid and for every
+ * credit sale, which show what was paid on each and what is left.
  */
-export function PurchasesTable({
-  sales,
+export function PurchasesTab({
+  customerId,
   unpaidSaleIds,
+  account,
+  purchaseCount,
+  view,
+  onView,
+  creditNote,
   narrow = false,
 }: {
-  sales: CustomerSale[];
+  customerId: string;
   /** Sales with credit still owed, which aren't "Paid". */
   unpaidSaleIds: ReadonlySet<string>;
+  account: CustomerProfile["account"];
+  purchaseCount?: number;
+  view: PurchaseView;
+  onView: (view: PurchaseView) => void;
+  /** How payments and points work on credit sales, above the list of them. */
+  creditNote?: string;
   narrow?: boolean;
 }) {
+  const credit = account && account.creditSaleCount > 0 ? account : null;
+  const shown = credit ? view : "all";
+  const unpaid = credit ? unpaidCount(credit) : 0;
+  const chips: FilterChip<PurchaseView>[] = [
+    { id: "all", label: "All", count: purchaseCount },
+    { id: "unpaid", label: "Unpaid", count: unpaid },
+    { id: "credit", label: "Bought on credit", count: credit?.creditSaleCount },
+  ];
+  const listed = !credit ? [] : shown === "unpaid" ? unpaidCreditSales(credit) : credit.creditSales;
+  const inAll = shown === "unpaid" ? unpaid : (credit?.creditSaleCount ?? 0);
+  const note = [
+    creditNote,
+    inAll > listed.length ? `${listed.length} of ${inAll} are listed here.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div className={css.flushTable}>
-      <DataTable
-        variant="list"
-        minTableWidth={narrow ? "620px" : "700px"}
-        columns={purchaseColumns(unpaidSaleIds, narrow)}
-        data={sales}
-        rowKey={(sale) => sale.id}
-        pageSize={Math.max(sales.length, 1)}
-        fixedLayout
-        emptyIcon={<IconReceipt size={24} />}
-        emptyTitle="No purchases yet"
-        emptyDescription="What they buy at any branch shows here."
-      />
-    </div>
+    <section className={css.box}>
+      {credit ? (
+        <div className={css.boxFilters}>
+          <FilterChips label="Which purchases" chips={chips} active={shown} onChange={onView} />
+        </div>
+      ) : null}
+      {shown === "all" ? (
+        <AllPurchases customerId={customerId} unpaidSaleIds={unpaidSaleIds} narrow={narrow} />
+      ) : (
+        <>
+          {note ? <p className={css.tableNote}>{note}</p> : null}
+          <CreditSalesTable
+            key={shown}
+            sales={listed}
+            emptyTitle={shown === "unpaid" ? "Nothing left to pay" : undefined}
+          />
+        </>
+      )}
+    </section>
   );
 }
 
 /** Everything they bought, a page at a time from the server. */
-export function PurchasesTab({
+function AllPurchases({
   customerId,
   unpaidSaleIds,
-  narrow = false,
+  narrow,
 }: {
   customerId: string;
   unpaidSaleIds: ReadonlySet<string>;
-  narrow?: boolean;
+  narrow: boolean;
 }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<CustomerPurchasePage | null>(null);
