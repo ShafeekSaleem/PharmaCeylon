@@ -32,6 +32,7 @@
     "seed:recent": "tsx prisma/seed-recent-activity.ts",
     "seed:counters": "tsx prisma/seed-demo-counters.ts",
     "prisma:studio": "prisma studio",
+    "test:seed-recent": "node scripts/test-seed-recent.mjs",
     "test:import-recovery": "node scripts/test-import-recovery.mjs",
     "reconcile:stock": "node scripts/reconcile-stock.mjs",
     "reconcile:loyalty": "node scripts/reconcile-loyalty.mjs"
