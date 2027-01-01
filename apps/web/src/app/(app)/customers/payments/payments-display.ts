@@ -23,42 +23,48 @@ export type PaymentPlan =
   | { amount: string; allocations?: { saleId: string; amount: string }[] }
   | { problem: string };
 
+/** What is left to pay across some sales. */
+export function leftToPay(sales: UnpaidSale[]): string {
+  return fromCents(sales.reduce((sum, sale) => sum + (toCents(sale.unpaidAmount) ?? 0), 0));
+}
+
 /**
  * The payment to post. "oldest" sends the amount alone and the server pays the oldest sales
- * first. "choose" sends what was typed against each sale, and the amount is their sum.
+ * first. "choose" shares the amount over the chosen sales only, oldest first, each filled before
+ * the next. `sales` comes oldest first.
  */
 export function paymentPlan(
   mode: "oldest" | "choose",
   amountRaw: string,
   owes: string,
   sales: UnpaidSale[],
-  chosen: Record<string, string>,
+  chosen: ReadonlySet<string>,
 ): PaymentPlan {
   const owedCents = toCents(owes) ?? 0;
   if (owedCents <= 0) return { problem: "They owe nothing on credit." };
 
+  const picked = sales.filter((sale) => chosen.has(sale.id));
+  if (mode === "choose" && picked.length === 0) return { problem: "Choose at least one sale." };
+
+  const cents = toCents(amountRaw);
+  if (!amountRaw.trim() || cents === null || cents <= 0) return { problem: "Enter the amount they're paying." };
+
   if (mode === "oldest") {
-    const cents = toCents(amountRaw);
-    if (!amountRaw.trim() || cents === null || cents <= 0) return { problem: "Enter the amount they're paying." };
     if (cents > owedCents) return { problem: `That's more than the ${fromCents(owedCents)} they owe.` };
     return { amount: fromCents(cents) };
   }
 
+  const left = leftToPay(picked);
+  if (cents > (toCents(left) ?? 0)) return { problem: `That's more than the ${left} left on the chosen sales.` };
   const allocations: { saleId: string; amount: string }[] = [];
-  let total = 0;
-  for (const sale of sales) {
-    const raw = chosen[sale.id]?.trim();
-    if (!raw) continue;
-    const cents = toCents(raw);
-    if (cents === null) return { problem: `Check the amount for ${sale.invoiceNo}.` };
-    if (cents === 0) continue;
-    const left = toCents(sale.unpaidAmount) ?? 0;
-    if (cents > left) return { problem: `${sale.invoiceNo} has ${fromCents(left)} left to pay.` };
-    allocations.push({ saleId: sale.id, amount: fromCents(cents) });
-    total += cents;
+  let remaining = cents;
+  for (const sale of picked) {
+    const part = Math.min(remaining, toCents(sale.unpaidAmount) ?? 0);
+    if (part <= 0) continue;
+    allocations.push({ saleId: sale.id, amount: fromCents(part) });
+    remaining -= part;
   }
-  if (allocations.length === 0) return { problem: "Enter an amount against at least one sale." };
-  return { amount: fromCents(total), allocations };
+  return { amount: fromCents(cents), allocations };
 }
 
 export type CreditPlan = { creditAllowed: boolean; creditLimit: string | null } | { problem: string };

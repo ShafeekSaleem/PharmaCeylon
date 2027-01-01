@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CustomerPaymentView } from "@pharmaceylon/shared";
-import { AccountTab, creditLine } from "./account-tab";
+import { CreditSection, creditLine } from "./credit-section";
 import { unpaidSales } from "./payments-display";
 import { TakePaymentDialog } from "./take-payment-dialog";
 
@@ -34,16 +34,15 @@ const PAYMENT: CustomerPaymentView = {
   allocations: [{ saleId: "s2", invoiceNo: "INV-2", soldAt: "2026-12-01T04:00:00Z", amount: "500.00" }],
 };
 
-type Props = Partial<ComponentProps<typeof AccountTab>>;
+type Props = Partial<ComponentProps<typeof CreditSection>>;
 
-function renderTab(props: Props = {}) {
+function renderSection(props: Props = {}) {
   render(
-    <AccountTab
+    <CreditSection
       customerId="c1"
       account={ACCOUNT}
-      member={null}
-      creditEarnsWhenPaid={null}
       canReverse={false}
+      onUnpaid={jest.fn()}
       onReversed={jest.fn()}
       {...props}
     />,
@@ -58,40 +57,92 @@ beforeEach(() => {
   });
 });
 
-it("shows what's owed, the credit allowed, each sale's paid and unpaid parts, and the payments", async () => {
-  renderTab();
+it("shows the credit allowed and used, the payments, and the way to the unpaid sales", async () => {
+  const onUnpaid = jest.fn();
+  renderSection({ onUnpaid });
   expect(await screen.findByText("CPAY-00001")).toBeInTheDocument();
-  expect(screen.getByText("Owes LKR 3,000.00")).toBeInTheDocument();
   expect(screen.getByText("Limit LKR 25,000.00")).toBeInTheDocument();
   expect(screen.getByText("LKR 22,000.00 left")).toBeInTheDocument();
   expect(screen.getByRole("progressbar", { name: "Credit used" })).toHaveAttribute("aria-valuenow", "12");
-  expect(screen.getByText("LKR 2,000.00")).toBeInTheDocument();
   expect(screen.getByText("SLIP-9")).toBeInTheDocument();
   expect(screen.getByText("Kandy, taken by Nimal Perera")).toBeInTheDocument();
-  expect(screen.getByText("Last paid LKR 500.00 on 5 Dec 2026")).toBeInTheDocument();
+  expect(screen.getByText("Up to LKR 25,000.00 · Last paid LKR 500.00 on 5 Dec 2026")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "See the 2 unpaid sales" }));
+  expect(onUnpaid).toHaveBeenCalled();
 });
 
 it("warns when they are close to the limit, or over it", async () => {
-  renderTab({ account: { ...ACCOUNT, owes: "24204.00" } });
+  renderSection({ account: { ...ACCOUNT, owes: "24204.00" } });
   expect(await screen.findByText("Close to the limit: LKR 796.00 left")).toBeInTheDocument();
-  renderTab({ account: { ...ACCOUNT, owes: "26000.00" } });
+  renderSection({ account: { ...ACCOUNT, owes: "26000.00" } });
   expect(await screen.findByText("LKR 1,000.00 over the limit")).toBeInTheDocument();
 });
 
-it("lets staff choose the sales, oldest first in the list", () => {
+function openTakePayment(props: Partial<ComponentProps<typeof TakePaymentDialog>> = {}) {
   render(
-    <TakePaymentDialog open customerId="c1" customerName="Gayani Silva" owes={ACCOUNT.owes} sales={unpaidSales(ACCOUNT)} onClose={jest.fn()} onDone={jest.fn()} />,
+    <TakePaymentDialog open customerId="c1" customerName="Gayani Silva" owes={ACCOUNT.owes} sales={unpaidSales(ACCOUNT)} onClose={jest.fn()} onDone={jest.fn()} {...props} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Choose sales" }));
-  const inputs = screen.getAllByRole("textbox", { name: /Amount for/ });
-  expect(inputs.map((i) => i.getAttribute("aria-label"))).toEqual(["Amount for INV-1", "Amount for INV-2"]);
-  fireEvent.change(inputs[1], { target: { value: "2000.01" } });
-  expect(screen.getByText("INV-2 has 2000.00 left to pay.")).toBeInTheDocument();
+}
+
+it("takes one amount for the chosen sales and fills the oldest first", async () => {
+  const onDone = jest.fn();
+  openTakePayment({ onDone });
+  const boxes = screen.getAllByRole("checkbox");
+  expect(boxes.map((b) => b.getAttribute("aria-label"))).toEqual(["Pay INV-1", "Pay INV-2"]);
+  fireEvent.click(boxes[1]);
+  fireEvent.click(boxes[0]);
+  const amount = screen.getByLabelText("Amount (LKR)");
+  fireEvent.change(amount, { target: { value: "3000.01" } });
+  expect(screen.getByText("That's more than the 3000.00 left on the chosen sales.")).toBeInTheDocument();
+
+  fireEvent.change(amount, { target: { value: "1500" } });
+  apiJson.mockResolvedValue({});
+  fireEvent.click(screen.getByRole("button", { name: "Record LKR 1,500.00" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  const sent = apiJson.mock.calls[0][1];
+  const body = typeof sent.body === "string" ? JSON.parse(sent.body) : sent.body;
+  expect(body).toMatchObject({
+    amount: "1500.00",
+    allocations: [
+      { saleId: "s1", amount: "1000.00" },
+      { saleId: "s2", amount: "500.00" },
+    ],
+  });
+});
+
+it("keeps All of it in step with the chosen sales until an amount is typed", () => {
+  openTakePayment();
+  const all = screen.getByRole("button", { name: "All of it" });
+  const amount = screen.getByLabelText("Amount (LKR)");
+  expect(all).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pay INV-1" }));
+  fireEvent.click(all);
+  expect(amount).toHaveValue("1000.00");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pay INV-2" }));
+  expect(amount).toHaveValue("3000.00");
+  fireEvent.change(amount, { target: { value: "50" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pay INV-2" }));
+  expect(amount).toHaveValue("50");
+});
+
+it("closes only the sales list on Esc or a click outside it", () => {
+  const onClose = jest.fn();
+  openTakePayment({ elevated: true, onClose });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pay INV-1" }));
+  fireEvent.keyDown(screen.getByRole("checkbox", { name: "Pay INV-1" }), { key: "Escape" });
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Sales to pay 1 sale · LKR 1,000.00" }));
+  expect(screen.getByRole("checkbox", { name: "Pay INV-1" })).toBeChecked();
+  fireEvent.mouseDown(document.body);
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 });
 
 it("lets a manager reverse a payment with a reason", async () => {
   const onReversed = jest.fn();
-  renderTab({ canReverse: true, onReversed });
+  renderSection({ canReverse: true, onReversed });
   await screen.findByText("CPAY-00001");
   apiJson.mockImplementation((url: string) => {
     if (url === "/customers/c1/payments/p1/void") return Promise.resolve({ payment: PAYMENT, owes: "3500.00" });

@@ -35,17 +35,27 @@ export function creditLine(account: Pick<Account, "creditAllowed" | "creditLimit
   return account.creditLimit ? `Up to ${formatMoney(account.creditLimit)}` : "Allowed, no limit";
 }
 
-/** How the sales below turn into points, for a member; nothing to say for anyone else. */
-function creditSalesNote(
-  count: number,
-  member: LoyaltyMemberSummary | null,
-  whenPaid: boolean | null,
-): string {
-  const sales = `${count} ${count === 1 ? "sale" : "sales"}. Payments go to the oldest first`;
-  if (!member || whenPaid === null) return `${sales}.`;
+/** How payments and points work on credit sales, above the list of them. */
+export function creditSalesNote(member: LoyaltyMemberSummary | null, whenPaid: boolean | null): string {
+  const order = "Payments go to the oldest first unless staff choose";
+  if (!member || whenPaid === null) return `${order}.`;
   return whenPaid
-    ? `${sales}, and credit earns points once it is paid.`
-    : `${sales}, and credit sales earn points when they are made.`;
+    ? `${order}. Credit earns points once it is paid.`
+    : `${order}. Credit sales earn points when they are made.`;
+}
+
+/** The sales with something left to pay, oldest first. */
+export function unpaidCreditSales(account: Account): CreditSale[] {
+  return account.creditSales
+    .filter((sale) => Number(unpaidOf(sale)) > 0)
+    .sort((a, b) => a.soldAt.localeCompare(b.soldAt));
+}
+
+/** How many sales are unpaid in all; the profile may list only the latest. */
+export function unpaidCount(account: Account): number {
+  return account.unpaidByAge
+    ? Object.values(account.unpaidByAge).reduce((n, band) => n + band.sales, 0)
+    : unpaidCreditSales(account).length;
 }
 
 const SALE_COLUMNS: Column<CreditSale>[] = [
@@ -77,7 +87,7 @@ const SALE_COLUMNS: Column<CreditSale>[] = [
   {
     key: "paidAmount",
     header: "Paid",
-    width: "6rem",
+    width: "7.25rem",
     align: "right",
     render: (s) =>
       Number(s.paidAmount ?? 0) > 0 ? (
@@ -101,7 +111,13 @@ const SALE_COLUMNS: Column<CreditSale>[] = [
 ];
 
 /** Sales put on credit, with what was paid on each and what is left. */
-export function CreditSalesTable({ sales }: { sales: CreditSale[] }) {
+export function CreditSalesTable({
+  sales,
+  emptyTitle = "No sales on credit",
+}: {
+  sales: CreditSale[];
+  emptyTitle?: string;
+}) {
   return (
     <div className={recordCss.flushTable}>
       <DataTable
@@ -114,90 +130,122 @@ export function CreditSalesTable({ sales }: { sales: CreditSale[] }) {
         fixedLayout
         compact
         emptyIcon={<IconReceipt size={24} />}
-        emptyTitle="No sales on credit"
+        emptyTitle={emptyTitle}
       />
     </div>
   );
 }
 
-/** What they owe, when they last paid, how old it is and how close it is to their limit. */
-export function AccountSummary({
+/**
+ * A customer's credit in one box: the terms and the last payment, how old the debt is, how close it
+ * is to their limit, and the way to the sales behind it. What they owe is in the figures above it.
+ */
+export function CreditSummary({
   account,
   lastPayment = account.lastPayment,
+  onChange,
+  onUnpaid,
 }: {
   account: Account;
   /** Undefined while it isn't known. */
   lastPayment?: { amount: string; paidAt: string } | null;
+  /** Opens the credit settings, for those who may change them. */
+  onChange?: (() => void) | null;
+  /** Lists the unpaid sales. */
+  onUnpaid: () => void;
 }) {
   const owes = Number(account.owes) > 0;
   const room = account.creditAllowed ? creditRoom(account.owes, account.creditLimit) : null;
+  const unpaid = unpaidCount(account);
+  const terms = account.creditAllowed === undefined ? null : creditLine(account);
+  const paid = lastPayment
+    ? `Last paid ${formatMoney(lastPayment.amount)} on ${formatDate(lastPayment.paidAt)}`
+    : lastPayment === null && (owes || account.creditSaleCount > 0)
+      ? "No payment yet"
+      : null;
   return (
-    <div className={css.owed}>
-      <div>
-        <h3 className={recordCss.sectionTitle}>
-          {owes ? `Owes ${formatMoney(account.owes)}` : "Owes nothing now"}
-        </h3>
-        <p className={recordCss.sectionSub}>
-          {lastPayment
-            ? `Last paid ${formatMoney(lastPayment.amount)} on ${formatDate(lastPayment.paidAt)}`
-            : lastPayment === null
-              ? "No payment yet"
-              : "\u00a0"}
-        </p>
-      </div>
-      {owes && account.unpaidByAge ? <DebtAge ages={account.unpaidByAge} /> : null}
-      {room ? (
-        <>
-          <div
-            className={css.limitTrack}
-            role="progressbar"
-            aria-label="Credit used"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={room.percent}
+    <section className={recordCss.box} aria-label="Credit">
+      <div className={recordCss.sectionHead}>
+        <div>
+          <h3 className={recordCss.sectionTitle}>Credit</h3>
+          <p className={recordCss.sectionSub}>
+            {[terms, owes ? null : "Owes nothing now", paid].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        {onChange ? (
+          <button
+            type="button"
+            className={recordCss.textButton}
+            onClick={onChange}
+            aria-label="Change credit settings"
           >
-            <div
-              className={room.over ? css.limitOver : room.close ? css.limitClose : css.limitFill}
-              style={{ width: `${room.percent}%` }}
-            />
-          </div>
-          <div className={css.limitLine}>
-            <span className={room.over ? css.overText : room.close ? css.closeText : undefined}>
-              {room.over
-                ? `${formatMoney(room.amount)} over the limit`
-                : room.close
-                  ? `Close to the limit: ${formatMoney(room.amount)} left`
-                  : `${formatMoney(room.amount)} left`}
-            </span>
-            <span>Limit {formatMoney(account.creditLimit ?? "0")}</span>
-          </div>
-        </>
+            Change
+          </button>
+        ) : null}
+      </div>
+      {(owes && account.unpaidByAge) || room ? (
+        <div className={css.owed}>
+          {owes && account.unpaidByAge ? <DebtAge ages={account.unpaidByAge} /> : null}
+          {room ? (
+            <>
+              <div
+                className={css.limitTrack}
+                role="progressbar"
+                aria-label="Credit used"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={room.percent}
+              >
+                <div
+                  className={room.over ? css.limitOver : room.close ? css.limitClose : css.limitFill}
+                  style={{ width: `${room.percent}%` }}
+                />
+              </div>
+              <div className={css.limitLine}>
+                <span className={room.over ? css.overText : room.close ? css.closeText : undefined}>
+                  {room.over
+                    ? `${formatMoney(room.amount)} over the limit`
+                    : room.close
+                      ? `Close to the limit: ${formatMoney(room.amount)} left`
+                      : `${formatMoney(room.amount)} left`}
+                </span>
+                <span>Limit {formatMoney(account.creditLimit ?? "0")}</span>
+              </div>
+            </>
+          ) : null}
+        </div>
       ) : null}
-    </div>
+      {unpaid > 0 ? (
+        <div className={recordCss.boxFoot}>
+          <button type="button" className={recordCss.textButton} onClick={onUnpaid}>
+            {unpaid === 1 ? "See the unpaid sale" : `See the ${unpaid} unpaid sales`}
+          </button>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
 /**
- * What the customer owes on credit and how close that is to their limit, the sales behind it, and
- * the payments they've made against it. Managers and the owner can reverse a payment taken by
- * mistake here; taking one and the credit settings are on the page around it.
+ * A customer's credit and the payments they've made against it, on the Overview tab. Managers and
+ * the owner can reverse a payment taken by mistake here; taking one is on the page around it.
  */
-export function AccountTab({
+export function CreditSection({
   customerId,
   account,
-  member,
-  creditEarnsWhenPaid,
   canReverse,
   version = 0,
+  onChange,
+  onUnpaid,
   onReversed,
 }: {
   customerId: string;
   account: Account;
-  member: LoyaltyMemberSummary | null;
-  creditEarnsWhenPaid: boolean | null;
   canReverse: boolean;
   /** Bumped when a payment is taken on this page, to read the list again. */
   version?: number;
+  onChange?: (() => void) | null;
+  onUnpaid: () => void;
   /** A payment was reversed: what they owe changed. */
   onReversed: (paymentNo: string) => void;
 }) {
@@ -219,6 +267,8 @@ export function AccountTab({
   }, [loadPayments, version]);
 
   const newest = payments?.find((p) => !p.voidedAt);
+  // Someone who never bought on credit has no payments to list.
+  const showPayments = account.creditSaleCount > 0 || (payments?.length ?? 0) > 0;
 
   const paymentColumns: Column<CustomerPaymentView>[] = [
     {
@@ -288,60 +338,41 @@ export function AccountTab({
 
   return (
     <>
-      <section className={recordCss.box}>
-        <AccountSummary
-          account={account}
-          lastPayment={
-            payments
-              ? newest
-                ? { amount: newest.amount, paidAt: newest.createdAt }
-                : null
-              : account.lastPayment
-          }
-        />
-      </section>
+      <CreditSummary
+        account={account}
+        lastPayment={
+          payments ? (newest ? { amount: newest.amount, paidAt: newest.createdAt } : null) : account.lastPayment
+        }
+        onChange={onChange}
+        onUnpaid={onUnpaid}
+      />
 
-      <section className={recordCss.box}>
-        <div className={recordCss.sectionHead}>
-          <div>
-            <h3 className={recordCss.sectionTitle}>Sales on credit</h3>
-            {account.creditSales.length > 0 ? (
-              <p className={recordCss.sectionSub}>
-                {creditSalesNote(account.creditSaleCount, member, creditEarnsWhenPaid)}
-                {account.creditSaleCount > account.creditSales.length
-                  ? ` The latest ${account.creditSales.length} are listed.`
-                  : ""}
-              </p>
-            ) : null}
+      {showPayments ? (
+        <section className={recordCss.box}>
+          <div className={recordCss.sectionHead}>
+            <h3 className={recordCss.sectionTitle}>Payments</h3>
           </div>
-        </div>
-        <CreditSalesTable sales={account.creditSales} />
-      </section>
-
-      <section className={recordCss.box}>
-        <div className={recordCss.sectionHead}>
-          <h3 className={recordCss.sectionTitle}>Payments</h3>
-        </div>
-        {paymentsError ? <Alert variant="error">{paymentsError}</Alert> : null}
-        {paymentsError && !payments ? null : (
-          <div className={recordCss.flushTable}>
-            <DataTable
-              variant="list"
-              minTableWidth="680px"
-              columns={paymentColumns}
-              data={payments ?? []}
-              rowKey={(p) => p.id}
-              loading={payments === null}
-              pageSize={TABLE_PAGE_SIZE}
-              fixedLayout
-              compact
-              emptyIcon={<IconWallet size={24} />}
-              emptyTitle="No payments yet"
-              emptyDescription="Payments taken here or at a counter show in this list."
-            />
-          </div>
-        )}
-      </section>
+          {paymentsError ? <Alert variant="error">{paymentsError}</Alert> : null}
+          {paymentsError && !payments ? null : (
+            <div className={recordCss.flushTable}>
+              <DataTable
+                variant="list"
+                minTableWidth="680px"
+                columns={paymentColumns}
+                data={payments ?? []}
+                rowKey={(p) => p.id}
+                loading={payments === null}
+                pageSize={TABLE_PAGE_SIZE}
+                fixedLayout
+                compact
+                emptyIcon={<IconWallet size={24} />}
+                emptyTitle="No payments yet"
+                emptyDescription="Payments taken here or at a counter show in this list."
+              />
+            </div>
+          )}
+        </section>
+      ) : null}
 
       <ReversePaymentDialog
         customerId={customerId}

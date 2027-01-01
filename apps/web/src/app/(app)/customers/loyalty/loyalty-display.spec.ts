@@ -1,5 +1,5 @@
 import { adjustmentFor } from "./adjust-points-dialog";
-import { formatPoints, perkList, perksLine, progressPercent, signedPoints, tierTone } from "./loyalty-display";
+import { formatPoints, perkList, perksGained, perksLine, progressPercent, signedPoints, tierTone } from "./loyalty-display";
 import { untilFromDate } from "./tier-override-dialog";
 
 describe("loyalty words and numbers (C1 #397)", () => {
@@ -68,4 +68,12 @@ it("says what each perk is worth to them, and when it isn't included", () => {
     ["Usual rate", false],
     ["Usual queue", false],
   ]);
+});
+
+it("counts a perk as gained only when it beats what they have", () => {
+  const silver = { earnMultiplier: "1.25", memberDiscountPercent: "5.00", freeDelivery: false, priority: true };
+  const platinum = { earnMultiplier: "2.00", memberDiscountPercent: "10.00", freeDelivery: true, priority: true };
+  expect(perksGained(silver, platinum)).toEqual(["Free delivery", "10% off retail items", "Earns 2x points"]);
+  // Set to Platinum by hand, with only the spend for a lower tier.
+  expect(perksGained(platinum, silver)).toEqual([]);
 });

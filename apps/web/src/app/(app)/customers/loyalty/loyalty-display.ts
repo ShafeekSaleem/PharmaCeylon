@@ -114,6 +114,20 @@ export function perksLine(perks: Perks): string[] {
   return out;
 }
 
+/**
+ * What `next` gives beyond `now`, in words. Compared by value: a tier set by hand can already give
+ * more than the next one they'd reach by spending, which then adds nothing.
+ */
+export function perksGained(now: Perks, next: Perks): string[] {
+  const more = (a: string, b: string, none: string) => (Number(b) > Number(a) ? b : none);
+  return perksLine({
+    freeDelivery: next.freeDelivery && !now.freeDelivery,
+    priority: next.priority && !now.priority,
+    memberDiscountPercent: more(now.memberDiscountPercent, next.memberDiscountPercent, "0"),
+    earnMultiplier: more(now.earnMultiplier, next.earnMultiplier, "1"),
+  });
+}
+
 function trimNumber(n: number): string {
   return String(Number(n.toFixed(2)));
 }

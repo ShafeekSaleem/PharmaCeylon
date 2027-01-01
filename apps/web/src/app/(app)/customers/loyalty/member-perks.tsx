@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { LoyaltyMemberSummary, LoyaltyTierView } from "@pharmaceylon/shared";
 import { IconGift, IconTag, IconTruck, IconUsers } from "@/components/icons";
-import { perkList, perksLine, type PerkKey } from "./loyalty-display";
+import { perkList, perksGained, type PerkKey } from "./loyalty-display";
 import { TierBadge } from "./tier-badge";
 import recordCss from "../customers.module.css";
 import css from "./loyalty.module.css";
@@ -26,9 +26,8 @@ export function MemberPerks({
   tiers?: readonly LoyaltyTierView[];
 }) {
   if (!member.perks) return null;
-  const now = new Set(perksLine(member.perks));
   const next = tiers.find((tier) => tier.id === member.nextTier?.tier.id);
-  const gains = next ? perksLine(next).filter((perk) => !now.has(perk)) : [];
+  const gains = next ? perksGained(member.perks, next) : [];
   return (
     <section className={recordCss.box} aria-label="What they get">
       <div className={recordCss.sectionHead}>
