@@ -175,6 +175,7 @@ const enrollment = {
   offlineBackup: emptyEnrollmentOfflineBackup,
   enrollmentFactsLive: true,
   lastTestReceipt: null,
+  heldTestReceipt: null,
   enrollmentStatusFetchedAt: null,
 };
 

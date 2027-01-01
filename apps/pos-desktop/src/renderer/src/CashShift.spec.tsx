@@ -31,6 +31,7 @@ const enrollment = {
   offlineBackup: emptyEnrollmentOfflineBackup,
   enrollmentFactsLive: true,
   lastTestReceipt: null,
+  heldTestReceipt: null,
   enrollmentStatusFetchedAt: null,
 };
 const signedIn = (staffUserId: string, staffName: string) =>

@@ -1,8 +1,10 @@
 import type { TerminalIdentity } from "@pharmaceylon/shared";
 import {
   enrollmentOfflineBackupSchema,
+  heldTestReceiptSchema,
   testReceiptFactSchema,
   type EnrollmentOfflineBackup,
+  type HeldTestReceipt,
   type TestReceiptFact,
 } from "../../shared/ipc-contract";
 import type { PosDatabase } from "../db/database";
@@ -62,12 +64,22 @@ type Row = {
   enrollment_offline_backup_json: string | null;
   enrollment_status_enrollment_id: string | null;
   enrollment_last_test_receipt_json: string | null;
+  enrollment_held_test_receipt_json: string | null;
 };
 
 const parseTestReceipt = (json: string | null): TestReceiptFact | null => {
   if (!json) return null;
   try {
     return testReceiptFactSchema.parse(JSON.parse(json));
+  } catch {
+    return null;
+  }
+};
+
+const parseHeldTestReceipt = (json: string | null): HeldTestReceipt | null => {
+  if (!json) return null;
+  try {
+    return heldTestReceiptSchema.parse(JSON.parse(json));
   } catch {
     return null;
   }
@@ -284,6 +296,22 @@ export class DeviceStore {
          WHERE id = 1 AND enrollment_id = ?`,
       )
       .run(JSON.stringify(fact), enrollmentId);
+  }
+
+  /** A test receipt that came out before anyone was signed in to this enrollment. */
+  readHeldTestReceipt(): HeldTestReceipt | null {
+    return parseHeldTestReceipt(
+      this.row()?.enrollment_held_test_receipt_json ?? null,
+    );
+  }
+
+  saveHeldTestReceipt(enrollmentId: string, held: HeldTestReceipt): void {
+    this.db
+      .prepare(
+        `UPDATE device_identity SET enrollment_held_test_receipt_json = ?
+         WHERE id = 1 AND enrollment_id = ?`,
+      )
+      .run(JSON.stringify(held), enrollmentId);
   }
 
   clearEnrollmentStatusCache(): void {

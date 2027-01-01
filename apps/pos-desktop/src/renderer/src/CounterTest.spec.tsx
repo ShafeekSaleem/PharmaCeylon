@@ -40,12 +40,14 @@ const enrolled = (extra: Record<string, unknown> = {}) =>
       enrolledByUserId: ids.ana,
       enrolledByName: "Sanduni Fernando",
       lastTestReceipt: null,
+      heldTestReceipt: null,
       ...extra,
     } as never,
   });
 
 async function renderScreen(
   calls: Record<string, (...args: never[]) => unknown> = {},
+  enrollment: Record<string, unknown> = {},
 ) {
   const pos = stubPos({
     listPrinters: async () => [
@@ -56,7 +58,8 @@ async function renderScreen(
       ok: true,
       value: {
         confirmedAt: "2026-12-12T12:48:00.000Z",
-        confirmedByName: "Sanduni Fernando",
+        confirmedByName: null,
+        recorded: false,
       },
     }),
     ...calls,
@@ -65,7 +68,7 @@ async function renderScreen(
   await act(async () => {
     renderWithKeys(
       <CounterTestScreen
-        state={enrolled()}
+        state={enrolled(enrollment)}
         api={{ reachable: true } as never}
         readiness={null}
         onDone={onDone}
@@ -84,7 +87,7 @@ describe("Test this counter (OB1 D1)", () => {
     expect(screen.getByText("Nugegoda · Front counter")).toBeTruthy();
   });
 
-  it("prints a test receipt and records it on the server only once someone says it came out", async () => {
+  it("prints a test receipt and saves it only once someone says it came out", async () => {
     const { pos } = await renderScreen();
     const printer = screen.getByRole("listitem", { name: "Receipt printer" });
     await act(async () => {
@@ -113,6 +116,56 @@ describe("Test this counter (OB1 D1)", () => {
         .getByRole("listitem", { name: "Cash drawer" })
         .getAttribute("data-state"),
     ).toBe("now");
+  });
+
+  it("says whose sign-in records the test receipt", async () => {
+    await renderScreen();
+    expect(
+      screen.getByText(/recorded when Sanduni Fernando signs in here/),
+    ).toBeTruthy();
+  });
+
+  it("still shows the printer as checked after a restart, before anyone has signed in", async () => {
+    await renderScreen(
+      {},
+      {
+        heldTestReceipt: {
+          printedAt: Date.UTC(2026, 11, 12, 12, 48),
+          printerName: "EPSON",
+        },
+      },
+    );
+    const printer = screen.getByRole("listitem", { name: "Receipt printer" });
+    expect(printer.getAttribute("data-state")).toBe("ok");
+    expect(
+      within(printer).getByText(/EPSON TM-T82III · test receipt printed/),
+    ).toBeTruthy();
+  });
+
+  it("never traps anyone: Continue works with the question open and after a failed answer", async () => {
+    let fail = true;
+    const { onDone } = await renderScreen({
+      confirmTestReceipt: async () =>
+        fail
+          ? { ok: false, error: { code: "X", message: "Not saved." } }
+          : { ok: true, value: {} },
+    });
+    const printer = screen.getByRole("listitem", { name: "Receipt printer" });
+    const click = (name: RegExp) =>
+      act(async () => {
+        fireEvent.click(screen.getByRole("button", { name }));
+      });
+    await click(/Print test receipt/);
+    await click(/Yes, it printed/);
+    expect(within(printer).getByText("Not saved.")).toBeTruthy();
+    await click(/Continue to staff sign-in/);
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    // A second try that works clears the complaint.
+    fail = false;
+    await click(/Yes, it printed/);
+    expect(within(printer).queryByText("Not saved.")).toBeNull();
+    expect(printer.getAttribute("data-state")).toBe("ok");
   });
 
   it("takes a scan, lets a counter with no drawer or scanner say so, and finishes", async () => {

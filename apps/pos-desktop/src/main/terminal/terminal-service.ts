@@ -25,6 +25,7 @@ import {
   type ActionError,
   type Branch,
   type DeviceState,
+  type HeldTestReceipt,
   type OfflineCounterView,
 } from "../../shared/ipc-contract";
 import { ApiError, type ApiSession, type AuthUser } from "../api/api-client";
@@ -64,6 +65,12 @@ type StaffSession = {
   staffName: string;
   openedAt: string;
 };
+
+/**
+ * How long a test receipt confirmed during set-up waits for a person to record it. The server dates
+ * the confirmation when it is recorded, so an old print is not passed off as a new one.
+ */
+export const HELD_TEST_RECEIPT_MS = 7 * 24 * 60 * 60_000;
 
 /** Plain-language explanations for refusals a person at the counter can act on. */
 const MESSAGES: Record<string, string> = {
@@ -202,6 +209,16 @@ export class TerminalService {
     return this.testReceipt;
   }
 
+  /** Came out during set-up and still needs a signed-in person's name on it. */
+  private heldTestReceipt(): HeldTestReceipt | null {
+    if (this.testReceipt) return null;
+    const held = this.deps.store.readHeldTestReceipt();
+    return held &&
+      this.now().getTime() - held.printedAt < HELD_TEST_RECEIPT_MS
+      ? held
+      : null;
+  }
+
   /** Keeps the newer confirmation, so an older status reply never hides one just made here. */
   private keepTestReceipt(
     enrollmentId: string,
@@ -242,6 +259,7 @@ export class TerminalService {
               this.enrollmentFromServer?.offlineBackup ??
               emptyEnrollmentOfflineBackup,
             lastTestReceipt: this.testReceipt,
+            heldTestReceipt: this.heldTestReceipt(),
             enrollmentFactsLive: this.enrollmentStatusLive,
             enrollmentStatusFetchedAt: this.enrollmentStatusLive
               ? null
@@ -928,10 +946,28 @@ export class TerminalService {
     );
   }
 
-  /** Go-live evidence: the signed-in person confirms the test receipt came out of this printer. */
-  async confirmTestReceipt(
-    printerName: string,
-  ): Promise<{ confirmedAt: string; confirmedByName: string | null }> {
+  /**
+   * Go-live evidence: the signed-in person confirms the test receipt came out of this printer.
+   * During set-up nobody is signed in (enrolling signs the enroller out) and the server takes a
+   * confirmation only from a person's own session, so the answer is held here until then.
+   */
+  async confirmTestReceipt(printerName: string): Promise<{
+    confirmedAt: string;
+    confirmedByName: string | null;
+    recorded: boolean;
+  }> {
+    if (!this.staff) {
+      const printedAt = this.now();
+      this.deps.store.saveHeldTestReceipt(
+        this.requireActive().identity.enrollmentId,
+        { printedAt: printedAt.getTime(), printerName },
+      );
+      return {
+        confirmedAt: printedAt.toISOString(),
+        confirmedByName: null,
+        recorded: false,
+      };
+    }
     const { staff, device } = this.requireStaff();
     const result = await this.deps.api.request<{
       testReceiptId: string;
@@ -951,7 +987,30 @@ export class TerminalService {
     return {
       confirmedAt,
       confirmedByName,
+      recorded: true,
     };
+  }
+
+  /**
+   * Records the test receipt held since set-up, under the person who set the counter up, now that
+   * they are signed in here. Nobody else's sign-in does it: the server keeps who confirmed it, and
+   * they may never have seen it, so This counter asks them instead. A failure never costs the
+   * sign-in; the receipt stays held for the next one, or for someone to confirm there.
+   */
+  private async recordHeldTestReceipt(): Promise<void> {
+    const held = this.heldTestReceipt();
+    if (
+      !held ||
+      this.staff?.staffUserId !== this.deps.store.read()?.enrolledByUserId
+    )
+      return;
+    try {
+      await this.confirmTestReceipt(held.printerName);
+    } catch (error) {
+      this.deps.logger.warn("terminal.held_test_receipt_failed", {
+        code: error instanceof ApiError ? error.code : "unknown",
+      });
+    }
   }
 
   /** Whether this counter is the branch's offline counter, or has an authorization waiting. */
@@ -1134,6 +1193,7 @@ export class TerminalService {
       (!this.credential.pinSet || local !== this.credential.pinVersion)
     )
       this.deps.pins.forget(user.id);
+    await this.recordHeldTestReceipt();
     // Settings → Counters shows "last heard from" straight away, not a minute later.
     void this.checkIn();
   }

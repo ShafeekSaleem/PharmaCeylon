@@ -1,6 +1,6 @@
 /**
  * OB1 D1: "Test this counter" on fixture answers, for the screenshot build only
- * (`screenshot.html?page=counter-test`). The test receipt was confirmed a minute ago; the
+ * (`screenshot.html?page=counter-test`). The test receipt came out a minute ago; the
  * drawer is the check to do now. This branch's offline counter is ready.
  */
 import type { DeviceState } from "../../shared/ipc-contract";
@@ -46,9 +46,9 @@ export function CounterTestShot({ base }: { base: DeviceState }) {
       branchName: "Nugegoda",
       counterLabel: "Front counter",
       enrolledByName: "Sanduni Fernando",
-      lastTestReceipt: {
-        confirmedAt: new Date(2026, 11, 12, 18, 18).getTime(),
-        confirmedByName: "Sanduni Fernando",
+      lastTestReceipt: null,
+      heldTestReceipt: {
+        printedAt: new Date(2026, 11, 12, 18, 18).getTime(),
         printerName: "EPSON TM-T82III",
       },
       offlineBackup: {

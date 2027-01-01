@@ -15,6 +15,7 @@ import {
 import { ApiError, type ApiSession, type AuthUser } from "../api/api-client";
 import { buildAttestation, challengeDigest } from "../attendance/attestation";
 import { classifyWindowsSession } from "../attendance/windows-session";
+import { ipcContract } from "../../shared/ipc-contract";
 import type { SecretProtector } from "../db/key-store";
 import { migrations } from "../db/migrations";
 import { DeviceKey } from "../device/device-key";
@@ -22,7 +23,11 @@ import { DeviceStore } from "../device/device-store";
 import { openLocalStore, type LocalStore } from "../local-store";
 import type { Logger } from "../logging/logger";
 import { PinStore } from "../staff/pin-store";
-import { TerminalService, explain } from "./terminal-service";
+import {
+  HELD_TEST_RECEIPT_MS,
+  TerminalService,
+  explain,
+} from "./terminal-service";
 
 const fakeProtector: SecretProtector = {
   isAvailable: () => true,
@@ -103,6 +108,10 @@ class FakeServer {
     confirmedByName: string | null;
     printerName: string;
   } | null = null;
+  /** What was recorded, and for whom: the server takes a confirmation only in a person's session. */
+  readonly testReceipts: { confirmedBy: string; printerName: string }[] = [];
+  testReceiptFails = false;
+  private openSessionId: string | null = null;
   failFinishEnrollment: ApiError | null = null;
   pin: string | null = null;
   nominatedEnrollment: string | null = null;
@@ -307,6 +316,7 @@ class FakeServer {
         throw new ApiError(403, "INVALID_SIGNATURE", "x");
       if (this.proofs.get(body.attendanceProofId)?.purpose !== "session")
         throw new ApiError(403, "LOCAL_ATTENDANCE_UNAVAILABLE", "x");
+      this.openSessionId = challenge.session.workSessionId;
       return challenge.session;
     }
     if (path === "/terminals/pin-sessions/challenge") {
@@ -455,8 +465,17 @@ class FakeServer {
       this.preparedVersion = this.pinVersion;
       return credential();
     }
-    if (path.endsWith("/test-receipt"))
+    if (path.endsWith("/test-receipt")) {
+      if (!this.user) throw new ApiError(401, "HTTP_401", "x");
+      if (path.split("/").at(-2) !== this.openSessionId)
+        throw new ApiError(403, "SESSION_NOT_OPEN", "x");
+      if (this.testReceiptFails) throw new ApiError(0, "NETWORK", "offline");
+      this.testReceipts.push({
+        confirmedBy: this.user.id,
+        printerName: body.printerName,
+      });
       return { testReceiptId: randomUUID(), confirmedAt: now };
+    }
     if (path.endsWith("/check-in")) {
       if (this.checkInFails) throw new ApiError(503, "UNAVAILABLE", "x");
       this.checkIns.push(body.appVersion);
@@ -473,8 +492,9 @@ let dir: string;
 let local: LocalStore;
 let windowsSession: WindowsSessionEvidence;
 
-function service() {
+function service(now?: () => Date) {
   return new TerminalService({
+    now,
     store: new DeviceStore(local.db),
     pins: new PinStore(local.db),
     api: server.api as unknown as ApiSession,
@@ -1281,6 +1301,110 @@ describe("TerminalService check-in (W6 #68 Phase B)", () => {
       warn.mockRestore();
       info.mockRestore();
     }
+  });
+});
+
+describe("TerminalService test receipt confirmed during set-up", () => {
+  const printer = "EPSON TM-T88";
+
+  it("takes the answer after enrolling has signed the enroller out, and records nothing yet", async () => {
+    const terminal = service();
+    const state = await enrolled(terminal);
+    expect(state.operator).toBeNull();
+    expect(state.staffSession).toBeNull();
+
+    const result = await terminal.confirmTestReceipt(printer);
+    expect(result).toMatchObject({ recorded: false, confirmedByName: null });
+    // What the set-up screen gets back is what the bridge lets through.
+    expect(
+      ipcContract.confirmTestReceipt.output.safeParse({
+        ok: true,
+        value: result,
+      }).success,
+    ).toBe(true);
+    expect(server.testReceipts).toEqual([]);
+    expect(terminal.state().enrollment).toMatchObject({
+      lastTestReceipt: null,
+      heldTestReceipt: { printerName: printer },
+    });
+    // The enroller is still signed out, and a restart keeps the answer.
+    expect(terminal.state().operator).toBeNull();
+    expect(service().state().enrollment?.heldTestReceipt).toEqual(
+      terminal.state().enrollment?.heldTestReceipt,
+    );
+  });
+
+  it("records it once, under the person who set the counter up, when they sign in", async () => {
+    const terminal = service();
+    await enrolled(terminal);
+    await terminal.confirmTestReceipt(printer);
+    const state = await terminal.signIn(manager.email, "password");
+    expect(server.testReceipts).toEqual([
+      { confirmedBy: manager.id, printerName: printer },
+    ]);
+    expect(state.enrollment).toMatchObject({
+      lastTestReceipt: {
+        confirmedByName: manager.fullName,
+        printerName: printer,
+      },
+      heldTestReceipt: null,
+    });
+    await terminal.signOut();
+    await terminal.signIn(manager.email, "password");
+    expect(server.testReceipts).toHaveLength(1);
+  });
+
+  it("does not put it in someone else's name, but lets them confirm it themselves", async () => {
+    const terminal = service();
+    await enrolled(terminal);
+    await terminal.confirmTestReceipt(printer);
+    const state = await terminal.signIn(cashier.email, "password");
+    expect(server.testReceipts).toEqual([]);
+    expect(state.enrollment?.heldTestReceipt).toMatchObject({
+      printerName: printer,
+    });
+
+    await expect(terminal.confirmTestReceipt(printer)).resolves.toMatchObject({
+      recorded: true,
+      confirmedByName: cashier.fullName,
+    });
+    expect(server.testReceipts).toEqual([
+      { confirmedBy: cashier.id, printerName: printer },
+    ]);
+    expect(terminal.state().enrollment?.heldTestReceipt).toBeNull();
+  });
+
+  it("never costs the sign-in: a failed record stays held for the next one", async () => {
+    const terminal = service();
+    await enrolled(terminal);
+    await terminal.confirmTestReceipt(printer);
+    server.testReceiptFails = true;
+    const state = await terminal.signIn(manager.email, "password");
+    expect(state.staffSession).toMatchObject({ staffUserId: manager.id });
+    expect(state.enrollment?.heldTestReceipt).toMatchObject({
+      printerName: printer,
+    });
+    server.testReceiptFails = false;
+    await terminal.signOut();
+    await terminal.signIn(manager.email, "password");
+    expect(server.testReceipts).toHaveLength(1);
+  });
+
+  it("lets go of one nobody recorded within a week", async () => {
+    let now = new Date();
+    const terminal = service(() => now);
+    await enrolled(terminal);
+    await terminal.confirmTestReceipt(printer);
+    now = new Date(now.getTime() + HELD_TEST_RECEIPT_MS);
+    expect(terminal.state().enrollment?.heldTestReceipt).toBeNull();
+    await terminal.signIn(manager.email, "password");
+    expect(server.testReceipts).toEqual([]);
+  });
+
+  it("refuses on a computer that is not enrolled", async () => {
+    await expect(service().confirmTestReceipt(printer)).rejects.toMatchObject({
+      code: "NOT_ENROLLED",
+    });
   });
 });
 

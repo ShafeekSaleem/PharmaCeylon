@@ -32,11 +32,14 @@ The counter must be enrolled at the computer itself, never over a remote connect
 
 1. **Web, Settings → Counters:** the counter (till) exists for the branch. A branch manager can
    enroll directly; anyone else needs a one-time **enrollment code** from this page.
-2. **At the computer:** open Curalio POS. *Set up this counter* walks through four steps:
+2. **At the computer:** open Curalio POS. *Set up this counter* walks through five steps:
    server address (pre-filled when the release carries one), sign in with your own account (manager, or a
-   code), choose the branch, counter and this computer's name, then staff sign-in.
-3. **This counter → Receipt printer:** print a test receipt and confirm it came out. It is
-   recorded for the branch's go-live checklist.
+   code), choose the branch, counter and this computer's name, test the counter (printer, cash
+   drawer, scanner, offline selling), then staff sign-in. Every check can be skipped.
+3. **The test receipt** counts for the branch's go-live checklist, recorded under a person's name.
+   Choosing the counter signs you out, so a receipt confirmed in the test step is kept on the
+   computer and recorded when the same person signs in there, within 7 days. Anyone else, or a
+   step that was skipped: **This counter → Receipt printer** asks about it, or prints another.
 4. Check **This counter → Ready for an outage?** Anything not green says what to do.
 
 ## 3. Going live at a branch

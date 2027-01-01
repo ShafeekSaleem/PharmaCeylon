@@ -55,6 +55,16 @@ export const testReceiptFactSchema = z.object({
 }) satisfies z.ZodType<TerminalTestReceiptFact>;
 export type TestReceiptFact = z.infer<typeof testReceiptFactSchema>;
 
+/**
+ * A test receipt someone said came out while nobody was signed in (setting the counter up), kept
+ * on this computer until a signed-in person's confirmation is recorded on the server; epoch ms.
+ */
+export const heldTestReceiptSchema = z.object({
+  printedAt: z.number(),
+  printerName: z.string(),
+});
+export type HeldTestReceipt = z.infer<typeof heldTestReceiptSchema>;
+
 export const emptyEnrollmentOfflineBackup: EnrollmentOfflineBackup = {
   authorizedAt: null,
   authorizedByUserId: null,
@@ -512,6 +522,8 @@ export const deviceStateSchema = z.object({
       offlineBackup: enrollmentOfflineBackupSchema,
       /** The last test receipt confirmed here, from the server (cached for offline restarts). */
       lastTestReceipt: testReceiptFactSchema.nullable(),
+      /** Came out during set-up, but not recorded on the server yet; null once any is recorded. */
+      heldTestReceipt: heldTestReceiptSchema.nullable(),
       /** False when till name and offline-backup facts come from the local enrollment-status cache. */
       enrollmentFactsLive: z.boolean(),
       /** When `enrollmentFactsLive` is false, when those facts were last fetched from the server. */
@@ -2255,10 +2267,12 @@ export const ipcContract = {
     input: z.object({ printerName: z.string().min(1).max(260) }),
     output: result(
       z.object({
-        /** Server clock for the confirmation (ISO). */
+        /** Server clock for the confirmation (ISO); this computer's when it is only held. */
         confirmedAt: z.string(),
         /** Display name of the person who confirmed (signed-in staff session). */
         confirmedByName: z.string().nullable(),
+        /** False when nobody was signed in: held here until someone who is can be recorded. */
+        recorded: z.boolean(),
       }),
     ),
   },
