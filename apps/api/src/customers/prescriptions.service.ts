@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
+import { addDays } from "../common/business-date.util";
 import { nextDocumentNumber } from "../common/document-sequence.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
@@ -69,7 +70,7 @@ const PRESCRIPTION_SELECT = {
  * branch, and checkout only links it there, but the column itself carries no such constraint, so
  * the register scopes by tenant and branch itself. A voided sale dispensed nothing.
  */
-function dispensedHere(tenantId: string, branchId: string): Prisma.SaleWhereInput {
+export function dispensedHere(tenantId: string, branchId: string): Prisma.SaleWhereInput {
   return { tenantId, branchId, status: { not: "voided" } };
 }
 
@@ -77,7 +78,7 @@ function dispensedHere(tenantId: string, branchId: string): Prisma.SaleWhereInpu
 export const DISPENSINGS_SHOWN = 5;
 
 /** Midnight UTC today — the boundary a prescription lapses on. */
-function startOfUtcToday(): Date {
+export function startOfUtcToday(): Date {
   const now = new Date();
   return new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
@@ -93,6 +94,179 @@ function toUtcDate(value: string): Date {
   return new Date(
     Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()),
   );
+}
+
+/** A prescription ending this many days ahead or sooner runs out soon, as on the customers list. */
+export const RUNS_OUT_SOON_DAYS = 14;
+
+/** The register's quick filters. Each narrows on top of the search and the other filters. */
+export const REGISTER_STATUSES = ["not_checked", "not_dispensed", "runs_out", "valid", "expired"] as const;
+export type RegisterStatus = (typeof REGISTER_STATUSES)[number];
+
+export type RegisterFilters = {
+  q?: string;
+  status?: string;
+  validity?: string;
+  /** #365: "no" keeps prescriptions no registered pharmacist has checked; "yes" the rest. */
+  checked?: string;
+  /** #365: one prescriber, by name as recorded (case-insensitive). */
+  prescriber?: string;
+  /** "yes": a sale here was dispensed against it; "no": none was. */
+  dispensed?: string;
+  /** Issued within `30` or `90` days, or `over90` days ago. */
+  issued?: string;
+};
+
+/** A prescription with no valid-until never lapses, so it is valid and never expired. */
+function validWhere(today: Date): Prisma.PrescriptionWhereInput {
+  return { OR: [{ validUntil: null }, { validUntil: { gte: today } }] };
+}
+
+function statusWhere(
+  status: RegisterStatus,
+  tenantId: string,
+  branchId: string,
+  today: Date,
+): Prisma.PrescriptionWhereInput {
+  switch (status) {
+    case "not_checked":
+      return { checkedBy: null };
+    case "not_dispensed":
+      return { sales: { none: dispensedHere(tenantId, branchId) } };
+    case "runs_out":
+      return { validUntil: { gte: today, lte: addDays(today, RUNS_OUT_SOON_DAYS) } };
+    case "valid":
+      return validWhere(today);
+    case "expired":
+      return { validUntil: { lt: today } };
+  }
+}
+
+/** The register's filters without its quick filter, so each quick filter can be counted under them. */
+function registerBaseWhere(
+  tenantId: string,
+  branchId: string,
+  filters: RegisterFilters,
+  today: Date,
+): Prisma.PrescriptionWhereInput {
+  const term = filters.q?.trim();
+  const prescriber = filters.prescriber?.trim();
+  return {
+    tenantId,
+    branchId,
+    ...(filters.validity === "valid"
+      ? validWhere(today)
+      : filters.validity === "expired"
+        ? { validUntil: { lt: today } }
+        : filters.validity === "no_end"
+          ? { validUntil: null }
+          : {}),
+    ...(filters.checked === "no"
+      ? { checkedBy: null }
+      : filters.checked === "yes"
+        ? { checkedBy: { not: null } }
+        : {}),
+    ...(filters.dispensed === "no"
+      ? { sales: { none: dispensedHere(tenantId, branchId) } }
+      : filters.dispensed === "yes"
+        ? { sales: { some: dispensedHere(tenantId, branchId) } }
+        : {}),
+    ...(filters.issued === "30" || filters.issued === "90"
+      ? { issuedOn: { gte: addDays(today, -Number(filters.issued)) } }
+      : filters.issued === "over90"
+        ? { issuedOn: { lt: addDays(today, -90) } }
+        : {}),
+    ...(prescriber ? { doctorName: { equals: prescriber, mode: "insensitive" } } : {}),
+    ...(term
+      ? {
+          // Under AND, so it can't collide with the validity OR and widen it.
+          AND: [
+            {
+              OR: [
+                { rxNumber: { contains: term, mode: "insensitive" } },
+                { patientName: { contains: term, mode: "insensitive" } },
+                { doctorName: { contains: term, mode: "insensitive" } },
+              ],
+            },
+          ],
+        }
+      : {}),
+  };
+}
+
+/** Everything the register's filters match, its quick filter included. */
+export function registerWhere(
+  tenantId: string,
+  branchId: string,
+  filters: RegisterFilters,
+  today: Date = startOfUtcToday(),
+): Prisma.PrescriptionWhereInput {
+  const base = registerBaseWhere(tenantId, branchId, filters, today);
+  const status = REGISTER_STATUSES.find((known) => known === filters.status);
+  return status ? { AND: [base, statusWhere(status, tenantId, branchId, today)] } : base;
+}
+
+/** The order asked for, newest issued first otherwise. Ids break ties, so pages never overlap. */
+export function registerOrder(
+  sort?: string,
+  dir?: string,
+): Prisma.PrescriptionOrderByWithRelationInput[] {
+  const order = dir === "desc" ? "desc" : "asc";
+  const by: Prisma.PrescriptionOrderByWithRelationInput[] =
+    sort === "rxNumber"
+      ? [{ rxNumber: order }]
+      : sort === "patient"
+        ? [{ patientName: order }]
+        : sort === "prescriber"
+          ? [{ doctorName: order }]
+          : sort === "validUntil"
+            ? [{ validUntil: { sort: order, nulls: "last" } }]
+            : [{ issuedOn: "desc" }];
+  return [...by, { id: "asc" }];
+}
+
+/** One register row's sales: who dispensed each, and under which SLMC registration. */
+const DISPENSING_SELECT = {
+  id: true,
+  invoiceNo: true,
+  status: true,
+  soldAt: true,
+  dispenser: { select: { id: true, fullName: true } },
+  dispenserRegistration: { select: { slmcNumber: true } },
+} satisfies Prisma.SaleSelect;
+
+/** A register row: the prescription, and the latest few sales dispensed against it here. */
+export function registerRowSelect(tenantId: string, branchId: string, sales = DISPENSINGS_SHOWN) {
+  return {
+    ...PRESCRIPTION_SELECT,
+    // Counted and listed alike: this tenant and branch, never a voided sale (review on #285).
+    _count: { select: { sales: { where: dispensedHere(tenantId, branchId) } } },
+    // W5 #67: a dispensing register says what was dispensed against each prescription, by
+    // whom, and under which SLMC registration. The latest few; the count says how many.
+    sales: {
+      where: dispensedHere(tenantId, branchId),
+      select: DISPENSING_SELECT,
+      orderBy: { soldAt: "desc" },
+      take: sales,
+    },
+  } satisfies Prisma.PrescriptionSelect;
+}
+
+export function toDispensing(sale: Prisma.SaleGetPayload<{ select: typeof DISPENSING_SELECT }>) {
+  return {
+    saleId: sale.id,
+    invoiceNo: sale.invoiceNo,
+    status: sale.status,
+    dispensedAt: sale.soldAt.toISOString(),
+    // Null when no one was recorded as dispensing (a sale from before dispensers were kept).
+    dispensedBy: sale.dispenser
+      ? {
+          id: sale.dispenser.id,
+          fullName: sale.dispenser.fullName,
+          slmcNumber: sale.dispenserRegistration?.slmcNumber ?? null,
+        }
+      : null,
+  };
 }
 
 @Injectable()
@@ -154,109 +328,85 @@ export class PrescriptionsService {
   async list(
     tenantId: string,
     branchId: string,
-    filters: {
-      q?: string;
-      validity?: string;
-      /** #365: "no" keeps prescriptions no registered pharmacist has checked; "yes" the rest. */
-      checked?: string;
-      /** #365: one prescriber, by name as recorded (case-insensitive). */
-      prescriber?: string;
-      page?: number;
-      pageSize?: number;
-    } = {},
+    filters: RegisterFilters & { sort?: string; dir?: string; page?: number; pageSize?: number } = {},
   ) {
-    const term = filters.q?.trim();
-    const prescriber = filters.prescriber?.trim();
     const pageSize = Math.min(Math.max(filters.pageSize ?? 25, 1), 100);
     const page = Math.max(filters.page ?? 1, 1);
     const today = startOfUtcToday();
-
-    const where: Prisma.PrescriptionWhereInput = {
-      tenantId,
-      branchId,
-      // A prescription with no valid-until never lapses, so it counts as valid
-      // and must be excluded from "expired" rather than silently dropped.
-      ...(filters.validity === "valid"
-        ? { OR: [{ validUntil: null }, { validUntil: { gte: today } }] }
-        : filters.validity === "expired"
-          ? { validUntil: { lt: today } }
-          : {}),
-      ...(filters.checked === "no"
-        ? { checkedBy: null }
-        : filters.checked === "yes"
-          ? { checkedBy: { not: null } }
-          : {}),
-      ...(prescriber ? { doctorName: { equals: prescriber, mode: "insensitive" } } : {}),
-      ...(term
-        ? {
-            AND: [
-              {
-                OR: [
-                  { rxNumber: { contains: term, mode: "insensitive" } },
-                  { patientName: { contains: term, mode: "insensitive" } },
-                  { doctorName: { contains: term, mode: "insensitive" } },
-                ],
-              },
-            ],
-          }
-        : {}),
-    };
+    const where = registerWhere(tenantId, branchId, filters, today);
+    const base = registerBaseWhere(tenantId, branchId, filters, today);
+    const branch = { tenantId, branchId };
+    const count = (w: Prisma.PrescriptionWhereInput) => this.prisma.prescription.count({ where: w });
+    const shown = (status: RegisterStatus) =>
+      count({ AND: [base, statusWhere(status, tenantId, branchId, today)] });
 
     const [items, total] = await Promise.all([
       this.prisma.prescription.findMany({
         where,
-        select: {
-          ...PRESCRIPTION_SELECT,
-          // Counted and listed alike: this tenant and branch, never a voided sale (review on #285).
-          _count: { select: { sales: { where: dispensedHere(tenantId, branchId) } } },
-          // W5 #67: a dispensing register says what was dispensed against each prescription, by
-          // whom, and under which SLMC registration. The latest few; the count says how many.
-          sales: {
-            where: dispensedHere(tenantId, branchId),
-            select: {
-              id: true, invoiceNo: true, status: true, soldAt: true,
-              dispenser: { select: { id: true, fullName: true } },
-              dispenserRegistration: { select: { slmcNumber: true } },
-            },
-            orderBy: { soldAt: "desc" },
-            take: DISPENSINGS_SHOWN,
-          },
-        },
-        orderBy: { issuedOn: "desc" },
+        select: registerRowSelect(tenantId, branchId),
+        orderBy: registerOrder(filters.sort, filters.dir),
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      this.prisma.prescription.count({ where }),
+      count(where),
     ]);
-    // #365: the "Not checked" chip's count and the prescriber picker, for the whole branch
-    // register whatever the filters, so the chip and the options don't vanish once one is chosen.
+    // #365: the not-checked count and the prescriber picker, for the whole branch register
+    // whatever the filters, so the options don't vanish once one is chosen.
     const [notCheckedCount, prescribers] = await Promise.all([
-      this.prisma.prescription.count({ where: { tenantId, branchId, checkedBy: null } }),
+      count({ ...branch, checkedBy: null }),
       this.prisma.prescription.groupBy({
         by: ["doctorName"],
-        where: { tenantId, branchId },
+        where: branch,
         _count: { _all: true },
         orderBy: { doctorName: "asc" },
         take: 200,
       }),
     ]);
+    const runsOut = statusWhere("runs_out", tenantId, branchId, today);
+    const [all, valid, runsOutCount, soonest] = await Promise.all([
+      count(branch),
+      count({ ...branch, ...validWhere(today) }),
+      count({ ...branch, ...runsOut }),
+      this.prisma.prescription.findFirst({
+        where: { ...branch, ...runsOut },
+        select: { validUntil: true },
+        orderBy: { validUntil: "asc" },
+      }),
+    ]);
+    const [everything, notChecked, notDispensed, runningOut, stillValid, expired] = await Promise.all([
+      count(base),
+      shown("not_checked"),
+      shown("not_dispensed"),
+      shown("runs_out"),
+      shown("valid"),
+      shown("expired"),
+    ]);
 
     return {
       notCheckedCount,
       prescribers: prescribers.map((p) => ({ name: p.doctorName, count: p._count._all })),
+      /** The whole branch register, whatever the filters: the page's header line. */
+      summary: {
+        total: all,
+        valid,
+        notChecked: notCheckedCount,
+        runsOut: {
+          count: runsOutCount,
+          soonest: soonest?.validUntil?.toISOString().slice(0, 10) ?? null,
+        },
+      },
+      /** What each quick filter holds under the same search and filters. */
+      views: {
+        all: everything,
+        not_checked: notChecked,
+        not_dispensed: notDispensed,
+        runs_out: runningOut,
+        valid: stillValid,
+        expired,
+      },
       items: items.map(({ sales, ...row }) => ({
         ...withPrescriptionPeople(row),
-        dispensings: sales.map((sale) => ({
-          saleId: sale.id,
-          invoiceNo: sale.invoiceNo,
-          status: sale.status,
-          dispensedAt: sale.soldAt.toISOString(),
-          // Null when no one was recorded as dispensing (a sale from before dispensers were kept).
-          dispensedBy: sale.dispenser
-            ? { id: sale.dispenser.id, fullName: sale.dispenser.fullName,
-                slmcNumber: sale.dispenserRegistration?.slmcNumber ?? null }
-            : null,
-        })),
+        dispensings: sales.map(toDispensing),
       })),
       total,
       page,

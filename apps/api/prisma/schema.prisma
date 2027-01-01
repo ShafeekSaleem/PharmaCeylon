@@ -586,6 +586,7 @@ model Tenant {
   approvalCovers          ApprovalCover[]
   dailyWorkOverdueCounts  DailyWorkOverdueCount[]
   saleNotes               SaleNote[]
+  prescriptionNotes       PrescriptionNote[]
   notificationRefreshes   NotificationRefresh[]
   notificationDigests     NotificationDigest[]
   emailOutbox             EmailOutbox[]
@@ -1725,6 +1726,7 @@ model AppUser {
   openingBalancesCreated   CustomerOpeningBalance[] @relation("CustomerOpeningBalanceCreator")
 
   saleNotes SaleNote[] @relation("SaleNoteAuthor")
+  prescriptionNotes PrescriptionNote[] @relation("PrescriptionNoteAuthor")
 
   @@unique([tenantId, id])
   @@unique([tenantId, practiceOfUserId])
@@ -3371,6 +3373,7 @@ model Prescription {
   checker             AppUser?                @relation("PrescriptionChecker", fields: [checkedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   checkedRegistration PharmacistRegistration? @relation(fields: [tenantId, checkedBy, checkedRegistrationId], references: [tenantId, userId, id], onDelete: Restrict, onUpdate: Restrict)
   sales               Sale[]
+  teamNotes           PrescriptionNote[]
 
   @@unique([tenantId, branchId, rxNumber])
   @@index([tenantId, branchId, issuedOn(sort: Desc)])
@@ -5122,4 +5125,23 @@ model SaleNote {
 
   @@index([tenantId, saleId, createdAt])
   @@map("sale_note")
+}
+
+/// A note a person adds to a recorded prescription, shown in its Activity tab. Never edited or
+/// deleted. `Prescription.notes` is what was written down when it was recorded; these come after.
+model PrescriptionNote {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  prescriptionId String   @map("prescription_id") @db.Uuid
+  body           String   @db.VarChar(1000)
+  createdBy      String   @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  author       AppUser      @relation("PrescriptionNoteAuthor", fields: [createdBy], references: [id])
+
+  @@index([tenantId, prescriptionId, createdAt])
+  @@map("prescription_note")
 }

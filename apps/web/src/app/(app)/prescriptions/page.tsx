@@ -1,69 +1,62 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { DISPLAY_LOCALE, formatDayMonth } from "@pharmaceylon/shared";
+import { DISPLAY_LOCALE, formatDisplayDate } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import { IconFileText, IconSearch, IconUser } from "@/components/icons";
+import { IconDownload, IconFileText, IconLock, IconSearch, IconUser } from "@/components/icons";
 import {
+  ActionButton,
   ActiveFilterBanner,
   DataTable,
   FilterChips,
+  ListToolbar,
+  ListToolbarActions,
+  ListToolbarFilters,
   PageHeader,
   StartTiles,
   StatusBadge,
   usePracticeExampleTile,
   type Column,
-  type FilterPill,
+  type FilterChip,
+  type SortDir,
 } from "@/components/ui";
-import { apiJson } from "@/lib/auth-client";
-import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
+import { usePermissions } from "@/lib/permissions";
 import { useAuth } from "@/lib/use-auth";
-import { saleHref } from "@/lib/sale-href";
-import { validityLabel } from "./rx-row-display";
-import css from "../customers/customers.module.css";
+import customersCss from "../customers/customers.module.css";
+import { PrescriptionSheet } from "./components/prescription-sheet";
+import { PrescriptionsFilterPanel, panelIsActive, panelPills } from "./components/prescriptions-filter-panel";
+import { NOT_CHECKED_HINT, refundNote } from "./prescription-people";
+import { downloadRegister, fetchRegister } from "./prescriptions-api";
+import { calendarDate, dayCount, daysLate, runsOutLine, validityOf } from "./rx-row-display";
 import {
-  checkedByLabel,
-  dispensedLabel,
-  type PrescriptionDispensing,
-  type PrescriptionPeople,
-} from "./prescription-people";
+  NO_PANEL_FILTERS,
+  PAGE_SIZE,
+  type PrescriptionRow,
+  type RegisterPanelFilters,
+  type RegisterResponse,
+  type RegisterSort,
+  type RegisterStatus,
+} from "./types";
+import css from "./prescriptions.module.css";
 
-const PAGE_SIZE = 25;
+const STATUS_CHIPS: { id: RegisterStatus; label: string; hint?: string }[] = [
+  { id: "all", label: "All" },
+  { id: "not_checked", label: "Not checked", hint: "No registered pharmacist has checked it" },
+  { id: "not_dispensed", label: "Not dispensed" },
+  { id: "runs_out", label: "Runs out soon", hint: "Ends within two weeks" },
+  { id: "valid", label: "Valid" },
+  { id: "expired", label: "Expired" },
+];
 
-/** One chip at a time: "Not checked" (#365) narrows by the check, the others by validity. */
-type RegisterChip = "all" | "not_checked" | "valid" | "expired";
-
-const CHIP_LABELS: Record<RegisterChip, string> = {
-  all: "All",
-  not_checked: "Not checked",
-  valid: "Still valid",
-  expired: "Expired",
+/** Columns the server can sort by, and what it calls them. */
+const SORT_KEYS: Record<string, RegisterSort["key"]> = {
+  rxNumber: "rxNumber",
+  patientName: "patient",
+  doctorName: "prescriber",
+  validUntil: "validUntil",
 };
-
-type RegisterResponse = {
-  items: PrescriptionRow[];
-  total: number;
-  /** #365: branch-wide, whatever the filters; absent from an older API. */
-  notCheckedCount?: number;
-  prescribers?: { name: string; count: number }[];
-};
-
-type PrescriptionRow = PrescriptionPeople & {
-  id: string;
-  rxNumber: string;
-  patientName: string;
-  doctorName: string;
-  doctorRegNo: string | null;
-  issuedOn: string;
-  validUntil: string | null;
-  notes: string | null;
-  customer: { id: string; fullName: string; phone: string | null } | null;
-  _count: { sales: number };
-  /** The latest few sales dispensed against it; `_count.sales` has them all. */
-  dispensings?: PrescriptionDispensing[];
-};
+const SEARCH_DELAY_MS = 250;
 
 /**
  * The dispensing register for the active branch.
@@ -83,77 +76,95 @@ export default function PrescriptionsPage() {
 
 function PrescriptionsPageContent() {
   const { branchId } = useAuth();
+  const { permissionKeys } = usePermissions();
+  const canExport = permissionKeys.includes("prescriptions.export");
+  const canOpenSale = permissionKeys.includes("sales.view");
   const exampleTile = usePracticeExampleTile();
   // `?q=` opens the register already searched — how a sale links to its prescription.
   const searchParams = useSearchParams();
-  const [q, setQ] = useState(() => searchParams.get("q") ?? "");
-  const [chip, setChip] = useState<RegisterChip>("all");
-  const [prescriber, setPrescriber] = useState("");
-  const validity = chip === "valid" || chip === "expired" ? chip : "all";
+  const [searchInput, setSearchInput] = useState(() => searchParams.get("q") ?? "");
+  const [q, setQ] = useState(searchInput);
+  const [status, setStatus] = useState<RegisterStatus>("all");
+  const [panel, setPanel] = useState<RegisterPanelFilters>(NO_PANEL_FILTERS);
+  /** The order staff picked, or null for newest issued first. */
+  const [sort, setSort] = useState<RegisterSort | null>(null);
   const [page, setPage] = useState(1);
 
-  const [rows, setRows] = useState<PrescriptionRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [notCheckedCount, setNotCheckedCount] = useState<number | null>(null);
-  const [prescribers, setPrescribers] = useState<{ name: string; count: number }[] | null>(null);
+  const [register, setRegister] = useState<RegisterResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<PrescriptionRow | null>(null);
+  /** Only the newest request may fill the list, whatever order the answers come back in. */
+  const latest = useRef(0);
+
+  // The search waits for a pause in typing, then starts again from the first page.
+  useEffect(() => {
+    if (searchInput === q) return;
+    const timer = window.setTimeout(() => {
+      setQ(searchInput);
+      setPage(1);
+    }, SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, q]);
 
   const reload = useCallback(async () => {
     if (!branchId) return;
+    const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams();
-      if (q.trim()) params.set("q", q.trim());
-      if (validity !== "all") params.set("validity", validity);
-      if (chip === "not_checked") params.set("checked", "no");
-      if (prescriber) params.set("prescriber", prescriber);
-      params.set("page", String(page));
-      params.set("pageSize", String(PAGE_SIZE));
-      const res = await apiJson<RegisterResponse>(
-        `/prescriptions/register?${params.toString()}`,
-      );
-      setRows(res.items);
-      setTotal(res.total);
-      setNotCheckedCount(res.notCheckedCount ?? null);
-      setPrescribers(res.prescribers ?? null);
+      const res = await fetchRegister({ q, status, panel, sort }, page, PAGE_SIZE);
+      if (request === latest.current) setRegister(res);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load prescriptions",
-      );
-      setRows([]);
-      setTotal(0);
+      if (request !== latest.current) return;
+      setError(err instanceof Error ? err.message : "Failed to load prescriptions");
+      setRegister(null);
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, [branchId, q, validity, chip, prescriber, page]);
+  }, [branchId, q, status, panel, sort, page]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  const filterActive = q.trim() !== "" || chip !== "all" || prescriber !== "";
-  const pills = useMemo<FilterPill[]>(() => {
-    const list: FilterPill[] = [];
-    if (q.trim()) list.push({ key: "q", label: `Search: ${q.trim()}` });
-    if (chip !== "all") list.push({ key: "chip", label: CHIP_LABELS[chip] });
-    if (prescriber) list.push({ key: "prescriber", label: `Prescriber: Dr ${prescriber}` });
-    return list;
-  }, [q, chip, prescriber]);
+  // Another branch has its own register: a prescription open over the last one isn't in it.
+  useEffect(() => {
+    setSelected(null);
+    setPage(1);
+  }, [branchId]);
 
-  const chips = (Object.keys(CHIP_LABELS) as RegisterChip[])
-    // An older API can't filter by the check, so the chip only appears once it can.
-    .filter((id) => id !== "not_checked" || notCheckedCount !== null)
-    .map((id) => ({
-      id,
-      label: CHIP_LABELS[id],
-      ...(id === "not_checked" && notCheckedCount !== null ? { count: notCheckedCount } : {}),
-    }));
-  const prescriberOptions = [
-    { value: "", label: "Any prescriber" },
-    ...(prescribers ?? []).map((p) => ({ value: p.name, label: `Dr ${p.name}`, count: p.count })),
-  ];
+  const total = register?.total ?? 0;
+  const panelActive = panelIsActive(panel);
+  const filtered = q.trim() !== "" || panelActive || status !== "all";
+  // An older API doesn't know these filters, and its list would come back unfiltered.
+  const knowsStatuses = !register || register.views !== undefined;
+  const chips: FilterChip<RegisterStatus>[] = STATUS_CHIPS.filter((chip) => chip.id === "all" || knowsStatuses).map(
+    (chip) => ({ ...chip, count: register?.views?.[chip.id] }),
+  );
+
+  function clearFilters() {
+    setSearchInput("");
+    setQ("");
+    setStatus("all");
+    setPanel(NO_PANEL_FILTERS);
+    setPage(1);
+  }
+
+  async function exportList() {
+    if (exporting) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      await downloadRegister({ q, status, panel, sort });
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Couldn't export the prescriptions");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const columns: Column<PrescriptionRow>[] = [
     {
@@ -161,14 +172,12 @@ function PrescriptionsPageContent() {
       header: "Prescription",
       width: "12rem",
       sortable: true,
-      getValue: (r) => r.rxNumber,
       render: (r) => (
-        <div className={css.nameCell}>
-          <span className={css.nameMain}>{r.rxNumber}</span>
-          <span className={css.nameSub}>Issued {formatDayMonth(r.issuedOn, { timeZone: "UTC" })}</span>
-          <span className={css.nameSub} title={`Recorded by ${r.recordedBy.fullName}`}>
-            Recorded by <span>{r.recordedBy.fullName}</span>
+        <div className={customersCss.nameCell}>
+          <span className={customersCss.nameMain} title={r.rxNumber}>
+            {r.rxNumber}
           </span>
+          <span className={customersCss.nameSub}>Issued {calendarDate(r.issuedOn)}</span>
         </div>
       ),
     },
@@ -176,193 +185,182 @@ function PrescriptionsPageContent() {
       key: "patientName",
       header: "Patient",
       sortable: true,
-      getValue: (r) => r.patientName,
       render: (r) => (
-        <div className={css.nameCell}>
-          <span className={css.nameMain}>{r.patientName}</span>
-          {/* The linked customer is what turns a one-off slip into a history,
-              so it's worth surfacing on the row rather than in the detail. */}
-          <span className={css.nameSub}>
-            {r.customer ? (
-              <Link href={`/customers/${r.customer.id}`}>
-                {r.customer.fullName}
-              </Link>
-            ) : (
-              "Not linked to a customer"
-            )}
+        <div className={customersCss.nameCell}>
+          <span className={customersCss.cellOneLine} title={r.patientName}>{r.patientName}</span>
+          <span className={customersCss.nameSub}>
+            {!r.customer
+              ? "Not linked to a customer"
+              : r.customer.fullName === r.patientName
+                ? (r.customer.phone ?? "No phone number")
+                : `On ${r.customer.fullName}'s record`}
           </span>
         </div>
       ),
     },
     {
       key: "doctorName",
-      header: "Prescriber",
+      header: "Doctor",
       sortable: true,
-      getValue: (r) => r.doctorName,
       render: (r) => (
-        <div className={css.nameCell}>
-          <span className={css.nameMain}>Dr {r.doctorName}</span>
-          {r.doctorRegNo ? (
-            <span className={css.nameSub}>Reg {r.doctorRegNo}</span>
-          ) : null}
+        <div className={customersCss.nameCell}>
+          <span className={customersCss.cellOneLine} title={`Dr ${r.doctorName}`}>Dr {r.doctorName}</span>
+          {r.doctorRegNo ? <span className={customersCss.nameSub}>Reg {r.doctorRegNo}</span> : null}
         </div>
       ),
     },
     {
       key: "checkedBy",
       header: "Checked by",
-      sortable: true,
-      getValue: (r) => r.checkedBy?.fullName ?? "",
-      render: (r) => {
-        const checked = checkedByLabel(r.checkedBy);
-        return (
-          <div className={css.nameCell}>
-            {r.checkedBy ? (
-              <span className={css.nameMain}>{checked.name}</span>
-            ) : (
-              <span>
-                <StatusBadge status="not_checked" label={checked.name} variant="warning" />
-              </span>
-            )}
-            <span className={css.nameSub} title={checked.detail}>{checked.detail}</span>
+      width: "10.5rem",
+      render: (r) =>
+        r.checkedBy ? (
+          <div className={customersCss.nameCell}>
+            <span className={customersCss.cellOneLine} title={r.checkedBy.fullName}>{r.checkedBy.fullName}</span>
+            <span className={customersCss.nameSub}>SLMC {r.checkedBy.slmcNumber}</span>
           </div>
-        );
-      },
+        ) : (
+          <span title={NOT_CHECKED_HINT}>
+            <StatusBadge status="not_checked" label="Not checked" variant="warning" />
+          </span>
+        ),
     },
     {
-      key: "sales",
+      key: "dispensed",
       header: "Dispensed",
-      width: "13rem",
-      getValue: (r) => r._count.sales,
-      render: (r) => {
-        const latest = r.dispensings?.[0];
-        const label = dispensedLabel(r._count.sales, latest);
-        return (
-          <div className={css.nameCell}>
-            <span className={r._count.sales ? css.nameMain : css.muted}>{label.main}</span>
-            {label.detail && latest ? (
-              <span className={css.nameSub}>
-                <Link href={saleHref(latest.saleId)} title={label.detail} aria-label={label.detail}>
-                  {formatDayMonth(latest.dispensedAt)} · {latest.invoiceNo}
-                </Link>
-              </span>
-            ) : null}
-          </div>
-        );
-      },
+      width: "12rem",
+      render: (r) => <DispensedCell row={r} />,
     },
     {
       key: "validUntil",
-      header: "Valid",
-      width: "10rem",
+      header: "Valid until",
+      width: "11rem",
+      sortable: true,
       render: (r) => {
-        const v = validityLabel(r.validUntil);
-        return v.tone === "plain" ? (
-          <span className={css.muted}>{v.label}</span>
-        ) : (
-          <StatusBadge
-            status={v.tone === "late" ? "expired" : "expiring"}
-            label={v.label}
-            variant={v.tone === "late" ? "danger" : "warning"}
-          />
+        const { state, date, detail } = validityOf(r.validUntil);
+        if (!date) return <span className={customersCss.muted}>No end date</span>;
+        if (state === "expired") return <StatusBadge status="expired" label={`Expired ${date}`} variant="danger" />;
+        return (
+          <div className={customersCss.nameCell}>
+            <span>{date}</span>
+            <span className={state === "soon" ? customersCss.runsOut : customersCss.nameSub}>{detail}</span>
+          </div>
         );
       },
     },
   ];
+  const sortColumn = sort ? Object.keys(SORT_KEYS).find((key) => SORT_KEYS[key] === sort.key) : undefined;
 
   return (
-    <div>
+    <div className={customersCss.page}>
       <PageHeader
         title="Prescriptions"
-        description={
-          <>
-            Dispensing register for this branch
-            {!loading ? ` · ${total.toLocaleString(DISPLAY_LOCALE)} ${chip === "valid" ? "still valid" : chip === "expired" ? "expired" : chip === "not_checked" ? "not checked yet" : "recorded"}` : ""}
-            {" · "}read-only here. Prescriptions are recorded, checked by a registered pharmacist and dispensed at the
-            counter in PharmaCeylon POS, where the pharmacist&apos;s SLMC registration is checked.
-          </>
+        description={<HeaderLine summary={register?.summary} />}
+        actions={
+          <span className={css.viewOnly}>
+            <IconLock size={14} aria-hidden />
+            View only. Recorded and dispensed at the counter.
+          </span>
         }
       />
 
       {error ? <Alert variant="error">{error}</Alert> : null}
-      {!branchId ? (
-        <Alert variant="info">
-          Select a branch to see its prescription register.
-        </Alert>
-      ) : null}
+      {exportError ? <Alert variant="error">{exportError}</Alert> : null}
+      {!branchId ? <Alert variant="info">Select a branch to see its prescription register.</Alert> : null}
 
-      <div className={css.toolbar}>
-        <div className={css.searchWrap}>
-          <span className={css.searchIcon}>
-            <IconSearch size={15} />
-          </span>
-          <input
-            className={css.searchInput}
-            placeholder="Search by Rx number, patient or prescriber"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
+      <ListToolbar>
+        <ListToolbarFilters>
+          <PrescriptionsFilterPanel
+            applied={panel}
+            prescribers={register?.prescribers ?? []}
+            onApply={(next) => {
+              setPanel(next);
               setPage(1);
             }}
           />
-        </div>
-        <FilterChips<RegisterChip>
-          label="Register filter"
-          chips={chips}
-          active={chip}
-          onChange={(id) => {
-            setChip(id);
-            setPage(1);
-          }}
-        />
-        {prescribers && prescribers.length > 0 ? (
-          <InventoryFilterSelect
-            label="Prescriber"
-            value={prescriber}
-            options={prescriberOptions}
-            searchable={prescribers.length > 8}
-            searchPlaceholder="Find a prescriber"
-            onChange={(v) => {
-              setPrescriber(v);
+          <div className={customersCss.listSearch} role="search">
+            <IconSearch size={15} className={customersCss.listSearchIcon} aria-hidden />
+            <input
+              type="search"
+              className={customersCss.listSearchInput}
+              placeholder="Rx no., patient or doctor"
+              aria-label="Search prescriptions"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </div>
+          <FilterChips
+            label="Which prescriptions"
+            chips={chips}
+            active={status}
+            onChange={(id) => {
+              // Pressing the applied chip again goes back to all, as on Customers.
+              setStatus(id === status ? "all" : id);
               setPage(1);
             }}
           />
+        </ListToolbarFilters>
+        {canExport ? (
+          <ListToolbarActions>
+            <ActionButton
+              variant="secondary"
+              icon={<IconDownload size={15} />}
+              onClick={() => void exportList()}
+              disabled={exporting || total === 0}
+              title="Download every prescription in this list as a CSV file"
+            >
+              {exporting ? "Exporting…" : "Export"}
+            </ActionButton>
+          </ListToolbarActions>
         ) : null}
-      </div>
+      </ListToolbar>
 
       <ActiveFilterBanner
-        active={filterActive}
-        summary={`Filtered prescriptions · ${total} ${total === 1 ? "result" : "results"}`}
-        pills={pills}
+        active={panelActive}
+        summary={`Filtered · ${total.toLocaleString(DISPLAY_LOCALE)} prescription${total === 1 ? "" : "s"}`}
+        pills={panelPills(panel)}
         onClear={() => {
-          setQ("");
-          setChip("all");
-          setPrescriber("");
+          setPanel(NO_PANEL_FILTERS);
           setPage(1);
         }}
+        clearTooltip="Clear the filters"
       />
 
       <DataTable
+        variant="list"
+        minTableWidth="960px"
         columns={columns}
-        data={rows}
+        data={register?.items ?? []}
         rowKey={(r) => r.id}
+        sortKey={sortColumn}
+        sortDir={sort?.dir}
+        onSort={(key: string, dir: SortDir | null) => {
+          const column = SORT_KEYS[key];
+          setSort(dir && column ? { key: column, dir } : null);
+          setPage(1);
+        }}
         loading={loading}
+        onRowClick={setSelected}
         page={page}
         pageSize={PAGE_SIZE}
         total={total}
         onPageChange={setPage}
         fixedLayout
-        emptyIcon={<IconFileText size={22} />}
-        emptyTitle={
-          filterActive ? "No matching prescriptions" : "No prescriptions yet"
-        }
+        emptyIcon={filtered ? <IconSearch size={24} /> : <IconFileText size={24} />}
+        emptyTitle={filtered ? "No prescription matches" : "No prescriptions yet"}
         emptyDescription={
-          filterActive
-            ? "Try a different search, or clear the filter."
-            : "Prescriptions recorded at the counter appear here."
+          filtered
+            ? "Check the Rx number, patient or doctor, or clear the filter."
+            : "They appear here once a counter records one in PharmaCeylon POS."
         }
         emptyActions={
-          filterActive ? undefined : (
+          filtered ? (
+            <div className={customersCss.emptyActions}>
+              <ActionButton variant="secondary" onClick={clearFilters}>
+                Clear search and filter
+              </ActionButton>
+            </div>
+          ) : (
             <StartTiles
               label="Ways to add prescriptions"
               tiles={[
@@ -379,6 +377,62 @@ function PrescriptionsPageContent() {
           )
         }
       />
+
+      {selected ? (
+        <PrescriptionSheet
+          key={selected.id}
+          row={selected}
+          canOpenSale={canOpenSale}
+          onClose={() => setSelected(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** The branch's whole register in one line, whatever the filters below it. */
+function HeaderLine({ summary }: { summary: RegisterResponse["summary"] }) {
+  if (!summary) return <>Every prescription recorded at this branch.</>;
+  const n = (value: number) => value.toLocaleString(DISPLAY_LOCALE);
+  const alerts = [
+    summary.notChecked > 0 ? `${n(summary.notChecked)} not checked by a pharmacist` : null,
+    runsOutLine(summary.runsOut),
+  ].filter(Boolean);
+  return (
+    <>
+      <span>
+        {n(summary.total)} at this branch · {n(summary.valid)} still valid
+      </span>
+      {alerts.length > 0 ? (
+        <span>
+          {" · "}
+          <span className={customersCss.headerAlert}>{alerts.join(" · ")}</span>
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** The latest sale against it, flagged when the prescription had already ended. */
+function DispensedCell({ row }: { row: PrescriptionRow }) {
+  const sale = row.dispensings?.[0];
+  if (!sale) return <span className={customersCss.muted}>Not yet</span>;
+  const late = daysLate(row.validUntil, sale.dispensedAt);
+  const count = row._count.sales;
+  return (
+    <div className={customersCss.nameCell}>
+      <span>
+        {formatDisplayDate(sale.dispensedAt)}
+        {count > 1 ? ` · ${count} times` : ""}
+      </span>
+      {late ? (
+        <span className={css.lateSub}>{dayCount(late)} after it ended</span>
+      ) : (
+        <span className={customersCss.nameSub} title={sale.invoiceNo}>
+          {sale.invoiceNo}
+          {refundNote(sale.status)}
+        </span>
+      )}
     </div>
   );
 }

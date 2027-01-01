@@ -581,6 +581,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/prescriptions/:id/notes",
+    "source": "apps/api/src/customers/prescriptions.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/products",
     "source": "apps/api/src/products/products.controller.ts"
   },

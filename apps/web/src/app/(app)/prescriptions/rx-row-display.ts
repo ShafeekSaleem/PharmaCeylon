@@ -1,21 +1,76 @@
-import { formatDayMonth, formatDisplayDate } from "@pharmaceylon/shared";
+import { formatDisplayDate } from "@pharmaceylon/shared";
 
-/** A prescription ending this many days ahead or sooner is flagged as running out. */
-export const RUNS_OUT_DAYS = 30;
+/** A prescription ending this many days ahead or sooner runs out soon, as on the customers list. */
+export const RUNS_OUT_DAYS = 14;
 
-export type Validity = { label: string; tone: "plain" | "warn" | "late" };
+const DAY_MS = 86_400_000;
 
-/**
- * The "Valid" cell from the UI1 Phase 5 board. `validUntil` is a calendar date (UTC midnight),
- * compared with today's calendar date on this computer.
- */
-export function validityLabel(validUntil: string | null, today: Date = new Date()): Validity {
-  if (!validUntil) return { label: "No end date", tone: "plain" };
-  const end = new Date(validUntil);
-  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const days = Math.round((end.getTime() - todayUtc) / 86_400_000);
-  const utc = { timeZone: "UTC" };
-  if (days < 0) return { label: `Expired ${formatDayMonth(end, utc)}`, tone: "late" };
-  if (days <= RUNS_OUT_DAYS) return { label: `Runs out ${formatDayMonth(end, utc)}`, tone: "warn" };
-  return { label: `Until ${formatDisplayDate(end, utc)}`, tone: "plain" };
+/** A calendar date stored as UTC midnight, in words. */
+export function calendarDate(value: string): string {
+  return formatDisplayDate(value, { timeZone: "UTC" });
+}
+
+/** This moment's calendar day on this computer, on the same footing as a stored calendar date. */
+function calendarDay(at: Date): number {
+  return Date.UTC(at.getFullYear(), at.getMonth(), at.getDate());
+}
+
+/** Whole days from a stored calendar date to the day `at` falls on; negative when it is still ahead. */
+export function daysSince(date: string, at: Date): number {
+  return Math.round((calendarDay(at) - new Date(date).getTime()) / DAY_MS);
+}
+
+/** Whole days from one stored calendar date to another. */
+export function daysBetweenDates(from: string, to: string): number {
+  return Math.round((new Date(to).getTime() - new Date(from).getTime()) / DAY_MS);
+}
+
+export function dayCount(days: number): string {
+  return `${days} day${days === 1 ? "" : "s"}`;
+}
+
+/** "today", "tomorrow" or "in 9 days". */
+export function inDays(days: number): string {
+  return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${dayCount(days)}`;
+}
+
+/** "yesterday" or "21 days ago". */
+export function daysAgo(days: number): string {
+  return days === 0 ? "today" : days === 1 ? "yesterday" : `${dayCount(days)} ago`;
+}
+
+export type Validity = {
+  state: "open" | "valid" | "soon" | "expired";
+  /** The end date, or null when none was recorded. */
+  date: string | null;
+  /** How long is left, or how long ago it ended; null without an end date. */
+  detail: string | null;
+  /** Negative once it has ended. */
+  daysLeft: number | null;
+};
+
+/** `validUntil` is a calendar date, compared with today's date on this computer. */
+export function validityOf(validUntil: string | null, today: Date = new Date()): Validity {
+  if (!validUntil) return { state: "open", date: null, detail: null, daysLeft: null };
+  const date = calendarDate(validUntil);
+  const daysLeft = -daysSince(validUntil, today) || 0;
+  if (daysLeft < 0) return { state: "expired", date, detail: `Ended ${daysAgo(-daysLeft)}`, daysLeft };
+  if (daysLeft <= RUNS_OUT_DAYS) return { state: "soon", date, detail: `Runs out ${inDays(daysLeft)}`, daysLeft };
+  return { state: "valid", date, detail: `${dayCount(daysLeft)} left`, daysLeft };
+}
+
+/** How many days after the prescription ended this was dispensed; 0 when it was still valid. */
+export function daysLate(validUntil: string | null, dispensedAt: string): number {
+  return validUntil ? Math.max(0, daysSince(validUntil, new Date(dispensedAt))) : 0;
+}
+
+/** The header's "1 runs out tomorrow", or null when none does. */
+export function runsOutLine(
+  runsOut: { count: number; soonest: string | null },
+  today: Date = new Date(),
+): string | null {
+  if (runsOut.count === 0) return null;
+  if (runsOut.count === 1 && runsOut.soonest)
+    return `1 runs out ${inDays(Math.max(0, -daysSince(runsOut.soonest, today)))}`;
+  return `${runsOut.count} run out within ${RUNS_OUT_DAYS} days`;
 }
