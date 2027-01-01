@@ -160,23 +160,81 @@
 .owed {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 1rem;
-  border-bottom: 1px solid var(--ui-line);
+  gap: 0.75rem;
+  padding: 0.9rem 1rem 1rem;
 }
 
-.owedHead {
+/* How old the debt is: a bar in the proportions, then each band's amount. */
+.ages {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 0.75rem;
 }
 
-.owedActions {
+.ageTrack {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 2px;
+  height: 0.6rem;
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.ageTrack span {
+  flex: 1 1 0;
+  min-width: 4px;
+}
+
+.ageNew {
+  background: var(--ui-accent);
+}
+
+.ageMid {
+  background: color-mix(in srgb, var(--ui-warn) 55%, var(--ui-surface));
+}
+
+.ageLate {
+  background: var(--ui-warn);
+}
+
+.ageOld {
+  background: var(--ui-danger);
+}
+
+.ageList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.ageList dt {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ui-text-muted);
+  font-size: 0.78rem;
+}
+
+.ageKey {
+  flex: 0 0 auto;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 3px;
+}
+
+.ageList dd {
+  margin: 0.1rem 0 0;
+  color: var(--ui-text);
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ageSales {
+  display: block;
+  color: var(--ui-text-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
 }
 
 .limitTrack {

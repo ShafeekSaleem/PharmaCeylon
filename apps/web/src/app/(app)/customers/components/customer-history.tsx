@@ -28,7 +28,8 @@ function SaleStatus({ sale, onCredit }: { sale: CustomerSale; onCredit: boolean 
   );
 }
 
-function purchaseColumns(unpaidSaleIds: ReadonlySet<string>): Column<CustomerSale>[] {
+/** `narrow` puts the branch under the date, for the panel over the list. */
+function purchaseColumns(unpaidSaleIds: ReadonlySet<string>, narrow = false): Column<CustomerSale>[] {
   return [
     {
       key: "invoiceNo",
@@ -45,13 +46,31 @@ function purchaseColumns(unpaidSaleIds: ReadonlySet<string>): Column<CustomerSal
         </span>
       ),
     },
-    { key: "soldAt", header: "Date", width: "8rem", render: (sale) => formatDate(sale.soldAt) },
-    {
-      key: "branch",
-      header: "Branch",
-      width: "10rem",
-      render: (sale) => <span title={sale.branch.name}>{sale.branch.name}</span>,
-    },
+    ...(narrow
+      ? [
+          {
+            key: "soldAt",
+            header: "Date and branch",
+            width: "11rem",
+            render: (sale: CustomerSale) => (
+              <span className={css.cellStack}>
+                <span>{formatDate(sale.soldAt)}</span>
+                <span className={css.cellSub} title={sale.branch.name}>
+                  {sale.branch.name}
+                </span>
+              </span>
+            ),
+          },
+        ]
+      : [
+          { key: "soldAt", header: "Date", width: "7.5rem", render: (sale: CustomerSale) => formatDate(sale.soldAt) },
+          {
+            key: "branch",
+            header: "Branch",
+            width: "12rem",
+            render: (sale: CustomerSale) => <span title={sale.branch.name}>{sale.branch.name}</span>,
+          },
+        ]),
     {
       key: "grandTotal",
       header: "Total",
@@ -62,7 +81,7 @@ function purchaseColumns(unpaidSaleIds: ReadonlySet<string>): Column<CustomerSal
     {
       key: "status",
       header: "Status",
-      width: "9.5rem",
+      width: "8rem",
       render: (sale) => <SaleStatus sale={sale} onCredit={unpaidSaleIds.has(sale.id)} />,
     },
   ];
@@ -76,17 +95,19 @@ function purchaseColumns(unpaidSaleIds: ReadonlySet<string>): Column<CustomerSal
 export function PurchasesTable({
   sales,
   unpaidSaleIds,
+  narrow = false,
 }: {
   sales: CustomerSale[];
   /** Sales with credit still owed, which aren't "Paid". */
   unpaidSaleIds: ReadonlySet<string>;
+  narrow?: boolean;
 }) {
   return (
     <div className={css.flushTable}>
       <DataTable
         variant="list"
-        minTableWidth="700px"
-        columns={purchaseColumns(unpaidSaleIds)}
+        minTableWidth={narrow ? "620px" : "700px"}
+        columns={purchaseColumns(unpaidSaleIds, narrow)}
         data={sales}
         rowKey={(sale) => sale.id}
         pageSize={Math.max(sales.length, 1)}
@@ -103,9 +124,11 @@ export function PurchasesTable({
 export function PurchasesTab({
   customerId,
   unpaidSaleIds,
+  narrow = false,
 }: {
   customerId: string;
   unpaidSaleIds: ReadonlySet<string>;
+  narrow?: boolean;
 }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<CustomerPurchasePage | null>(null);
@@ -132,8 +155,8 @@ export function PurchasesTab({
       {error && !data ? null : (
         <DataTable
           variant="list"
-          minTableWidth="700px"
-          columns={purchaseColumns(unpaidSaleIds)}
+          minTableWidth={narrow ? "620px" : "700px"}
+          columns={purchaseColumns(unpaidSaleIds, narrow)}
           data={data?.items ?? []}
           rowKey={(sale) => sale.id}
           loading={data === null}

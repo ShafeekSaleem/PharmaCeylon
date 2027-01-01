@@ -1,7 +1,23 @@
+import type { ReceivableAgeBucket } from "@pharmaceylon/shared";
 import type { PrescriptionPeople } from "../prescriptions/prescription-people";
+
 export const PAGE_SIZE = 25;
 
-export type CustomerStatusFilter = "all" | "owes" | "active" | "inactive";
+export type CustomerStatusFilter = "all" | "owes" | "refill" | "active" | "inactive";
+
+/** What the Filter menu narrows the list by; "" leaves that row out. */
+export type CustomerPanelFilters = {
+  owes: "" | "over90" | "none";
+  lastVisit: "" | "30" | "90" | "over90" | "never";
+  prescriptions: "" | "active" | "none";
+  /** C1 #397: "members", one tier's id or a follow-up list. */
+  loyalty: string;
+};
+
+export const NO_PANEL_FILTERS: CustomerPanelFilters = { owes: "", lastVisit: "", prescriptions: "", loyalty: "" };
+
+/** The columns the server can put the whole list in order by; null is the usual name order. */
+export type CustomerSort = { key: "name" | "lastVisit" | "bought" | "owes"; dir: "asc" | "desc" };
 
 export type Customer = {
   id: string;
@@ -35,8 +51,13 @@ export type CustomerListResponse = {
   /** How many customers owe money, and how much together (#365); absent from an older API. */
   owesCount?: number;
   owesTotal?: string;
-  /** What each status tab holds under the same search and rewards filter; absent from an older API. */
-  views?: Record<CustomerStatusFilter, number>;
+  /**
+   * What each chip holds under the same search and filters; absent from an older API, which may
+   * also leave out `refill`.
+   */
+  views?: Record<Exclude<CustomerStatusFilter, "refill">, number> & { refill?: number };
+  /** Everyone with a prescription ending by `by` (`YYYY-MM-DD`), whatever the filters. */
+  refillDue?: { count: number; by: string };
 };
 
 export type CustomerSale = {
@@ -93,6 +114,10 @@ export type CustomerProfile = {
     creditLimit?: string | null;
     creditSales: CustomerCreditSale[];
     creditSaleCount: number;
+    /** What they owe by how long ago each sale was made; absent from an older API. */
+    unpaidByAge?: Record<ReceivableAgeBucket, { amount: string; sales: number }>;
+    /** The newest payment that still stands; null when there is none, absent from an older API. */
+    lastPayment?: { amount: string; paidAt: string } | null;
   };
   stats: {
     postedSaleCount: number;

@@ -1,20 +1,26 @@
 import type { LoyaltyMemberBadge } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
 import { loyaltyApi } from "./loyalty/loyalty-api";
-import type { CustomerListItem, CustomerListResponse } from "./types";
+import type { CustomerListItem, CustomerListResponse, CustomerPanelFilters, CustomerSort } from "./types";
 import { exportCustomersCsv, type CsvLoyalty } from "./utils";
 
 /** The API's largest page, and the most customers one badges call takes. */
 const EXPORT_PAGE_SIZE = 100;
 
-export type CustomerFilters = { q: string; status: string; loyalty: string };
+export type CustomerFilters = { q: string; status: string; panel: CustomerPanelFilters; sort: CustomerSort | null };
 
-/** The directory's query for these filters, without the page. */
+/** The directory's query for these filters and order, without the page. */
 export function directoryParams(filters: CustomerFilters): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.q.trim()) params.set("q", filters.q.trim());
   if (filters.status !== "all") params.set("status", filters.status);
-  if (filters.loyalty) params.set("loyalty", filters.loyalty);
+  for (const [name, value] of Object.entries(filters.panel)) {
+    if (value) params.set(name, value);
+  }
+  if (filters.sort) {
+    params.set("sort", filters.sort.key);
+    params.set("dir", filters.sort.dir);
+  }
   return params;
 }
 

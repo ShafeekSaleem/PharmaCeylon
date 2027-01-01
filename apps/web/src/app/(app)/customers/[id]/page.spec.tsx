@@ -421,3 +421,40 @@ it("says so when the prescriptions tab holds only the latest", async () => {
   fireEvent.click(await screen.findByRole("tab", { name: /^Prescriptions/ }));
   expect(screen.getByText("The latest 1 of 130 are listed.")).toBeInTheDocument();
 });
+
+it("leads with what is over 90 days old, and keeps credit beside every tab", async () => {
+  permissionKeys = ["customers.manage_credit"];
+  const none = { amount: "0.00", sales: 0 };
+  serve(
+    { programEnabled: false, consentText: "x", hasMobile: true, member: null },
+    {
+      ...PROFILE,
+      account: {
+        owes: "25217.00",
+        creditAllowed: true,
+        creditLimit: null,
+        creditSaleCount: 23,
+        creditSales: [],
+        unpaidByAge: { d0_30: none, d31_60: { amount: "8781.00", sales: 7 }, d61_90: none, d90_plus: { amount: "16436.00", sales: 16 } },
+        lastPayment: null,
+      },
+    },
+  );
+  render(<CustomerProfilePage />);
+  expect(await screen.findByText("LKR 16,436.00")).toBeInTheDocument();
+  expect(screen.getByText("From 16 sales")).toBeInTheDocument();
+  expect(screen.getByText("23 unpaid sales")).toBeInTheDocument();
+  const credit = screen.getByRole("region", { name: "Credit" });
+  expect(within(credit).getByText("Allowed, no limit")).toBeInTheDocument();
+  expect(within(credit).getByText("None yet")).toBeInTheDocument();
+  fireEvent.click(within(credit).getByRole("button", { name: "Change credit settings" }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+it("leaves the Rewards card out while the programme is off and they never joined", async () => {
+  serve({ programEnabled: false, consentText: "x", hasMobile: true, member: null });
+  render(<CustomerProfilePage />);
+  await screen.findByRole("region", { name: "Contact" });
+  await waitFor(() => expect(apiJson).toHaveBeenCalledWith("/customers/c1/loyalty"));
+  expect(screen.queryByRole("region", { name: "Rewards" })).toBeNull();
+});

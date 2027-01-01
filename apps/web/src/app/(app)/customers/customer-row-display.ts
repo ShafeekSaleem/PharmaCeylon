@@ -1,6 +1,7 @@
 import { formatDayMonth } from "@pharmaceylon/shared";
 import { formatMoney } from "@/lib/money";
 import type { CustomerListItem } from "./types";
+import { formatDate } from "./utils";
 
 /** A prescription ending this many days ahead or sooner is flagged on the list. */
 export const RUNS_OUT_SOON_DAYS = 14;
@@ -17,7 +18,7 @@ export function boughtLabel(row: CustomerListItem): string | null {
 }
 
 export function lastVisitLabel(row: CustomerListItem): string {
-  return row.lastVisitAt ? formatDayMonth(row.lastVisitAt) : "Never";
+  return row.lastVisitAt ? formatDate(row.lastVisitAt) : "Never";
 }
 
 /** "2 active" plus "Runs out 15 Dec" when the soonest one ends within two weeks. */

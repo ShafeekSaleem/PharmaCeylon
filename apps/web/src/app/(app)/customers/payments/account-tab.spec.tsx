@@ -44,8 +44,6 @@ function renderTab(props: Props = {}) {
       member={null}
       creditEarnsWhenPaid={null}
       canReverse={false}
-      onTakePayment={null}
-      onCreditSettings={null}
       onReversed={jest.fn()}
       {...props}
     />,
@@ -70,8 +68,7 @@ it("shows what's owed, the credit allowed, each sale's paid and unpaid parts, an
   expect(screen.getByText("LKR 2,000.00")).toBeInTheDocument();
   expect(screen.getByText("SLIP-9")).toBeInTheDocument();
   expect(screen.getByText("Kandy, taken by Nimal Perera")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Take a payment" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Credit settings" })).toBeNull();
+  expect(screen.getByText("Last paid LKR 500.00 on 5 Dec 2026")).toBeInTheDocument();
 });
 
 it("warns when they are close to the limit, or over it", async () => {
@@ -79,17 +76,6 @@ it("warns when they are close to the limit, or over it", async () => {
   expect(await screen.findByText("Close to the limit: LKR 796.00 left")).toBeInTheDocument();
   renderTab({ account: { ...ACCOUNT, owes: "26000.00" } });
   expect(await screen.findByText("LKR 1,000.00 over the limit")).toBeInTheDocument();
-});
-
-it("offers the page's payment and credit dialogs to staff who may use them", async () => {
-  const onTakePayment = jest.fn();
-  const onCreditSettings = jest.fn();
-  renderTab({ onTakePayment, onCreditSettings });
-  await screen.findByText("CPAY-00001");
-  fireEvent.click(screen.getByRole("button", { name: "Take a payment" }));
-  fireEvent.click(screen.getByRole("button", { name: "Credit settings" }));
-  expect(onTakePayment).toHaveBeenCalled();
-  expect(onCreditSettings).toHaveBeenCalled();
 });
 
 it("lets staff choose the sales, oldest first in the list", () => {
