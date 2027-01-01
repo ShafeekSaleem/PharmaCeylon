@@ -38,9 +38,16 @@ npm run seed:recent -w api -- --days=14
 
 It goes through the real services with the clock set to each event, needs no running API, and
 skips anything it already created, so running it again later in the day only tops up today's sales.
+On a later day it also takes the orders and transfers still in range their next step. The
+first run also turns Customer loyalty on for the demo pharmacy and signs up eleven of its
+customers, across every tier; the others stay non-members, so joining can be tried. If a step
+fails, the rest still runs; the script then lists what failed and exits with an error.
 
 For the hosted test database (Neon), GitHub runs the same seed: Actions > **Seed test server** >
-Run workflow (uses the `NEON_DATABASE_URL` secret; default `--days=2`).
+Run workflow (uses the `NEON_DATABASE_URL` secret; default `--days=7`).
+
+CI plays the seed twice on a throwaway database, so a service change that breaks it fails there:
+`SEED_RECENT_TEST_ACK=ephemeral-database npm run test:seed-recent -w api`.
 
 To demo PharmaCeylon POS, run this last:
 

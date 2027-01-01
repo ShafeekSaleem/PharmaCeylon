@@ -6,7 +6,11 @@ name: Seed test server
 # stay asleep.
 #
 # Safe to run again: the seed skips every document it already made and tops sales up to each
-# day's target, so a second run the same day only adds today's newer sales.
+# day's target, so a second run the same day only adds today's newer sales. It also takes earlier
+# days' orders and transfers their next step (delivered, invoiced, paid, received), which is why
+# the default looks back a week: days already filled cost next to nothing.
+#
+# A step that fails doesn't stop the rest, but the run ends red with a list of what failed.
 #
 # Start it from Actions > Seed test server > Run workflow. Needs the repository secret
 # NEON_DATABASE_URL (the same direct connection string "Neon migrations" uses).
@@ -15,14 +19,15 @@ name: Seed test server
 #
 # GitHub's runners are far from the Singapore database, so every query is a long round trip and
 # a checkout outlasts Prisma's 5-second transaction default. The PRISMA_TRANSACTION_* values
-# below give this job's transactions a minute (the API itself keeps Prisma's defaults).
+# below give this job's transactions a minute (the API itself keeps Prisma's defaults). An empty
+# day takes several minutes to fill, so the time limit leaves room for a whole month.
 on:
   workflow_dispatch:
     inputs:
       days:
-        description: "Days to fill, ending today (1-30). 2 also finishes yesterday."
+        description: "Days to fill, ending today (1-30). 7 also delivers and pays for last week's orders."
         required: true
-        default: "2"
+        default: "7"
       today_until:
         description: "Optional: play today's till sales up to this time, like 20:00 (Sri Lanka time). Leave empty for now."
         required: false
@@ -38,7 +43,7 @@ concurrency:
 jobs:
   seed:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 300
     env:
       DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
       # The seed plays each event on the local calendar day, so run it on the pharmacy's clock.

@@ -114,6 +114,12 @@ jobs:
         env:
           PHASE67_DB_TEST_ACK: ephemeral-database
 
+      # seed:recent drives the real services; a changed rule shows here, not on the test server.
+      - name: Recent activity seed adds every section once
+        run: npm run test:seed-recent -w api
+        env:
+          SEED_RECENT_TEST_ACK: ephemeral-database
+
       - name: Build web
         run: npm run build -w web
         env:

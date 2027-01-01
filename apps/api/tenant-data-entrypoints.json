@@ -126,6 +126,11 @@
       "reason": "Requires explicit disposable-database acknowledgement; writes and deletes only fixtures in a freshly generated test tenant to verify real import/undo transactions."
     },
     {
+      "path": "scripts/test-seed-recent.mjs",
+      "mode": "ephemeral-database-test",
+      "reason": "Requires explicit disposable-database acknowledgement; creates and drops its own database next to the configured one and runs the demo seeds only there."
+    },
+    {
       "path": "scripts/reconcile-stock.mjs",
       "mode": "controlled-admin",
       "reason": "Read-only reconciliation of batch_stock against stock_ledger and stock_reservation, optionally filtered by a bound tenant id."
