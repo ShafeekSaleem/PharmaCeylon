@@ -50,6 +50,7 @@ describe("CustomersService", () => {
         findMany: jest.fn().mockResolvedValue([]),
         groupBy: jest.fn().mockResolvedValue([]),
       },
+      customerPayment: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     service = new CustomersService(prisma as never);
   });
@@ -170,12 +171,69 @@ describe("CustomersService", () => {
       const res = await service.list("t1", { q: "priya", status: "inactive" });
 
       expect(res.total).toBe(2);
-      expect(res.views).toEqual({ all: 23, owes: 1, active: 21, inactive: 2 });
+      expect(res.views).toEqual({ all: 23, owes: 1, refill: 1, active: 21, inactive: 2 });
       for (const [args] of prisma.customer.count.mock.calls) {
         const where = args.where.AND ? args.where.AND[0] : args.where;
         expect(where.tenantId).toBe("t1");
-        expect(where.OR).toHaveLength(3);
       }
+      // Every count follows the search, except the header's refills, which are for the whole pharmacy.
+      const searched = prisma.customer.count.mock.calls.filter(
+        ([args]: [{ where: any }]) => (args.where.AND ? args.where.AND[0] : args.where).OR?.length === 3,
+      );
+      expect(searched).toHaveLength(prisma.customer.count.mock.calls.length - 1);
+    });
+
+    it("finds refills due within two weeks of today in the pharmacy's own time zone", async () => {
+      // 20:00 UTC on 31 Dec is already 1 Jan in Colombo.
+      const res = await service.list("t1", { status: "refill" }, new Date("2026-12-31T20:00:00Z"));
+
+      expect(prisma.customer.findMany.mock.calls[0][0].where.prescriptions).toEqual({
+        some: { validUntil: { gte: new Date("2027-01-01"), lte: new Date("2027-01-15") } },
+      });
+      expect(res.refillDue).toEqual({ count: 0, by: "2027-01-15" });
+    });
+
+    it("keeps the Filter menu's choices together with the chip and the search", async () => {
+      const now = new Date("2027-01-01T06:00:00Z");
+      prisma.$queryRaw.mockResolvedValueOnce([
+        balance({ saleId: "s1", customerId: "cust-1", credit: "100.00", paid: "0.00", soldAt: new Date("2026-09-01") }),
+        balance({ saleId: "s2", customerId: "cust-2", credit: "100.00", paid: "0.00", soldAt: new Date("2026-12-20") }),
+      ]);
+
+      await service.list("t1", { q: "priya", status: "owes", owes: "over90", lastVisit: "over90", prescriptions: "none" }, now);
+
+      const where = prisma.customer.findMany.mock.calls[0][0].where;
+      expect(where.OR).toHaveLength(3);
+      expect(where.id).toEqual({ in: ["cust-1", "cust-2"] });
+      expect(where.AND).toEqual([
+        { id: { in: ["cust-1"] } },
+        {
+          sales: {
+            some: { status: "posted" },
+            none: { status: "posted", soldAt: { gte: new Date("2026-10-03T06:00:00Z") } },
+          },
+        },
+        { prescriptions: { none: { OR: [{ validUntil: null }, { validUntil: { gte: new Date("2027-01-01") } }] } } },
+      ]);
+    });
+
+    it("sorts by what they owe across every page, with people who owe nothing last either way", async () => {
+      const people = ["cust-1", "cust-2", "cust-3"].map((id) => ({ ...customer, id, _count: { sales: 0, prescriptions: 0 } }));
+      prisma.customer.findMany.mockImplementation(({ where, select }: { where: any; select: any }) =>
+        Promise.resolve(select.fullName ? people.filter((c) => where.id.in.includes(c.id)) : people.map(({ id }) => ({ id }))),
+      );
+      const owed = [
+        balance({ saleId: "s1", customerId: "cust-1", credit: "50.00", paid: "0.00" }),
+        balance({ saleId: "s3", customerId: "cust-3", credit: "900.00", paid: "0.00" }),
+      ];
+      const order = async (dir: string, page = 1, pageSize = 25) => {
+        prisma.$queryRaw.mockResolvedValueOnce(owed);
+        return (await service.list("t1", { sort: "owes", dir, page, pageSize })).items.map((c) => c.id);
+      };
+
+      expect(await order("desc")).toEqual(["cust-3", "cust-1", "cust-2"]);
+      expect(await order("asc")).toEqual(["cust-1", "cust-3", "cust-2"]);
+      expect(await order("desc", 2, 2)).toEqual(["cust-2"]);
     });
 
     it("skips the activity queries for an empty page", async () => {
@@ -256,6 +314,36 @@ describe("CustomersService", () => {
           { id: "s2", invoiceNo: "INV-2", creditAmount: "3500.00", paidAmount: "1000.00", unpaidAmount: "2500.00", branch: { name: "Matale" } },
           { id: "s1", invoiceNo: "INV-1", creditAmount: "2000.00", paidAmount: "2000.00", unpaidAmount: "0.00" },
         ],
+      });
+    });
+
+    it("splits what they owe by age, and gives the last payment that stands", async () => {
+      const { Prisma } = await import("@prisma/client");
+      const now = new Date("2027-01-01T06:00:00Z");
+      prisma.$queryRaw.mockResolvedValueOnce([
+        balance({ saleId: "s1", credit: "1000.00", paid: "250.00", soldAt: new Date("2026-08-27") }),
+        balance({ saleId: "s2", credit: "808.00", paid: "0.00", soldAt: new Date("2026-09-06") }),
+        balance({ saleId: "s3", credit: "900.00", paid: "0.00", soldAt: new Date("2026-11-25") }),
+        balance({ saleId: "s4", credit: "500.00", paid: "500.00", soldAt: new Date("2026-08-01") }),
+      ]);
+      prisma.customerPayment.findFirst.mockResolvedValue({
+        amount: new Prisma.Decimal("750"),
+        createdAt: new Date("2026-12-05"),
+      });
+
+      const { account } = await service.getProfile("t1", "cust-1", 20, now);
+
+      expect(account.unpaidByAge).toEqual({
+        d0_30: { amount: "0.00", sales: 0 },
+        d31_60: { amount: "900.00", sales: 1 },
+        d61_90: { amount: "0.00", sales: 0 },
+        d90_plus: { amount: "1558.00", sales: 2 },
+      });
+      expect(account.lastPayment).toEqual({ amount: "750.00", paidAt: new Date("2026-12-05") });
+      expect(prisma.customerPayment.findFirst.mock.calls[0][0].where).toEqual({
+        tenantId: "t1",
+        customerId: "cust-1",
+        voidedAt: null,
       });
     });
 

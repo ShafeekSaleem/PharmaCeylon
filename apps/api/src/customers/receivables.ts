@@ -312,6 +312,24 @@ export type CustomerAgeing = {
   ages: Record<AgeBucket, Prisma.Decimal>;
 };
 
+/** One customer's unpaid credit by age: how much is in each band, and how many sales it is. */
+export function unpaidByAge(
+  balances: ReadonlyArray<Pick<CreditSaleBalance, "soldAt" | "unpaid">>,
+  asOf: Date,
+): Record<AgeBucket, { amount: string; sales: number }> {
+  const amounts = zeroAges();
+  const counts: Record<AgeBucket, number> = { d0_30: 0, d31_60: 0, d61_90: 0, d90_plus: 0 };
+  for (const sale of balances) {
+    if (sale.unpaid.lte(0)) continue;
+    const bucket = ageBucket(sale.soldAt, asOf);
+    amounts[bucket] = amounts[bucket].add(sale.unpaid);
+    counts[bucket] += 1;
+  }
+  return Object.fromEntries(
+    AGE_BUCKETS.map((key) => [key, { amount: amounts[key].toFixed(2), sales: counts[key] }]),
+  ) as Record<AgeBucket, { amount: string; sales: number }>;
+}
+
 const zeroAges = (): Record<AgeBucket, Prisma.Decimal> => ({
   d0_30: new Prisma.Decimal(0),
   d31_60: new Prisma.Decimal(0),

@@ -25,6 +25,7 @@ export type PaymentSale = UnpaidSale & { soldAt: string };
  */
 export function TakePaymentDialog({
   open,
+  elevated = false,
   customerId,
   customerName,
   owes,
@@ -33,6 +34,8 @@ export function TakePaymentDialog({
   onDone,
 }: {
   open: boolean;
+  /** Opened over a customer's sheet. */
+  elevated?: boolean;
   customerId: string;
   customerName: string;
   owes: string;
@@ -92,6 +95,7 @@ export function TakePaymentDialog({
   return (
     <Modal
       open={open}
+      elevated={elevated}
       onClose={onClose}
       canDismiss={!saving}
       title="Take a payment"

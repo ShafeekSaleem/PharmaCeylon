@@ -10,7 +10,17 @@ import {
   type LoyaltyTierView,
 } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import { IconChevronLeft, IconEdit, IconWallet } from "@/components/icons";
+import {
+  IconCalendar,
+  IconClock,
+  IconEdit,
+  IconFileText,
+  IconGift,
+  IconReceipt,
+  IconShoppingBag,
+  IconUser,
+  IconWallet,
+} from "@/components/icons";
 import { ActionButton, RowMenu, StatusBadge, type RowMenuAction } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { useAuth } from "@/lib/use-auth";
@@ -24,7 +34,8 @@ import {
   isActivePrescription,
 } from "../components/customer-history";
 import { CustomerFormModal } from "../components/customer-form-modal";
-import { CustomerNotes } from "../components/customer-panel";
+import { CustomerNotes } from "../components/customer-notes";
+import { MetricStrip, type Metric } from "../components/metric-strip";
 import { RecordTabs, type RecordTab } from "../components/record-tabs";
 import { useCustomerProfile } from "../hooks/use-customers";
 import { AdjustPointsDialog } from "../loyalty/adjust-points-dialog";
@@ -36,7 +47,7 @@ import { RewardsCard } from "../loyalty/rewards-card";
 import { RewardsTab } from "../loyalty/rewards-tab";
 import { TierBadge } from "../loyalty/tier-badge";
 import { TierOverrideDialog } from "../loyalty/tier-override-dialog";
-import { AccountTab } from "../payments/account-tab";
+import { AccountTab, creditLine } from "../payments/account-tab";
 import { CreditSettingsDialog } from "../payments/credit-settings-dialog";
 import { creditRoom, unpaidSales } from "../payments/payments-display";
 import { paymentNotice } from "../payments/payment-notice";
@@ -55,8 +66,8 @@ const PANEL_ID = "customer-record";
 
 /**
  * C1 #397: a customer's own page. The dispensing record (purchases and prescriptions across every
- * branch), what they owe and their rewards, in five tabs, with their rewards and contact details
- * beside every one of them.
+ * branch), what they owe and their rewards, in tabs under one panel laid out as the product page's, with
+ * their contact details, credit and rewards beside every one of them.
  *
  * Cashiers see the tier, the balance and the perks they act on at the counter. The 12-month spend
  * behind a tier is for managers and the owner.
@@ -156,7 +167,9 @@ export default function CustomerProfilePage() {
     return (
       <div className={css.page}>
         <Alert variant="error">{error ?? "Customer not found"}</Alert>
-        <Link href="/customers">Back to customers</Link>
+        <Link href="/customers" className={css.back}>
+          ← Back to customers
+        </Link>
       </div>
     );
   }
@@ -164,26 +177,33 @@ export default function CustomerProfilePage() {
   const purchaseCount = profile.counts?.purchases ?? profile.sales.length;
   const prescriptionCount = profile.counts?.prescriptions ?? profile.prescriptions.length;
   const tabs: RecordTab<Tab>[] = [
-    { id: "overview", label: "Overview" },
-    { id: "purchases", label: "Purchases", count: purchaseCount },
-    { id: "prescriptions", label: "Prescriptions", count: prescriptionCount },
-    ...(member ? [{ id: "rewards" as const, label: "Rewards" }] : []),
-    ...(account ? [{ id: "account" as const, label: "Account" }] : []),
+    { id: "overview", label: "Overview", icon: <IconUser size={15} /> },
+    { id: "purchases", label: "Purchases", count: purchaseCount, icon: <IconShoppingBag size={15} /> },
+    {
+      id: "prescriptions",
+      label: "Prescriptions",
+      count: prescriptionCount,
+      icon: <IconFileText size={15} />,
+    },
+    ...(member ? [{ id: "rewards" as const, label: "Rewards", icon: <IconGift size={15} /> }] : []),
+    ...(account ? [{ id: "account" as const, label: "Account", icon: <IconWallet size={15} /> }] : []),
   ];
   const shownTab = tabs.some((t) => t.id === tab) ? tab : "overview";
 
   const owes = Number(account?.owes ?? 0) > 0;
   const mayAdjust = canAdjust && activeMember !== null;
   const mayChangeTier = canSetTier && activeMember !== null && tiers.length > 0;
-  const mayJoin = canEnrol && loyalty !== null && activeMember === null && customer.isActive && loyalty.programEnabled;
+  const mayJoin =
+    canEnrol && loyalty !== null && activeMember === null && customer.isActive && loyalty.programEnabled;
   const mayPay = canCollect && owes;
+  const mayChangeCredit = canManageCredit && account?.creditAllowed !== undefined;
+  // With the programme off and nothing earned, there is nothing to say about rewards.
+  const showRewards = canSeeRewards && loyalty !== null && (loyalty.programEnabled || member !== null);
 
   const menu: RowMenuAction[] = [
     ...(mayAdjust ? [{ label: "Adjust points", onClick: () => setDialog("adjust") }] : []),
     ...(mayChangeTier ? [{ label: "Change tier", onClick: () => setDialog("tier") }] : []),
-    ...(canManageCredit && account?.creditAllowed !== undefined
-      ? [{ label: "Credit settings", onClick: () => setDialog("credit") }]
-      : []),
+    ...(mayChangeCredit ? [{ label: "Credit settings", onClick: () => setDialog("credit") }] : []),
     ...(canManage
       ? [
           {
@@ -201,56 +221,79 @@ export default function CustomerProfilePage() {
 
   return (
     <div className={css.page}>
-      <header className={css.head}>
-        <div className={css.who}>
-          <Link href="/customers" className={css.back}>
-            <IconChevronLeft size={14} />
-            Customers
-          </Link>
-          <div className={css.nameLine}>
-            <h1 className={css.name}>{customer.fullName}</h1>
-            <TierBadge tier={activeMember?.tier} large />
-            {customer.isActive ? null : <StatusBadge status="inactive" label="Inactive" />}
-          </div>
-          <p className={css.contactLine}>
-            {[customer.phone, customer.email].filter(Boolean).join(" · ") || "No contact details on record"}
-          </p>
-        </div>
-        <div className={css.headActions}>
-          {canManage ? (
-            <ActionButton variant="secondary" icon={<IconEdit size={15} />} onClick={() => setDialog("edit")}>
-              Edit
-            </ActionButton>
-          ) : null}
-          {mayPay ? (
-            <ActionButton icon={<IconWallet size={15} />} onClick={() => setDialog("payment")}>
-              Take a payment
-            </ActionButton>
-          ) : null}
-          {menu.length > 0 ? (
-            <span className={css.more}>
-              <RowMenu label={customer.fullName} actions={menu} />
-            </span>
-          ) : null}
-        </div>
-      </header>
+      <Link href="/customers" className={css.back}>
+        ← Back to customers
+      </Link>
 
       {actionError ? <Alert variant="error">{actionError}</Alert> : null}
       {loyaltyError ? <Alert variant="error">{loyaltyError}</Alert> : null}
       {notice ? <Alert variant="success">{notice}</Alert> : null}
       {!customer.isActive ? (
         <Alert variant="warning">
-          This customer is deactivated. They stay off the counter picker, but their history below is unchanged.
+          This customer is deactivated. They stay off the counter picker, but their history below is
+          unchanged.
         </Alert>
       ) : null}
-      {customer.notes ? <CustomerNotes notes={customer.notes} /> : null}
+      <div className={css.shell}>
+        <div className={css.main}>
+          <header className={css.hero}>
+            <div className={css.heroTop}>
+              <span className={css.avatar} aria-hidden>
+                {initials(customer.fullName)}
+              </span>
+              <div className={css.who}>
+                <h1 className={css.name}>{customer.fullName}</h1>
+                <p className={css.contactLine}>
+                  {[customer.phone, customer.email].filter(Boolean).join(" · ") ||
+                    "No contact details on record"}
+                </p>
+                <div className={css.badges}>
+                  <StatusBadge status={customer.isActive ? "active" : "inactive"} dot />
+                  {account?.creditAllowed ? (
+                    <StatusBadge status="credit_allowed" label="Buys on credit" variant="muted" />
+                  ) : null}
+                  <TierBadge tier={activeMember?.tier} large />
+                </div>
+              </div>
+              <div className={css.headActions}>
+                {canManage ? (
+                  <ActionButton
+                    variant="secondary"
+                    icon={<IconEdit size={15} />}
+                    onClick={() => setDialog("edit")}
+                  >
+                    Edit
+                  </ActionButton>
+                ) : null}
+                {mayPay ? (
+                  <ActionButton icon={<IconWallet size={15} />} onClick={() => setDialog("payment")}>
+                    Take a payment
+                  </ActionButton>
+                ) : null}
+                {menu.length > 0 ? (
+                  <span className={css.more}>
+                    <RowMenu label={customer.fullName} actions={menu} />
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            {customer.notes ? <CustomerNotes notes={customer.notes} /> : null}
+            <MetricStrip metrics={figures(profile, activeMember, seesSpend, unpaid.length)} />
+          </header>
 
-      <Figures profile={profile} member={activeMember} seesSpend={seesSpend} />
-
-      <div className={css.columns}>
-        <section className={`${recordCss.card} ${css.record}`} aria-label="Customer record">
-          <RecordTabs label="Customer record" tabs={tabs} active={shownTab} panelId={PANEL_ID} onChange={setTab} />
-          <div id={PANEL_ID} role="tabpanel" aria-labelledby={`${PANEL_ID}-${shownTab}`} className={css.tabBody}>
+          <RecordTabs
+            label="Customer record"
+            tabs={tabs}
+            active={shownTab}
+            panelId={PANEL_ID}
+            onChange={setTab}
+          />
+          <div
+            id={PANEL_ID}
+            role="tabpanel"
+            aria-labelledby={`${PANEL_ID}-${shownTab}`}
+            className={css.tabBody}
+          >
             {shownTab === "overview" ? (
               <Overview
                 profile={profile}
@@ -261,10 +304,14 @@ export default function CustomerProfilePage() {
               />
             ) : null}
             {shownTab === "purchases" ? (
-              <PurchasesTab customerId={customer.id} unpaidSaleIds={unpaidIds} />
+              <section className={recordCss.box}>
+                <PurchasesTab customerId={customer.id} unpaidSaleIds={unpaidIds} />
+              </section>
             ) : null}
             {shownTab === "prescriptions" ? (
-              <PrescriptionsTable prescriptions={profile.prescriptions} total={prescriptionCount} />
+              <section className={recordCss.box}>
+                <PrescriptionsTable prescriptions={profile.prescriptions} total={prescriptionCount} />
+              </section>
             ) : null}
             {shownTab === "rewards" && member ? (
               <RewardsTab
@@ -283,10 +330,6 @@ export default function CustomerProfilePage() {
                 creditEarnsWhenPaid={loyalty?.creditEarnsWhenPaid ?? null}
                 canReverse={canReverse}
                 version={version}
-                onTakePayment={mayPay ? () => setDialog("payment") : null}
-                onCreditSettings={
-                  canManageCredit && account.creditAllowed !== undefined ? () => setDialog("credit") : null
-                }
                 onReversed={(paymentNo) => {
                   setNotice(`Reversed ${paymentNo}.`);
                   setVersion((v) => v + 1);
@@ -297,10 +340,18 @@ export default function CustomerProfilePage() {
               />
             ) : null}
           </div>
-        </section>
+        </div>
 
-        <div className={css.aside}>
-          {canSeeRewards && loyalty ? (
+        <aside className={css.aside} aria-label="Contact, credit and rewards">
+          <ContactCard
+            customer={customer}
+            member={member}
+            onEdit={canManage ? () => setDialog("edit") : null}
+          />
+          {account?.creditAllowed === undefined ? null : (
+            <CreditCard account={account} onChange={mayChangeCredit ? () => setDialog("credit") : null} />
+          )}
+          {showRewards ? (
             <RewardsCard
               loyalty={loyalty}
               seesSpend={seesSpend}
@@ -309,12 +360,7 @@ export default function CustomerProfilePage() {
               onChangeTier={mayChangeTier ? () => setDialog("tier") : null}
             />
           ) : null}
-          <ContactCard
-            customer={customer}
-            member={member}
-            onEdit={canManage ? () => setDialog("edit") : null}
-          />
-        </div>
+        </aside>
       </div>
 
       <CustomerFormModal
@@ -416,81 +462,103 @@ function creditSub(account: NonNullable<CustomerProfile["account"]>): string | u
   if (!account.creditAllowed) return "Credit not allowed";
   const room = creditRoom(account.owes, account.creditLimit);
   if (!room) return "No limit set";
-  return room.over ? `${formatMoney(room.amount)} over the limit` : `${formatMoney(room.amount)} left of the limit`;
+  return room.over
+    ? `${formatMoney(room.amount)} over the limit`
+    : `${formatMoney(room.amount)} left of the limit`;
 }
 
-/** The figures staff look for first, in one row: one strip in place of a band, a panel and tiles. */
-function Figures({
-  profile,
-  member,
-  seesSpend,
-}: {
-  profile: CustomerProfile;
-  member: LoyaltyMemberSummary | null;
-  seesSpend: boolean;
-}) {
-  const { account, stats, customer } = profile;
+/** The figures staff look for first, in the order they ask. */
+function figures(
+  profile: CustomerProfile,
+  member: LoyaltyMemberSummary | null,
+  seesSpend: boolean,
+  unpaidSaleCount: number,
+): Metric[] {
+  const { account, stats } = profile;
   const showSpend = member !== null && seesSpend;
   const average = stats.postedSaleCount > 0 ? Number(stats.lifetimeValue) / stats.postedSaleCount : null;
-  return (
-    <dl className={css.figures} aria-label="At a glance">
-      {account ? <Figure label="Owes on credit" value={formatMoney(account.owes)} sub={creditSub(account)} /> : null}
-      {member ? (
-        <Figure
-          label="Points"
-          value={formatPoints(member.pointsBalance)}
-          sub={`Worth ${formatMoney(member.pointsValue)}, ${
-            member.expiringSoon
-              ? `${member.expiringSoon.points} expire from ${formatDayMonth(member.expiringSoon.firstOn)}`
-              : "none expiring"
-          }`}
-        />
-      ) : null}
-      {showSpend ? (
-        <Figure
-          label="Spend, last 12 months"
-          value={formatMoney(member.qualifyingSpend)}
-          sub={plural(member.qualifyingVisits, "visit")}
-        />
-      ) : (
-        <Figure
-          label="Bought in all"
-          value={formatMoney(stats.lifetimeValue)}
-          sub={plural(stats.postedSaleCount, "purchase")}
-        />
-      )}
-      {showSpend ? (
-        <Figure
-          label="Average basket"
-          value={member.averageBasket ? formatMoney(member.averageBasket) : "—"}
-          sub="Last 12 months"
-        />
-      ) : average !== null && !member ? (
-        <Figure label="Average basket" value={formatMoney(average)} sub="All purchases" />
-      ) : null}
-      <Figure
-        label="Last visit"
-        value={stats.lastPurchaseAt ? formatDate(stats.lastPurchaseAt) : "Never"}
-        sub={
-          showSpend
-            ? `${plural(stats.postedSaleCount, "purchase")}, ${formatMoney(stats.lifetimeValue)} in all`
-            : `Registered ${formatDate(customer.createdAt)}`
+  const old = account?.unpaidByAge?.d90_plus;
+  const ages = account?.unpaidByAge;
+  const owing = ages ? Object.values(ages).reduce((n, band) => n + band.sales, 0) : unpaidSaleCount;
+  return [
+    ...(account
+      ? [
+          {
+            label: "Owes",
+            value: formatMoney(account.owes),
+            sub: account.creditLimit || owing === 0 ? creditSub(account) : plural(owing, "unpaid sale"),
+            icon: <IconWallet size={15} />,
+          },
+        ]
+      : []),
+    ...(old && Number(old.amount) > 0
+      ? [
+          {
+            label: "Over 90 days",
+            value: formatMoney(old.amount),
+            sub: `From ${plural(old.sales, "sale")}`,
+            icon: <IconClock size={15} />,
+            alert: true,
+          },
+        ]
+      : []),
+    ...(member
+      ? [
+          {
+            label: "Points",
+            value: formatPoints(member.pointsBalance),
+            sub: `Worth ${formatMoney(member.pointsValue)}, ${
+              member.expiringSoon
+                ? `${member.expiringSoon.points} expire from ${formatDayMonth(member.expiringSoon.firstOn)}`
+                : "none expiring"
+            }`,
+            icon: <IconGift size={15} />,
+          },
+        ]
+      : []),
+    showSpend
+      ? {
+          label: "Spend, last 12 months",
+          value: formatMoney(member.qualifyingSpend),
+          sub: plural(member.qualifyingVisits, "visit"),
+          icon: <IconShoppingBag size={15} />,
         }
-      />
-    </dl>
-  );
+      : {
+          label: "Bought in all",
+          value: formatMoney(stats.lifetimeValue),
+          sub: plural(stats.postedSaleCount, "purchase"),
+          icon: <IconShoppingBag size={15} />,
+        },
+    ...(showSpend || (average !== null && !member)
+      ? [
+          {
+            label: "Average basket",
+            value: showSpend
+              ? member.averageBasket
+                ? formatMoney(member.averageBasket)
+                : "—"
+              : formatMoney(average ?? 0),
+            sub: showSpend ? "Last 12 months" : "All purchases",
+            icon: <IconReceipt size={15} />,
+          },
+        ]
+      : []),
+    {
+      label: "Last visit",
+      value: stats.lastPurchaseAt ? formatDate(stats.lastPurchaseAt) : "Never",
+      sub: showSpend
+        ? `${plural(stats.postedSaleCount, "purchase")}, ${formatMoney(stats.lifetimeValue)} in all`
+        : profile.sales.find((sale) => sale.status === "posted")?.branch.name,
+      icon: <IconCalendar size={15} />,
+    },
+  ];
 }
 
-function Figure({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className={css.figure}>
-      <dt>{label}</dt>
-      <dd>
-        {value}
-        {sub ? <span className={css.figureSub}>{sub}</span> : null}
-      </dd>
-    </div>
-  );
+/** "FR" for Fathima Rizwan: the first letters of the first and last names. */
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const picked = words.length > 1 ? [words[0]!, words[words.length - 1]!] : words;
+  return picked.map((word) => [...word][0]?.toUpperCase() ?? "").join("");
 }
 
 /** The first tab: the latest purchases, and the prescriptions still good to dispense. */
@@ -511,25 +579,27 @@ function Overview({
   const active = profile.prescriptions.filter((rx) => isActivePrescription(rx));
   return (
     <>
-      <SectionHead title="Recent purchases">
-        {purchaseCount > recent.length ? (
-          <ActionButton variant="secondary" onClick={() => onOpen("purchases")}>
-            See all {purchaseCount}
-          </ActionButton>
-        ) : null}
-      </SectionHead>
-      <PurchasesTable sales={recent} unpaidSaleIds={unpaidIds} />
+      <section className={recordCss.box}>
+        <SectionHead title="Recent purchases">
+          {purchaseCount > recent.length ? (
+            <button type="button" className={recordCss.textButton} onClick={() => onOpen("purchases")}>
+              See all {purchaseCount}
+            </button>
+          ) : null}
+        </SectionHead>
+        <PurchasesTable sales={recent} unpaidSaleIds={unpaidIds} />
+      </section>
       {active.length > 0 ? (
-        <>
+        <section className={recordCss.box}>
           <SectionHead title="Active prescriptions">
             {prescriptionCount > active.length ? (
-              <ActionButton variant="secondary" onClick={() => onOpen("prescriptions")}>
+              <button type="button" className={recordCss.textButton} onClick={() => onOpen("prescriptions")}>
                 See all {prescriptionCount}
-              </ActionButton>
+              </button>
             ) : null}
           </SectionHead>
           <PrescriptionsTable prescriptions={active} />
-        </>
+        </section>
       ) : null}
     </>
   );
@@ -557,16 +627,21 @@ function ContactCard({
   const [wording, setWording] = useState(false);
   const consent = member?.consent;
   return (
-    <section className={css.contact} aria-label="Contact">
-      <div className={css.contactHead}>
+    <section className={css.card} aria-label="Contact">
+      <div className={css.cardHead}>
         <h2 className={recordCss.sectionTitle}>Contact</h2>
         {onEdit ? (
-          <ActionButton variant="secondary" onClick={onEdit} aria-label="Edit contact details">
+          <button
+            type="button"
+            className={recordCss.textButton}
+            onClick={onEdit}
+            aria-label="Edit contact details"
+          >
             Edit
-          </ActionButton>
+          </button>
         ) : null}
       </div>
-      <dl className={css.contactList}>
+      <dl className={css.facts}>
         <dt>Mobile</dt>
         <dd>{customer.phone ?? "—"}</dd>
         <dt>Email</dt>
@@ -600,6 +675,48 @@ function ContactCard({
             </dd>
           </>
         ) : null}
+      </dl>
+    </section>
+  );
+}
+
+/** Whether they may buy on credit, how much, and when they last paid any back. */
+function CreditCard({
+  account,
+  onChange,
+}: {
+  account: NonNullable<CustomerProfile["account"]>;
+  onChange: (() => void) | null;
+}) {
+  const { lastPayment } = account;
+  return (
+    <section className={css.card} aria-label="Credit">
+      <div className={css.cardHead}>
+        <h2 className={recordCss.sectionTitle}>Credit</h2>
+        {onChange ? (
+          <button
+            type="button"
+            className={recordCss.textButton}
+            onClick={onChange}
+            aria-label="Change credit settings"
+          >
+            Change
+          </button>
+        ) : null}
+      </div>
+      <dl className={css.facts}>
+        <dt>Credit</dt>
+        <dd>{creditLine(account)}</dd>
+        {lastPayment === undefined ? null : (
+          <>
+            <dt>Last payment</dt>
+            <dd>
+              {lastPayment
+                ? `${formatMoney(lastPayment.amount)} on ${formatDate(lastPayment.paidAt)}`
+                : "None yet"}
+            </dd>
+          </>
+        )}
       </dl>
     </section>
   );

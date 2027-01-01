@@ -62,11 +62,21 @@ export class CustomersController {
     @Query("page") page?: string,
     @Query("pageSize") pageSize?: string,
     @Query("loyalty") loyalty?: string,
+    @Query("owes") owes?: string,
+    @Query("lastVisit") lastVisit?: string,
+    @Query("prescriptions") prescriptions?: string,
+    @Query("sort") sort?: string,
+    @Query("dir") dir?: string,
   ) {
     return this.customers.list(user.tenantId, {
       q,
       status,
       loyalty,
+      owes,
+      lastVisit,
+      prescriptions,
+      sort,
+      dir,
       page: page ? Number(page) : undefined,
       pageSize: pageSize ? Number(pageSize) : undefined,
     });

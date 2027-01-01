@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson } from "@/lib/auth-client";
-import { directoryParams } from "../export-customers";
+import { directoryParams, type CustomerFilters } from "../export-customers";
 import {
   PAGE_SIZE,
   type CustomerListItem,
@@ -10,31 +10,27 @@ import {
   type CustomerProfile,
 } from "../types";
 
-export function useCustomersList(filters: {
-  q: string;
-  status: string;
-  page: number;
-  /** C1 #397: "members", one tier's id or a follow-up list; empty for everyone. */
-  loyalty: string;
-}) {
+/** One page of the directory. Keep `panel` and `sort` the same objects between renders. */
+export function useCustomersList(filters: CustomerFilters & { page: number }) {
   const [rows, setRows] = useState<CustomerListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [owing, setOwing] = useState<{ count: number; total: string } | null>(null);
   const [views, setViews] = useState<CustomerListResponse["views"]>(undefined);
-  /** Every customer there is, from the last answer with no search or rewards filter on. */
+  const [refillDue, setRefillDue] = useState<CustomerListResponse["refillDue"]>(undefined);
+  /** Every customer there is, from the last answer with no search or filter on. */
   const [everyone, setEveryone] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** Only the newest request may fill the list, whatever order the answers come back in. */
   const latest = useRef(0);
 
-  const { q, status, page, loyalty } = filters;
+  const { q, status, page, panel, sort } = filters;
   const reload = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const params = directoryParams({ q, status, loyalty });
+      const params = directoryParams({ q, status, panel, sort });
       params.set("page", String(page));
       params.set("pageSize", String(PAGE_SIZE));
       const res = await apiJson<CustomerListResponse>(`/customers/directory?${params.toString()}`);
@@ -42,7 +38,8 @@ export function useCustomersList(filters: {
       setRows(res.items);
       setTotal(res.total);
       setViews(res.views);
-      if (!q.trim() && !loyalty) setEveryone(res.views?.all ?? (status === "all" ? res.total : null));
+      setRefillDue(res.refillDue);
+      if (!q.trim() && !Object.values(panel).some(Boolean)) setEveryone(res.views?.all ?? (status === "all" ? res.total : null));
       setOwing(
         res.owesCount === undefined ? null : { count: res.owesCount, total: res.owesTotal ?? "0.00" },
       );
@@ -54,13 +51,13 @@ export function useCustomersList(filters: {
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [q, status, page, loyalty]);
+  }, [q, status, page, panel, sort]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  return { rows, total, owing, views, everyone, loading, error, reload };
+  return { rows, total, owing, views, refillDue, everyone, loading, error, reload };
 }
 
 /** Loads the record behind a customer's page. `null` id loads nothing. */

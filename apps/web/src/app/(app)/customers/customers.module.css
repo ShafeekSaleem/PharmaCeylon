@@ -84,32 +84,41 @@
   color: var(--pc-alert-warning-text);
 }
 
-/* ── The list and the panel beside it, laid out as on Sales history ── */
+/* ── The list, laid out as on Sales history ── */
 
-.work {
+.page {
   display: flex;
-  align-items: flex-start;
-  gap: 0.9rem;
-  min-width: 0;
-}
-
-.card {
-  display: flex;
-  flex: 1 1 0;
   flex-direction: column;
-  min-width: 0;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--pc-radius-md);
-  background: var(--ui-surface);
+  gap: 0.85rem;
 }
+
+/* The line under the header's count that asks for something. */
+.headerAlert {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--ui-warn-ink);
+  font-size: 0.8125rem;
+}
+
+/* ── Tabs of a customer's record ── */
 
 .tabs {
   display: flex;
   gap: 0.25rem;
   padding: 0 1rem;
   border-bottom: 1px solid var(--ui-line);
+  /* Scrolls sideways on a phone. Hidden the other way, or the tabs grow a tiny scrollbar. */
   overflow-x: auto;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tabIcon {
+  display: inline-flex;
 }
 
 .tab {
@@ -118,7 +127,6 @@
   align-items: center;
   gap: 0.4rem;
   height: 2.65rem;
-  margin-bottom: -1px;
   padding: 0 0.65rem;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -137,7 +145,7 @@
 
 .tab[aria-selected="true"] {
   border-bottom-color: var(--ui-accent);
-  color: var(--ui-text);
+  color: var(--ui-accent);
   font-weight: 600;
 }
 
@@ -157,58 +165,140 @@
   font-variant-numeric: tabular-nums;
 }
 
-.listToolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.75rem 1rem;
-}
-
+/* The search of the list's toolbar, as high as Filter beside it. */
 .listSearch {
   position: relative;
   display: flex;
-  flex: 1 1 16rem;
+  flex: 0 0 auto;
   align-items: center;
-  min-width: 0;
-  max-width: 28rem;
-}
-
-/* As tall as the filter beside it. */
-.listSearch .searchInput {
-  height: 2.8rem;
-  box-sizing: border-box;
-}
-
-.rewardsFilter {
-  flex: 0 1 12rem;
-}
-
-.clearButton {
+  width: 15rem;
+  max-width: 100%;
   height: 2.25rem;
-  padding: 0 0.75rem;
-  border: 0;
+  overflow: hidden;
+  border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-sm);
-  background: none;
-  color: var(--ui-accent);
+  background: var(--pc-input-bg);
+}
+
+.listSearch:focus-within {
+  border-color: var(--pc-primary);
+  box-shadow: 0 0 0 3px var(--pc-focus-ring);
+}
+
+@media (min-width: 1500px) {
+  .listSearch {
+    width: 20rem;
+  }
+}
+
+.listSearchIcon {
+  position: absolute;
+  top: 50%;
+  left: 0.7rem;
+  color: var(--pc-muted-fg);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.listSearchInput {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+  padding: 0 0.7rem 0 2rem;
+  border: 0;
+  background: transparent;
+  color: var(--pc-foreground);
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.listSearchInput:focus {
+  outline: none;
+}
+
+.filterPanelActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.filterPanelGhost,
+.filterPanelApply {
+  height: 2rem;
+  padding: 0 0.85rem;
+  border-radius: var(--pc-radius-sm);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
 }
 
-.clearButton:hover {
-  background: var(--ui-accent-soft);
+.filterPanelGhost {
+  border: 0;
+  background: transparent;
+  color: var(--ui-accent);
 }
 
-.clearButton:focus-visible,
-.iconButton:focus-visible,
-.primaryLink:focus-visible {
+.filterPanelApply {
+  border: 1px solid var(--ui-accent);
+  background: var(--ui-accent);
+  color: var(--ui-accent-ink);
+}
+
+/* A quiet action in a card's heading. */
+.textButton {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-accent);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textButton:hover {
+  text-decoration: underline;
+}
+
+.textButton:focus-visible,
+.sheetLink:focus-visible {
   outline: 2px solid var(--ui-accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
-/* A table inside a card: the card draws the border. */
+/* One part of a record: a heading and its table or rows. */
+.box > .flushTable:first-child > div {
+  border-top: 0;
+}
+
+.box {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--pc-radius-md);
+  background: var(--ui-surface);
+}
+
+.boxRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  border-top: 1px solid var(--ui-line);
+  color: var(--ui-text);
+  font-size: 0.85rem;
+}
+
+.boxRow > :last-child {
+  flex: 0 0 auto;
+}
+
+/* A table inside a box: the box draws the border. */
 .flushTable {
   min-width: 0;
 }
@@ -221,7 +311,8 @@
 }
 
 .flushTable > div {
-  border-width: 1px 0 0;
+  border-width: 0;
+  border-top: 1px solid var(--ui-line);
   border-radius: 0 0 var(--pc-radius-md) var(--pc-radius-md);
 }
 
@@ -248,9 +339,8 @@
   white-space: nowrap;
 }
 
-.rowSelected td,
-.rowSelected:hover td {
-  background: var(--ui-selected) !important;
+.owed {
+  font-weight: 600;
 }
 
 .emptyActions {
@@ -293,14 +383,8 @@
   text-decoration: none;
 }
 
-.recordLink:hover,
-.quietLink:hover {
+.recordLink:hover {
   text-decoration: underline;
-}
-
-.quietLink {
-  color: inherit;
-  text-decoration: none;
 }
 
 .paid {
@@ -362,196 +446,123 @@
   color: var(--ui-text-muted);
 }
 
-/* ── The customer beside the list ── */
+/* ── The figures at the top of a record, as on the product page ── */
 
-.panel {
-  position: sticky;
-  top: 1rem;
-  display: flex;
-  flex: 0 0 25rem;
-  max-width: 100%;
-  max-height: calc(100vh - 6rem);
-  min-width: 0;
-}
-
-@media (max-width: 1100px) {
-  .work {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .panel {
-    position: static;
-    flex-basis: auto;
-    max-height: none;
-  }
-}
-
-.panelCard {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--pc-radius-md);
-  background: var(--ui-surface);
-}
-
-.panelHead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 1rem 1.1rem 0.75rem;
-}
-
-.panelWho {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-width: 0;
-}
-
-.panelTitleRow {
+.metrics {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem 0.55rem;
-}
-
-.panelTitle {
   margin: 0;
-  color: var(--ui-text);
-  font-size: 1.125rem;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-.panelSub {
-  color: var(--ui-text-muted);
-  font-size: 0.8125rem;
-  overflow-wrap: anywhere;
-}
-
-.iconButton {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border: 0;
-  border-radius: var(--pc-radius-sm);
-  background: none;
-  color: var(--ui-text-muted);
-  cursor: pointer;
-}
-
-.iconButton:hover {
-  background: var(--ui-surface-sunken);
-  color: var(--ui-text);
-}
-
-.panelBody {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 0.9rem;
-  min-height: 0;
-  padding: 0 1.1rem 1rem;
-  overflow: auto;
-}
-
-.panelBody .notes {
-  background: var(--ui-surface-raised);
-}
-
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
-  margin: 0;
-}
-
-.tile {
-  padding: 0.6rem 0.75rem;
+  overflow: hidden;
   border: 1px solid var(--ui-line);
   border-radius: var(--pc-radius-sm);
 }
 
-.tile dt {
+/* Each draws its left and top line, tucked under the strip's own edge at the start of a row. */
+.metric {
+  position: relative;
+  flex: 1 1 10rem;
+  box-sizing: border-box;
+  min-width: 0;
+  margin: -1px 0 0 -1px;
+  padding: 0.6rem 0.7rem;
+  border-top: 1px solid var(--ui-line);
+  border-left: 1px solid var(--ui-line);
+}
+
+.metric dt {
+  padding-right: 1.75rem;
   color: var(--ui-text-muted);
-  font-size: 0.75rem;
-}
-
-.tile dd {
-  margin: 0.1rem 0 0;
-  color: var(--ui-text);
-  font-size: 0.95rem;
+  font-size: 0.68rem;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-.tileSub {
+.metric dd {
+  margin: 0.25rem 0 0;
+  color: var(--ui-text);
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.metric .metricAlert {
+  color: var(--ui-danger-ink);
+}
+
+.metricSub {
   display: block;
+  margin-top: 0.1rem;
   color: var(--ui-text-muted);
   font-size: 0.75rem;
   font-weight: 400;
+  line-height: 1.35;
 }
 
-.panelSection {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding-top: 0.85rem;
-  border-top: 1px solid var(--ui-line);
+.metricIcon {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--pc-radius-sm);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
 }
 
-.panelRow {
+/* ── A customer over the list ── */
+
+.sheetHead {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  color: var(--ui-text);
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.sheetState {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.sheetMeta {
+  color: var(--ui-text-muted);
   font-size: 0.8125rem;
 }
 
-.panelRow > :last-child {
-  flex: 0 0 auto;
+.sheetHead ~ .tabs {
+  padding: 0;
+  margin-top: 0.35rem;
 }
 
-.panelRowMain {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ui-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.panelFoot {
+.sheetPanel {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.75rem 1.1rem;
-  border-top: 1px solid var(--ui-line);
-  background: var(--ui-surface-raised);
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 0.9rem 0 0.5rem;
 }
 
-.primaryLink {
+/* Reads as the secondary button beside Take a payment, but it goes to a page. */
+.sheetLink {
   display: inline-flex;
   align-items: center;
   padding: 0.5rem 1rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-sm);
-  background: var(--ui-accent);
-  color: var(--ui-accent-ink);
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
   font-size: 0.85rem;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
 }
 
-.primaryLink:hover {
-  background: var(--ui-accent-hover);
+.sheetLink:hover {
+  background: var(--pc-muted-bg);
 }

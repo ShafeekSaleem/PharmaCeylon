@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   DISPLAY_LOCALE,
@@ -10,6 +10,7 @@ import {
   LOYALTY_DIRECTORY_MEMBERS,
   LOYALTY_EXPIRING_DAYS,
   LOYALTY_LAPSING_DAYS,
+  formatDayMonth,
   type LoyaltyMemberBadge,
   type LoyaltyMemberCounts,
   type LoyaltyTierView,
@@ -18,25 +19,40 @@ import { Alert } from "@/components/alert";
 import { IconDownload, IconPlus, IconSearch, IconUpload, IconUsers } from "@/components/icons";
 import {
   ActionButton,
+  ActiveFilterBanner,
   DataTable,
+  FilterChips,
+  ListToolbar,
+  ListToolbarActions,
+  ListToolbarFilters,
   PageHeader,
   StartTiles,
   StatusBadge,
   rowMenuColumn,
   usePracticeExampleTile,
   type Column,
+  type FilterChip,
   type SortDir,
 } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
 import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
 import { useRoleAccess } from "@/lib/use-role-access";
-import { InventoryFilterSelect } from "../inventory/components/inventory-filter-select";
 import { CustomerFormModal } from "./components/customer-form-modal";
-import { CustomerPanel } from "./components/customer-panel";
 import { CustomerPaymentDialog } from "./components/customer-payment-dialog";
-import { RecordTabs, type RecordTab } from "./components/record-tabs";
-import { boughtLabel, lastVisitLabel, owesLabel, prescriptionLine, visitsLabel } from "./customer-row-display";
+import { CustomerSheet } from "./components/customer-sheet";
+import {
+  CustomersFilterPanel,
+  panelFilterPills,
+  panelFiltersAreActive,
+} from "./components/customers-filter-panel";
+import {
+  boughtLabel,
+  lastVisitLabel,
+  owesLabel,
+  prescriptionLine,
+  visitsLabel,
+} from "./customer-row-display";
 import { exportAllCustomers } from "./export-customers";
 import { useCustomersList } from "./hooks/use-customers";
 import { loyaltyApi } from "./loyalty/loyalty-api";
@@ -44,27 +60,32 @@ import { formatPoints } from "./loyalty/loyalty-display";
 import { TierBadge } from "./loyalty/tier-badge";
 import { paymentNotice } from "./payments/payment-notice";
 import {
+  NO_PANEL_FILTERS,
   PAGE_SIZE,
   type Customer,
   type CustomerListItem,
+  type CustomerPanelFilters,
+  type CustomerSort,
   type CustomerStatusFilter,
 } from "./types";
 import css from "./customers.module.css";
 
-const STATUS_TABS: { id: CustomerStatusFilter; label: string }[] = [
+const STATUS_CHIPS: { id: CustomerStatusFilter; label: string; hint?: string }[] = [
   { id: "all", label: "All" },
   { id: "owes", label: "Owes money" },
+  { id: "refill", label: "Refill due", hint: "A prescription runs out within two weeks" },
   { id: "active", label: "Active" },
   { id: "inactive", label: "Inactive" },
 ];
 
-/** Below this the panel would land under the whole list, so a row opens the full page instead. */
-const NARROW_SCREEN = "(max-width: 1100px)";
+/** Columns the server can sort by, and what it calls them. */
+const SORT_KEYS: Record<string, CustomerSort["key"]> = {
+  fullName: "name",
+  lastVisit: "lastVisit",
+  bought: "bought",
+  owes: "owes",
+};
 const SEARCH_DELAY_MS = 250;
-
-function isNarrow(): boolean {
-  return typeof window !== "undefined" && Boolean(window.matchMedia?.(NARROW_SCREEN).matches);
-}
 
 const LINKED_LISTS = new Set<string>([
   LOYALTY_DIRECTORY_MEMBERS,
@@ -99,43 +120,37 @@ function CustomersPageContent() {
   // Dec 21: a dashboard link can open the list already narrowed, e.g. `?status=owes`.
   const [status, setStatus] = useState<CustomerStatusFilter>(() => {
     const linked = searchParams.get("status");
-    return linked === "owes" || linked === "active" || linked === "inactive" ? linked : "all";
+    return STATUS_CHIPS.find((chip) => chip.id === linked)?.id ?? "all";
   });
   const [page, setPage] = useState(1);
   // The rewards report and the dashboard card link to a follow-up list, e.g. `?loyalty=lapsing`.
-  const [rewardsFilter, setRewardsFilter] = useState(() => {
+  const [panel, setPanel] = useState<CustomerPanelFilters>(() => {
     const linked = searchParams.get("loyalty") ?? "";
-    return LINKED_LISTS.has(linked) ? linked : "";
+    return LINKED_LISTS.has(linked) ? { ...NO_PANEL_FILTERS, loyalty: linked } : NO_PANEL_FILTERS;
   });
   const [tiers, setTiers] = useState<LoyaltyTierView[]>([]);
   const [memberCounts, setMemberCounts] = useState<LoyaltyMemberCounts | null>(null);
   const [programOn, setProgramOn] = useState(false);
   const [badges, setBadges] = useState<Map<string, LoyaltyMemberBadge>>(new Map());
 
-  /** The name order staff picked for the rows on screen, or null for the list's own order. */
-  const [nameOrder, setNameOrder] = useState<SortDir | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** The order staff picked, or null for the list's own. */
+  const [sort, setSort] = useState<CustomerSort | null>(null);
+  /** The customer open over the list, kept as they were clicked: paying may take them off this list. */
+  const [selected, setSelected] = useState<CustomerListItem | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
-  /** Remounts the panel, so it re-reads a customer changed from the list. */
-  const [panelVersion, setPanelVersion] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const { rows, total, owing, views, everyone, loading, error, reload } = useCustomersList({
+  const { rows, total, owing, views, refillDue, everyone, loading, error, reload } = useCustomersList({
     q,
     status,
     page,
-    loyalty: rewardsFilter,
+    panel,
+    sort,
   });
-  // Sorted here, not in the table, so the arrow keys move through the rows in the order shown.
-  const shownRows = useMemo(() => {
-    if (!nameOrder) return rows;
-    const sorted = [...rows].sort((a, b) => a.fullName.localeCompare(b.fullName, undefined, { sensitivity: "base" }));
-    return nameOrder === "desc" ? sorted.reverse() : sorted;
-  }, [rows, nameOrder]);
 
   // An older deep link (`/customers?open=<id>`) now goes to the customer's own page.
   const openParam = searchParams.get("open");
@@ -185,7 +200,8 @@ function CustomersPageContent() {
     loyaltyApi
       .badges(rows.map((r) => r.id))
       .then((res) => {
-        if (live) setBadges(new Map(res.items.filter((b) => b.status === "active").map((b) => [b.customerId, b])));
+        if (live)
+          setBadges(new Map(res.items.filter((b) => b.status === "active").map((b) => [b.customerId, b])));
       })
       .catch(() => live && setBadges(new Map()));
     return () => {
@@ -205,7 +221,11 @@ function CustomersPageContent() {
         count: memberCounts ? (inTier.get(t.id) ?? 0) : undefined,
       })),
       { value: LOYALTY_DIRECTORY_CLOSE, label: "Close to next tier", group: "To follow up" },
-      { value: LOYALTY_DIRECTORY_LAPSING, label: `No visit in ${LOYALTY_LAPSING_DAYS} days`, group: "To follow up" },
+      {
+        value: LOYALTY_DIRECTORY_LAPSING,
+        label: `No visit in ${LOYALTY_LAPSING_DAYS} days`,
+        group: "To follow up",
+      },
       {
         value: LOYALTY_DIRECTORY_EXPIRING,
         label: `Points expiring in ${LOYALTY_EXPIRING_DAYS} days`,
@@ -215,53 +235,16 @@ function CustomersPageContent() {
   }, [tiers, memberCounts]);
   const showRewards = canSeeRewards && (programOn || badges.size > 0);
 
-  const narrowed = q.trim() !== "" || rewardsFilter !== "";
+  const panelActive = panelFiltersAreActive(panel);
+  const narrowed = q.trim() !== "" || panelActive;
   const filtered = narrowed || status !== "all";
-  const tabs: RecordTab<CustomerStatusFilter>[] = STATUS_TABS.map((tab) => ({ ...tab, count: views?.[tab.id] }));
-
-  const closePanel = useCallback(() => setSelectedId(null), []);
-
-  // A customer that left the list (another page, tab or search) closes their panel.
-  useEffect(() => {
-    if (!loading && selectedId && !rows.some((row) => row.id === selectedId)) setSelectedId(null);
-  }, [loading, rows, selectedId]);
-
-  // Esc closes the panel; up and down move to the next customer while it stays open.
-  useEffect(() => {
-    if (!selectedId) return;
-    function onKey(event: KeyboardEvent) {
-      const target = event.target as HTMLElement | null;
-      // Leave keys to fields, open menus and dialogs.
-      if (
-        target?.closest(
-          "input, textarea, select, [role='dialog'], [role='listbox'], [role='menu'], [aria-expanded='true']",
-        ) ||
-        document.querySelector("[role='dialog']")
-      ) {
-        return;
-      }
-      if (event.key === "Escape") {
-        setSelectedId(null);
-        return;
-      }
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-      if (target?.closest("aside")) return;
-      const at = shownRows.findIndex((row) => row.id === selectedId);
-      const next = shownRows[at + (event.key === "ArrowDown" ? 1 : -1)];
-      if (!next) return;
-      event.preventDefault();
-      setSelectedId(next.id);
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [shownRows, selectedId]);
+  // An older API doesn't know refills, and its list would come back unfiltered.
+  const knowsRefills = views?.refill !== undefined;
+  const chips: FilterChip<CustomerStatusFilter>[] = STATUS_CHIPS.filter(
+    (chip) => chip.id !== "refill" || knowsRefills || status === "refill",
+  ).map((chip) => ({ ...chip, count: views?.[chip.id] }));
 
   const exampleTile = usePracticeExampleTile();
-
-  function openCustomer(id: string) {
-    if (isNarrow()) router.push(`/customers/${id}`);
-    else setSelectedId(id);
-  }
 
   function openCreate() {
     setEditing(null);
@@ -276,14 +259,8 @@ function CustomersPageContent() {
   function clearFilters() {
     setSearchInput("");
     setQ("");
-    setRewardsFilter("");
+    setPanel(NO_PANEL_FILTERS);
     setPage(1);
-  }
-
-  /** Something about a customer changed: re-read the list and an open panel. */
-  function customerChanged() {
-    void reload();
-    setPanelVersion((v) => v + 1);
   }
 
   async function toggleActive(row: CustomerListItem) {
@@ -293,7 +270,7 @@ function CustomersPageContent() {
         method: "PATCH",
         body: JSON.stringify({ isActive: !row.isActive }),
       });
-      customerChanged();
+      void reload();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Couldn't change the customer");
     }
@@ -304,7 +281,7 @@ function CustomersPageContent() {
     setExporting(true);
     setActionError(null);
     try {
-      await exportAllCustomers({ q, status, loyalty: rewardsFilter }, showRewards);
+      await exportAllCustomers({ q, status, panel, sort }, showRewards);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Couldn't export the customers");
     } finally {
@@ -326,8 +303,7 @@ function CustomersPageContent() {
           {r.isActive ? null : <StatusBadge status="inactive" label="Inactive" />}
         </span>
         <span className={css.nameSub}>
-          {(selectedId ? [r.phone ?? r.email] : [r.phone, r.email]).filter(Boolean).join(" · ") ||
-            "No contact details"}
+          {[r.phone, r.email].filter(Boolean).join(" · ") || "No contact details"}
         </span>
       </div>
     ),
@@ -351,7 +327,8 @@ function CustomersPageContent() {
   const visitColumn: Column<CustomerListItem> = {
     key: "lastVisit",
     header: "Last visit",
-    width: "7rem",
+    sortable: true,
+    width: "8.5rem",
     render: (r) => (
       <div className={css.nameCell}>
         <span className={r.lastVisitAt ? undefined : css.nameSub}>{lastVisitLabel(r)}</span>
@@ -362,11 +339,12 @@ function CustomersPageContent() {
   const owesColumn: Column<CustomerListItem> = {
     key: "owes",
     header: "Owes",
+    sortable: true,
     width: "9rem",
     align: "right",
     render: (r) => {
       const owed = owesLabel(r);
-      return owed ? <span className={css.amount}>{owed}</span> : <Dash />;
+      return owed ? <span className={`${css.amount} ${css.owed}`}>{owed}</span> : <Dash />;
     },
   };
 
@@ -377,6 +355,7 @@ function CustomersPageContent() {
     {
       key: "bought",
       header: "Bought",
+      sortable: true,
       width: "12rem",
       align: "right",
       render: (r) => {
@@ -413,7 +392,9 @@ function CustomersPageContent() {
       (r) => [
         { label: "Open full page", onClick: () => router.push(`/customers/${r.id}`) },
         ...(canManage ? [{ label: "Edit", onClick: () => openEdit(r) }] : []),
-        ...(canCollect && owesLabel(r) ? [{ label: "Take a payment", onClick: () => setPayingId(r.id) }] : []),
+        ...(canCollect && owesLabel(r)
+          ? [{ label: "Take a payment", onClick: () => setPayingId(r.id) }]
+          : []),
         ...(canManage
           ? [
               {
@@ -428,57 +409,41 @@ function CustomersPageContent() {
       (r) => r.fullName,
     ),
   ];
-  // With the panel open the list folds to what identifies a customer, so both fit side by side.
-  const narrowColumns: Column<CustomerListItem>[] = [
-    nameColumn,
-    ...(showRewards ? [rewardsColumn] : []),
-    visitColumn,
-    owesColumn,
-  ];
-
   const count = everyone ?? 0;
-  const description =
+  const countLine =
     everyone === null
       ? "What they bought, their prescriptions and what they owe."
       : `${count.toLocaleString(DISPLAY_LOCALE)} customer${count === 1 ? "" : "s"}${
           owing && owing.count > 0
-            ? ` · ${formatMoney(owing.total)} owed on credit by ${owing.count.toLocaleString(DISPLAY_LOCALE)} of them`
+            ? ` · ${owing.count.toLocaleString(DISPLAY_LOCALE)} of them ${
+                owing.count === 1 ? "owes" : "owe"
+              } ${formatMoney(owing.total)} on credit`
             : ""
         }`;
+  const sortColumn = sort ? Object.keys(SORT_KEYS).find((key) => SORT_KEYS[key] === sort.key) : undefined;
 
   return (
-    <div>
+    <div className={css.page}>
       <PageHeader
         title="Customers"
-        description={description}
-        actions={
+        description={
           <>
-            {managesCustomers ? (
-              <ActionButton
-                variant="secondary"
-                icon={<IconDownload size={15} />}
-                onClick={() => void exportList()}
-                disabled={exporting || total === 0}
-                title="Download every customer in this list as a CSV file"
-              >
-                {exporting ? "Exporting…" : "Export"}
-              </ActionButton>
-            ) : null}
-            {managesCustomers ? (
-              <ActionButton
-                variant="secondary"
-                icon={<IconUpload size={15} />}
-                onClick={() => router.push("/customers/import")}
-              >
-                Import
-              </ActionButton>
-            ) : null}
-            {canCreate ? (
-              <ActionButton icon={<IconPlus size={15} />} onClick={openCreate}>
-                Add customer
-              </ActionButton>
+            <span>{countLine}</span>
+            {refillDue && refillDue.count > 0 ? (
+              <span className={css.headerAlert}>
+                {refillDue.count.toLocaleString(DISPLAY_LOCALE)}{" "}
+                {refillDue.count === 1 ? "customer has" : "customers have"} a prescription running out by{" "}
+                {formatDayMonth(refillDue.by, { timeZone: "UTC" })}
+              </span>
             ) : null}
           </>
+        }
+        actions={
+          canCreate ? (
+            <ActionButton icon={<IconPlus size={15} />} onClick={openCreate}>
+              Add customer
+            </ActionButton>
+          ) : null
         }
       />
 
@@ -486,157 +451,167 @@ function CustomersPageContent() {
       {actionError ? <Alert variant="error">{actionError}</Alert> : null}
       {notice ? <Alert variant="success">{notice}</Alert> : null}
 
-      <div className={css.work}>
-        <section className={css.card} aria-label="Customers">
-          <RecordTabs
-            label="Customer status"
-            tabs={tabs}
-            active={status}
-            panelId="customers-list"
-            onChange={(id) => {
-              setStatus(id);
+      <ListToolbar>
+        <ListToolbarFilters>
+          <CustomersFilterPanel
+            applied={panel}
+            rewardsOptions={showRewards || panel.loyalty ? rewardsOptions : null}
+            onApply={(next) => {
+              setPanel(next);
               setPage(1);
             }}
           />
-          <div id="customers-list" role="tabpanel" aria-labelledby={`customers-list-${status}`}>
-            <div className={css.listToolbar}>
-              <div className={css.listSearch} role="search">
-                <span className={css.searchIcon}>
-                  <IconSearch size={15} />
-                </span>
-                <input
-                  type="search"
-                  className={css.searchInput}
-                  placeholder="Name, phone or email"
-                  aria-label="Search customers"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                />
-              </div>
-              {showRewards || rewardsFilter ? (
-                <InventoryFilterSelect
-                  label="Rewards"
-                  value={rewardsFilter}
-                  options={rewardsOptions}
-                  className={css.rewardsFilter}
-                  onChange={(value) => {
-                    setRewardsFilter(value);
-                    setPage(1);
-                  }}
-                />
-              ) : null}
-              {narrowed ? (
-                <button type="button" className={css.clearButton} onClick={clearFilters}>
-                  Clear
-                </button>
-              ) : null}
-            </div>
-
-            <div className={css.flushTable}>
-              <DataTable
-                variant="list"
-                minTableWidth={selectedId ? "560px" : "920px"}
-                columns={selectedId ? narrowColumns : columns}
-                data={shownRows}
-                rowKey={(r) => r.id}
-                sortKey={nameOrder ? "fullName" : undefined}
-                sortDir={nameOrder ?? undefined}
-                onSort={(_key, dir) => setNameOrder(dir)}
-                loading={loading}
-                onRowClick={(r) => openCustomer(r.id)}
-                rowClassName={(r) => (r.id === selectedId ? css.rowSelected : undefined)}
-                page={page}
-                pageSize={PAGE_SIZE}
-                total={total}
-                onPageChange={setPage}
-                fixedLayout
-                emptyIcon={filtered ? <IconSearch size={24} /> : <IconUsers size={24} />}
-                emptyTitle={
-                  !filtered
-                    ? "No customers yet"
-                    : q.trim()
-                      ? `No customer matches ${q.trim()}`
-                      : "No customers here"
-                }
-                emptyDescription={
-                  !filtered
-                    ? "They appear here when a seller names one at the counter, or when you bring your list across."
-                    : q.trim()
-                      ? "Check the spelling or number, or add them as a new customer."
-                      : "Try another tab, or show everyone."
-                }
-                emptyActions={
-                  filtered ? (
-                    <div className={css.emptyActions}>
-                      <ActionButton
-                        variant="secondary"
-                        onClick={() => {
-                          clearFilters();
-                          setStatus("all");
-                        }}
-                      >
-                        {q.trim() ? "Clear search" : "Show everyone"}
-                      </ActionButton>
-                      {q.trim() && canCreate ? (
-                        <ActionButton icon={<IconPlus size={15} />} onClick={openCreate}>
-                          Add customer
-                        </ActionButton>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <StartTiles
-                      label="Ways to add customers"
-                      tiles={[
-                        ...(managesCustomers
-                          ? [
-                              {
-                                key: "import",
-                                icon: <IconUpload size={20} />,
-                                title: "Import customers",
-                                description: "From an Excel or CSV file, with what they owe",
-                                href: "/customers/import",
-                              },
-                            ]
-                          : []),
-                        ...(canCreate
-                          ? [
-                              {
-                                key: "add",
-                                icon: <IconPlus size={20} />,
-                                title: "Add one by hand",
-                                description: "A name and phone number is enough",
-                                onClick: openCreate,
-                              },
-                            ]
-                          : []),
-                        ...exampleTile,
-                      ]}
-                    />
-                  )
-                }
-              />
-            </div>
-          </div>
-        </section>
-
-        {selectedId ? (
-          <aside className={css.panel} aria-label="Customer details">
-            <CustomerPanel
-              key={`${selectedId}-${panelVersion}`}
-              customerId={selectedId}
-              canSeeRewards={canSeeRewards}
-              seesSpend={managesCustomers}
-              canCollect={canCollect}
-              onClose={closePanel}
-              onPaid={(result) => {
-                setNotice(paymentNotice(result));
-                void reload();
-              }}
+          <div className={css.listSearch} role="search">
+            <IconSearch size={15} className={css.listSearchIcon} aria-hidden />
+            <input
+              type="search"
+              className={css.listSearchInput}
+              placeholder="Name, phone or email"
+              aria-label="Search customers"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
             />
-          </aside>
+          </div>
+          <FilterChips
+            label="Which customers"
+            chips={chips}
+            active={status}
+            onChange={(id) => {
+              // Pressing the applied chip again goes back to everyone, as on Sales history.
+              setStatus(id === status ? "all" : id);
+              setPage(1);
+            }}
+          />
+        </ListToolbarFilters>
+        {managesCustomers ? (
+          <ListToolbarActions>
+            <ActionButton
+              variant="secondary"
+              icon={<IconUpload size={15} />}
+              onClick={() => router.push("/customers/import")}
+            >
+              Import
+            </ActionButton>
+            <ActionButton
+              variant="secondary"
+              icon={<IconDownload size={15} />}
+              onClick={() => void exportList()}
+              disabled={exporting || total === 0}
+              title="Download every customer in this list as a CSV file"
+            >
+              {exporting ? "Exporting…" : "Export"}
+            </ActionButton>
+          </ListToolbarActions>
         ) : null}
-      </div>
+      </ListToolbar>
 
+      <ActiveFilterBanner
+        active={panelActive}
+        summary={`Filtered · ${total.toLocaleString(DISPLAY_LOCALE)} customer${total === 1 ? "" : "s"}`}
+        pills={panelFilterPills(panel, rewardsOptions)}
+        onClear={() => {
+          setPanel(NO_PANEL_FILTERS);
+          setPage(1);
+        }}
+        clearTooltip="Clear the filters"
+      />
+
+      <DataTable
+        variant="list"
+        minTableWidth="920px"
+        columns={columns}
+        data={rows}
+        rowKey={(r) => r.id}
+        sortKey={sortColumn}
+        sortDir={sort?.dir}
+        onSort={(key: string, dir: SortDir | null) => {
+          const column = SORT_KEYS[key];
+          setSort(dir && column ? { key: column, dir } : null);
+          setPage(1);
+        }}
+        loading={loading}
+        onRowClick={(r) => setSelected(r)}
+        page={page}
+        pageSize={PAGE_SIZE}
+        total={total}
+        onPageChange={setPage}
+        fixedLayout
+        emptyIcon={filtered ? <IconSearch size={24} /> : <IconUsers size={24} />}
+        emptyTitle={
+          !filtered ? "No customers yet" : q.trim() ? `No customer matches ${q.trim()}` : "No customers here"
+        }
+        emptyDescription={
+          !filtered
+            ? "They appear here when a seller names one at the counter, or when you bring your list across."
+            : q.trim()
+              ? "Check the spelling or number, or add them as a new customer."
+              : "Try another filter, or show everyone."
+        }
+        emptyActions={
+          filtered ? (
+            <div className={css.emptyActions}>
+              <ActionButton
+                variant="secondary"
+                onClick={() => {
+                  clearFilters();
+                  setStatus("all");
+                }}
+              >
+                {q.trim() ? "Clear search" : "Show everyone"}
+              </ActionButton>
+              {q.trim() && canCreate ? (
+                <ActionButton icon={<IconPlus size={15} />} onClick={openCreate}>
+                  Add customer
+                </ActionButton>
+              ) : null}
+            </div>
+          ) : (
+            <StartTiles
+              label="Ways to add customers"
+              tiles={[
+                ...(managesCustomers
+                  ? [
+                      {
+                        key: "import",
+                        icon: <IconUpload size={20} />,
+                        title: "Import customers",
+                        description: "From an Excel or CSV file, with what they owe",
+                        href: "/customers/import",
+                      },
+                    ]
+                  : []),
+                ...(canCreate
+                  ? [
+                      {
+                        key: "add",
+                        icon: <IconPlus size={20} />,
+                        title: "Add one by hand",
+                        description: "A name and phone number is enough",
+                        onClick: openCreate,
+                      },
+                    ]
+                  : []),
+                ...exampleTile,
+              ]}
+            />
+          )
+        }
+      />
+
+      {selected ? (
+        <CustomerSheet
+          key={selected.id}
+          row={selected}
+          canSeeRewards={canSeeRewards}
+          seesSpend={managesCustomers}
+          canCollect={canCollect}
+          onClose={() => setSelected(null)}
+          onPaid={(result) => {
+            setNotice(paymentNotice(result));
+            void reload();
+          }}
+        />
+      ) : null}
       {payingId ? (
         <CustomerPaymentDialog
           key={payingId}
@@ -649,7 +624,7 @@ function CustomersPageContent() {
           onDone={(result) => {
             setPayingId(null);
             setNotice(paymentNotice(result));
-            customerChanged();
+            void reload();
           }}
         />
       ) : null}
@@ -657,7 +632,7 @@ function CustomersPageContent() {
         open={formOpen}
         customer={editing}
         onClose={() => setFormOpen(false)}
-        onSaved={customerChanged}
+        onSaved={() => void reload()}
       />
     </div>
   );

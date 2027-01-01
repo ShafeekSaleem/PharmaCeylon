@@ -15,8 +15,8 @@ import { PrismaService } from "../prisma/prisma.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
 import { PRESCRIPTION_PEOPLE_SELECT, withPrescriptionPeople } from "./prescriptions.service";
-import { businessToday, safeTimeZone } from "../common/business-date.util";
-import { creditSaleBalances, owedByCustomer, sumUnpaid } from "./receivables";
+import { addDays, businessToday, safeTimeZone } from "../common/business-date.util";
+import { ageBucket, creditSaleBalances, owedByCustomer, sumUnpaid, unpaidByAge } from "./receivables";
 
 const CUSTOMER_SELECT = {
   id: true,
@@ -44,6 +44,27 @@ const PURCHASE_SELECT = {
 /** The most credit sales and prescriptions the profile carries; the page pages through them. */
 const PROFILE_CREDIT_SALES = 200;
 const PROFILE_PRESCRIPTIONS = 100;
+
+/** A prescription ending this many days ahead or sooner is a refill to plan for. */
+export const REFILL_DUE_DAYS = 14;
+
+export type DirectoryFilters = {
+  q?: string;
+  /** `all`, `owes`, `refill`, `active` or `inactive`. */
+  status?: string;
+  loyalty?: string;
+  /** `over90` or `none`. */
+  owes?: string;
+  /** `30`, `90` (bought within that many days), `over90` or `never`. */
+  lastVisit?: string;
+  /** `active` or `none`. */
+  prescriptions?: string;
+  /** `name`, `lastVisit`, `bought` or `owes`. */
+  sort?: string;
+  dir?: string;
+  page?: number;
+  pageSize?: number;
+};
 
 @Injectable()
 export class CustomersService {
@@ -82,7 +103,7 @@ export class CustomersService {
    */
   async list(
     tenantId: string,
-    filters: { q?: string; status?: string; loyalty?: string; page?: number; pageSize?: number } = {},
+    filters: DirectoryFilters = {},
     now = new Date(),
   ) {
     const term = filters.q?.trim();
@@ -90,7 +111,15 @@ export class CustomersService {
     const page = Math.max(filters.page ?? 1, 1);
 
     // #365: everyone who owes money, for the "Owes money" chip's count and its filter.
-    const owing = await this.owedByCustomer(tenantId);
+    const unpaid = await creditSaleBalances(this.prisma, tenantId, { onlyUnpaid: true });
+    const owed = new Map<string, Prisma.Decimal>();
+    const overdue = new Set<string>();
+    for (const sale of unpaid) {
+      owed.set(sale.customerId, (owed.get(sale.customerId) ?? new Prisma.Decimal(0)).add(sale.unpaid));
+      if (ageBucket(sale.soldAt, now) === "d90_plus") overdue.add(sale.customerId);
+    }
+    const today = await this.tenantToday(tenantId, now);
+    const refillBy = addDays(today, REFILL_DUE_DAYS);
     // "Close to next tier" compares each member with the tier above theirs, so it needs the tiers.
     const tiers =
       filters.loyalty === LOYALTY_DIRECTORY_CLOSE
@@ -100,7 +129,8 @@ export class CustomersService {
             orderBy: { rank: "asc" },
           })
         : [];
-    // The search and rewards filter, without the status: what each status tab counts within.
+    const narrowed = panelFilters(filters, { owing: [...owed.keys()], overdue: [...overdue], today, now });
+    // The search and filters, without the status: what each status chip counts within.
     const base: Prisma.CustomerWhereInput = {
       tenantId,
       ...loyaltyFilter(filters.loyalty, now, tiers),
@@ -113,51 +143,124 @@ export class CustomersService {
             ],
           }
         : {}),
+      ...(narrowed.length > 0 ? { AND: narrowed } : {}),
     };
-    const owes: Prisma.CustomerWhereInput = { id: { in: [...owing.keys()] } };
-    const where: Prisma.CustomerWhereInput = {
-      ...base,
-      ...(filters.status === "owes"
+    const owes: Prisma.CustomerWhereInput = { id: { in: [...owed.keys()] } };
+    const refill: Prisma.CustomerWhereInput = {
+      prescriptions: { some: { validUntil: { gte: today, lte: refillBy } } },
+    };
+    const where: Prisma.CustomerWhereInput =
+      filters.status === "owes"
         ? // "Close to next tier" with no tier above anyone sets its own `id`, so keep both.
           base.id
-          ? { AND: [owes] }
-          : owes
-        : filters.status === "active"
-          ? { isActive: true }
-          : filters.status === "inactive"
-            ? { isActive: false }
-            : {}),
-    };
+          ? { AND: [base, owes] }
+          : { ...base, ...owes }
+        : filters.status === "refill"
+          ? { ...base, ...refill }
+          : filters.status === "active"
+            ? { ...base, isActive: true }
+            : filters.status === "inactive"
+              ? { ...base, isActive: false }
+              : base;
 
-    const [items, total, active, inactive, owingShown] = await Promise.all([
-      this.prisma.customer.findMany({
-        where,
-        select: {
-          ...CUSTOMER_SELECT,
-          _count: { select: { sales: true, prescriptions: true } },
-        },
-        // The id settles two people with one name, so neither is skipped or repeated across pages.
-        orderBy: [{ fullName: "asc" }, { id: "asc" }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
+    const [items, total, active, inactive, owingShown, refillShown, refillAll] = await Promise.all([
+      this.directoryPage(tenantId, where, filters, { page, pageSize }, owed),
       this.prisma.customer.count({ where }),
       this.prisma.customer.count({ where: { ...base, isActive: true } }),
       this.prisma.customer.count({ where: { ...base, isActive: false } }),
-      owing.size === 0 ? 0 : this.prisma.customer.count({ where: { AND: [base, owes] } }),
+      owed.size === 0 ? 0 : this.prisma.customer.count({ where: { AND: [base, owes] } }),
+      this.prisma.customer.count({ where: { AND: [base, refill] } }),
+      this.prisma.customer.count({ where: { AND: [{ tenantId }, refill] } }),
     ]);
 
-    const withActivity = await this.withListActivity(tenantId, items);
+    const withActivity = await this.withListActivity(tenantId, items, today);
     return {
-      items: withActivity.map((c) => ({ ...c, owes: owing.get(c.id) ?? "0.00" })),
+      items: withActivity.map((c) => ({ ...c, owes: owed.get(c.id)?.toFixed(2) ?? "0.00" })),
       total,
       page,
       pageSize,
-      owesCount: owing.size,
-      /** What each status tab holds under the same search and rewards filter. */
-      views: { all: active + inactive, owes: owingShown, active, inactive },
-      owesTotal: [...owing.values()].reduce((sum, v) => sum.add(v), new Prisma.Decimal(0)).toFixed(2),
+      owesCount: owed.size,
+      /** What each status chip holds under the same search and filters. */
+      views: { all: active + inactive, owes: owingShown, refill: refillShown, active, inactive },
+      owesTotal: sumUnpaid(unpaid).toFixed(2),
+      /** Everyone with a prescription ending from today to `by`, whatever the filters. */
+      refillDue: { count: refillAll, by: refillBy.toISOString().slice(0, 10) },
     };
+  }
+
+  /** "Today" in the pharmacy's own time zone, as the calendar day at midnight UTC. */
+  private async tenantToday(tenantId: string, now: Date): Promise<Date> {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { timezone: true },
+    });
+    return businessToday(safeTimeZone(tenant?.timezone), now);
+  }
+
+  /**
+   * One page of the directory in the order asked for. Names sort in the database. Last visit,
+   * bought and owes come from other tables, so those rank every match first and then read the
+   * page; someone who never visited, bought nothing or owes nothing is last either way round.
+   */
+  private async directoryPage(
+    tenantId: string,
+    where: Prisma.CustomerWhereInput,
+    filters: DirectoryFilters,
+    { page, pageSize }: { page: number; pageSize: number },
+    owed: ReadonlyMap<string, Prisma.Decimal>,
+  ) {
+    const select = {
+      ...CUSTOMER_SELECT,
+      _count: { select: { sales: true, prescriptions: true } },
+    } satisfies Prisma.CustomerSelect;
+    const dir = filters.dir === "desc" ? "desc" : "asc";
+    const skip = (page - 1) * pageSize;
+    if (filters.sort !== "lastVisit" && filters.sort !== "bought" && filters.sort !== "owes") {
+      return this.prisma.customer.findMany({
+        where,
+        select,
+        // The id settles two people with one name, so neither is skipped or repeated across pages.
+        orderBy: [{ fullName: dir }, { id: "asc" }],
+        skip,
+        take: pageSize,
+      });
+    }
+
+    const matches = await this.prisma.customer.findMany({
+      where,
+      select: { id: true },
+      orderBy: [{ fullName: "asc" }, { id: "asc" }],
+    });
+    const rank = new Map<string, number>();
+    if (filters.sort === "owes") {
+      for (const [id, amount] of owed) rank.set(id, amount.toNumber());
+    } else {
+      const sales = await this.prisma.sale.groupBy({
+        by: ["customerId"],
+        where: { tenantId, customerId: { not: null }, status: "posted" },
+        _max: { soldAt: true },
+        _sum: { grandTotal: true },
+      });
+      for (const row of sales) {
+        const value = filters.sort === "lastVisit" ? row._max.soldAt?.getTime() : row._sum.grandTotal?.toNumber();
+        if (row.customerId && value) rank.set(row.customerId, value);
+      }
+    }
+    const sign = dir === "desc" ? -1 : 1;
+    const ids = matches
+      .map((m) => m.id)
+      .sort((a, b) => {
+        const left = rank.get(a);
+        const right = rank.get(b);
+        if (left === undefined || right === undefined) {
+          return (left === undefined ? 1 : 0) - (right === undefined ? 1 : 0);
+        }
+        return sign * (left - right);
+      })
+      .slice(skip, skip + pageSize);
+    const found = await this.prisma.customer.findMany({ where: { tenantId, id: { in: ids } }, select });
+    const byId = new Map(found.map((c) => [c.id, c]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
   }
 
   /**
@@ -176,14 +279,9 @@ export class CustomersService {
    * does; a prescription is active when it has no end date or ends today or later in the
    * tenant's time zone.
    */
-  private async withListActivity<T extends { id: string }>(tenantId: string, items: T[]) {
+  private async withListActivity<T extends { id: string }>(tenantId: string, items: T[], today: Date) {
     if (items.length === 0) return [];
     const ids = items.map((c) => c.id);
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { id: tenantId },
-      select: { timezone: true },
-    });
-    const today = businessToday(safeTimeZone(tenant?.timezone));
     const [sales, prescriptions] = await Promise.all([
       this.prisma.sale.groupBy({
         by: ["customerId"],
@@ -236,7 +334,7 @@ export class CustomersService {
    * branch-scoped — a customer who filled a prescription at one branch and
    * comes back to another is the normal case, not an edge case.
    */
-  async getProfile(tenantId: string, id: string, historyLimit = 20) {
+  async getProfile(tenantId: string, id: string, historyLimit = 20, now = new Date()) {
     const customer = await this.getOne(tenantId, id);
 
     const [sales, prescriptions, totals, creditSales] = await Promise.all([
@@ -284,14 +382,21 @@ export class CustomersService {
       ).map((sale) => [sale.id, sale]),
     );
     const owes = sumUnpaid(onCredit);
-    const credit = await this.prisma.customer.findFirst({
-      where: { id, tenantId },
-      select: {
-        creditAllowed: true,
-        creditLimit: true,
-        _count: { select: { sales: true, prescriptions: true } },
-      },
-    });
+    const [credit, lastPayment] = await Promise.all([
+      this.prisma.customer.findFirst({
+        where: { id, tenantId },
+        select: {
+          creditAllowed: true,
+          creditLimit: true,
+          _count: { select: { sales: true, prescriptions: true } },
+        },
+      }),
+      this.prisma.customerPayment.findFirst({
+        where: { tenantId, customerId: id, voidedAt: null },
+        select: { amount: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
 
     return {
       customer,
@@ -304,6 +409,12 @@ export class CustomersService {
       prescriptions: prescriptions.map(withPrescriptionPeople),
       account: {
         owes: owes.toFixed(2),
+        /** What they owe by how long ago each sale was made, in the aged receivables bands. */
+        unpaidByAge: unpaidByAge(onCredit, now),
+        /** The newest payment that still stands; null when they haven't paid any credit back. */
+        lastPayment: lastPayment
+          ? { amount: lastPayment.amount.toFixed(2), paidAt: lastPayment.createdAt }
+          : null,
         creditAllowed: credit?.creditAllowed ?? false,
         creditLimit: credit?.creditLimit?.toFixed(2) ?? null,
         creditSales: shown.map((sale) => {
@@ -415,6 +526,35 @@ export class CustomersService {
       select: CUSTOMER_SELECT,
     });
   }
+}
+
+/** The Filter menu's choices, each narrowing the list on top of the others. Unknown values filter nothing. */
+function panelFilters(
+  filters: DirectoryFilters,
+  ctx: { owing: string[]; overdue: string[]; today: Date; now: Date },
+): Prisma.CustomerWhereInput[] {
+  const out: Prisma.CustomerWhereInput[] = [];
+  if (filters.owes === "over90") out.push({ id: { in: ctx.overdue } });
+  else if (filters.owes === "none") out.push({ id: { notIn: ctx.owing } });
+
+  const since = (days: number): Prisma.SaleWhereInput => ({
+    status: "posted",
+    soldAt: { gte: new Date(ctx.now.getTime() - days * 86_400_000) },
+  });
+  if (filters.lastVisit === "30" || filters.lastVisit === "90") {
+    out.push({ sales: { some: since(Number(filters.lastVisit)) } });
+  } else if (filters.lastVisit === "over90") {
+    out.push({ sales: { some: { status: "posted" }, none: since(90) } });
+  } else if (filters.lastVisit === "never") {
+    out.push({ sales: { none: { status: "posted" } } });
+  }
+
+  const current: Prisma.PrescriptionWhereInput = {
+    OR: [{ validUntil: null }, { validUntil: { gte: ctx.today } }],
+  };
+  if (filters.prescriptions === "active") out.push({ prescriptions: { some: current } });
+  else if (filters.prescriptions === "none") out.push({ prescriptions: { none: current } });
+  return out;
 }
 
 type TierStep = {

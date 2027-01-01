@@ -58,7 +58,8 @@ beforeEach(() => {
     total: 2,
     page: 1,
     pageSize: 25,
-    views: { all: 23, owes: 21, active: 21, inactive: 2 },
+    views: { all: 23, owes: 21, refill: 3, active: 21, inactive: 2 },
+    refillDue: { count: 3, by: "2026-12-22" },
   });
 });
 
@@ -68,19 +69,63 @@ it("shows last visit, what they bought and prescriptions, as on the board", asyn
   expect(screen.getByText("LKR 112,400.00")).toBeInTheDocument();
   expect(screen.getByText("2 active")).toBeInTheDocument();
   expect(screen.getByText("Never")).toBeInTheDocument();
-  expect(screen.getAllByText("Inactive")).toHaveLength(2); // the tab and the badge
+  expect(screen.getAllByText("Inactive")).toHaveLength(2); // the chip and the badge
   expect(screen.getByText("23 customers")).toBeInTheDocument();
+  expect(screen.getByText("3 customers have a prescription running out by 22 Dec")).toBeInTheDocument();
 });
 
-it("filters by status with tabs, each saying how many it holds", async () => {
+it("filters by status with chips, each saying how many it holds", async () => {
   render(<CustomersPage />);
   await screen.findByText("43 visits");
-  expect(screen.getByRole("tab", { name: /^All\s*23$/ })).toHaveAttribute("aria-selected", "true");
-  fireEvent.click(screen.getByRole("tab", { name: /^Inactive\s*2$/ }));
+  expect(screen.getByRole("button", { name: /^All\s*23$/ })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: /^Inactive\s*2$/ }));
   await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("status=inactive"));
+  fireEvent.click(screen.getByRole("button", { name: /^Refill due\s*3$/ }));
+  await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("status=refill"));
+  // Pressing the applied chip again goes back to everyone.
+  fireEvent.click(screen.getByRole("button", { name: /^Refill due\s*3$/ }));
+  await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).not.toContain("status="));
 });
 
-it("shows what a customer owes, and the Owes money tab filters to them (#365)", async () => {
+it("narrows the list from the Filter menu on Apply, and clears it again", async () => {
+  render(<CustomersPage />);
+  await screen.findByText("43 visits");
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  const menu = screen.getByRole("dialog", { name: "Customer filters" });
+  fireEvent.click(within(menu).getByRole("button", { name: /^Owes/ }));
+  fireEvent.click(screen.getByRole("option", { name: "Over 90 days old" }));
+  fireEvent.click(within(menu).getByRole("button", { name: /^Last visit/ }));
+  fireEvent.click(screen.getByRole("option", { name: "Never" }));
+  expect(apiJson.mock.calls.some(([u]) => String(u).includes("owes=over90"))).toBe(false);
+  fireEvent.click(within(menu).getByRole("button", { name: "Apply" }));
+  await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("owes=over90&lastVisit=never"));
+  expect(screen.queryByRole("dialog", { name: "Customer filters" })).toBeNull();
+  expect(screen.getByText("Owes: Over 90 days old")).toBeInTheDocument();
+  expect(screen.getByText("Last visit: Never")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+  await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).not.toContain("owes=over90"));
+});
+
+it("sorts the whole list on the server, not just the rows on screen", async () => {
+  render(<CustomersPage />);
+  await screen.findByText("43 visits");
+  fireEvent.click(screen.getByRole("columnheader", { name: /^Owes/ }));
+  await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("sort=owes&dir=asc"));
+  fireEvent.click(screen.getByRole("columnheader", { name: /^Owes/ }));
+  await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("sort=owes&dir=desc"));
+  fireEvent.click(screen.getByRole("columnheader", { name: /^Customer/ }));
+  await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("sort=name&dir=asc"));
+});
+
+it("leaves refills out while the API doesn't know them", async () => {
+  apiJson.mockResolvedValue({ items: [customer()], total: 1, page: 1, pageSize: 25, views: { all: 1, owes: 0, active: 1, inactive: 0 } });
+  render(<CustomersPage />);
+  await screen.findByText("43 visits");
+  expect(screen.queryByRole("button", { name: /^Refill due/ })).toBeNull();
+  expect(screen.queryByText(/running out by/)).toBeNull();
+});
+
+it("shows what a customer owes, and the Owes money chip filters to them (#365)", async () => {
   apiJson.mockResolvedValue({
     items: [customer({ owes: "14200.00" }), customer({ id: "c2", fullName: "Amaya Dias", owes: "0.00" })],
     total: 2,
@@ -92,8 +137,8 @@ it("shows what a customer owes, and the Owes money tab filters to them (#365)", 
   render(<CustomersPage />);
   expect(await screen.findByText("LKR 14,200.00")).toBeInTheDocument();
   expect(screen.getByText("—")).toBeInTheDocument();
-  expect(screen.getByText(/LKR 38,400.00 owed on credit by 6 of them/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: /^Owes money/ }));
+  expect(screen.getByText(/6 of them owe LKR 38,400.00 on credit/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^Owes money/ }));
   await waitFor(() => expect(apiJson.mock.calls.at(-1)?.[0]).toContain("status=owes"));
 });
 
@@ -118,14 +163,14 @@ it("sends an old ?open= link to the customer's own page (C1 #397)", async () => 
   await screen.findByText("Gayani Silva");
 });
 
-describe("opening a customer beside the list", () => {
+describe("opening a customer over the list", () => {
   const PROFILE = {
     customer: customer({ notes: "Allergic to penicillin." }),
     sales: [
       { id: "s1", invoiceNo: "INV-2612-000101", status: "posted", soldAt: "2026-12-08T04:00:00Z", grandTotal: "462.00", branch: { name: "Kandy" }, prescription: null, _count: { items: 1 } },
     ],
     prescriptions: [],
-    account: { owes: "14200.00", creditAllowed: true, creditLimit: "25000.00", creditSales: [], creditSaleCount: 0 },
+    account: { owes: "14200.00", creditAllowed: true, creditLimit: "25000.00", creditSales: [], creditSaleCount: 0, lastPayment: null },
     stats: { postedSaleCount: 43, lifetimeValue: "112400.00", lastPurchaseAt: "2026-12-08T04:00:00Z" },
   };
   const LIST = { items: [customer({ owes: "14200.00" }), customer({ id: "c2", fullName: "Amaya Dias" })], total: 2, page: 1, pageSize: 25 };
@@ -144,7 +189,7 @@ describe("opening a customer beside the list", () => {
   it("shows what staff ask first, with a way to the full page", async () => {
     render(<CustomersPage />);
     fireEvent.click(await screen.findByText("Gayani Silva"));
-    const panel = await screen.findByRole("complementary", { name: "Customer details" });
+    const panel = await screen.findByRole("dialog", { name: "Gayani Silva" });
     expect(await within(panel).findByText(/Allergic to penicillin/)).toBeInTheDocument();
     expect(within(panel).getByText("LKR 14,200.00")).toBeInTheDocument();
     expect(within(panel).getByText("of LKR 25,000.00 limit")).toBeInTheDocument();
@@ -154,26 +199,38 @@ describe("opening a customer beside the list", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("moves to the next customer with the down arrow, and closes with Esc", async () => {
+  it("splits what they owe by age on the Account tab, and says how much is old", async () => {
+    const account = {
+      ...PROFILE.account,
+      creditLimit: null,
+      unpaidByAge: {
+        d0_30: { amount: "0.00", sales: 0 },
+        d31_60: { amount: "4200.00", sales: 3 },
+        d61_90: { amount: "0.00", sales: 0 },
+        d90_plus: { amount: "10000.00", sales: 1 },
+      },
+    };
+    apiJson.mockImplementation((url: string) => Promise.resolve(url.endsWith("/profile") ? { ...PROFILE, account } : LIST));
     render(<CustomersPage />);
     fireEvent.click(await screen.findByText("Gayani Silva"));
-    await screen.findByRole("heading", { name: "Gayani Silva" });
-    fireEvent.keyDown(document.body, { key: "ArrowDown" });
-    expect(await screen.findByRole("heading", { name: "Amaya Dias" })).toBeInTheDocument();
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    const panel = await screen.findByRole("dialog", { name: "Gayani Silva" });
+    expect(await within(panel).findByText("LKR 10,000.00 over 90 days old")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("tab", { name: "Account" }));
+    expect(within(panel).getByText("Over 90 days").closest("div")).toHaveTextContent("LKR 10,000.001 sale");
+    expect(within(panel).getByText("31 to 60 days").closest("div")).toHaveTextContent("LKR 4,200.003 sales");
+    expect(within(panel).getByText("No payment yet")).toBeInTheDocument();
   });
 
-  it("follows the order on screen once the names are sorted", async () => {
+  it("closes with Esc, but Esc in the payment dialog closes only that", async () => {
     render(<CustomersPage />);
-    await screen.findByText("Gayani Silva");
-    // Served Gayani then Amaya; sorted by name, Amaya comes first.
-    fireEvent.click(screen.getByRole("columnheader", { name: /^Customer/ }));
-    expect(screen.getAllByText(/^(Gayani Silva|Amaya Dias)$/).map((e) => e.textContent)).toEqual(["Amaya Dias", "Gayani Silva"]);
-    fireEvent.click(screen.getByText("Amaya Dias"));
-    await screen.findByRole("heading", { name: "Amaya Dias" });
-    fireEvent.keyDown(document.body, { key: "ArrowDown" });
-    expect(await screen.findByRole("heading", { name: "Gayani Silva" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByText("Gayani Silva"));
+    const panel = await screen.findByRole("dialog", { name: "Gayani Silva" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Take a payment" }));
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Take a payment" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Take a payment" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Gayani Silva" })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("reads the points again after a payment, which can earn some", async () => {
@@ -203,26 +260,13 @@ describe("opening a customer beside the list", () => {
     });
     render(<CustomersPage />);
     fireEvent.click(await screen.findByText("Gayani Silva"));
-    const panel = await screen.findByRole("complementary", { name: "Customer details" });
+    const panel = await screen.findByRole("dialog", { name: "Gayani Silva" });
     expect(await within(panel).findByText("100 pts")).toBeInTheDocument();
     fireEvent.click(within(panel).getByRole("button", { name: "Take a payment" }));
-    const dialog = screen.getByRole("dialog");
+    const dialog = screen.getByRole("dialog", { name: "Take a payment" });
     fireEvent.click(within(dialog).getByRole("button", { name: "All of it" }));
     fireEvent.click(within(dialog).getByRole("button", { name: /^Record LKR 14,200.00/ }));
     expect(await within(panel).findByText("242 pts")).toBeInTheDocument();
-  });
-
-  it("opens the full page instead on a narrow screen", async () => {
-    const wide = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ ...wide(query), matches: true })) as typeof window.matchMedia;
-    try {
-      render(<CustomersPage />);
-      fireEvent.click(await screen.findByText("Gayani Silva"));
-      expect(push).toHaveBeenCalledWith("/customers/c1");
-      expect(screen.queryByRole("complementary")).toBeNull();
-    } finally {
-      window.matchMedia = wide;
-    }
   });
 });
 
@@ -271,10 +315,12 @@ it("exports every customer the list matches, not just the page on screen", async
 });
 
 describe("rewards on the directory (C1 #397)", () => {
-  /** Picks a value in the Rewards dropdown. */
+  /** Picks a value in the Filter menu's Rewards dropdown, and applies it. */
   function pickRewards(name: RegExp) {
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
     fireEvent.click(screen.getByRole("button", { name: /^Rewards/ }));
     fireEvent.click(screen.getByRole("option", { name }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   }
 
   beforeEach(() => {
@@ -326,6 +372,7 @@ describe("rewards on the directory (C1 #397)", () => {
   it("groups the filter by tier and follow-up, with how many are in each", async () => {
     render(<CustomersPage />);
     await screen.findByText("1,250 pts");
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
     fireEvent.click(screen.getByRole("button", { name: /^Rewards/ }));
     expect(screen.getByText("By tier")).toBeInTheDocument();
     expect(screen.getByText("To follow up")).toBeInTheDocument();
@@ -365,6 +412,7 @@ describe("rewards on the directory (C1 #397)", () => {
     render(<CustomersPage />);
     await screen.findByText("Gayani Silva");
     expect(apiJson.mock.calls.every(([u]) => !String(u).startsWith("/loyalty"))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
     expect(screen.queryByRole("button", { name: /^Rewards/ })).toBeNull();
   });
 });
