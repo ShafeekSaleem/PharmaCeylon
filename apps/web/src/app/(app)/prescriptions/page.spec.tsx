@@ -17,10 +17,10 @@ const api = jest.mocked(apiJson);
 const today = new Date();
 /** A calendar date this many days from today, as the API sends it. */
 const day = (offset: number) =>
-  new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + offset)).toISOString();
-/** Mid-morning that many days from today, on this computer. */
+  new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset)).toISOString();
+/** Mid-morning (UTC) that many days from today. */
 const moment = (offset: number) =>
-  new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset, 10, 30).toISOString();
+  new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset, 10, 30)).toISOString();
 
 const pharmacist = { id: "u-pharm", fullName: "Dilshan Wickramasinghe", slmcNumber: "PH-1234" };
 const base = {
@@ -106,7 +106,7 @@ async function openSheet(rx: string) {
 
 beforeEach(() => {
   search = new URLSearchParams();
-  permissionKeys = ["prescriptions.view", "prescriptions.export", "sales.view"];
+  permissionKeys = ["prescriptions.view", "prescriptions.export", "sales.view", "customers.view"];
   branchId = "branch-a";
   api.mockReset();
   serve();
@@ -146,6 +146,15 @@ describe("the prescription register", () => {
     const second = within(await row("RX-00042"));
     expect(second.getByText("10 days after it ended")).toBeInTheDocument();
     expect(second.getByText(/^Expired /)).toBeInTheDocument();
+  });
+
+  it("doesn't flag a sale checkout allowed just after midnight in Sri Lanka", async () => {
+    const at = day(-15).replace("T00:00", "T20:30"); // 02:00 the next day there
+    serve({}, { items: [{ ...lapsed, dispensings: [{ ...sale, dispensedAt: at }] }] });
+    render(<PrescriptionsPage />);
+    const second = within(await row("RX-00042"));
+    expect(second.queryByText(/after it ended/)).toBeNull();
+    expect(second.getByText("INV-0009")).toBeInTheDocument();
   });
 
   it("is view-only, and says where recording and dispensing happen", async () => {
@@ -276,6 +285,45 @@ describe("the side panel", () => {
     });
     expect(within(sheet.getByRole("list", { name: "Prescription activity" })).getByText("Called the doctor")).toBeInTheDocument();
     expect(sheet.getByLabelText("Note for the team")).toHaveValue("");
+  });
+
+  it("names receipts and the patient without linking to pages the person can't open", async () => {
+    permissionKeys = ["prescriptions.view"];
+    serve({
+      "/prescriptions/rx-1/activity": [
+        { id: "s", kind: "prescription.dispensed", at: moment(-5), actor: null,
+          details: { saleId: "sale-9", invoiceNo: "INV-0009", saleStatus: "posted", dispensedBy: null } },
+      ],
+    });
+    const sheet = within(await openSheet("RX-00041"));
+    expect(sheet.getByText("INV-0009")).toBeInTheDocument();
+    expect(sheet.queryByRole("link")).toBeNull();
+    fireEvent.click(sheet.getByRole("tab", { name: "Activity" }));
+    expect(await sheet.findByText(/INV-0009/)).toBeInTheDocument();
+    expect(sheet.queryByRole("link")).toBeNull();
+  });
+
+  it("keeps a note saved before the activity has loaded", async () => {
+    const note = { id: "n", kind: "prescription.note", at: moment(0), actor: null, body: "Called the doctor", details: {} };
+    const recorded = { id: "r", kind: "prescription.recorded", at: moment(-5), actor: null, details: { checkedBy: null } };
+    let answerFirst: (entries: unknown[]) => void = () => undefined;
+    const first = new Promise<unknown[]>((resolve) => (answerFirst = resolve));
+    let reads = 0;
+    serve();
+    const rest = api.getMockImplementation()!;
+    api.mockImplementation(async (path, init) => {
+      if (path === "/prescriptions/rx-1/activity") return ++reads === 1 ? first : [note, recorded];
+      if (path === "/prescriptions/rx-1/notes") return note;
+      return rest(path, init);
+    });
+    const sheet = within(await openSheet("RX-00041"));
+    fireEvent.click(sheet.getByRole("tab", { name: "Activity" }));
+    fireEvent.change(sheet.getByLabelText("Note for the team"), { target: { value: "Called the doctor" } });
+    await act(async () => void fireEvent.click(sheet.getByRole("button", { name: "Add note" })));
+    const list = await sheet.findByRole("list", { name: "Prescription activity" });
+    // The first read, from before the note, answers last: it must not take the note away.
+    await act(async () => answerFirst([recorded]));
+    expect(within(list).getByText("Called the doctor")).toBeInTheDocument();
   });
 
   it("closes when the branch changes: the other branch has its own register", async () => {

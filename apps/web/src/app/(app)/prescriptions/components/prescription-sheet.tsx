@@ -38,11 +38,13 @@ function ValidityState({ validity }: { validity: Validity }) {
 export function PrescriptionSheet({
   row,
   canOpenSale,
+  canOpenCustomer,
   onClose,
 }: {
   /** The register's row, which names the prescription while the rest loads. */
   row: PrescriptionRow;
   canOpenSale: boolean;
+  canOpenCustomer: boolean;
   onClose: () => void;
 }) {
   const [rx, setRx] = useState<PrescriptionRecord | null>(null);
@@ -101,7 +103,11 @@ export function PrescriptionSheet({
           </div>
           <RecordTabs label="Prescription details" tabs={TABS} active={tab} panelId={PANEL_ID} onChange={setTab} />
           <div id={PANEL_ID} role="tabpanel" aria-labelledby={`${PANEL_ID}-${tab}`} className={customersCss.sheetPanel}>
-            {tab === "overview" ? <Overview rx={rx} /> : <PrescriptionActivity prescriptionId={rx.id} />}
+            {tab === "overview" ? (
+              <Overview rx={rx} canOpenSale={canOpenSale} canOpenCustomer={canOpenCustomer} />
+            ) : (
+              <PrescriptionActivity prescriptionId={rx.id} canOpenSale={canOpenSale} />
+            )}
           </div>
         </>
       ) : null}
@@ -109,7 +115,15 @@ export function PrescriptionSheet({
   );
 }
 
-function Overview({ rx }: { rx: PrescriptionRecord }) {
+function Overview({
+  rx,
+  canOpenSale,
+  canOpenCustomer,
+}: {
+  rx: PrescriptionRecord;
+  canOpenSale: boolean;
+  canOpenCustomer: boolean;
+}) {
   const validity = validityOf(rx.validUntil);
   const latest = rx.dispensings[0];
   const late = rx.dispensings
@@ -154,12 +168,12 @@ function Overview({ rx }: { rx: PrescriptionRecord }) {
         ]}
       />
       <ValidityCard rx={rx} />
-      <SoldOnPrescription sales={rx.dispensings} count={count} />
+      <SoldOnPrescription sales={rx.dispensings} count={count} canOpenSale={canOpenSale} />
       <dl className={`${customersCss.box} ${css.people}`}>
         <div>
           <dt>Patient</dt>
           <dd>
-            {rx.customer ? (
+            {rx.customer && canOpenCustomer ? (
               <Link href={`/customers/${rx.customer.id}`} className={customersCss.recordLink}>
                 {rx.patientName}
               </Link>

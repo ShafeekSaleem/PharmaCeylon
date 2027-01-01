@@ -7,6 +7,7 @@ import {
   daysBetweenDates,
   daysLate,
   daysSince,
+  daysUntilShown,
   inDays,
   validityOf,
 } from "../rx-row-display";
@@ -27,7 +28,7 @@ export function ValidityCard({ rx, today = new Date() }: { rx: PrescriptionRecor
   const sales = rx.dispensings.map((sale) => ({
     id: sale.saleId,
     at: sale.dispensedAt,
-    day: Math.max(0, daysSince(rx.issuedOn, new Date(sale.dispensedAt))),
+    day: Math.max(0, daysUntilShown(rx.issuedOn, new Date(sale.dispensedAt))),
   }));
   const latest = sales[0];
 

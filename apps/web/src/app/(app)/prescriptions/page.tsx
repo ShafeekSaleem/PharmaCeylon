@@ -79,6 +79,7 @@ function PrescriptionsPageContent() {
   const { permissionKeys } = usePermissions();
   const canExport = permissionKeys.includes("prescriptions.export");
   const canOpenSale = permissionKeys.includes("sales.view");
+  const canOpenCustomer = permissionKeys.includes("customers.view");
   const exampleTile = usePracticeExampleTile();
   // `?q=` opens the register already searched — how a sale links to its prescription.
   const searchParams = useSearchParams();
@@ -383,6 +384,7 @@ function PrescriptionsPageContent() {
           key={selected.id}
           row={selected}
           canOpenSale={canOpenSale}
+          canOpenCustomer={canOpenCustomer}
           onClose={() => setSelected(null)}
         />
       ) : null}

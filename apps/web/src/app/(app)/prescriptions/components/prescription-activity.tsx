@@ -18,35 +18,49 @@ export function activityTitle(entry: PrescriptionActivityEntry): string {
   return entry.details.saleStatus === "voided" ? "Sold, then voided" : "Dispensed";
 }
 
-function detail(entry: PrescriptionActivityEntry) {
+function detail(entry: PrescriptionActivityEntry, canOpenSale: boolean) {
   const { saleId, invoiceNo, saleStatus, dispensedBy, checkedBy } = entry.details;
   if (entry.kind === "prescription.recorded")
     return checkedBy ? `Checked by ${checkedBy.fullName} · SLMC ${checkedBy.slmcNumber}` : "Not checked by a pharmacist";
   if (!saleId) return null;
   return (
     <>
-      <Link href={saleHref(saleId)}>{invoiceNo}</Link>
+      {canOpenSale ? <Link href={saleHref(saleId)}>{invoiceNo}</Link> : invoiceNo}
       {refundNote(saleStatus ?? "")} · {dispensedBy ? `dispensed by ${dispensedBy}` : "dispenser not recorded"}
     </>
   );
 }
 
 /** What happened to a prescription, newest first, with notes the team adds; as a sale's Activity. */
-export function PrescriptionActivity({ prescriptionId }: { prescriptionId: string }) {
+export function PrescriptionActivity({
+  prescriptionId,
+  canOpenSale,
+}: {
+  prescriptionId: string;
+  /** Without `sales.view` a receipt is named, not linked. */
+  canOpenSale: boolean;
+}) {
   const [entries, setEntries] = useState<PrescriptionActivityEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
   const mounted = useRef(true);
+  /** Only the newest read may fill the list: an older one may have missed a note saved since. */
+  const latest = useRef(0);
+  const loaded = useRef(false);
 
   const load = useCallback(async () => {
+    const request = ++latest.current;
+    const current = () => mounted.current && request === latest.current;
     setError(null);
     try {
       const next = await fetchPrescriptionActivity(prescriptionId);
-      if (mounted.current) setEntries(next);
+      if (!current()) return;
+      loaded.current = true;
+      setEntries(next);
     } catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : "Couldn't load the activity");
+      if (current()) setError(err instanceof Error ? err.message : "Couldn't load the activity");
     }
   }, [prescriptionId]);
 
@@ -66,7 +80,10 @@ export function PrescriptionActivity({ prescriptionId }: { prescriptionId: strin
     try {
       const entry = await addPrescriptionNote(prescriptionId, body);
       if (!mounted.current) return;
-      setEntries((current) => (current ? [entry, ...current] : current));
+      // With no list to add it to yet, read the list again rather than lose the note from it.
+      if (loaded.current)
+        setEntries((current) => [entry, ...(current ?? []).filter((known) => known.id !== entry.id)]);
+      else void load();
       setNote("");
     } catch (err) {
       if (mounted.current) setNoteError(err instanceof Error ? err.message : "Couldn't save the note");
@@ -134,7 +151,7 @@ export function PrescriptionActivity({ prescriptionId }: { prescriptionId: strin
                 <span className={salesCss.itemName}>{activityTitle(entry)}</span>
                 {entry.body ? <span className={salesCss.activityBody}>{entry.body}</span> : null}
                 {entry.kind === "prescription.note" ? null : (
-                  <span className={salesCss.panelNote}>{detail(entry)}</span>
+                  <span className={salesCss.panelNote}>{detail(entry, canOpenSale)}</span>
                 )}
                 <span className={salesCss.panelNote}>
                   {formatDateTime(entry.at)}

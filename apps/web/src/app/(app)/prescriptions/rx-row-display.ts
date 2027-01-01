@@ -10,14 +10,24 @@ export function calendarDate(value: string): string {
   return formatDisplayDate(value, { timeZone: "UTC" });
 }
 
-/** This moment's calendar day on this computer, on the same footing as a stored calendar date. */
-function calendarDay(at: Date): number {
-  return Date.UTC(at.getFullYear(), at.getMonth(), at.getDate());
+/**
+ * The day a prescription's end date is judged by: the UTC day, as checkout and the register do. In
+ * Sri Lanka it turns over at 05:30. This computer's own day would call a prescription expired, or a
+ * sale late, in the hours after midnight while checkout still accepts it.
+ */
+function checkoutDay(at: Date): number {
+  return Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
 }
 
-/** Whole days from a stored calendar date to the day `at` falls on; negative when it is still ahead. */
+/** Whole days from a stored calendar date to `at`, by checkout's day; negative when still ahead. */
 export function daysSince(date: string, at: Date): number {
-  return Math.round((calendarDay(at) - new Date(date).getTime()) / DAY_MS);
+  return Math.round((checkoutDay(at) - new Date(date).getTime()) / DAY_MS);
+}
+
+/** Whole days from a stored calendar date to the date `at` is shown as on this computer. */
+export function daysUntilShown(date: string, at: Date): number {
+  const shown = Date.UTC(at.getFullYear(), at.getMonth(), at.getDate());
+  return Math.round((shown - new Date(date).getTime()) / DAY_MS);
 }
 
 /** Whole days from one stored calendar date to another. */
@@ -49,7 +59,7 @@ export type Validity = {
   daysLeft: number | null;
 };
 
-/** `validUntil` is a calendar date, compared with today's date on this computer. */
+/** `validUntil` is a calendar date, compared with the day checkout goes by. */
 export function validityOf(validUntil: string | null, today: Date = new Date()): Validity {
   if (!validUntil) return { state: "open", date: null, detail: null, daysLeft: null };
   const date = calendarDate(validUntil);
@@ -59,9 +69,14 @@ export function validityOf(validUntil: string | null, today: Date = new Date()):
   return { state: "valid", date, detail: `${dayCount(daysLeft)} left`, daysLeft };
 }
 
-/** How many days after the prescription ended this was dispensed; 0 when it was still valid. */
+/**
+ * How many days after the prescription ended this was dispensed; 0 for a sale checkout would have
+ * allowed. Counted to the date the sale is shown with, so the two agree on screen.
+ */
 export function daysLate(validUntil: string | null, dispensedAt: string): number {
-  return validUntil ? Math.max(0, daysSince(validUntil, new Date(dispensedAt))) : 0;
+  if (!validUntil) return 0;
+  const at = new Date(dispensedAt);
+  return daysSince(validUntil, at) > 0 ? Math.max(1, daysUntilShown(validUntil, at)) : 0;
 }
 
 /** The header's "1 runs out tomorrow", or null when none does. */

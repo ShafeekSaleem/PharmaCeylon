@@ -17,7 +17,16 @@ function RxTag() {
  * recorded, so this says what was sold: a bill can hold other things too, and only the lines
  * tagged Rx needed the prescription.
  */
-export function SoldOnPrescription({ sales, count }: { sales: readonly PrescriptionSale[]; count: number }) {
+export function SoldOnPrescription({
+  sales,
+  count,
+  canOpenSale,
+}: {
+  sales: readonly PrescriptionSale[];
+  count: number;
+  /** Without `sales.view` a receipt is named, not linked. */
+  canOpenSale: boolean;
+}) {
   const mixed = sales.some((sale) => sale.items.some((item) => !item.needsPrescription));
   return (
     <section className={customersCss.box} aria-label="Sold on this prescription">
@@ -40,9 +49,13 @@ export function SoldOnPrescription({ sales, count }: { sales: readonly Prescript
         <div key={sale.saleId} className={css.sale}>
           <div className={customersCss.boxRow}>
             <span className={customersCss.cellStack}>
-              <Link href={saleHref(sale.saleId)} className={customersCss.recordLink}>
-                {sale.invoiceNo}
-              </Link>
+              {canOpenSale ? (
+                <Link href={saleHref(sale.saleId)} className={customersCss.recordLink}>
+                  {sale.invoiceNo}
+                </Link>
+              ) : (
+                <span className={customersCss.cellMain}>{sale.invoiceNo}</span>
+              )}
               <span className={customersCss.cellSub}>
                 {formatDateTime(sale.dispensedAt)}
                 {refundNote(sale.status)} · {dispenserLabel(sale.dispensedBy)}
