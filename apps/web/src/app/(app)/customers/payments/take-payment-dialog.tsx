@@ -10,16 +10,17 @@ import {
 import { Alert } from "@/components/alert";
 import { FormField, Modal, ModalButton, ModalFooter } from "@/components/ui";
 import { randomUuid } from "@/lib/idempotency";
-import { formatDate, formatMoney } from "../utils";
+import { formatMoney } from "../utils";
 import { paymentsApi } from "./payments-api";
-import { fromCents, paymentPlan, toCents, type UnpaidSale } from "./payments-display";
+import { fromCents, leftToPay, paymentPlan, toCents, type UnpaidSale } from "./payments-display";
+import { SalePicker } from "./sale-picker";
 import css from "./payments.module.css";
 
 export type PaymentSale = UnpaidSale & { soldAt: string };
 
 /**
- * Record a customer paying back credit, on the web. It pays the oldest unpaid sales first, or the
- * sales staff choose. Cash taken here doesn't go into a counter drawer, and at a branch live on
+ * Record a customer paying back credit, on the web. It pays the oldest unpaid sales first, out of
+ * all of them or only the ones staff choose. Cash taken here doesn't go into a counter drawer, and at a branch live on
  * PharmaCeylon POS the API refuses it (TERMINAL_REQUIRED, shown as the usual counter message); the
  * counter's own Take a payment does that. One request id per opening, so a double click or a retry records it once.
  */
@@ -46,7 +47,9 @@ export function TakePaymentDialog({
 }) {
   const [mode, setMode] = useState<"oldest" | "choose">("oldest");
   const [amount, setAmount] = useState("");
-  const [chosen, setChosen] = useState<Record<string, string>>({});
+  /** "All of it" was pressed: the amount follows what the chosen sales come to until one is typed. */
+  const [payAll, setPayAll] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [method, setMethod] = useState<CustomerPaymentMethod>("cash");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
@@ -58,7 +61,8 @@ export function TakePaymentDialog({
     if (open) {
       setMode("oldest");
       setAmount("");
-      setChosen({});
+      setPayAll(false);
+      setChosen(new Set());
       setMethod("cash");
       setReference("");
       setNotes("");
@@ -66,10 +70,12 @@ export function TakePaymentDialog({
     }
   }, [open]);
 
-  const plan = paymentPlan(mode, amount, owes, sales, chosen);
+  const most = mode === "oldest" ? owes : chosen.size ? leftToPay(sales.filter((sale) => chosen.has(sale.id))) : "";
+  const paying = payAll ? most : amount;
+  const plan = paymentPlan(mode, paying, owes, sales, chosen);
   const ready = "amount" in plan;
   const owesAfter = ready ? fromCents((toCents(owes) ?? 0) - (toCents(plan.amount) ?? 0)) : null;
-  const typed = mode === "oldest" ? amount.trim() !== "" : Object.values(chosen).some((v) => v.trim() !== "");
+  const typed = paying.trim() !== "";
 
   async function save() {
     if (!ready) return;
@@ -122,38 +128,24 @@ export function TakePaymentDialog({
           </button>
         </div>
 
-        {mode === "oldest" ? (
-          <div className={css.amountRow}>
+        {/* One row either way, so the dialog keeps its size when the choice changes. */}
+        <div className={css.amountRow}>
+          {mode === "choose" ? <SalePicker sales={sales} chosen={chosen} onChange={setChosen} /> : null}
+          <div className={mode === "choose" ? css.amountBeside : css.amountAlone}>
             <FormField
               label="Amount (LKR)"
               inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              value={paying}
+              onChange={(e) => {
+                setPayAll(false);
+                setAmount(e.target.value);
+              }}
             />
-            <button type="button" className={css.fillButton} onClick={() => setAmount(owes)}>
-              All of it
-            </button>
           </div>
-        ) : (
-          <div className={css.saleRows} role="group" aria-label="Amount against each sale">
-            {sales.map((sale) => (
-              <label key={sale.id} className={css.saleRow}>
-                <span>
-                  {sale.invoiceNo}
-                  <span className={css.saleMeta}>
-                    {formatDate(sale.soldAt)} · {formatMoney(sale.unpaidAmount)} left
-                  </span>
-                </span>
-                <input
-                  inputMode="decimal"
-                  aria-label={`Amount for ${sale.invoiceNo}`}
-                  value={chosen[sale.id] ?? ""}
-                  onChange={(e) => setChosen((c) => ({ ...c, [sale.id]: e.target.value }))}
-                />
-              </label>
-            ))}
-          </div>
-        )}
+          <button type="button" className={css.fillButton} disabled={!most} onClick={() => setPayAll(true)}>
+            All of it
+          </button>
+        </div>
 
         <div>
           <span className={css.fieldLabel}>Paid by</span>
@@ -173,9 +165,9 @@ export function TakePaymentDialog({
           maxLength={128}
         />
         <FormField as="textarea" label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} />
-        {!ready && typed ? <p className={css.note}>{plan.problem}</p> : null}
         <div className={css.result} aria-live="polite">
-          <span>Owes after</span>
+          {/* In the strip rather than on a line of its own, so the dialog keeps its size. */}
+          {!ready && typed ? <span className={css.problem}>{plan.problem}</span> : <span>Owes after</span>}
           <b>{owesAfter === null ? "—" : formatMoney(owesAfter)}</b>
         </div>
         {method === "cash" ? (

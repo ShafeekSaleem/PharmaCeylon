@@ -35,6 +35,7 @@ import {
 } from "../components/customer-history";
 import { CustomerFormModal } from "../components/customer-form-modal";
 import { CustomerNotes } from "../components/customer-notes";
+import { CustomerStatusDialog } from "../components/customer-status-dialog";
 import { MetricStrip, type Metric } from "../components/metric-strip";
 import { RecordTabs, type RecordTab } from "../components/record-tabs";
 import { useCustomerProfile } from "../hooks/use-customers";
@@ -58,7 +59,7 @@ import recordCss from "../customers.module.css";
 import css from "./profile.module.css";
 
 type Tab = "overview" | "purchases" | "prescriptions" | "rewards" | "account";
-type Dialog = "edit" | "join" | "adjust" | "tier" | "leave" | "payment" | "credit" | null;
+type Dialog = "edit" | "join" | "adjust" | "tier" | "leave" | "payment" | "credit" | "status" | null;
 
 /** How many recent purchases the Overview tab lists; the Purchases tab has them all. */
 const OVERVIEW_PURCHASES = 5;
@@ -148,20 +149,6 @@ export default function CustomerProfilePage() {
     setVersion((v) => v + 1);
   }
 
-  async function toggleActive() {
-    if (!customer) return;
-    setActionError(null);
-    try {
-      await apiJson(`/customers/${customer.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ isActive: !customer.isActive }),
-      });
-      await reload();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Couldn't change the customer");
-    }
-  }
-
   if (loading && !profile) return <p className={css.notice}>Loading customer…</p>;
   if (!profile || !customer) {
     return (
@@ -208,7 +195,7 @@ export default function CustomerProfilePage() {
       ? [
           {
             label: customer.isActive ? "Deactivate customer" : "Reactivate customer",
-            onClick: () => void toggleActive(),
+            onClick: () => setDialog("status"),
             separated: true,
             hint: customer.isActive ? "Keeps their history; hides them from the counter picker." : undefined,
           },
@@ -368,6 +355,14 @@ export default function CustomerProfilePage() {
         customer={customer}
         onClose={() => setDialog(null)}
         onSaved={() => {
+          setDialog(null);
+          void reload();
+        }}
+      />
+      <CustomerStatusDialog
+        customer={dialog === "status" ? customer : null}
+        onClose={() => setDialog(null)}
+        onDone={() => {
           setDialog(null);
           void reload();
         }}
