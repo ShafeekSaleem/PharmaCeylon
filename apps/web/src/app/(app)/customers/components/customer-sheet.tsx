@@ -9,6 +9,7 @@ import { Modal, ModalButton, ModalFooter, StatusBadge } from "@/components/ui";
 import { useCustomerProfile } from "../hooks/use-customers";
 import { loyaltyApi } from "../loyalty/loyalty-api";
 import { formatPoints } from "../loyalty/loyalty-display";
+import { MemberPerks } from "../loyalty/member-perks";
 import { TierBadge } from "../loyalty/tier-badge";
 import { TierProgress } from "../loyalty/tier-progress";
 import { AccountSummary, CreditSalesTable, creditLine } from "../payments/account-tab";
@@ -269,6 +270,7 @@ function Overview({
     <>
       <MetricStrip metrics={metrics} />
       {member && seesSpend ? <TierProgress member={member} /> : null}
+      {member ? <MemberPerks member={member} /> : null}
 
       {prescriptions.length > 0 ? (
         <section className={css.box}>

@@ -43,6 +43,7 @@ import { EnrolDialog } from "../loyalty/enrol-dialog";
 import { LeaveDialog } from "../loyalty/leave-dialog";
 import { loyaltyApi } from "../loyalty/loyalty-api";
 import { formatPoints } from "../loyalty/loyalty-display";
+import { MemberPerks } from "../loyalty/member-perks";
 import { RewardsCard } from "../loyalty/rewards-card";
 import { RewardsTab } from "../loyalty/rewards-tab";
 import { TierBadge } from "../loyalty/tier-badge";
@@ -297,6 +298,7 @@ export default function CustomerProfilePage() {
             {shownTab === "overview" ? (
               <Overview
                 profile={profile}
+                perks={activeMember ? <MemberPerks member={activeMember} tiers={tiers} /> : null}
                 unpaidIds={unpaidIds}
                 purchaseCount={purchaseCount}
                 prescriptionCount={prescriptionCount}
@@ -564,12 +566,15 @@ function initials(name: string): string {
 /** The first tab: the latest purchases, and the prescriptions still good to dispense. */
 function Overview({
   profile,
+  perks,
   unpaidIds,
   purchaseCount,
   prescriptionCount,
   onOpen,
 }: {
   profile: CustomerProfile;
+  /** What a rewards member is entitled to; null for anyone else. */
+  perks: ReactNode;
   unpaidIds: ReadonlySet<string>;
   purchaseCount: number;
   prescriptionCount: number;
@@ -579,6 +584,7 @@ function Overview({
   const active = profile.prescriptions.filter((rx) => isActivePrescription(rx));
   return (
     <>
+      {perks}
       <section className={recordCss.box}>
         <SectionHead title="Recent purchases">
           {purchaseCount > recent.length ? (

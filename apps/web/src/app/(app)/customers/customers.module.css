@@ -466,6 +466,26 @@
   border-left: 1px solid var(--ui-line);
 }
 
+/* A member's six on their own page: one row, or two even rows, never five and one. */
+@container (min-width: 30rem) {
+  .metric:first-child:nth-last-child(6),
+  .metric:first-child:nth-last-child(6) ~ .metric {
+    flex-basis: 30%;
+  }
+}
+
+@container (min-width: 58rem) {
+  .metric:first-child:nth-last-child(6),
+  .metric:first-child:nth-last-child(6) ~ .metric {
+    flex-basis: 15%;
+  }
+
+  .metric:first-child:nth-last-child(6) dd,
+  .metric:first-child:nth-last-child(6) ~ .metric dd {
+    font-size: 1rem;
+  }
+}
+
 .metric dt {
   padding-right: 1.75rem;
   color: var(--ui-text-muted);

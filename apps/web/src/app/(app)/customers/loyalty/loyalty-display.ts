@@ -61,13 +61,49 @@ export function progressPercent(spend: string, spendLeft: string): number {
   return Math.max(0, Math.min(100, Math.floor((done / (done + left)) * 100)));
 }
 
-/** The perks line under a member's name: "Free delivery · 5% off retail items · Priority". */
-export function perksLine(perks: {
+type Perks = {
   earnMultiplier: string;
   memberDiscountPercent: string;
   freeDelivery: boolean;
   priority: boolean;
-}): string[] {
+};
+
+export type PerkKey = "discount" | "delivery" | "points" | "priority";
+
+/** Every perk a tier can carry and what this member gets of it, included or not. */
+export function perkList(perks: Perks): { key: PerkKey; label: string; value: string; included: boolean }[] {
+  const discount = Number(perks.memberDiscountPercent);
+  const rate = Number(perks.earnMultiplier);
+  return [
+    {
+      key: "discount",
+      label: "Discount",
+      value: discount > 0 ? `${trimNumber(discount)}% off retail items` : "None",
+      included: discount > 0,
+    },
+    {
+      key: "delivery",
+      label: "Delivery",
+      value: perks.freeDelivery ? "Free" : "Usual charge",
+      included: perks.freeDelivery,
+    },
+    {
+      key: "points",
+      label: "Points",
+      value: rate === 1 ? "Usual rate" : `Earns ${trimNumber(rate)}x`,
+      included: rate !== 1,
+    },
+    {
+      key: "priority",
+      label: "At the counter",
+      value: perks.priority ? "Priority" : "Usual queue",
+      included: perks.priority,
+    },
+  ];
+}
+
+/** Only the perks they have, in words: "Free delivery", "5% off retail items". */
+export function perksLine(perks: Perks): string[] {
   const out: string[] = [];
   if (perks.freeDelivery) out.push("Free delivery");
   const discount = Number(perks.memberDiscountPercent);
