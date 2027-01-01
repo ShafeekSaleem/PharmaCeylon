@@ -34,8 +34,9 @@ import { cx } from "./useAction";
 /**
  * OB1 D1, the approved "Test this counter" board: step 4 of 5 on a newly enrolled counter, before
  * staff sign in. The receipt printer, the cash drawer, the scanner and its part in offline
- * selling, each a few seconds. The printer's answer is recorded on the server (it ticks the
- * counter's test receipt on the web Get started page); the rest are for the person here. None
+ * selling, each a few seconds. Nobody is signed in here, so the printer's answer is kept on this
+ * computer and recorded on the server when the person who set the counter up signs in (it ticks
+ * the counter's test receipt on the web Get started page); the rest are for the person here. None
  * blocks going on: "Continue" is always there, and the checks stay on This counter.
  */
 export function CounterTestScreen({
@@ -52,7 +53,7 @@ export function CounterTestScreen({
   const enrollment = state.enrollment!;
   const [answers, setAnswers] = useState<CheckAnswers>({
     ...NO_ANSWERS,
-    printed: Boolean(enrollment.lastTestReceipt),
+    printed: Boolean(enrollment.lastTestReceipt ?? enrollment.heldTestReceipt),
   });
   const set = (patch: Partial<CheckAnswers>) =>
     setAnswers((a) => ({ ...a, ...patch }));
@@ -64,6 +65,7 @@ export function CounterTestScreen({
     finishCounterTest(enrollment.enrollmentId);
     onDone();
   }
+  // While the printer's question is open, Ctrl+Enter answers it; the button still goes on.
   useKeyBinding("Ctrl+Enter", done, { enabled: !answers.awaitingPrint });
 
   return (
@@ -81,8 +83,12 @@ export function CounterTestScreen({
             current={4}
             note={
               <>
-                The test receipt is recorded on the server, so the owner sees on
-                the web Get started page that this counter prints.
+                The test receipt is recorded when{" "}
+                {enrollment.enrolledByName ??
+                  "the person who set this counter up"}{" "}
+                signs in here, so the owner sees on the web Get started page
+                that this counter prints. Anyone else can confirm it on{" "}
+                <b>This counter</b>.
               </>
             }
           />
@@ -96,7 +102,19 @@ export function CounterTestScreen({
               <ol className={styles.checks}>
                 <PrinterCheck
                   state={states.printer}
-                  lastConfirmed={enrollment.lastTestReceipt}
+                  lastConfirmed={
+                    enrollment.lastTestReceipt
+                      ? {
+                          at: enrollment.lastTestReceipt.confirmedAt,
+                          printerName: enrollment.lastTestReceipt.printerName,
+                        }
+                      : enrollment.heldTestReceipt
+                        ? {
+                            at: enrollment.heldTestReceipt.printedAt,
+                            printerName: enrollment.heldTestReceipt.printerName,
+                          }
+                        : null
+                  }
                   answers={answers}
                   onAnswers={set}
                 />
@@ -174,18 +192,23 @@ export function CounterTestScreen({
                 <span className={styles.count}>
                   {checked} of 4 checked
                   {api && !api.reachable
-                    ? " · the server can't be reached, so the test receipt can't be recorded yet"
+                    ? " · the server can't be reached, and staff sign-in needs it"
                     : ""}
                 </span>
                 <button
                   type="button"
-                  className={cx(ui.btn, ui.primary, ui.lg)}
+                  className={cx(
+                    ui.btn,
+                    answers.awaitingPrint ? ui.outline : ui.primary,
+                    ui.lg,
+                  )}
                   onClick={done}
-                  disabled={answers.awaitingPrint}
                 >
                   Continue to staff sign-in
                   <Icon name="arrow-right" />
-                  <KeyHint keys="Ctrl+Enter" onPrimary />
+                  {!answers.awaitingPrint && (
+                    <KeyHint keys="Ctrl+Enter" onPrimary />
+                  )}
                 </button>
               </div>
             </div>
@@ -229,7 +252,7 @@ function Check({
   );
 }
 
-/** Print a test receipt, then say whether it came out: yes is recorded on the server. */
+/** Print a test receipt, then say whether it came out: yes is kept until it can be recorded. */
 function PrinterCheck({
   state,
   lastConfirmed,
@@ -237,7 +260,7 @@ function PrinterCheck({
   onAnswers,
 }: {
   state: CheckState;
-  lastConfirmed: { confirmedAt: number; printerName: string } | null;
+  lastConfirmed: { at: number; printerName: string } | null;
   answers: CheckAnswers;
   onAnswers: (patch: Partial<CheckAnswers>) => void;
 }) {
@@ -252,7 +275,7 @@ function PrinterCheck({
     lastConfirmed
       ? {
           printerName: lastConfirmed.printerName,
-          at: new Date(lastConfirmed.confirmedAt),
+          at: new Date(lastConfirmed.at),
         }
       : null,
   );
@@ -285,6 +308,7 @@ function PrinterCheck({
 
   async function cameOut() {
     setBusy(true);
+    setMessage(null);
     try {
       const result = await window.pos
         .confirmTestReceipt({ printerName: selected })
@@ -296,7 +320,7 @@ function PrinterCheck({
         setMessage(
           result && !result.ok
             ? result.error.message
-            : "It printed, but the server couldn't record it. Try again when it's reachable.",
+            : "That wasn't saved. Try again, or carry on and confirm it later on This counter.",
         );
     } finally {
       setBusy(false);

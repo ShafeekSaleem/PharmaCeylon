@@ -50,6 +50,7 @@ const enrollmentBase = {
   offlineBackup: emptyEnrollmentOfflineBackup,
   enrollmentFactsLive: true,
   lastTestReceipt: null,
+  heldTestReceipt: null,
   enrollmentStatusFetchedAt: null,
 };
 

@@ -31,6 +31,7 @@ import { offlineReceiptPrinted } from "./0029-offline-receipt-printed";
 import { enrollmentTestReceiptCache } from "./0030-enrollment-test-receipt-cache";
 import { notificationCache } from "./0031-notification-cache";
 import { tillShiftCustomerPaymentKind } from "./0032-till-shift-customer-payment-kind";
+import { heldTestReceipt } from "./0033-held-test-receipt";
 
 /** Append only. A released migration is never edited or reordered. */
 export const migrations: readonly Migration[] = [
@@ -66,4 +67,5 @@ export const migrations: readonly Migration[] = [
   enrollmentTestReceiptCache,
   notificationCache,
   tillShiftCustomerPaymentKind,
+  heldTestReceipt,
 ];

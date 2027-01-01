@@ -29,6 +29,7 @@ const baseEnrollment = {
   offlineBackup: emptyEnrollmentOfflineBackup,
   enrollmentFactsLive: true,
   lastTestReceipt: null,
+  heldTestReceipt: null,
   enrollmentStatusFetchedAt: null,
 };
 
@@ -284,6 +285,7 @@ describe("cached enrollment facts", () => {
             offlineBackup: backup,
             enrollmentFactsLive: false,
             lastTestReceipt: null,
+            heldTestReceipt: null,
             enrollmentStatusFetchedAt: "2026-10-15T10:30:00.000Z",
           },
         })}
@@ -355,6 +357,46 @@ describe("This counter receipt printer", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/Shown for this session only/)).toBeNull();
     expect(screen.getByText("Ready")).toBeTruthy();
+  });
+
+  it("asks about the receipt printed during set-up, and confirms it without printing again", async () => {
+    const pos = stubPos({
+      listPrinters: () => Promise.resolve([epson]),
+      offlineCounter: () =>
+        Promise.resolve({ ok: true, value: offlineView(emptyEnrollmentOfflineBackup) }),
+      confirmTestReceipt: () =>
+        Promise.resolve({
+          ok: true,
+          value: {
+            confirmedAt: "2026-10-14T09:30:00.000Z",
+            confirmedByName: "Kasun Silva",
+            recorded: true,
+          },
+        }),
+    });
+    renderWithKeys(
+      <ThisCounterPage
+        state={deviceState({
+          enrollment: {
+            ...baseEnrollment,
+            counterLabel: "Counter 1",
+            heldTestReceipt: { printedAt: Date.UTC(2026, 9, 14, 9), printerName: epson.name },
+          },
+        })}
+        info={{ appVersion: "1.0.0", electronVersion: "44.7.0", schemaVersion: 33, packaged: false }}
+        readiness={null}
+        onCheck={() => undefined}
+      />,
+    );
+    expect(await screen.findByText("Did the set-up test receipt come out?")).toBeTruthy();
+    expect(screen.getByText(/Printed 14 Oct 2026 at .* on EPSON TM-T82III/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: /Yes, it came out/ }));
+    });
+    expect(pos.confirmTestReceipt).toHaveBeenCalledWith({ printerName: epson.name });
+    expect(pos.printTestReceipt).not.toHaveBeenCalled();
+    expect(screen.queryByText("Did the set-up test receipt come out?")).toBeNull();
+    expect(screen.getByText(/Last confirmed 14 Oct 2026 by Kasun Silva/)).toBeTruthy();
   });
 
   it("says so when the confirmed printer is no longer installed", async () => {

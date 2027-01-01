@@ -5,6 +5,7 @@ import type {
   CheckStatus,
   DeviceState,
   EnrollmentOfflineBackup,
+  HeldTestReceipt,
   OfflineBackup,
   OfflineCounterView,
   Printer,
@@ -147,8 +148,15 @@ function Readiness({
 }
 
 /** The last confirmation comes from the counter's state (the newer of one made here and the
- * server's, kept on this computer), so it survives a restart; one made here shows at once. */
-function PrinterTest({ last }: { last: TestReceiptFact | null }) {
+ * server's, kept on this computer), so it survives a restart; one made here shows at once.
+ * One that came out during set-up, before anyone signed in, waits here for someone to confirm. */
+function PrinterTest({
+  last,
+  held,
+}: {
+  last: TestReceiptFact | null;
+  held: HeldTestReceipt | null;
+}) {
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [selected, setSelected] = useState("");
   const [printing, setPrinting] = useState(false);
@@ -210,18 +218,23 @@ function PrinterTest({ last }: { last: TestReceiptFact | null }) {
     }
   }
 
+  // What there is to confirm: a receipt printed here now, or the one from set-up.
+  const question =
+    printed ?? (confirmed === null ? (held?.printerName ?? null) : null);
+  const fromSetup = !printed && question !== null ? held : null;
+
   async function confirm() {
-    if (!printed || printing || confirming) return;
+    if (!question || printing || confirming) return;
     setConfirming(true);
     try {
       const result = await window.pos
-        .confirmTestReceipt({ printerName: printed })
+        .confirmTestReceipt({ printerName: question })
         .catch(() => null);
       if (result?.ok) {
         setJustConfirmed({
           at: result.value.confirmedAt,
           byName: result.value.confirmedByName,
-          printerName: printed,
+          printerName: question,
         });
         setPrinted(null);
         setMessage(null);
@@ -333,19 +346,27 @@ function PrinterTest({ last }: { last: TestReceiptFact | null }) {
             </div>
           </>
         )}
-        {printed && (
+        {question && (
           <div className={styles.ask}>
             <Icon name="receipt" />
             <div>
-              <b>Did the test receipt come out?</b>
-              <small>Recorded for the go-live checklist.</small>
+              <b>
+                {fromSetup
+                  ? "Did the set-up test receipt come out?"
+                  : "Did the test receipt come out?"}
+              </b>
+              <small>
+                {fromSetup
+                  ? `Printed ${dayMonthYear(new Date(fromSetup.printedAt))} at ${time(new Date(fromSetup.printedAt))} on ${fromSetup.printerName}. Print again if you don't have it.`
+                  : "Recorded for the go-live checklist."}
+              </small>
             </div>
             <div className={styles.btns}>
               <button
                 type="button"
                 className={cx(ui.btn, ui.sm, ui.ghost)}
                 onClick={() => void print()}
-                disabled={printing || confirming}
+                disabled={printing || confirming || !selected}
               >
                 Print again
               </button>
@@ -799,7 +820,10 @@ export function ThisCounterPage({
       <div className={styles.body}>
         <Readiness readiness={readiness} onCheck={onCheck} />
         <div className={styles.side}>
-          <PrinterTest last={enrollment.lastTestReceipt} />
+          <PrinterTest
+            last={enrollment.lastTestReceipt}
+            held={enrollment.heldTestReceipt}
+          />
           <AppUpdatePanel active={active} />
           <OfflineRecords
             active={active}

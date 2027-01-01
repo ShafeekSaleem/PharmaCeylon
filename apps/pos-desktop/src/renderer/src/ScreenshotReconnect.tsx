@@ -77,6 +77,7 @@ const device: DeviceState = {
     offlineBackup: emptyEnrollmentOfflineBackup,
     enrollmentFactsLive: true,
     lastTestReceipt: null,
+    heldTestReceipt: null,
     enrollmentStatusFetchedAt: null,
   },
   operator: null,
