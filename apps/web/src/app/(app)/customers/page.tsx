@@ -41,6 +41,7 @@ import { useRoleAccess } from "@/lib/use-role-access";
 import { CustomerFormModal } from "./components/customer-form-modal";
 import { CustomerPaymentDialog } from "./components/customer-payment-dialog";
 import { CustomerSheet } from "./components/customer-sheet";
+import { CustomerStatusDialog } from "./components/customer-status-dialog";
 import {
   CustomersFilterPanel,
   panelFilterPills,
@@ -143,6 +144,8 @@ function CustomersPageContent() {
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  /** The customer being deactivated or reactivated, while it is confirmed. */
+  const [changingStatus, setChangingStatus] = useState<CustomerListItem | null>(null);
 
   const { rows, total, owing, views, refillDue, everyone, loading, error, reload, refresh } = useCustomersList({
     q,
@@ -261,19 +264,6 @@ function CustomersPageContent() {
     setQ("");
     setPanel(NO_PANEL_FILTERS);
     setPage(1);
-  }
-
-  async function toggleActive(row: CustomerListItem) {
-    setActionError(null);
-    try {
-      await apiJson(`/customers/${row.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ isActive: !row.isActive }),
-      });
-      void reload();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Couldn't change the customer");
-    }
   }
 
   async function exportList() {
@@ -399,7 +389,7 @@ function CustomersPageContent() {
           ? [
               {
                 label: r.isActive ? "Deactivate" : "Reactivate",
-                onClick: () => void toggleActive(r),
+                onClick: () => setChangingStatus(r),
                 separated: true,
                 hint: r.isActive ? "Keeps their history; hides them from the counter picker." : undefined,
               },
@@ -635,6 +625,14 @@ function CustomersPageContent() {
           }}
         />
       ) : null}
+      <CustomerStatusDialog
+        customer={changingStatus}
+        onClose={() => setChangingStatus(null)}
+        onDone={() => {
+          setChangingStatus(null);
+          void reload();
+        }}
+      />
       <CustomerFormModal
         open={formOpen}
         customer={editing}
