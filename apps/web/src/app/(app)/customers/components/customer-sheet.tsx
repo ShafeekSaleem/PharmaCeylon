@@ -88,6 +88,9 @@ export function CustomerSheet({
       <Modal
         open
         onClose={onClose}
+        // Only the payment dialog may be dismissed while it is open: closing this would take it
+        // away mid-request, and a payment that failed would never say so.
+        canDismiss={!paying}
         variant="sheet"
         size="lg"
         title={person.fullName}

@@ -187,6 +187,7 @@ describe("CustomersService", () => {
       // 20:00 UTC on 31 Dec is already 1 Jan in Colombo.
       const res = await service.list("t1", { status: "refill" }, new Date("2026-12-31T20:00:00Z"));
 
+      expect(prisma.customer.findMany.mock.calls[0][0].where.isActive).toBe(true);
       expect(prisma.customer.findMany.mock.calls[0][0].where.prescriptions).toEqual({
         some: { validUntil: { gte: new Date("2027-01-01"), lte: new Date("2027-01-15") } },
       });

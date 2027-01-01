@@ -146,7 +146,9 @@ export class CustomersService {
       ...(narrowed.length > 0 ? { AND: narrowed } : {}),
     };
     const owes: Prisma.CustomerWhereInput = { id: { in: [...owed.keys()] } };
+    // Nobody plans a refill for someone deactivated.
     const refill: Prisma.CustomerWhereInput = {
+      isActive: true,
       prescriptions: { some: { validUntil: { gte: today, lte: refillBy } } },
     };
     const where: Prisma.CustomerWhereInput =

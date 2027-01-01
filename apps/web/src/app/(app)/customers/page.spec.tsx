@@ -233,6 +233,29 @@ describe("opening a customer over the list", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("stays open on Esc while a payment is saving, and shows it if the payment fails", async () => {
+    let fail!: (error: Error) => void;
+    apiJson.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? new Promise((_resolve, reject) => {
+            fail = reject;
+          })
+        : Promise.resolve(url.endsWith("/profile") ? PROFILE : LIST),
+    );
+    render(<CustomersPage />);
+    fireEvent.click(await screen.findByText("Gayani Silva"));
+    const panel = await screen.findByRole("dialog", { name: "Gayani Silva" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Take a payment" }));
+    const dialog = screen.getByRole("dialog", { name: "Take a payment" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "All of it" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Record LKR 14,200.00/ }));
+    await waitFor(() => expect(fail).toBeDefined());
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Gayani Silva" })).toBeInTheDocument();
+    fail(new Error("The network dropped"));
+    expect(await screen.findByText("The network dropped")).toBeInTheDocument();
+  });
+
   it("reads the points again after a payment, which can earn some", async () => {
     permissionKeys = ["customers.manage", "customers.collect_payment", "loyalty.view"];
     const account = {

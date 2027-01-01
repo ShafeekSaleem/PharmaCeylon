@@ -99,6 +99,8 @@ beforeAll(async () => {
   await prescription("Bimal", daysFromToday(60));
   await prescription("Chaminda", daysFromToday(-1));
   await prescription("Dilani", null);
+  // Deactivated, so never a refill to plan for.
+  await prescription("Dilani", daysFromToday(5));
 });
 afterAll(async () => prisma.$disconnect());
 
