@@ -7,7 +7,7 @@ import type {
 } from "@pharmaceylon/shared";
 import { apiJson } from "@/lib/auth-client";
 
-/** Customer payments against credit: the Account tab's and the aged report's calls. */
+/** Customer payments against credit: the customer page's and the aged report's calls. */
 const base = (customerId: string) => `/customers/${customerId}`;
 
 export const paymentsApi = {

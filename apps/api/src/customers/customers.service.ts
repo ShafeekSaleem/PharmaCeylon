@@ -368,7 +368,7 @@ export class CustomersService {
         _sum: { grandTotal: true },
         _count: true,
       }),
-      // The Account tab: every sale put on credit, with what has been paid on it and what is left.
+      // The customer page's credit: every sale put on credit, with what has been paid on it and what is left.
       // The same rule as the customer list and the dashboard (receivables.ts), so the figures agree.
       creditSaleBalances(this.prisma, tenantId, { customerId: id }),
     ]);

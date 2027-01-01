@@ -36,7 +36,7 @@ export type CreditSaleBalance = {
 
 /**
  * Credit sales and what is left to pay on each: the one rule behind every "owed" figure (the
- * customer list, the profile's Account tab, the dashboard and checkout's credit limit).
+ * customer list, the customer page's credit, the dashboard and checkout's credit limit).
  *
  * A sale counts once it is posted, and while it is part or wholly refunded, because a refund to
  * credit is a negative credit line on the same sale. A voided sale owes nothing. A reversed
@@ -271,7 +271,7 @@ export async function assertCreditSaleAllowed(
   if (!customer.creditAllowed || !customer.isActive) {
     throw new BadRequestException({
       code: "CREDIT_NOT_ALLOWED",
-      message: `${customer.fullName} can't buy on credit. An owner or manager can allow it on the customer's Account tab.`,
+      message: `${customer.fullName} can't buy on credit. An owner or manager can allow it on the customer's page.`,
     });
   }
   if (customer.creditLimit !== null) {
