@@ -1,5 +1,5 @@
 import { adjustmentFor } from "./adjust-points-dialog";
-import { formatPoints, perksLine, progressPercent, signedPoints, tierTone } from "./loyalty-display";
+import { formatPoints, perkList, perksGained, perksLine, progressPercent, signedPoints, tierTone } from "./loyalty-display";
 import { untilFromDate } from "./tier-override-dialog";
 
 describe("loyalty words and numbers (C1 #397)", () => {
@@ -52,4 +52,28 @@ describe("the owner's tier end date", () => {
     expect(untilFromDate("")).toBeNull();
     expect(untilFromDate("not a date")).toBeNull();
   });
+});
+
+it("says what each perk is worth to them, and when it isn't included", () => {
+  const values = (perks: Parameters<typeof perkList>[0]) => perkList(perks).map((perk) => [perk.value, perk.included]);
+  expect(values({ earnMultiplier: "2.00", memberDiscountPercent: "7.50", freeDelivery: true, priority: true })).toEqual([
+    ["7.5% off retail items", true],
+    ["Free", true],
+    ["Earns 2x", true],
+    ["Priority", true],
+  ]);
+  expect(values({ earnMultiplier: "1.00", memberDiscountPercent: "0.00", freeDelivery: false, priority: false })).toEqual([
+    ["None", false],
+    ["Usual charge", false],
+    ["Usual rate", false],
+    ["Usual queue", false],
+  ]);
+});
+
+it("counts a perk as gained only when it beats what they have", () => {
+  const silver = { earnMultiplier: "1.25", memberDiscountPercent: "5.00", freeDelivery: false, priority: true };
+  const platinum = { earnMultiplier: "2.00", memberDiscountPercent: "10.00", freeDelivery: true, priority: true };
+  expect(perksGained(silver, platinum)).toEqual(["Free delivery", "10% off retail items", "Earns 2x points"]);
+  // Set to Platinum by hand, with only the spend for a lower tier.
+  expect(perksGained(platinum, silver)).toEqual([]);
 });

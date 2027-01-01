@@ -74,7 +74,9 @@ export function useCustomersList(filters: CustomerFilters & { page: number }) {
   const refresh = useCallback(async () => {
     const during = latest.current;
     const res = await read().catch(() => null);
-    if (res && during === latest.current) show(res);
+    if (!res || during !== latest.current) return;
+    setError(null);
+    show(res);
   }, [read, show]);
 
   // Back on this tab after working elsewhere.

@@ -17,6 +17,7 @@ import { saleHref } from "@/lib/sale-href";
 import { formatDate, formatMoney } from "../utils";
 import { loyaltyApi } from "./loyalty-api";
 import { LEDGER_KIND_LABELS, TIER_CHANGE_LABELS, formatPoints, signedPoints } from "./loyalty-display";
+import { MemberPerks } from "./member-perks";
 import { TierBadge } from "./tier-badge";
 import recordCss from "../customers.module.css";
 import css from "./loyalty.module.css";
@@ -113,80 +114,85 @@ export function RewardsTab({
   const active = member.status === "active";
   return (
     <>
-      <div className={recordCss.sectionHead}>
-        <div>
-          <h3 className={recordCss.sectionTitle}>Tier</h3>
-          {active && seesSpend ? (
-            <p className={recordCss.sectionSub}>
-              {formatMoney(member.qualifyingSpend)} spent and {member.qualifyingVisits}{" "}
-              {member.qualifyingVisits === 1 ? "visit" : "visits"} in the last 12 months
-            </p>
-          ) : null}
+      {active ? <MemberPerks member={member} tiers={tiers} /> : null}
+      <section className={recordCss.box}>
+        <div className={recordCss.sectionHead}>
+          <div>
+            <h3 className={recordCss.sectionTitle}>Tier</h3>
+            {active && seesSpend ? (
+              <p className={recordCss.sectionSub}>
+                {formatMoney(member.qualifyingSpend)} spent and {member.qualifyingVisits}{" "}
+                {member.qualifyingVisits === 1 ? "visit" : "visits"} in the last 12 months
+              </p>
+            ) : null}
+          </div>
         </div>
-      </div>
-      {active && tiers.length > 0 ? (
-        <ol className={css.steps} aria-label="Tiers">
-          {tierSteps(tiers, member, history ?? []).map(({ tier, reached, caption }) => (
-            <li
-              key={tier.id}
-              className={reached ? css.stepReached : css.step}
-              aria-current={tier.rank === member.tier?.rank ? "step" : undefined}
-            >
-              <TierBadge tier={tier} />
-              <span className={css.note}>{caption}</span>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-      {historyError ? <Alert variant="error">{historyError}</Alert> : null}
-      {historyError && !history ? null : (
-        <div className={recordCss.flushTable}>
-          <DataTable
-            variant="list"
-            minTableWidth="600px"
-            columns={TIER_COLUMNS}
-            data={history ?? []}
-            rowKey={(item) => item.id}
-            loading={history === null}
-            pageSize={TIER_PAGE_SIZE}
-            fixedLayout
-            compact
-            emptyTitle="No tier changes yet"
-          />
-        </div>
-      )}
+        {active && tiers.length > 0 ? (
+          <ol className={css.steps} aria-label="Tiers">
+            {tierSteps(tiers, member, history ?? []).map(({ tier, reached, caption }) => (
+              <li
+                key={tier.id}
+                className={reached ? css.stepReached : css.step}
+                aria-current={tier.rank === member.tier?.rank ? "step" : undefined}
+              >
+                <TierBadge tier={tier} />
+                <span className={css.note}>{caption}</span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        {historyError ? <Alert variant="error">{historyError}</Alert> : null}
+        {historyError && !history ? null : (
+          <div className={recordCss.flushTable}>
+            <DataTable
+              variant="list"
+              minTableWidth="600px"
+              columns={TIER_COLUMNS}
+              data={history ?? []}
+              rowKey={(item) => item.id}
+              loading={history === null}
+              pageSize={TIER_PAGE_SIZE}
+              fixedLayout
+              compact
+              emptyTitle="No tier changes yet"
+            />
+          </div>
+        )}
+      </section>
 
-      <div className={recordCss.sectionHead}>
-        <div>
-          <h3 className={recordCss.sectionTitle}>Points</h3>
-          {active ? (
-            <p className={recordCss.sectionSub}>
-              {formatPoints(member.pointsBalance)} now, worth {formatMoney(member.pointsValue)}
-            </p>
-          ) : null}
+      <section className={recordCss.box}>
+        <div className={recordCss.sectionHead}>
+          <div>
+            <h3 className={recordCss.sectionTitle}>Points</h3>
+            {active ? (
+              <p className={recordCss.sectionSub}>
+                {formatPoints(member.pointsBalance)} now, worth {formatMoney(member.pointsValue)}
+              </p>
+            ) : null}
+          </div>
         </div>
-      </div>
-      {ledgerError ? <Alert variant="error">{ledgerError}</Alert> : null}
-      {ledgerError && !ledger ? null : (
-        <div className={recordCss.flushTable}>
-          <DataTable
-            variant="list"
-            minTableWidth="680px"
-            columns={LEDGER_COLUMNS}
-            data={ledger?.items ?? []}
-            rowKey={(r) => r.id}
-            loading={ledger === null}
-            page={page}
-            pageSize={LEDGER_PAGE_SIZE}
-            total={ledger?.total ?? 0}
-            onPageChange={setPage}
-            fixedLayout
-            compact
-            emptyTitle="No points yet"
-            emptyDescription="Points show here as they buy, use them or have them adjusted."
-          />
-        </div>
-      )}
+        {ledgerError ? <Alert variant="error">{ledgerError}</Alert> : null}
+        {ledgerError && !ledger ? null : (
+          <div className={recordCss.flushTable}>
+            <DataTable
+              variant="list"
+              minTableWidth="680px"
+              columns={LEDGER_COLUMNS}
+              data={ledger?.items ?? []}
+              rowKey={(r) => r.id}
+              loading={ledger === null}
+              page={page}
+              pageSize={LEDGER_PAGE_SIZE}
+              total={ledger?.total ?? 0}
+              onPageChange={setPage}
+              fixedLayout
+              compact
+              emptyTitle="No points yet"
+              emptyDescription="Points show here as they buy, use them or have them adjusted."
+            />
+          </div>
+        )}
+      </section>
     </>
   );
 }

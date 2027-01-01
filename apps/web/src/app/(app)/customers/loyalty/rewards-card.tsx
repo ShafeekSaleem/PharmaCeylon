@@ -2,17 +2,17 @@
 
 import type { CustomerLoyaltyResponse } from "@pharmaceylon/shared";
 import { formatDayMonth } from "@pharmaceylon/shared";
-import { IconCheck, IconGift } from "@/components/icons";
+import { IconGift } from "@/components/icons";
 import { ActionButton } from "@/components/ui";
 import { formatDate } from "../utils";
-import { formatPoints, perksLine } from "./loyalty-display";
+import { formatPoints } from "./loyalty-display";
 import { TierBadge } from "./tier-badge";
 import { TierProgress } from "./tier-progress";
 import css from "./loyalty.module.css";
 
 /**
- * Rewards beside a customer's record: their tier, what it gives them and how far the next one is,
- * or how to join. `null` handlers hide what the person signed in may not do.
+ * Rewards beside a customer's record: their tier and how far the next one is, or how to join. What the
+ * tier gives them has its own box (`MemberPerks`). `null` handlers hide what the person signed in may not do.
  */
 export function RewardsCard({
   loyalty,
@@ -52,7 +52,6 @@ export function RewardsCard({
     );
   }
 
-  const perks = member.perks ? perksLine(member.perks) : [];
   return (
     <section className={css.card} aria-label="Rewards">
       <div className={css.cardHead}>
@@ -65,16 +64,6 @@ export function RewardsCard({
           {formatPoints(member.expiringSoon.points)} expire from {formatDayMonth(member.expiringSoon.firstOn)}. Mention it
           at their next visit.
         </p>
-      ) : null}
-      {perks.length > 0 ? (
-        <ul className={css.perks} aria-label="Perks">
-          {perks.map((perk) => (
-            <li key={perk}>
-              <IconCheck size={14} />
-              {perk}
-            </li>
-          ))}
-        </ul>
       ) : null}
       <p className={css.note}>
         Member since {formatDate(member.enrolledAt)}

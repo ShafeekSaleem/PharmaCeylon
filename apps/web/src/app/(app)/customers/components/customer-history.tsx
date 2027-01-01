@@ -64,25 +64,25 @@ function purchaseColumns(unpaidSaleIds: ReadonlySet<string>, narrow = false): Co
           },
         ]
       : [
-          { key: "soldAt", header: "Date", width: "7.5rem", render: (sale: CustomerSale) => formatDate(sale.soldAt) },
+          { key: "soldAt", header: "Date", width: "7rem", render: (sale: CustomerSale) => formatDate(sale.soldAt) },
           {
             key: "branch",
             header: "Branch",
-            width: "12rem",
+            width: "11rem",
             render: (sale: CustomerSale) => <span title={sale.branch.name}>{sale.branch.name}</span>,
           },
         ]),
     {
       key: "grandTotal",
       header: "Total",
-      width: "9rem",
+      width: "8.25rem",
       align: "right",
       render: (sale) => <span className={css.amount}>{formatMoney(sale.grandTotal)}</span>,
     },
     {
       key: "status",
       header: "Status",
-      width: "8rem",
+      width: "7.25rem",
       render: (sale) => <SaleStatus sale={sale} onCredit={unpaidSaleIds.has(sale.id)} />,
     },
   ];

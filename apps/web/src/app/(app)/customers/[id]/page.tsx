@@ -42,6 +42,7 @@ import { EnrolDialog } from "../loyalty/enrol-dialog";
 import { LeaveDialog } from "../loyalty/leave-dialog";
 import { loyaltyApi } from "../loyalty/loyalty-api";
 import { formatPoints } from "../loyalty/loyalty-display";
+import { MemberPerks } from "../loyalty/member-perks";
 import { RewardsCard } from "../loyalty/rewards-card";
 import { RewardsTab } from "../loyalty/rewards-tab";
 import { TierBadge } from "../loyalty/tier-badge";
@@ -280,6 +281,7 @@ export default function CustomerProfilePage() {
           >
             {shownTab === "overview" ? (
               <>
+                {activeMember ? <MemberPerks member={activeMember} tiers={tiers} /> : null}
                 {account ? (
                   <CreditSection
                     customerId={customer.id}

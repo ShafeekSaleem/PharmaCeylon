@@ -140,8 +140,14 @@ it("shows a manager the member's tier, perks and what the tier rests on (C1 #397
   render(<CustomerProfilePage />);
   const card = await screen.findByRole("region", { name: "Rewards" });
   expect(within(card).getByText("Gold")).toBeInTheDocument();
-  expect(within(card).getByText("Free delivery")).toBeInTheDocument();
-  expect(within(card).getByText("Earns 1.5x points")).toBeInTheDocument();
+  const perks = within(screen.getByRole("region", { name: "What they get" })).getAllByRole("listitem");
+  // The ones their tier doesn't give are said too.
+  expect(perks.map((perk) => perk.textContent)).toEqual([
+    "DiscountNone",
+    "DeliveryFree",
+    "PointsEarns 1.5x",
+    "At the counterPriority",
+  ]);
   expect(screen.getByText("Spend, last 12 months")).toBeInTheDocument();
   expect(within(card).getByText("LKR 87,600.00 more spend to Platinum")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "56");
