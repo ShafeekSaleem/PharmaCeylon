@@ -25,16 +25,14 @@ export function useCustomersList(filters: CustomerFilters & { page: number }) {
   const latest = useRef(0);
 
   const { q, status, page, panel, sort } = filters;
-  const reload = useCallback(async () => {
-    const request = ++latest.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const params = directoryParams({ q, status, panel, sort });
-      params.set("page", String(page));
-      params.set("pageSize", String(PAGE_SIZE));
-      const res = await apiJson<CustomerListResponse>(`/customers/directory?${params.toString()}`);
-      if (request !== latest.current) return;
+  const read = useCallback(() => {
+    const params = directoryParams({ q, status, panel, sort });
+    params.set("page", String(page));
+    params.set("pageSize", String(PAGE_SIZE));
+    return apiJson<CustomerListResponse>(`/customers/directory?${params.toString()}`);
+  }, [q, status, page, panel, sort]);
+  const show = useCallback(
+    (res: CustomerListResponse) => {
       setRows(res.items);
       setTotal(res.total);
       setViews(res.views);
@@ -43,6 +41,17 @@ export function useCustomersList(filters: CustomerFilters & { page: number }) {
       setOwing(
         res.owesCount === undefined ? null : { count: res.owesCount, total: res.owesTotal ?? "0.00" },
       );
+    },
+    [q, status, panel],
+  );
+
+  const reload = useCallback(async () => {
+    const request = ++latest.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await read();
+      if (request === latest.current) show(res);
     } catch (err) {
       if (request !== latest.current) return;
       setError(err instanceof Error ? err.message : "Failed to load customers");
@@ -51,13 +60,33 @@ export function useCustomersList(filters: CustomerFilters & { page: number }) {
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [q, status, page, panel, sort]);
+  }, [read, show]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  return { rows, total, owing, views, refillDue, everyone, loading, error, reload };
+  /**
+   * Re-reads the list in place, with no loading state, so it says the same as a customer opened
+   * over it: the counters keep selling while the page is open. A load that starts meanwhile wins,
+   * and one that fails leaves the list as it was.
+   */
+  const refresh = useCallback(async () => {
+    const during = latest.current;
+    const res = await read().catch(() => null);
+    if (res && during === latest.current) show(res);
+  }, [read, show]);
+
+  // Back on this tab after working elsewhere.
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState === "visible") void refresh();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh]);
+
+  return { rows, total, owing, views, refillDue, everyone, loading, error, reload, refresh };
 }
 
 /** Loads the record behind a customer's page. `null` id loads nothing. */

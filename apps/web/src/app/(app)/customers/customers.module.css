@@ -92,12 +92,9 @@
   gap: 0.85rem;
 }
 
-/* The line under the header's count that asks for something. */
+/* The part of the header's line that asks for something. */
 .headerAlert {
-  display: block;
-  margin-top: 0.15rem;
   color: var(--ui-warn-ink);
-  font-size: 0.8125rem;
 }
 
 /* ── Tabs of a customer's record ── */

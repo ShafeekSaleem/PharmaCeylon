@@ -71,7 +71,7 @@ it("shows last visit, what they bought and prescriptions, as on the board", asyn
   expect(screen.getByText("Never")).toBeInTheDocument();
   expect(screen.getAllByText("Inactive")).toHaveLength(2); // the chip and the badge
   expect(screen.getByText("23 customers")).toBeInTheDocument();
-  expect(screen.getByText("3 customers have a prescription running out by 22 Dec")).toBeInTheDocument();
+  expect(screen.getByText("3 have a prescription running out by 22 Dec")).toBeInTheDocument();
 });
 
 it("filters by status with chips, each saying how many it holds", async () => {
@@ -428,6 +428,39 @@ describe("rewards on the directory (C1 #397)", () => {
     await screen.findByText("1,250 pts");
     expect(screen.queryByText(/in 12 months/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+  });
+
+  it("reads the list again when a customer is opened, so both show the same tier and points", async () => {
+    const served = apiJson.getMockImplementation()!;
+    let sold = false;
+    const gold = { id: "tier-gold", name: "Gold", rank: 2 };
+    const platinum = { id: "tier-plat", name: "Platinum", rank: 3 };
+    apiJson.mockImplementation((url: string) => {
+      if (url.startsWith("/loyalty/members?")) {
+        return Promise.resolve({
+          items: [
+            {
+              customerId: "c1",
+              status: "active",
+              tier: sold ? platinum : gold,
+              pointsBalance: sold ? 3067 : 1404,
+              priority: true,
+              qualifyingSpend: "96850.00",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/profile") || url.endsWith("/loyalty")) return new Promise(() => {});
+      return served(url);
+    });
+    render(<CustomersPage />);
+    expect(await screen.findByText("1,404 pts")).toBeInTheDocument();
+    // The counter sells to them while the list is open.
+    sold = true;
+    fireEvent.click(screen.getByText("Gayani Silva"));
+    expect(await screen.findByText("3,067 pts")).toBeInTheDocument();
+    expect(screen.getByText("Platinum")).toBeInTheDocument();
+    expect(screen.queryByText("1,404 pts")).toBeNull();
   });
 
   it("leaves rewards off for staff without access to it", async () => {
