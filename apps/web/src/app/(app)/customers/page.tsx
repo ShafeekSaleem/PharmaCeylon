@@ -144,7 +144,7 @@ function CustomersPageContent() {
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const { rows, total, owing, views, refillDue, everyone, loading, error, reload } = useCustomersList({
+  const { rows, total, owing, views, refillDue, everyone, loading, error, reload, refresh } = useCustomersList({
     q,
     status,
     page,
@@ -430,10 +430,14 @@ function CustomersPageContent() {
           <>
             <span>{countLine}</span>
             {refillDue && refillDue.count > 0 ? (
-              <span className={css.headerAlert}>
-                {refillDue.count.toLocaleString(DISPLAY_LOCALE)}{" "}
-                {refillDue.count === 1 ? "customer has" : "customers have"} a prescription running out by{" "}
-                {formatDayMonth(refillDue.by, { timeZone: "UTC" })}
+              // On the same line, so the toolbar below starts where it does on every other page.
+              <span>
+                {" · "}
+                <span className={css.headerAlert}>
+                  {refillDue.count.toLocaleString(DISPLAY_LOCALE)}{" "}
+                  {refillDue.count === 1 ? "has" : "have"} a prescription running out by{" "}
+                  {formatDayMonth(refillDue.by, { timeZone: "UTC" })}
+                </span>
               </span>
             ) : null}
           </>
@@ -530,7 +534,10 @@ function CustomersPageContent() {
           setPage(1);
         }}
         loading={loading}
-        onRowClick={(r) => setSelected(r)}
+        onRowClick={(r) => {
+          setSelected(r);
+          void refresh();
+        }}
         page={page}
         pageSize={PAGE_SIZE}
         total={total}
