@@ -1,124 +1,337 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { apiFetch, apiJson } from "@/lib/auth-client";
 import PrescriptionsPage from "./page";
-import { apiJson } from "@/lib/auth-client";
 
-jest.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
-jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
-jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId: "branch-a" }) }));
+let search = new URLSearchParams();
+let permissionKeys: string[] = [];
+let branchId = "branch-a";
+jest.mock("next/navigation", () => ({
+  useSearchParams: () => search,
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+}));
+jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn(), apiFetch: jest.fn() }));
+jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId }) }));
+jest.mock("@/lib/permissions", () => ({ usePermissions: () => ({ permissionKeys }) }));
 
+const api = jest.mocked(apiJson);
+const today = new Date();
+/** A calendar date this many days from today, as the API sends it. */
+const day = (offset: number) =>
+  new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset)).toISOString();
+/** Mid-morning (UTC) that many days from today. */
+const moment = (offset: number) =>
+  new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset, 10, 30)).toISOString();
+
+const pharmacist = { id: "u-pharm", fullName: "Dilshan Wickramasinghe", slmcNumber: "PH-1234" };
 const base = {
   patientName: "Nimal Perera",
   doctorName: "Silva",
-  doctorRegNo: "SLMC 9921",
-  issuedOn: "2026-11-04T00:00:00.000Z",
-  validUntil: null,
+  doctorRegNo: "SLMC-9921",
+  issuedOn: day(-40),
+  validUntil: null as string | null,
   notes: null,
   customer: null,
+  recordedBy: { id: "u-cashier", fullName: "Sachini Rathnayake" },
+  checkedBy: null as typeof pharmacist | null,
   _count: { sales: 0 },
+  dispensings: [] as unknown[],
 };
+const sale = {
+  saleId: "sale-9",
+  invoiceNo: "INV-0009",
+  status: "posted",
+  dispensedAt: moment(-5),
+  dispensedBy: pharmacist,
+};
+const checked = {
+  ...base,
+  id: "rx-1",
+  rxNumber: "RX-00041",
+  customer: { id: "c1", fullName: "Nimal Perera", phone: "0771234501" },
+  checkedBy: pharmacist,
+  validUntil: day(1),
+  _count: { sales: 2 },
+  dispensings: [sale],
+};
+const lapsed = {
+  ...base,
+  id: "rx-2",
+  rxNumber: "RX-00042",
+  patientName: "Walk-in",
+  validUntil: day(-15),
+  _count: { sales: 1 },
+  dispensings: [sale],
+};
+const open = { ...base, id: "rx-3", rxNumber: "RX-00043" };
+const views = { all: 3, not_checked: 2, not_dispensed: 1, runs_out: 1, valid: 2, expired: 1 };
+const summary = { total: 3, valid: 2, notChecked: 2, runsOut: { count: 1, soonest: day(1).slice(0, 10) } };
+const items = [
+  { id: "i1", name: "Amoxil 500", batchNo: "B-1", expiryDate: "2028-04-30", qty: 21, needsPrescription: true },
+  { id: "i2", name: "Hand cream", batchNo: "B-2", expiryDate: "2027-12-31", qty: 1, needsPrescription: false },
+];
+
+/** Answers each path's record; the register otherwise. */
+function serve(extra: Record<string, unknown> = {}, register: object = { views, summary }) {
+  api.mockImplementation(async (path: string) => {
+    if (path in extra) return extra[path];
+    const record = [checked, lapsed, open].find((row) => path === `/prescriptions/${row.id}/record`);
+    if (record)
+      return {
+        ...record,
+        branch: { id: "branch-a", name: "Colombo — Main" },
+        dispensings: record.dispensings.map((d) => ({ ...(d as object), grandTotal: "1250.00", items })),
+      };
+    if (path.startsWith("/prescriptions/register?"))
+      return {
+        items: [checked, lapsed, open],
+        total: 3,
+        prescribers: [{ name: "Silva", count: 2 }, { name: "Wijesinghe", count: 7 }],
+        ...register,
+      };
+    throw new Error(`Unexpected request ${path}`);
+  });
+}
+const row = async (rx: string) => (await screen.findByText(rx)).closest("tr")!;
+const lastQuery = () =>
+  new URLSearchParams(
+    api.mock.calls.map(([path]) => path).filter((path) => path.startsWith("/prescriptions/register?")).at(-1)!.split("?")[1],
+  );
+async function openSheet(rx: string) {
+  render(<PrescriptionsPage />);
+  fireEvent.click(await screen.findByText(rx));
+  const sheet = await screen.findByRole("dialog");
+  await within(sheet).findByRole("tab", { name: "Overview" });
+  return sheet;
+}
 
 beforeEach(() => {
-  jest.mocked(apiJson).mockImplementation(async (path: string) => {
-    if (!path.startsWith("/prescriptions/register?")) throw new Error(`Unexpected request ${path}`);
-    return {
-      items: [
-        {
-          ...base,
-          id: "rx-1",
-          rxNumber: "RX-00041",
-          recordedBy: { id: "u-cashier", fullName: "Sachini Rathnayake" },
-          checkedBy: { id: "u-pharm", fullName: "Dilshan Wickramasinghe", slmcNumber: "PH-1234" },
-          _count: { sales: 2 },
-          dispensings: [
-            { saleId: "sale-9", invoiceNo: "INV-0009", status: "posted", dispensedAt: "2026-11-05T10:00:00.000Z",
-              dispensedBy: { id: "u-pharm", fullName: "Dilshan Wickramasinghe", slmcNumber: "PH-1234" } },
-          ],
-        },
-        {
-          ...base,
-          id: "rx-2",
-          rxNumber: "RX-00042",
-          recordedBy: { id: "u-manager", fullName: "Kamal Fernando" },
-          checkedBy: null,
-        },
-      ],
-      total: 2,
-      page: 1,
-      pageSize: 25,
-    };
-  });
+  search = new URLSearchParams();
+  permissionKeys = ["prescriptions.view", "prescriptions.export", "sales.view", "customers.view"];
+  branchId = "branch-a";
+  api.mockReset();
+  serve();
 });
 
 describe("the prescription register", () => {
-  it("shows who recorded each prescription and which pharmacist checked it, with their SLMC number", async () => {
+  it("sums up the whole branch in the header", async () => {
     render(<PrescriptionsPage />);
-    const cosigned = (await screen.findByText("RX-00041")).closest("tr")!;
-    expect(screen.getByRole("columnheader", { name: /Checked by/ })).toBeTruthy();
-    expect(within(cosigned).getByText(/Recorded by/)).toBeTruthy();
-    expect(within(cosigned).getByText("Sachini Rathnayake")).toBeTruthy();
-    expect(within(cosigned).getByText("Dilshan Wickramasinghe")).toBeTruthy();
-    expect(within(cosigned).getByText("SLMC PH-1234")).toBeTruthy();
+    expect(await screen.findByText("3 at this branch · 2 still valid")).toBeInTheDocument();
+    expect(screen.getByText("2 not checked by a pharmacist · 1 runs out tomorrow")).toBeInTheDocument();
   });
 
-  it("says a prescription recorded on the web was not checked by a registered pharmacist", async () => {
+  it("shows which pharmacist checked each, with their SLMC number, or that none did", async () => {
     render(<PrescriptionsPage />);
-    const web = (await screen.findByText("RX-00042")).closest("tr")!;
-    expect(within(web).getByText("Kamal Fernando")).toBeTruthy();
-    expect(within(web).getByText("Not checked")).toBeTruthy();
-    expect(within(web).getByText(/before registrations were checked there/)).toBeTruthy();
+    const first = within(await row("RX-00041"));
+    expect(first.getByText("Dilshan Wickramasinghe")).toBeInTheDocument();
+    expect(first.getByText("SLMC PH-1234")).toBeInTheDocument();
+    expect(first.getByText("0771234501")).toBeInTheDocument();
+    const second = within(await row("RX-00042"));
+    expect(second.getByText("Not checked")).toBeInTheDocument();
+    expect(second.getByText("Not linked to a customer")).toBeInTheDocument();
+  });
+
+  it("shows the latest sale, how often it was dispensed and how long it is valid", async () => {
+    render(<PrescriptionsPage />);
+    const first = within(await row("RX-00041"));
+    expect(first.getByText(/· 2 times$/)).toBeInTheDocument();
+    expect(first.getByText("INV-0009")).toBeInTheDocument();
+    expect(first.getByText("Runs out tomorrow")).toBeInTheDocument();
+    const third = within(await row("RX-00043"));
+    expect(third.getByText("Not yet")).toBeInTheDocument();
+    expect(third.getByText("No end date")).toBeInTheDocument();
+  });
+
+  it("flags a sale made after the prescription ended", async () => {
+    render(<PrescriptionsPage />);
+    const second = within(await row("RX-00042"));
+    expect(second.getByText("10 days after it ended")).toBeInTheDocument();
+    expect(second.getByText(/^Expired /)).toBeInTheDocument();
+  });
+
+  it("doesn't flag a sale checkout allowed just after midnight in Sri Lanka", async () => {
+    const at = day(-15).replace("T00:00", "T20:30"); // 02:00 the next day there
+    serve({}, { items: [{ ...lapsed, dispensings: [{ ...sale, dispensedAt: at }] }] });
+    render(<PrescriptionsPage />);
+    const second = within(await row("RX-00042"));
+    expect(second.queryByText(/after it ended/)).toBeNull();
+    expect(second.getByText("INV-0009")).toBeInTheDocument();
+  });
+
+  it("is view-only, and says where recording and dispensing happen", async () => {
+    render(<PrescriptionsPage />);
+    await row("RX-00041");
+    expect(screen.getByText("View only. Recorded and dispensed at the counter.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /record|add|new|dispense$/i })).toBeNull();
   });
 });
 
-describe("what was dispensed, and where it happens (W5 #67)", () => {
-  it("shows how often each prescription was dispensed, and the latest dispenser with their SLMC number", async () => {
+describe("finding a prescription", () => {
+  it("narrows by a quick filter, and clears it when pressed again", async () => {
     render(<PrescriptionsPage />);
-    const row = (await screen.findByText("RX-00041")).closest("tr")!;
-    expect(within(row).getByText("2 times")).toBeInTheDocument();
-    const latest = within(row).getByRole("link", { name: "Last INV-0009 · Dilshan Wickramasinghe · SLMC PH-1234" });
-    expect(latest).toHaveAttribute("href", "/sales?sale=sale-9");
-    expect(latest).toHaveTextContent("5 Nov · INV-0009");
-    const other = screen.getByText("RX-00042").closest("tr")!;
-    expect(within(other).getByText("Not yet")).toBeInTheDocument();
+    await row("RX-00041");
+    fireEvent.click(screen.getByRole("button", { name: /^Not dispensed/ }));
+    await waitFor(() => expect(lastQuery().get("status")).toBe("not_dispensed"));
+    fireEvent.click(screen.getByRole("button", { name: /^Not dispensed/ }));
+    await waitFor(() => expect(lastQuery().get("status")).toBeNull());
   });
 
-  it("is read-only, and says recording, checking and dispensing are done at the counter", async () => {
+  it("applies the Filter panel only on Apply, and says what is applied", async () => {
     render(<PrescriptionsPage />);
-    await screen.findByText("RX-00041");
-    expect(screen.getByText(/Prescriptions are recorded, checked by a registered pharmacist and dispensed at the counter/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /record|add|new|dispense/i })).toBeNull();
-  });
-});
-
-describe("Not checked and prescriber filters (#365)", () => {
-  function withFilters() {
-    const original = jest.mocked(apiJson).getMockImplementation()!;
-    jest.mocked(apiJson).mockImplementation(async (path: string) => ({
-      ...((await original(path)) as object),
-      notCheckedCount: 5,
-      prescribers: [{ name: "Silva", count: 2 }, { name: "Wijesinghe", count: 7 }],
-    }));
-  }
-
-  it("filters to prescriptions no pharmacist has checked", async () => {
-    withFilters();
-    render(<PrescriptionsPage />);
-    await screen.findByText("RX-00041");
-    fireEvent.click(screen.getByRole("button", { name: /^Not checked/ }));
-    await waitFor(() => expect(jest.mocked(apiJson).mock.calls.at(-1)?.[0]).toContain("checked=no"));
-  });
-
-  it("filters by prescriber", async () => {
-    withFilters();
-    render(<PrescriptionsPage />);
-    await screen.findByText("RX-00041");
-    fireEvent.click(screen.getByRole("button", { name: /Prescriber/ }));
+    await row("RX-00041");
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    const panel = screen.getByRole("dialog", { name: "Prescription filters" });
+    fireEvent.click(within(panel).getByRole("button", { name: /Any doctor/ }));
     fireEvent.click(await screen.findByRole("option", { name: /Dr Wijesinghe/ }));
-    await waitFor(() => expect(jest.mocked(apiJson).mock.calls.at(-1)?.[0]).toContain("prescriber=Wijesinghe"));
+    expect(lastQuery().get("prescriber")).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(lastQuery().get("prescriber")).toBe("Wijesinghe"));
+    expect(screen.getByText("Doctor: Dr Wijesinghe")).toBeInTheDocument();
   });
 
-  it("leaves the Not checked chip out for an older API", async () => {
+  it("opens already searched from a sale's link", async () => {
+    search = new URLSearchParams("q=RX-00041");
     render(<PrescriptionsPage />);
-    await screen.findByText("RX-00041");
+    await row("RX-00041");
+    expect(lastQuery().get("q")).toBe("RX-00041");
+  });
+
+  it("sorts every match on the server, not the page on screen", async () => {
+    render(<PrescriptionsPage />);
+    await row("RX-00041");
+    fireEvent.click(screen.getByRole("columnheader", { name: /Valid until/ }));
+    await waitFor(() => expect(Object.fromEntries(lastQuery())).toMatchObject({ sort: "validUntil", dir: "asc" }));
+  });
+
+  it("offers only All when an older API can't filter by the others", async () => {
+    serve({}, {});
+    render(<PrescriptionsPage />);
+    await row("RX-00041");
     expect(screen.queryByRole("button", { name: /^Not checked/ })).toBeNull();
+    expect(screen.getByText("Every prescription recorded at this branch.")).toBeInTheDocument();
+  });
+});
+
+describe("the export", () => {
+  it("asks for the list as filtered, without the page", async () => {
+    jest.mocked(apiFetch).mockResolvedValue({
+      ok: false, status: 400, text: async () => JSON.stringify({ message: "Narrow the list first." }),
+    } as never);
+    render(<PrescriptionsPage />);
+    await row("RX-00041");
+    fireEvent.click(screen.getByRole("button", { name: /^Expired/ }));
+    await waitFor(() => expect(lastQuery().get("status")).toBe("expired"));
+    await row("RX-00041");
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/prescriptions/register/export?status=expired"));
+    expect(await screen.findByText("Narrow the list first.")).toBeInTheDocument();
+  });
+
+  it("isn't offered without prescriptions.export", async () => {
+    permissionKeys = ["prescriptions.view"];
+    render(<PrescriptionsPage />);
+    await row("RX-00041");
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+  });
+});
+
+describe("the side panel", () => {
+  it("shows what was sold, tagging only the items that needed the prescription", async () => {
+    const sheet = within(await openSheet("RX-00041"));
+    const table = within(sheet.getByRole("table", { name: "Items on INV-0009" }));
+    expect(within(table.getByText("Amoxil 500").closest("tr")!).getByText("Rx")).toBeInTheDocument();
+    expect(within(table.getByText("Hand cream").closest("tr")!).queryByText("Rx")).toBeNull();
+    expect(table.getByText("04/2028")).toBeInTheDocument();
+    expect(sheet.getByText("LKR 1,250.00")).toBeInTheDocument();
+    expect(sheet.getByText("Latest 1 of 2 sales")).toBeInTheDocument();
+    expect(sheet.getByRole("link", { name: "Nimal Perera" })).toHaveAttribute("href", "/customers/c1");
+    expect(sheet.getByRole("link", { name: /Open sale/ })).toHaveAttribute("href", "/sales?sale=sale-9");
+    expect(sheet.queryByText("Dispensed after it ended.")).toBeNull();
+  });
+
+  it("warns when it was dispensed after it ended", async () => {
+    const sheet = within(await openSheet("RX-00042"));
+    expect(sheet.getByText("Dispensed after it ended.")).toBeInTheDocument();
+    expect(sheet.getAllByText("10 days after it ended").length).toBeGreaterThan(0);
+    expect(sheet.getByText("Was valid for 25 days")).toBeInTheDocument();
+  });
+
+  it("says when nothing was dispensed yet, and closes with Done", async () => {
+    const sheet = within(await openSheet("RX-00043"));
+    expect(sheet.getByText("Not dispensed yet")).toBeInTheDocument();
+    expect(sheet.queryByRole("link", { name: /Open sale/ })).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("lists its activity and adds a note to it", async () => {
+    const at = moment(-5);
+    serve({
+      "/prescriptions/rx-1/activity": [
+        { id: "s", kind: "prescription.dispensed", at, actor: { id: "u", fullName: "Dinesh" },
+          details: { saleId: "sale-8", invoiceNo: "INV-0008", saleStatus: "voided", dispensedBy: null } },
+        { id: "r", kind: "prescription.recorded", at, actor: { id: "u", fullName: "Sachini" }, details: { checkedBy: null } },
+      ],
+      "/prescriptions/rx-1/notes": { id: "n", kind: "prescription.note", at, actor: null, body: "Called the doctor", details: {} },
+    });
+    const sheet = within(await openSheet("RX-00041"));
+    fireEvent.click(sheet.getByRole("tab", { name: "Activity" }));
+    expect(await sheet.findByText("Sold, then voided")).toBeInTheDocument();
+    expect(sheet.getByText("Not checked by a pharmacist")).toBeInTheDocument();
+    fireEvent.change(sheet.getByLabelText("Note for the team"), { target: { value: " Called the doctor " } });
+    await act(async () => void fireEvent.click(sheet.getByRole("button", { name: "Add note" })));
+    expect(api).toHaveBeenCalledWith("/prescriptions/rx-1/notes", {
+      method: "POST",
+      body: JSON.stringify({ body: "Called the doctor" }),
+    });
+    expect(within(sheet.getByRole("list", { name: "Prescription activity" })).getByText("Called the doctor")).toBeInTheDocument();
+    expect(sheet.getByLabelText("Note for the team")).toHaveValue("");
+  });
+
+  it("names receipts and the patient without linking to pages the person can't open", async () => {
+    permissionKeys = ["prescriptions.view"];
+    serve({
+      "/prescriptions/rx-1/activity": [
+        { id: "s", kind: "prescription.dispensed", at: moment(-5), actor: null,
+          details: { saleId: "sale-9", invoiceNo: "INV-0009", saleStatus: "posted", dispensedBy: null } },
+      ],
+    });
+    const sheet = within(await openSheet("RX-00041"));
+    expect(sheet.getByText("INV-0009")).toBeInTheDocument();
+    expect(sheet.queryByRole("link")).toBeNull();
+    fireEvent.click(sheet.getByRole("tab", { name: "Activity" }));
+    expect(await sheet.findByText(/INV-0009/)).toBeInTheDocument();
+    expect(sheet.queryByRole("link")).toBeNull();
+  });
+
+  it("keeps a note saved before the activity has loaded", async () => {
+    const note = { id: "n", kind: "prescription.note", at: moment(0), actor: null, body: "Called the doctor", details: {} };
+    const recorded = { id: "r", kind: "prescription.recorded", at: moment(-5), actor: null, details: { checkedBy: null } };
+    let answerFirst: (entries: unknown[]) => void = () => undefined;
+    const first = new Promise<unknown[]>((resolve) => (answerFirst = resolve));
+    let reads = 0;
+    serve();
+    const rest = api.getMockImplementation()!;
+    api.mockImplementation(async (path, init) => {
+      if (path === "/prescriptions/rx-1/activity") return ++reads === 1 ? first : [note, recorded];
+      if (path === "/prescriptions/rx-1/notes") return note;
+      return rest(path, init);
+    });
+    const sheet = within(await openSheet("RX-00041"));
+    fireEvent.click(sheet.getByRole("tab", { name: "Activity" }));
+    fireEvent.change(sheet.getByLabelText("Note for the team"), { target: { value: "Called the doctor" } });
+    await act(async () => void fireEvent.click(sheet.getByRole("button", { name: "Add note" })));
+    const list = await sheet.findByRole("list", { name: "Prescription activity" });
+    // The first read, from before the note, answers last: it must not take the note away.
+    await act(async () => answerFirst([recorded]));
+    expect(within(list).getByText("Called the doctor")).toBeInTheDocument();
+  });
+
+  it("closes when the branch changes: the other branch has its own register", async () => {
+    const view = render(<PrescriptionsPage />);
+    fireEvent.click(await screen.findByText("RX-00041"));
+    await screen.findByRole("dialog");
+    branchId = "branch-b";
+    view.rerender(<PrescriptionsPage />);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });

@@ -9,12 +9,7 @@ export type PrescriptionPeople = {
   checkedBy: { id: string; fullName: string; slmcNumber: string } | null;
 };
 
-/** The "Pharmacist checked by" value, as name and a second line. */
-export function checkedByLabel(checkedBy: PrescriptionPeople["checkedBy"]) {
-  return checkedBy
-    ? { name: checkedBy.fullName, detail: `SLMC ${checkedBy.slmcNumber}` }
-    : { name: "Not checked", detail: "Recorded on the web before registrations were checked there" };
-}
+export const NOT_CHECKED_HINT = "Recorded on the web before registrations were checked there";
 
 /** One sale dispensed against a prescription (W5 #67). */
 export type PrescriptionDispensing = {
@@ -26,13 +21,13 @@ export type PrescriptionDispensing = {
   dispensedBy: { id: string; fullName: string; slmcNumber: string | null } | null;
 };
 
-/** The "Dispensed" cell: how many times, and the latest — by whom, under which registration. */
-export function dispensedLabel(count: number, latest: PrescriptionDispensing | undefined) {
-  if (count === 0 || !latest) return { main: "Not yet", detail: null };
-  const by = latest.dispensedBy
-    ? `${latest.dispensedBy.fullName}${latest.dispensedBy.slmcNumber ? ` · SLMC ${latest.dispensedBy.slmcNumber}` : " · no registration recorded"}`
-    : "Dispenser not recorded";
-  // Voided sales are left out by the server; a refund is said, since the goods came back.
-  const refund = latest.status === "refunded" ? " · refunded" : latest.status === "partially_refunded" ? " · partly refunded" : "";
-  return { main: `${count} time${count === 1 ? "" : "s"}`, detail: `Last ${latest.invoiceNo}${refund} · ${by}` };
+/** Who dispensed a sale and under which registration, or what wasn't recorded. */
+export function dispenserLabel(by: PrescriptionDispensing["dispensedBy"]): string {
+  if (!by) return "dispenser not recorded";
+  return `dispensed by ${by.fullName}${by.slmcNumber ? ` · SLMC ${by.slmcNumber}` : " · no registration recorded"}`;
+}
+
+/** " · refunded" after a receipt whose goods came back. Voided sales are left out by the server. */
+export function refundNote(status: string): string {
+  return status === "refunded" ? " · refunded" : status === "partially_refunded" ? " · partly refunded" : "";
 }

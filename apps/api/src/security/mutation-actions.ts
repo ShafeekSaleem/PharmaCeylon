@@ -134,6 +134,8 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/owner/approval-cover": "identity",
   "POST /api/v1/owner/approval-cover/:id/end": "identity",
   "POST /api/v1/prescriptions": "clinical",
+  // A note for the team. Changes nothing the pharmacist checked, and moves no sale or stock.
+  "POST /api/v1/prescriptions/:id/notes": "management",
   "POST /api/v1/products": "management",
   "DELETE /api/v1/products/:id": "management",
   "PATCH /api/v1/products/:id": "management",

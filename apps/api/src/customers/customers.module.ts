@@ -7,12 +7,13 @@ import { CustomersController } from "./customers.controller";
 import { CustomerPaymentsService } from "./customer-payments.service";
 import { CustomersService } from "./customers.service";
 import { PrescriptionsController } from "./prescriptions.controller";
+import { PrescriptionRecordService } from "./prescription-record.service";
 import { PrescriptionsService } from "./prescriptions.service";
 
 @Module({
   imports: [SalesModule, ClinicalModule, TerminalsModule, LoyaltyModule],
   controllers: [CustomersController, PrescriptionsController],
-  providers: [CustomersService, CustomerPaymentsService, PrescriptionsService],
+  providers: [CustomersService, CustomerPaymentsService, PrescriptionsService, PrescriptionRecordService],
   exports: [CustomersService, CustomerPaymentsService, PrescriptionsService],
 })
 export class CustomersModule {}

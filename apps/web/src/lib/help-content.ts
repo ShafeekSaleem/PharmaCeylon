@@ -76,7 +76,7 @@ const HELP: { prefix: string; help: PageHelp }[] = [
           title: "Prescriptions on a customer",
           summary: "Repeats, expiry and what the pharmacist checks.",
           body: [
-            "A prescription is kept on the customer it belongs to, with its prescriber, items and end date. The Prescriptions page lists every one across the pharmacy.",
+            "A prescription is kept on the customer it belongs to, with its doctor and end date. The Prescriptions page lists every one at the branch you have open; open one to see what was sold on it.",
           ],
           link: { href: "/prescriptions", label: "Prescriptions" },
         },

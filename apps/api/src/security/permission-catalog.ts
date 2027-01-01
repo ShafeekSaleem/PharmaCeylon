@@ -296,6 +296,16 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
     description: "Record new prescriptions for a customer.",
     defaultRoles: [owner, manager, pharmacist],
   },
+  {
+    // Patient names leave the system as a file, so it is narrower than reading the register.
+    key: "prescriptions.export",
+    module: "prescriptions",
+    label: "Export prescriptions",
+    description:
+      "Download the prescription register as a CSV, with patient and doctor names, for the filters shown.",
+    defaultRoles: [owner, manager],
+    dependencies: ["prescriptions.view"],
+  },
 
   // ── Inventory ──
   {

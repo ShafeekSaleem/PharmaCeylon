@@ -12,6 +12,7 @@ describe("PrescriptionsService.list", () => {
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
         groupBy: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
     };
     service = new PrescriptionsService(prisma as never, { log: jest.fn() } as never);
@@ -95,12 +96,45 @@ describe("PrescriptionsService.list", () => {
     expect(where.AND[0].OR).toHaveLength(3);
   });
 
+  it("puts the quick filter beside the search and the other filters, not in place of them", async () => {
+    await service.list("t1", "b1", { status: "valid", validity: "no_end", prescriber: "Silva" });
+    const [base, status] = whereOf().AND;
+    expect(base).toMatchObject({ tenantId: "t1", branchId: "b1", validUntil: null });
+    expect(base.doctorName.equals).toBe("Silva");
+    expect(status.OR).toContainEqual({ validUntil: null });
+  });
+
+  it("flags only prescriptions ending within two weeks as running out", async () => {
+    await service.list("t1", "b1", { status: "runs_out" });
+    const { gte, lte } = whereOf().AND[1].validUntil;
+    expect((lte.getTime() - gte.getTime()) / 86_400_000).toBe(14);
+  });
+
+  it("ignores a quick filter it doesn't know rather than showing nothing", async () => {
+    await service.list("t1", "b1", { status: "nonsense" });
+    expect(whereOf()).toEqual({ tenantId: "t1", branchId: "b1" });
+  });
+
+  it("counts a prescription as dispensed only by a sale here that isn't voided", async () => {
+    await service.list("t1", "b1", { dispensed: "no" });
+    expect(whereOf().sales).toEqual({ none: { tenantId: "t1", branchId: "b1", status: { not: "voided" } } });
+  });
+
+  it("puts prescriptions with no end date last either way when sorting by it", async () => {
+    await service.list("t1", "b1", { sort: "validUntil", dir: "desc" });
+    expect(prisma.prescription.findMany.mock.calls[0][0].orderBy).toEqual([
+      { validUntil: { sort: "desc", nulls: "last" } },
+      { id: "asc" },
+    ]);
+  });
+
   it("orders by issue date, newest first", async () => {
     await service.list("t1", "b1", {});
 
-    expect(prisma.prescription.findMany.mock.calls[0][0].orderBy).toEqual({
-      issuedOn: "desc",
-    });
+    expect(prisma.prescription.findMany.mock.calls[0][0].orderBy).toEqual([
+      { issuedOn: "desc" },
+      { id: "asc" },
+    ]);
   });
 });
 
@@ -231,6 +265,7 @@ describe("the dispensing register (W5 #67)", () => {
         ])]),
         count: jest.fn().mockResolvedValue(1),
         groupBy: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
     };
     const service = new PrescriptionsService(prisma as never, { log: jest.fn() } as never);
