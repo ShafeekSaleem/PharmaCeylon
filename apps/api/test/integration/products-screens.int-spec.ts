@@ -98,9 +98,9 @@ it("leaves the register row alone when the barcode is taken or the price is too 
   const taken = code();
   await create({ barcode: taken });
   const reference = await register({ barcode: taken });
-  await expect(products.addReference(fx.tenantId, fx.ownerId, reference.id, { barcode: taken } as never))
+  await expect(products.addReference(fx.tenantId, fx.ownerId, reference.id, { barcode: taken, acknowledgeWarnings: true } as never))
     .rejects.toMatchObject({ response: { code: "BARCODE_TAKEN" } });
-  await expect(products.addReference(fx.tenantId, fx.ownerId, reference.id, { sellingPrice: 600, maxRetailPrice: 520 } as never))
+  await expect(products.addReference(fx.tenantId, fx.ownerId, reference.id, { acknowledgeWarnings: true, sellingPrice: 600, maxRetailPrice: 520 } as never))
     .rejects.toMatchObject({ response: { code: "PRICE_OVER_MAXIMUM" } });
   expect((await prisma.product.findUniqueOrThrow({ where: { id: reference.id } })).rangeStatus).toBe("REFERENCE");
 });
