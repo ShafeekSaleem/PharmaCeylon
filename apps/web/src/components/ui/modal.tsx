@@ -64,6 +64,8 @@ export function Modal({
   useEffect(() => {
     if (open) {
       requestAnimationFrame(() => {
+        // Someone quick is already in one of its boxes, or the box asked for focus itself.
+        if (dialogRef.current?.contains(document.activeElement)) return;
         const first = dialogRef.current?.querySelector<HTMLElement>(
           "input:not([type=hidden]),select,textarea,button:not([data-dismiss])",
         );

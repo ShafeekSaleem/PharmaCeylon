@@ -646,7 +646,15 @@ function FormStep({
       const next = kind === "register" ? (form.barcode ? priceRef : barcodeRef) : form.name ? priceRef : nameRef;
       next.current?.focus();
     }, 60);
-    return () => window.clearTimeout(timer);
+    // Someone already in another box keeps it, or the rest of what they type lands in this one.
+    const stay = () => window.clearTimeout(timer);
+    document.addEventListener("pointerdown", stay, true);
+    document.addEventListener("keydown", stay, true);
+    return () => {
+      stay();
+      document.removeEventListener("pointerdown", stay, true);
+      document.removeEventListener("keydown", stay, true);
+    };
     // Only when the form opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

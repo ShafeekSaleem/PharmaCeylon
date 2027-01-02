@@ -89,6 +89,19 @@ it("doesn't offer to count stock to someone who can't set its price", async () =
   expect(screen.queryByLabelText("Quantity")).toBeNull();
 });
 
+it("leaves the cursor where someone put it while the form was opening", async () => {
+  open();
+  const price = screen.getByLabelText("Selling price");
+  await userEvent.click(price);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(price).toHaveFocus();
+});
+
+it("puts the cursor in the barcode box of a register medicine", async () => {
+  open();
+  await waitFor(() => expect(screen.getByLabelText("Barcode")).toHaveFocus());
+});
+
 it("sends the count again under the same key when a gateway gives up, and not when the API refuses", async () => {
   api.addFromRegister.mockResolvedValue({ id: "r1", name: "Moxilen 500" } as never);
   api.openingStock.mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null)).mockResolvedValue({} as never);
