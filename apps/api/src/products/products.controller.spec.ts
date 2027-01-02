@@ -10,6 +10,7 @@ it("needs the price permission at every branch whose own price is changed, in bo
   };
   const controller = new ProductsController(
     service as never, {} as never, access as never, {} as never, service as never, {} as never,
+    {} as never, {} as never, {} as never,
   );
   const user = { tenantId: "t", userId: "u" } as never;
   const req = { branchId: "managed" } as never;
