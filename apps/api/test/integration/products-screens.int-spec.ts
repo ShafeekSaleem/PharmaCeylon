@@ -97,7 +97,7 @@ it("adds a register medicine with its barcode, price and pack in one step", asyn
 it("leaves the register row alone when the barcode is taken or the price is too high", async () => {
   const taken = code();
   await create({ barcode: taken });
-  const reference = await register();
+  const reference = await register({ barcode: taken });
   await expect(products.addReference(fx.tenantId, fx.ownerId, reference.id, { barcode: taken } as never))
     .rejects.toMatchObject({ response: { code: "BARCODE_TAKEN" } });
   await expect(products.addReference(fx.tenantId, fx.ownerId, reference.id, { sellingPrice: 600, maxRetailPrice: 520 } as never))

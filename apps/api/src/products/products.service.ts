@@ -1558,7 +1558,8 @@ export class ProductsService {
         },
       });
       if (promoted.count === 0) throw new ConflictException(`"${item.name}" is already in your products.`);
-      if (dto.barcode?.trim()) await setMainBarcode(tx, tenantId, id, dto.barcode, { userId });
+      // Adding to the shop asks for the code the register row shows, so a clash is settled here.
+      if (dto.barcode?.trim()) await setMainBarcode(tx, tenantId, id, dto.barcode, { userId, claimShown: true });
       for (const extra of dto.extraBarcodes ?? []) {
         await claimBarcode(tx, tenantId, id, extra.code, { quantity: extra.quantity, label: extra.label, userId });
       }
@@ -1595,11 +1596,11 @@ export class ProductsService {
       for (const row of gone) await log("product.barcode_removed", productId, { code: row.code, quantity: row.quantity });
     }
     for (const row of changes.add ?? []) {
-      const { code, movedFrom } = await claimBarcode(tx, tenantId, productId, row.code, {
-        quantity: row.quantity ?? 1, label: row.label, isPrimary: row.isPrimary, moveHere: row.moveHere === true, userId,
+      const { code, quantity, movedFrom } = await claimBarcode(tx, tenantId, productId, row.code, {
+        quantity: row.quantity, label: row.label, isPrimary: row.isPrimary, moveHere: row.moveHere === true, userId,
       });
       await log("product.barcode_added", productId, {
-        code, quantity: row.quantity ?? 1, ...(movedFrom ? { movedFrom: movedFrom.name, movedFromId: movedFrom.id } : {}),
+        code, quantity, ...(movedFrom ? { movedFrom: movedFrom.name, movedFromId: movedFrom.id } : {}),
       });
       if (movedFrom) await log("product.barcode_removed", movedFrom.id, { code, movedToId: productId });
     }

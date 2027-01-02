@@ -26,12 +26,12 @@ export function barcodeTaken(code: string, owner: BarcodeOwner): ConflictExcepti
  */
 export async function setMainBarcode(
   tx: Prisma.TransactionClient, tenantId: string, productId: string, raw: string | null | undefined,
-  opts: { userId?: string; source?: ProductBarcodeSource } = {},
+  opts: { userId?: string; source?: ProductBarcodeSource; claimShown?: boolean } = {},
 ) {
   const code = normalizeBarcode(raw);
   const current = await tx.productBarcode.findFirst({ where: { tenantId, productId, isPrimary: true } });
   if (current && current.code === code) return;
-  if (code) {
+  if (code && !opts.claimShown) {
     // An unsettled clash: the product shows a code another one owns, and the form sends it back
     // unchanged. Saving the rest of the form must not ask for the code.
     const product = await tx.product.findFirst({ where: { id: productId, tenantId }, select: { barcode: true } });
@@ -43,7 +43,9 @@ export async function setMainBarcode(
       if (owner && owner.productId !== productId) return;
     }
   }
-  if (code) await claimBarcode(tx, tenantId, productId, code, { ...opts, isPrimary: true });
+  if (code) {
+    await claimBarcode(tx, tenantId, productId, code, { userId: opts.userId, source: opts.source, isPrimary: true });
+  }
   if (current) await tx.productBarcode.deleteMany({ where: { id: current.id, tenantId, productId } });
   await mirrorMain(tx, tenantId, productId);
 }
