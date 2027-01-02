@@ -6,11 +6,13 @@ import {
   NmraImportController,
 } from "../nmra/nmra-import.controller";
 import { NmraImportService } from "../nmra/nmra-import.service";
+import { ProductBarcodeService } from "./product-barcode.service";
 import { ProductMetaController } from "./product-meta.controller";
 import { ProductMetaService } from "./product-meta.service";
 import { ProductNmraLinkController } from "./product-nmra-link.controller";
 import { ProductNmraLinkService } from "./product-nmra-link.service";
 import { ProductOrganizeService } from "./product-organize.service";
+import { ProductPriceService } from "./product-price.service";
 import { ProductsController } from "./products.controller";
 import { ProductsService } from "./products.service";
 
@@ -26,11 +28,13 @@ import { ProductsService } from "./products.service";
   ],
   providers: [
     ProductsService,
+    ProductBarcodeService,
+    ProductPriceService,
     ProductMetaService,
     ProductOrganizeService,
     ProductNmraLinkService,
     NmraImportService,
   ],
-  exports: [ProductsService, ProductMetaService, ProductOrganizeService, ProductNmraLinkService],
+  exports: [ProductsService, ProductBarcodeService, ProductPriceService, ProductMetaService, ProductOrganizeService, ProductNmraLinkService],
 })
 export class ProductsModule {}

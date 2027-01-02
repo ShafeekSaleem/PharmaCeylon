@@ -1,24 +1,33 @@
 import { Type } from "class-transformer";
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Max,
   MaxLength,
   Min,
+  MinLength,
+  ValidateNested,
 } from "class-validator";
 import type { CatalogSource } from "@prisma/client";
+import { AddProductBarcodeDto } from "./product-barcode.dto";
+import { PRICE_MAX } from "./product-price.dto";
 import { ProductRelationsDto } from "./product-relations.dto";
 
 const CATALOG_SOURCES: CatalogSource[] = ["NMRA", "MANUAL", "SUPPLIER", "CSV_IMPORT", "BARCODE"];
 
 export class CreateProductDto extends ProductRelationsDto {
+  /** The shop's own code. Left out or blank: the server makes the next one. */
+  @IsOptional()
   @IsString()
   @MaxLength(64)
-  sku!: string;
+  sku?: string;
 
   /**
    * Catalog record origin. Defaults to MANUAL — NMRA-specific fields (schedule, regType,
@@ -39,7 +48,32 @@ export class CreateProductDto extends ProductRelationsDto {
   @MaxLength(64)
   barcode?: string | null;
 
+  /** More codes for the same product, such as the one on its box. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => AddProductBarcodeDto)
+  extraBarcodes?: AddProductBarcodeDto[];
+
+  /** What one unit sells for at every branch. Needs `products.price`. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: "Enter a price like 120 or 120.50" })
+  @Min(0.01, { message: "A price has to be more than zero" })
+  @Max(PRICE_MAX)
+  sellingPrice?: number;
+
+  /** The NMRA maximum retail price of one unit. Needs `products.price`. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: "Enter a price like 120 or 120.50" })
+  @Min(0.01)
+  @Max(PRICE_MAX)
+  maxRetailPrice?: number;
+
   @IsString()
+  @MinLength(1, { message: "Give the product a name" })
   @MaxLength(512)
   name!: string;
 

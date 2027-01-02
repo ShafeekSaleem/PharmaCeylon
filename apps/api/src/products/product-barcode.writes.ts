@@ -1,0 +1,148 @@
+import { BadRequestException, ConflictException } from "@nestjs/common";
+import { Prisma, type ProductBarcodeSource } from "@prisma/client";
+import { BARCODE_MAX_LENGTH, barcodeVariants, normalizeBarcode } from "./barcode.util";
+
+/** Every write to `product_barcode` and its mirror, `Product.barcode`, on the caller's transaction. */
+
+export const BARCODE_OWNER_SELECT = {
+  id: true, name: true, strength: true, brandName: true, rangeStatus: true, isActive: true,
+} as const;
+
+export type BarcodeOwner = { id: string; name: string; rangeStatus: string; isActive: boolean };
+
+/** The answer when a code is taken. `owner` lets the page name the product and offer to move it. */
+export function barcodeTaken(code: string, owner: BarcodeOwner): ConflictException {
+  return new ConflictException({
+    code: "BARCODE_TAKEN",
+    message: `${code} is already the barcode of ${owner.name}. Check the pack in your hand, or move the barcode here.`,
+    barcode: code,
+    owner: { id: owner.id, name: owner.name, isActive: owner.isActive },
+  });
+}
+
+/**
+ * Set the one barcode an older form or file knows about. The code it replaces is removed, as
+ * that field always did; other codes stay. Throws `BARCODE_TAKEN` when another product has it.
+ */
+export async function setMainBarcode(
+  tx: Prisma.TransactionClient, tenantId: string, productId: string, raw: string | null | undefined,
+  opts: { userId?: string; source?: ProductBarcodeSource } = {},
+) {
+  const code = normalizeBarcode(raw);
+  const current = await tx.productBarcode.findFirst({ where: { tenantId, productId, isPrimary: true } });
+  if (current && current.code === code) return;
+  if (code) await claimBarcode(tx, tenantId, productId, code, { ...opts, quantity: 1, isPrimary: true });
+  if (current) await tx.productBarcode.deleteMany({ where: { id: current.id, tenantId, productId } });
+  await mirrorMain(tx, tenantId, productId);
+}
+
+/** Give a product a code. Needs the caller's transaction. */
+export async function claimBarcode(
+  tx: Prisma.TransactionClient, tenantId: string, productId: string, raw: string,
+  opts: {
+    quantity?: number; label?: string | null; isPrimary?: boolean; moveHere?: boolean;
+    userId?: string; source?: ProductBarcodeSource;
+  } = {},
+): Promise<{ code: string; movedFrom: BarcodeOwner | null }> {
+  const code = normalizeBarcode(raw);
+  if (!code) throw new BadRequestException("Scan or type a barcode");
+  if (code.length > BARCODE_MAX_LENGTH) throw new BadRequestException("That barcode is too long");
+  const quantity = opts.quantity ?? 1;
+  if (opts.isPrimary && quantity !== 1) {
+    throw new BadRequestException("The main barcode is the one on a single unit");
+  }
+
+  const taken = await tx.productBarcode.findFirst({
+    where: { tenantId, code: { in: barcodeVariants(code) } },
+    include: { product: { select: BARCODE_OWNER_SELECT } },
+  });
+  let movedFrom: BarcodeOwner | null = null;
+  if (taken && taken.productId !== productId) {
+    if (taken.product.rangeStatus !== "REFERENCE" && !opts.moveHere) throw barcodeTaken(code, taken.product);
+    await tx.productBarcode.deleteMany({ where: { id: taken.id, tenantId } });
+    // A register row keeps showing the code it was registered with; a shop product doesn't.
+    if (taken.product.rangeStatus !== "REFERENCE") {
+      await mirrorMain(tx, tenantId, taken.productId);
+      movedFrom = taken.product;
+    }
+  }
+
+  const mine = taken?.productId === productId ? taken : null;
+  const main = await tx.productBarcode.findFirst({
+    where: { tenantId, productId, isPrimary: true }, select: { id: true },
+  });
+  // The first single-unit code is the main one without being asked.
+  const isPrimary = quantity === 1 && (opts.isPrimary ?? (mine?.isPrimary || !main));
+  if (isPrimary && main && main.id !== mine?.id) await clearMain(tx, tenantId, productId);
+  const data = { quantity, isPrimary, label: opts.label?.trim() || null };
+  if (mine) {
+    await tx.productBarcode.updateMany({ where: { id: mine.id, tenantId, productId }, data });
+  } else {
+    // Two people scanning one code at once: the second insert changes nothing and is answered
+    // like any other taken code, without aborting the caller's transaction.
+    const inserted = await tx.productBarcode.createMany({
+      data: [{ tenantId, productId, code, ...data, source: opts.source ?? "entered", createdBy: opts.userId ?? null }],
+      skipDuplicates: true,
+    });
+    if (inserted.count === 0) {
+      const owner = await tx.productBarcode.findFirst({
+        where: { tenantId, code }, include: { product: { select: BARCODE_OWNER_SELECT } },
+      });
+      if (owner) throw barcodeTaken(code, owner.product);
+      throw new ConflictException("Someone else just used that barcode. Scan it again.");
+    }
+  }
+  await mirrorMain(tx, tenantId, productId);
+  return { code, movedFrom };
+}
+
+export async function clearMain(tx: Prisma.TransactionClient, tenantId: string, productId: string) {
+  await tx.productBarcode.updateMany({
+    where: { tenantId, productId, isPrimary: true }, data: { isPrimary: false },
+  });
+}
+
+/** Copies the main code onto the product, promoting another single-unit code if it was lost. */
+export async function mirrorMain(tx: Prisma.TransactionClient, tenantId: string, productId: string) {
+  const next = await tx.productBarcode.findFirst({
+    where: { tenantId, productId, quantity: 1 },
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+  });
+  if (next && !next.isPrimary) {
+    await tx.productBarcode.updateMany({ where: { id: next.id, tenantId, productId }, data: { isPrimary: true } });
+  }
+  await tx.product.updateMany({ where: { id: productId, tenantId }, data: { barcode: next?.code ?? null } });
+}
+
+/**
+ * Bulk files (the register, seeds) write `product.barcode` in one statement; this gives each
+ * product in `productIds` its code if nobody has it. Codes someone else owns are left and returned.
+ */
+export async function claimImportedBarcodes(
+  tx: Prisma.TransactionClient, tenantId: string, productIds: readonly string[],
+): Promise<void> {
+  if (productIds.length === 0) return;
+  const products = await tx.product.findMany({
+    where: { tenantId, id: { in: [...productIds] }, barcode: { not: null } },
+    select: { id: true, barcode: true, barcodes: { where: { isPrimary: true }, select: { id: true, code: true } } },
+  });
+  const stale = products.flatMap((p) => p.barcodes.filter((b) => b.code !== normalizeBarcode(p.barcode)).map((b) => b.id));
+  if (stale.length) {
+    // The file's code becomes the main one; the code it replaces keeps scanning.
+    await tx.productBarcode.updateMany({ where: { tenantId, id: { in: stale } }, data: { isPrimary: false } });
+  }
+  const rows = products.flatMap((p) => {
+    const code = normalizeBarcode(p.barcode);
+    return code && code.length <= BARCODE_MAX_LENGTH && !p.barcodes.some((b) => b.code === code)
+      ? [{ tenantId, productId: p.id, code, quantity: 1, isPrimary: true, source: "import" as const }]
+      : [];
+  });
+  if (rows.length) await tx.productBarcode.createMany({ data: rows, skipDuplicates: true });
+  // A code the product already had as an extra one is main now that the file names it.
+  await tx.$executeRaw`
+    UPDATE product_barcode b SET is_primary = true
+    FROM product p
+    WHERE p.id = b.product_id AND p.tenant_id = b.tenant_id AND b.tenant_id = ${tenantId}::uuid
+      AND p.id = ANY(${[...productIds]}::uuid[]) AND b.code = BTRIM(p.barcode) AND b.quantity = 1 AND NOT b.is_primary
+      AND NOT EXISTS (SELECT 1 FROM product_barcode m WHERE m.tenant_id = b.tenant_id AND m.product_id = b.product_id AND m.is_primary)`;
+}

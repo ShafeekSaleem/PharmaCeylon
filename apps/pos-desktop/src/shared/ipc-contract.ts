@@ -269,6 +269,8 @@ const offlineQuoteLineSchema = z.object({
       strength: z.string().nullable(),
       barcode: z.string().nullable(),
       batchNo: z.string(),
+      /** PD1 #559: other codes that scan as this product, and the units each adds. */
+      moreBarcodes: z.array(z.object({ code: z.string(), quantity: z.number().int().min(1) })).readonly().optional(),
     })
     .nullable(),
 });
@@ -599,6 +601,9 @@ export const catalogProductSchema = z.object({
   name: z.string(),
   sku: z.string().nullable(),
   barcode: z.string().nullable(),
+  /** PD1 #559: every code that scans as this product, and the units one scan adds. Missing from
+   *  an older server, whose products have the one `barcode`. */
+  barcodes: z.array(z.object({ code: z.string(), quantity: z.number().int().min(1) })).optional(),
   strength: z.string().nullable(),
   unit: z.string().nullable(),
   unitPrice: z.string(),

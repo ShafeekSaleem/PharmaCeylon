@@ -33,6 +33,7 @@ import {
 import { creditSaleBalances } from "../customers/receivables";
 import { LoyaltyEarningService } from "../loyalty/loyalty-earning.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { hasBarcode } from "../products/barcode.util";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { PermissionsService } from "../security/permissions.service";
 import { POS_ROLLOUT_SELECT } from "../tenant/pos-rollout";
@@ -1052,7 +1053,7 @@ export class SaleReadService {
         : Promise.resolve([]),
       /^\d{8,14}$/.test(compact)
         ? this.prisma.product.findMany({
-            where: { tenantId, barcode: compact },
+            where: { tenantId, ...hasBarcode(tenantId, compact) },
             select: { id: true },
             take: SEARCH_ID_CAP,
           })

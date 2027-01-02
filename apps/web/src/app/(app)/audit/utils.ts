@@ -44,6 +44,10 @@ const EVENT_LABEL_OVERRIDES: Record<string, string> = {
   "user.pos_pin.admin_reset": "POS PIN reset by admin",
   "products.nmra_import": "NMRA catalog import",
   "products.barcode_import": "Barcode import",
+  "product.price_changed": "Price changed",
+  "product.barcode_added": "Barcode added",
+  "product.barcode_changed": "Barcode changed",
+  "product.barcode_removed": "Barcode removed",
   // W10 #72: counters, keys, offline permissions, shifts and settlements.
   "terminal.enrolled": "Counter computer enrolled",
   "terminal.revoked": "Counter key revoked",
@@ -228,6 +232,14 @@ export function summarizeAuditPayload(eventName: string, rawPayload: unknown): s
       return payload.field
         ? `${humanizeKey(String(payload.field))} changed from ${payload.from} to ${payload.to}`
         : null;
+    case "product.price_changed":
+      return priceChangeSummary(payload.changes);
+    case "product.barcode_added":
+      return `${String(payload.code)}${payload.movedFrom ? `, moved from ${String(payload.movedFrom)}` : ""}`;
+    case "product.barcode_changed":
+      return String(payload.code);
+    case "product.barcode_removed":
+      return `${String(payload.code)}${payload.movedTo ? `, moved to ${String(payload.movedTo)}` : ""}`;
     case "transfer.created":
     case "transfer.created_and_approved":
       return payload.status ? `Status: ${String(payload.status).replace(/_/g, " ")}` : null;
@@ -242,6 +254,17 @@ export function summarizeAuditPayload(eventName: string, rawPayload: unknown): s
   }
 
   return genericPayloadSummary(payload);
+}
+
+const PRICE_KINDS: Record<string, string> = { selling: "Price", branch: "Branch price", maximum: "Maximum price" };
+
+/** "Price 120.00 to 130.00", one part for each price that moved. */
+function priceChangeSummary(changes: unknown): string | null {
+  if (!Array.isArray(changes) || changes.length === 0) return null;
+  return (changes as { kind: string; from: string | null; to: string | null }[])
+    .slice(0, 3)
+    .map((change) => `${PRICE_KINDS[change.kind] ?? "Price"} ${change.from ?? "none"} to ${change.to ?? "none"}`)
+    .join(", ");
 }
 
 const REDUNDANT_REFERENCE_KEYS = new Set([

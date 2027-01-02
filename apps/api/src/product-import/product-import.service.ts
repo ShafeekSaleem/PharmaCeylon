@@ -9,6 +9,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { Prisma, StockMovementType } from "@prisma/client";
 import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
 import { PrismaService } from "../prisma/prisma.service";
+import { claimBarcode } from "../products/product-barcode.writes";
+import { maximumForArrival, priceFromArrival } from "../products/product-price.util";
 import type { CommandProvenance } from "../terminals/command-provenance";
 import { StockService } from "../inventory/stock/stock.service";
 import { AuditService } from "../audit/audit.service";
@@ -438,7 +440,7 @@ export class ProductImportService {
       ctx.progress({ phase: "products", total, processed: 0 });
 
       const written = await this.writeProducts(
-        tenantId,
+        tenantId, userId,
         importId,
         toRun,
         issues,
@@ -1411,9 +1413,15 @@ export class ProductImportService {
         brandName: true,
         isControlled: true,
         requiresPrescription: true,
+        barcodes: { select: { code: true } },
       },
     });
-    return new CatalogIndex(candidates as MatchCandidate[]);
+    return new CatalogIndex(
+      candidates.map(({ barcodes, ...candidate }) => ({
+        ...candidate,
+        extraBarcodes: barcodes.map((row) => row.code),
+      })) as MatchCandidate[],
+    );
   }
 
   /**
@@ -1608,8 +1616,42 @@ export class ProductImportService {
     }
   }
 
+  /** A barcode another product has is left out and reported; the rest of the row still saves. */
+  private async claimImported(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    productId: string,
+    item: PlannedRow,
+    issues: ImportRowIssue[],
+  ) {
+    try {
+      await claimBarcode(tx, tenantId, productId, item.row.barcode!, { source: "import" });
+    } catch (error) {
+      if (!(error instanceof ConflictException)) throw error;
+      issues.push({
+        rowNumber: item.row.rowNumber,
+        name: item.row.name,
+        message: `Saved without its barcode. ${error.message}`,
+      });
+    }
+  }
+
+  private async priceImported(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    userId: string,
+    productId: string,
+    item: PlannedRow,
+  ) {
+    if (!item.row.sellingPrice) return;
+    await priceFromArrival(tx, { tenantId, userId, source: "import" }, [
+      { productId, sellingPrice: new Prisma.Decimal(item.row.sellingPrice) },
+    ]);
+  }
+
   private async writeProducts(
     tenantId: string,
+    userId: string,
     importId: string,
     planned: PlannedRow[],
     issues: ImportRowIssue[],
@@ -1660,9 +1702,6 @@ export class ProductImportService {
                 data: {
                   // Only fill gaps: an existing catalog record's own data is better than a
                   // spreadsheet's, so the import never overwrites what is already there.
-                  ...(item.row.barcode && !before.barcode
-                    ? { barcode: item.row.barcode }
-                    : {}),
                   ...(item.row.brandName && !before.brandName
                     ? { brandName: item.row.brandName }
                     : {}),
@@ -1679,6 +1718,8 @@ export class ProductImportService {
                     : {}),
                 },
               });
+              if (item.row.barcode && !before.barcode) await this.claimImported(tx, tenantId, candidateId, item, issues);
+              await this.priceImported(tx, tenantId, userId, candidateId, item);
               if (before?.rangeStatus === "REFERENCE") ranged += 1;
               productIdByRow.set(item.row.rowNumber, candidateId);
               updated += 1;
@@ -1689,7 +1730,6 @@ export class ProductImportService {
                   tenantId,
                   sku,
                   name: item.row.name,
-                  barcode: item.row.barcode,
                   brandName: item.row.brandName,
                   genericName: item.row.genericName,
                   manufacturer: item.row.manufacturer,
@@ -1708,6 +1748,8 @@ export class ProductImportService {
                 },
                 select: { id: true },
               });
+              if (item.row.barcode) await this.claimImported(tx, tenantId, product.id, item, issues);
+              await this.priceImported(tx, tenantId, userId, product.id, item);
               productIdByRow.set(item.row.rowNumber, product.id);
               created += 1;
             }
@@ -1796,6 +1838,7 @@ export class ProductImportService {
               continue;
             }
 
+            const sellingPrice = new Prisma.Decimal(item.row.sellingPrice ?? 0);
             const batch = await tx.batch.create({
               data: {
                 tenantId,
@@ -1804,7 +1847,8 @@ export class ProductImportService {
                 batchNo,
                 expiryDate: expiry,
                 costPrice: new Prisma.Decimal(item.row.costPrice ?? 0),
-                sellingPrice: new Prisma.Decimal(item.row.sellingPrice ?? 0),
+                sellingPrice,
+                maxRetailPrice: await maximumForArrival(tx, tenantId, productId, sellingPrice),
                 needsExpiryReview,
               },
               select: { id: true },

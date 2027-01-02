@@ -13,6 +13,7 @@ import {
 } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../prisma/prisma.service";
+import { maximumForArrival, priceFromArrival } from "../products/product-price.util";
 import { AuditService } from "../audit/audit.service";
 import {
   addDays,
@@ -774,6 +775,7 @@ export class InventoryService {
         { sku: { contains: q, mode: "insensitive" } },
         { name: { contains: q, mode: "insensitive" } },
         { barcode: { contains: q, mode: "insensitive" } },
+        { barcodes: { some: { tenantId, code: { contains: q, mode: "insensitive" } } } },
         { genericName: { contains: q, mode: "insensitive" } },
         { brandName: { contains: q, mode: "insensitive" } },
         { registrationNo: { contains: q, mode: "insensitive" } },
@@ -1493,6 +1495,7 @@ export class InventoryService {
             `Batch ${batchNo} already exists for this product — choose it instead of creating it again`,
           );
         }
+        const sellingPrice = new Prisma.Decimal(dto.newBatch.sellingPrice);
         const created = await tx.batch.create({
           data: {
             tenantId,
@@ -1501,11 +1504,13 @@ export class InventoryService {
             batchNo,
             expiryDate,
             costPrice: dto.newBatch.costPrice,
-            sellingPrice: dto.newBatch.sellingPrice,
+            sellingPrice,
+            maxRetailPrice: await maximumForArrival(tx, tenantId, dto.productId, sellingPrice),
             supplierId: dto.newBatch.supplierId,
           },
         });
         batchId = created.id;
+        await priceFromArrival(tx, { tenantId, userId, source: "stock" }, [{ productId: dto.productId, sellingPrice }]);
       }
 
       if (execution) {

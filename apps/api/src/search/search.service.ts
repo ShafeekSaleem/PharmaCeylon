@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { PoStatus, Prisma, RoleName } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { barcodeVariants } from "../products/barcode.util";
 import { SaleReadService } from "../sales/sale-read.service";
 import { PERMISSION_KEYS } from "../security/permission-catalog";
 import { PermissionsService } from "../security/permissions.service";
@@ -99,19 +100,23 @@ export class SearchService {
         // products. Searching the whole NMRA register is what the Catalog page is for, and
         // letting 12,000 reference rows compete for five slots would make this useless.
         rangeStatus: "RANGED",
-        OR: this.textFilter(q, [
+        OR: [
+          { barcodes: { some: { tenantId, code: { in: barcodeVariants(q) } } } },
+          ...this.textFilter(q, [
           "sku",
           "barcode",
           "name",
           "brandName",
           "genericName",
           "registrationNo",
-        ]),
+          ]),
+        ],
       },
       select: {
         id: true,
         sku: true,
         barcode: true,
+        barcodes: { select: { code: true } },
         name: true,
         strength: true,
         unit: true,
@@ -148,7 +153,7 @@ export class SearchService {
         subtitle: [row.sku, row.strength, row.unit].filter(Boolean).join(" · "),
         meta: branchId ? `${qtyMap.get(row.id) ?? 0} on hand` : undefined,
         href: `/products/${row.id}`,
-        badge: row.barcode === q ? "Barcode" : undefined,
+        badge: row.barcodes?.some((b) => barcodeVariants(q).includes(b.code)) ? "Barcode" : undefined,
         imageUrl: row.imageUrl ?? undefined,
       })),
     };

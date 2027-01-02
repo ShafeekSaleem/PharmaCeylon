@@ -552,6 +552,26 @@
       "path": "src/sales/sale-activity.service.ts",
       "mode": "scoped-domain-lock",
       "reason": "SH1 #530: locks one sale row by id and the caller's tenant_id (FOR UPDATE) before counting its recorded receipt reprints, so two counters reprinting at once get consecutive copy numbers. No other raw SQL."
+    },
+    {
+      "path": "src/products/product-barcode.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "PD1 #559: the product row lock binds the caller's tenant_id and product id, and the clash list filters product by the bound tenant_id and joins product_barcode and the owning product on that same tenant_id."
+    },
+    {
+      "path": "src/products/product-barcode.writes.ts",
+      "mode": "database-readiness",
+      "reason": "PD1 #559: an import's promotion of an existing code to main binds tenant_id and the import's own product ids, and joins product and product_barcode on tenant_id."
+    },
+    {
+      "path": "src/products/product-price.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "PD1 #559: row locks only. Both bind tenant_id with the product id; every write that follows goes through tenant-filtered Prisma calls on the same transaction."
+    },
+    {
+      "path": "src/products/sku.util.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "PD1 #559: reads the highest made SKU for the bound tenant_id only."
     }
   ]
 }

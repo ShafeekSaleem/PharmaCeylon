@@ -30,6 +30,7 @@ import { assertOneScopedMutation } from "../common/scoped-mutation.util";
 import { IDEMPOTENCY_SCOPE } from "../common/idempotency.constants";
 import { isPrismaUniqueFieldError, normalizeIdempotencyKey } from "../common/idempotency.util";
 import { PrismaService } from "../prisma/prisma.service";
+import { maximumForArrival, assertWithinMaximum, priceFromArrival } from "../products/product-price.util";
 import { AuditService } from "../audit/audit.service";
 import {
   businessDateKey,
@@ -1173,6 +1174,7 @@ export class PurchasingService {
             // decides instead.
             if (!batch.costPrice.equals(line.effectiveCost)) {
               if (line.onCostConflict === "update_cost") {
+                assertWithinMaximum(line.sellingPrice, batch.maxRetailPrice, line.productName);
                 const repriced = await tx.batch.updateMany({
                   where: { id: batch.id, tenantId, branchId },
                   data: { costPrice: line.effectiveCost, sellingPrice: line.sellingPrice },
@@ -1199,6 +1201,7 @@ export class PurchasingService {
                 expiryDate: line.expiryDate,
                 costPrice: line.effectiveCost,
                 sellingPrice: line.sellingPrice,
+                maxRetailPrice: await maximumForArrival(tx, tenantId, line.productId, line.sellingPrice),
                 supplierId: locked.supplierId,
               },
             });
@@ -1283,6 +1286,8 @@ export class PurchasingService {
             },
           });
         }
+
+        await priceFromArrival(tx, { tenantId, userId, source: "delivery" }, resolvedLines);
 
         if (expiryConflicts.length > 0) {
           const first = expiryConflicts[0]!;

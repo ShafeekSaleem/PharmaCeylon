@@ -8,6 +8,8 @@ import { ProductsService } from "./products.service";
  * whether the action is safe to run: the preview's replace counts, and the delete that has to
  * clear a secondary map before the new primary can be inserted.
  */
+const prices = { apply: jest.fn() };
+
 describe("ProductsService — bulk category and tag actions", () => {
   const tenantId = "tenant-1";
   const ids = ["p1", "p2", "p3"];
@@ -40,7 +42,7 @@ describe("ProductsService — bulk category and tag actions", () => {
     };
     const audit = { log: jest.fn() } as unknown as AuditService;
     const meta = {} as unknown as ProductMetaService;
-    return { service: new ProductsService(prisma as never, audit, meta), prisma, audit };
+    return { service: new ProductsService(prisma as never, audit, meta, prices as never), prisma, audit };
   }
 
   describe("preview", () => {

@@ -26,6 +26,8 @@ export type PosProduct = {
   sku: string;
   name: string;
   barcode: string | null;
+  /** Every code that scans as this product, and the units one scan adds (PD1 #559). */
+  barcodes: Array<{ code: string; quantity: number }>;
   genericName: string | null;
   brandName: string | null;
   dosageForm: string | null;
@@ -128,6 +130,10 @@ export class PosService {
             sku: true,
             name: true,
             barcode: true,
+            barcodes: {
+              select: { code: true, quantity: true },
+              orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+            },
             genericName: true,
             brandName: true,
             dosageForm: true,
@@ -226,6 +232,7 @@ export class PosService {
           sku: p.sku,
           name: p.name,
           barcode: p.barcode,
+          barcodes: p.barcodes,
           genericName: p.genericName,
           brandName: p.brandName,
           dosageForm: p.dosageForm,

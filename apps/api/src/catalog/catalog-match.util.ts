@@ -1,3 +1,5 @@
+import { barcodeVariants } from "../products/barcode.util";
+
 export type MatchType = "exact" | "generic" | "alias" | "partial";
 
 export type MatchInfo = {
@@ -31,6 +33,8 @@ export function scoreMatch(
     genericName: string | null;
     registrationNo?: string | null;
     aliases?: { aliasText: string }[];
+    /** Every code that scans as the product, such as the one on its box. */
+    barcodes?: { code: string }[];
   },
   exactOnly: boolean,
 ): MatchInfo | null {
@@ -40,7 +44,12 @@ export function scoreMatch(
   }
 
   const sku = normalizeCatalogTerm(product.sku);
-  const barcode = normalizeCatalogTerm(product.barcode);
+  // Whichever of the product's codes the term is, or starts, stands in for its barcode.
+  const codes = (product.barcodes ?? []).map((row) => normalizeCatalogTerm(row.code));
+  const same = barcodeVariants(term).map((code) => normalizeCatalogTerm(code));
+  const barcode = codes.some((code) => same.includes(code))
+    ? t
+    : (codes.find((code) => code.startsWith(t)) ?? normalizeCatalogTerm(product.barcode));
   const name = normalizeCatalogTerm(product.name);
   const brand = normalizeCatalogTerm(product.brandName);
   const generic = normalizeCatalogTerm(product.genericName);

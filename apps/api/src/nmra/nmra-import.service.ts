@@ -6,6 +6,7 @@ import {
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { claimBarcode, claimImportedBarcodes } from "../products/product-barcode.writes";
 import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
 import { AuditService } from "../audit/audit.service";
 import {
@@ -371,6 +372,14 @@ export class NmraImportService {
         .filter((p) => p.barcode)
         .map((p) => [p.barcode!, p]),
     );
+    // A shop product's extra codes (a box, an older pack) are taken too.
+    if (fileBarcodes.length) {
+      const codes = await this.prisma.productBarcode.findMany({
+        where: { tenantId, code: { in: fileBarcodes } },
+        select: { code: true, product: { select: { id: true, barcode: true, registrationNo: true } } },
+      });
+      for (const row of codes) ownerByBarcode.set(row.code, row.product);
+    }
 
     const toCreate: Prisma.ProductCreateManyInput[] = [];
     const toUpdate: Array<{
@@ -447,7 +456,9 @@ export class NmraImportService {
       try {
         const res = await this.prisma.$transaction(async (tx) => {
           await this.assertInitiator(initiator, tx);
-          return tx.product.createMany({ data: chunk });
+          const result = await tx.product.createMany({ data: chunk });
+          await claimImportedBarcodes(tx, tenantId, chunk.filter((row) => row.barcode).map((row) => row.id!));
+          return result;
         });
         created += res.count;
       } catch (chunkErr) {
@@ -458,6 +469,7 @@ export class NmraImportService {
             await this.prisma.$transaction(async (tx) => {
               await this.assertInitiator(initiator, tx);
               await tx.product.create({ data: item });
+              if (item.barcode) await claimImportedBarcodes(tx, tenantId, [item.id!]);
             });
             created += 1;
           } catch (rowErr) {
@@ -499,6 +511,7 @@ export class NmraImportService {
             });
           }
         }
+        await claimImportedBarcodes(tx, tenantId, chunk.filter((item) => item.data.barcode).map((item) => item.id));
       }, { timeout: 120_000, maxWait: 60_000 });
       processed += chunk.length;
       emit({
@@ -792,7 +805,7 @@ export class NmraImportService {
 
   /**
    * Bulk barcode CSV: columns registrationNo|productId|sku + barcode.
-   * Upserts product.barcode and a barcode alias.
+   * Each code becomes its product's main barcode; one another product has is reported, not moved.
    */
   async importBarcodes(
     tenantId: string,
@@ -863,21 +876,12 @@ export class NmraImportService {
           skipped += 1;
           continue;
         }
-        await this.prisma.product.update({
-          where: { id: product.id, tenantId },
-          data: { barcode },
-        });
-        await this.prisma.productAlias.createMany({
-          data: [
-            {
-              tenantId,
-              productId: product.id,
-              aliasText: barcode,
-              aliasType: "barcode",
-            },
-          ],
-          skipDuplicates: true,
-        });
+        // The file's code becomes the main one. The code it replaces keeps scanning: older packs
+        // are still on the shelf.
+        const productId = product.id;
+        await this.prisma.$transaction((tx) =>
+          claimBarcode(tx, tenantId, productId, barcode, { source: "import", isPrimary: true, userId }),
+        );
         updated += 1;
       } catch (err) {
         errors.push({

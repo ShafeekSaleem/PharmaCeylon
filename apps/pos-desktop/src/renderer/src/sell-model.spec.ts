@@ -72,9 +72,28 @@ describe("finding products", () => {
   });
 
   it("takes a scanned barcode whatever the chips show, and nothing for a partial code", () => {
-    expect(scannedProduct(catalog, " 4791234567890 ")).toBe(amox);
+    expect(scannedProduct(catalog, " 4791234567890 ")).toEqual({ product: amox, quantity: 1 });
     expect(scannedProduct(catalog, "479123")).toBeUndefined();
     expect(scannedProduct(catalog, "")).toBeUndefined();
+  });
+
+  it("adds a whole box for the box's code, and reads a UPC with or without its leading 0", () => {
+    const boxed = product({
+      barcode: "012345678905",
+      barcodes: [
+        { code: "012345678905", quantity: 1 },
+        { code: "4791045212102", quantity: 10 },
+      ],
+    });
+    expect(scannedProduct([boxed], "4791045212102")).toEqual({ product: boxed, quantity: 10 });
+    expect(scannedProduct([boxed], "0012345678905")).toEqual({ product: boxed, quantity: 1 });
+    expect(findProducts([boxed], "4791045212102", "all")).toEqual([boxed]);
+  });
+
+  it("picks the product that owns a code over one still showing it", () => {
+    const shows = product({ barcode: "4791000000041", barcodes: [] });
+    const owns = product({ barcode: "4791000000041", barcodes: [{ code: "4791000000041", quantity: 1 }] });
+    expect(scannedProduct([shows, owns], "4791000000041")?.product).toBe(owns);
   });
 
   it("highlights the first place the search appears", () => {

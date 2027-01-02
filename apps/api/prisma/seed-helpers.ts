@@ -187,6 +187,38 @@ export async function syncSeedStock(prisma: PrismaClient, tenantId: string): Pro
   await syncSupplierPrices(prisma, tenantId);
   await syncSupplierLedger(prisma, tenantId);
   await syncSaleRefundStatus(prisma, tenantId);
+  await syncSeedCatalog(prisma, tenantId);
+}
+
+/**
+ * Seeds write products and batches straight in. This gives each one what the app's own paths
+ * would have: a selling price (the one most of its stock sells at) and its barcode as a code that
+ * scans. Same rules as migration 20270102120000. Idempotent.
+ */
+export async function syncSeedCatalog(prisma: PrismaClient, tenantId: string): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE product p SET selling_price = pick.selling_price
+    FROM (
+      SELECT DISTINCT ON (t.product_id) t.product_id, t.selling_price
+      FROM (
+        SELECT b.product_id, b.selling_price, SUM(GREATEST(COALESCE(bs.on_hand_qty, 0), 0)) AS units, MAX(b.received_at) AS newest
+        FROM batch b LEFT JOIN batch_stock bs ON bs.batch_id = b.id
+        WHERE b.tenant_id = ${tenantId}::uuid AND b.selling_price > 0
+        GROUP BY b.product_id, b.selling_price
+      ) t
+      ORDER BY t.product_id, t.units DESC, t.newest DESC
+    ) pick
+    WHERE p.tenant_id = ${tenantId}::uuid AND p.id = pick.product_id AND p.selling_price IS NULL`;
+  await prisma.$executeRaw`
+    INSERT INTO product_barcode (id, tenant_id, product_id, code, quantity, is_primary, source)
+    SELECT gen_random_uuid(), w.tenant_id, w.id, w.code, 1, true, 'import'
+    FROM (
+      SELECT DISTINCT ON (BTRIM(p.barcode)) p.tenant_id, p.id, BTRIM(p.barcode) AS code
+      FROM product p
+      WHERE p.tenant_id = ${tenantId}::uuid AND BTRIM(COALESCE(p.barcode, '')) <> ''
+      ORDER BY BTRIM(p.barcode), (p.range_status = 'RANGED') DESC, p.is_active DESC, p.created_at, p.id
+    ) w
+    ON CONFLICT DO NOTHING`;
 }
 
 /**

@@ -1,0 +1,75 @@
+import { BadRequestException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+
+type Money = Prisma.Decimal;
+
+/** Why a price moved, as kept in the price history. */
+export type PriceSource = "manual" | "quick_edit" | "percent" | "delivery" | "import" | "stock";
+
+/** What a branch charges: its own price, or the one for every branch. Null: not priced yet. */
+export function effectivePrice(shared: Money | null, own: Money | null | undefined): Money | null {
+  return own ?? shared;
+}
+
+/**
+ * The price one batch takes when the product's price changes. A batch that arrived under a lower
+ * NMRA maximum stops at it: a revised maximum covers only stock imported after the revision.
+ */
+export function batchPrice(price: Money, batchMaximum: Money | null): Money {
+  return batchMaximum && price.greaterThan(batchMaximum) ? batchMaximum : price;
+}
+
+/** Selling above the NMRA maximum is refused everywhere a price is typed. */
+export function assertWithinMaximum(price: Money | null, maximum: Money | null, what: string): void {
+  if (!price || !maximum || !price.greaterThan(maximum)) return;
+  throw new BadRequestException({
+    code: "PRICE_OVER_MAXIMUM",
+    message: `${what} can't sell for LKR ${price.toFixed(2)}. Its NMRA maximum is LKR ${maximum.toFixed(2)}.`,
+    maximum: maximum.toFixed(2),
+  });
+}
+
+/** Percent of the selling price left after cost, or null when either is unknown. */
+export function marginPercent(price: Money | null, cost: Money | null): number | null {
+  if (!price || !cost || price.lessThanOrEqualTo(0) || cost.lessThanOrEqualTo(0)) return null;
+  return price.sub(cost).div(price).mul(100).toDecimalPlaces(0).toNumber();
+}
+
+/**
+ * Stock arrived with a price on it (a delivery, opening stock, an import). A product nobody has
+ * priced takes the first one; a priced product keeps its own, and only the batch differs. Call on
+ * the transaction that creates the batches.
+ */
+export async function priceFromArrival(
+  tx: Prisma.TransactionClient,
+  ctx: { tenantId: string; userId: string; source: PriceSource },
+  arrivals: ReadonlyArray<{ productId: string; sellingPrice: Money }>,
+): Promise<void> {
+  const first = new Map<string, Money>();
+  for (const a of arrivals) if (a.sellingPrice.greaterThan(0) && !first.has(a.productId)) first.set(a.productId, a.sellingPrice);
+  for (const [productId, price] of [...first].sort(([a], [b]) => a.localeCompare(b))) {
+    const set = await tx.product.updateMany({
+      where: { id: productId, tenantId: ctx.tenantId, sellingPrice: null },
+      data: { sellingPrice: price },
+    });
+    if (set.count === 0) continue;
+    await tx.productPriceChange.create({
+      data: {
+        tenantId: ctx.tenantId, productId, kind: "selling", oldPrice: null, newPrice: price,
+        appliedToStock: false, source: ctx.source, changedBy: ctx.userId,
+      },
+    });
+  }
+}
+
+/** The NMRA maximum to stamp on a new batch, after refusing a price above it. */
+export async function maximumForArrival(
+  tx: Prisma.TransactionClient, tenantId: string, productId: string, sellingPrice: Money,
+): Promise<Money | null> {
+  const product = await tx.product.findFirst({
+    where: { id: productId, tenantId }, select: { name: true, maxRetailPrice: true },
+  });
+  const maximum = product?.maxRetailPrice ?? null;
+  assertWithinMaximum(sellingPrice, maximum, product?.name ?? "This product");
+  return maximum;
+}

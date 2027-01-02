@@ -129,12 +129,15 @@ export type StockSnapshotLine = Readonly<{
 }>;
 
 /** Bounds for `StockSnapshotLine.display`; the server clips to them, the counter rejects beyond. */
-export const SNAPSHOT_DISPLAY_LIMITS = { name: 200, strength: 100, barcode: 64, batchNo: 64 } as const;
+export const SNAPSHOT_DISPLAY_LIMITS = { name: 200, strength: 100, barcode: 64, batchNo: 64, moreBarcodes: 20 } as const;
 export type StockSnapshotDisplay = Readonly<{
   name: string;
   strength: string | null;
   barcode: string | null;
   batchNo: string;
+  /** PD1 #559: other codes that scan as this product, and the units each stands for. Left out when
+   *  there are none, and by older servers. */
+  moreBarcodes?: ReadonlyArray<Readonly<{ code: string; quantity: number }>>;
 }>;
 
 /** Server signs a consistent stock/catalog view and the device journal inclusion watermark. */
@@ -799,6 +802,10 @@ function assertSnapshotDisplay(display: StockSnapshotDisplay): void {
       !text(display.strength, SNAPSHOT_DISPLAY_LIMITS.strength, true) ||
       !text(display.barcode, SNAPSHOT_DISPLAY_LIMITS.barcode, true) ||
       !text(display.batchNo, SNAPSHOT_DISPLAY_LIMITS.batchNo, false)) throw new Error("Invalid snapshot display");
+  const more = display.moreBarcodes;
+  if (more !== undefined && (!Array.isArray(more) || more.length > SNAPSHOT_DISPLAY_LIMITS.moreBarcodes ||
+      more.some((row) => !text(row?.code, SNAPSHOT_DISPLAY_LIMITS.barcode, false) ||
+        !Number.isSafeInteger(row.quantity) || row.quantity < 1))) throw new Error("Invalid snapshot barcodes");
 }
 
 /** A probe succeeding alone does not establish online operation. */

@@ -42,7 +42,7 @@ export function matches(product: CatalogProduct, query: string) {
   return (
     product.name.toLowerCase().includes(q) ||
     (product.sku ?? "").toLowerCase() === q ||
-    (product.barcode ?? "") === query.trim()
+    scanQuantity(product, query) !== null
   );
 }
 
@@ -69,11 +69,43 @@ export function findProducts(
     .slice(0, MAX_RESULTS);
 }
 
-/** A scanner types the barcode and Enter: the exact match, whatever the filter shows. */
-export function scannedProduct(catalog: CatalogProduct[], query: string) {
+/** The same code as scanners send it: a 12-digit UPC is the 13-digit EAN without its leading 0. */
+function sameCode(a: string, b: string) {
+  const full = (code: string) => (/^\d{12}$/.test(code) ? `0${code}` : code);
+  return full(a) === full(b);
+}
+
+/** The units one scan of `query` adds, or null when it isn't one of these codes. */
+export function codeQuantity(
+  codes: {
+    barcode: string | null;
+    more?: readonly { code: string; quantity: number }[];
+  },
+  query: string,
+): number | null {
   const code = query.trim();
-  if (!code) return undefined;
-  return catalog.find((p) => p.barcode && p.barcode === code);
+  if (!code) return null;
+  const hit = codes.more?.find((row) => sameCode(row.code, code));
+  if (hit) return hit.quantity;
+  return codes.barcode && sameCode(codes.barcode, code) ? 1 : null;
+}
+
+export const scanQuantity = (product: CatalogProduct, query: string) =>
+  codeQuantity({ barcode: product.barcode, more: product.barcodes }, query);
+
+/**
+ * A scanner types the barcode and Enter: the exact match, whatever the filter shows, and how many
+ * units that code stands for. A box of ten strips adds ten.
+ */
+export function scannedProduct(catalog: CatalogProduct[], query: string) {
+  // The product that owns the code wins over one still showing it from before codes were unique.
+  const owner = catalog.find((p) =>
+    p.barcodes?.some((row) => sameCode(row.code, query.trim())),
+  );
+  const product = owner ?? catalog.find((p) => scanQuantity(p, query) !== null);
+  return product
+    ? { product, quantity: scanQuantity(product, query) ?? 1 }
+    : undefined;
 }
 
 /** Splits a name around the first place the search appears, for the highlight. */

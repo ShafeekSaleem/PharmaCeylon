@@ -534,9 +534,16 @@ export function Sell({
     searchRef.current?.focus();
   }
 
-  function add(product: CatalogProduct) {
+  /** `quantity` is what a scanned code stands for: 10 for the barcode on a box of ten strips. */
+  function add(product: CatalogProduct, quantity = 1) {
     if (sale) dismissReceipt();
-    setNotice(null);
+    const inCart =
+      lines.find((l) => l.product.productId === product.productId)?.qty ?? 0;
+    setNotice(
+      quantity > 1 && inCart + quantity > product.available
+        ? `That barcode is for ${quantity}, but only ${product.available} can be sold. The line is set to ${product.available}.`
+        : null,
+    );
     setLines((current) => {
       const existing = current.find(
         (l) => l.product.productId === product.productId,
@@ -544,10 +551,13 @@ export function Sell({
       if (existing)
         return current.map((l) =>
           l === existing
-            ? { ...l, qty: Math.min(l.qty + 1, product.available) }
+            ? { ...l, qty: Math.min(l.qty + quantity, product.available) }
             : l,
         );
-      return [...current, { product, qty: 1, discount: null }];
+      return [
+        ...current,
+        { product, qty: Math.min(quantity, product.available), discount: null },
+      ];
     });
     setSelectedId(product.productId);
     setQuery("");
@@ -1017,8 +1027,8 @@ export function Sell({
     event.preventDefault();
     // A scanner types the barcode and Enter: add the exact match straight away.
     const exact = scannedProduct(catalog ?? [], query);
-    const chosen = exact ?? results[resultIndex];
-    if (chosen && chosen.available > 0) add(chosen);
+    const chosen = exact?.product ?? results[resultIndex];
+    if (chosen && chosen.available > 0) add(chosen, exact?.quantity);
   }
 
   const rxLines: RxLine[] = rxProducts.map((l) => ({

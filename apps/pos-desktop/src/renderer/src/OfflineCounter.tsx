@@ -44,6 +44,7 @@ import {
   sellingBanner,
   type OfflineStockLine,
   type PayMethod,
+  offlineScanQuantity,
 } from "./offline-sell-model";
 import styles from "./OfflineCounter.module.css";
 import cash from "./CashShift.module.css";
@@ -624,16 +625,17 @@ export function OfflineSell({
     mobile.ok &&
     (method === "cash" ? !locked : attempt?.state === "approved");
 
-  function add(line: OfflineStockLine) {
+  /** `units` is what a scanned code stands for: 10 for the barcode on a box of ten strips. */
+  function add(line: OfflineStockLine, units = 1) {
     if (line.blocked || locked || restoring) return;
     clear();
     setCart((items) => {
       const found = items.find((i) => i.snapshotLineId === line.snapshotLineId);
       return found
         ? items.map((i) =>
-            i === found ? { ...i, quantity: i.quantity + 1 } : i,
+            i === found ? { ...i, quantity: i.quantity + units } : i,
           )
-        : [...items, { snapshotLineId: line.snapshotLineId, quantity: 1 }];
+        : [...items, { snapshotLineId: line.snapshotLineId, quantity: units }];
     });
     setSelected(line.snapshotLineId);
     setQuery("");
@@ -755,7 +757,7 @@ export function OfflineSell({
               onSubmit={(event) => {
                 event.preventDefault();
                 const first = results.find((line) => !line.blocked);
-                if (first) add(first);
+                if (first) add(first, offlineScanQuantity(first, query) ?? 1);
               }}
             >
               <Icon name="search" />

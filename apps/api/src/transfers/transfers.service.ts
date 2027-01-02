@@ -15,6 +15,7 @@ import {
   normalizeIdempotencyKey,
 } from "../common/idempotency.util";
 import { PrismaService } from "../prisma/prisma.service";
+import { batchPrice, effectivePrice } from "../products/product-price.util";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../inventory/stock/stock.service";
 import { TRANSFER_RESERVATION_SOURCE } from "../inventory/stock/stock-reasons";
@@ -96,6 +97,28 @@ export class TransfersService {
       throw new BadRequestException("Invalid expectedOn date");
     }
     return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  }
+
+  /**
+   * What a batch sells for once it reaches the other branch. Stock at the sending branch's usual
+   * price takes the receiving branch's; a batch kept at its own price keeps it.
+   */
+  private async arrivingPrice(
+    tx: Tx, tenantId: string, fromBranchId: string, toBranchId: string,
+    batch: { productId: string; sellingPrice: Prisma.Decimal; maxRetailPrice: Prisma.Decimal | null },
+  ) {
+    const product = await tx.product.findFirst({
+      where: { id: batch.productId, tenantId },
+      select: {
+        sellingPrice: true,
+        branchPrices: { where: { branchId: { in: [fromBranchId, toBranchId] } }, select: { branchId: true, sellingPrice: true } },
+      },
+    });
+    const at = (branchId: string) =>
+      effectivePrice(product?.sellingPrice ?? null, product?.branchPrices.find((row) => row.branchId === branchId)?.sellingPrice);
+    const usual = at(fromBranchId);
+    const there = at(toBranchId);
+    return usual && there && usual.equals(batch.sellingPrice) ? batchPrice(there, batch.maxRetailPrice) : batch.sellingPrice;
   }
 
   private async approvalRequired(client: Tx | PrismaService, tenantId: string) {
@@ -949,7 +972,8 @@ export class TransfersService {
             batchNo: sourceBatch.batchNo,
             expiryDate: sourceBatch.expiryDate,
             costPrice: sourceBatch.costPrice,
-            sellingPrice: sourceBatch.sellingPrice,
+            sellingPrice: await this.arrivingPrice(tx, tenantId, t.fromBranchId, toBranchId, sourceBatch),
+            maxRetailPrice: sourceBatch.maxRetailPrice,
             supplierId: sourceBatch.supplierId,
           },
         });

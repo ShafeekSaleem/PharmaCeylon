@@ -419,6 +419,14 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
     dependencies: ["products.view"],
   },
   {
+    key: "products.price",
+    module: "products",
+    label: "Change prices",
+    description: "Set what a product sells for, a branch's own price and the NMRA maximum price.",
+    defaultRoles: [owner, manager],
+    dependencies: ["products.view"],
+  },
+  {
     key: "products.import",
     module: "products",
     label: "Import products",

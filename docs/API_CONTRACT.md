@@ -54,6 +54,34 @@ the rest. `POST /products/nmra-import/confirm` behaves the same way for `nmra.im
 (`products.nmra_import_started` / `products.nmra_import_stopped`). Independent attendance, full desktop screens and enforcement on the browser
 routes remain the later coordinated P1/P2/P6 cutover.
 
+## Product prices and barcodes (PD1 #559)
+
+Counters, offline snapshots and reports keep charging the price on each **batch**. The product
+holds the price people set, and a change is carried to the batches in the same transaction.
+
+- `GET /products/:id/prices`: `sellingPrice` (every branch), `maxRetailPrice` (NMRA maximum for
+  later deliveries), and per active branch `ownPrice`, the effective `price`, `unitsHeld` and
+  `stockPrices` (what the stock on the shelf sells at now). `marginPercent` and `lastCost` are null
+  without `costs.view`. `GET /products/:id/prices/history` lists changes, newest first.
+- `PATCH /products/:id/prices` (`products.price`, owner and manager by default):
+  `{ sellingPrice?, maxRetailPrice?, branchPrices?: [{ branchId, sellingPrice | null }], applyTo?,
+  maximumAppliesTo? }`. `applyTo` is `stock` (default: everything held now and every later
+  delivery) or `deliveries`. A null branch price returns the branch to the shared price; a null
+  maximum clears it. A price over the maximum is **400** `PRICE_OVER_MAXIMUM`. A first maximum
+  also covers the stock held now; a revised one covers only later deliveries, unless
+  `maximumAppliesTo: "stock"`. No batch is ever priced above the maximum it arrived under.
+- `GET /products/barcodes/lookup?code=`: `{ code, match: { code, quantity, label, product } | null }`.
+  `quantity` is how many sellable units one scan stands for.
+- `POST /products/:id/barcodes` `{ code, quantity?, label?, isPrimary?, moveHere? }`,
+  `PATCH|DELETE /products/:id/barcodes/:barcodeId` (`products.manage`). One code belongs to one
+  product per tenant: a taken code is **409** `BARCODE_TAKEN` with `owner: { id, name, isActive }`,
+  and `moveHere: true` takes it from there. A register row nobody sells never blocks a shop
+  product. UPC-12 and the same code with a leading zero are one code.
+- `GET /products/barcodes/clashes`: products still showing a code another product owns.
+- `POST /products` no longer needs a `sku` (the next `ITM-00001` is given) and accepts
+  `extraBarcodes: [{ code, quantity }]`, `sellingPrice` and `maxRetailPrice`; the two prices need
+  `products.price`. `Product.barcode` mirrors the main code.
+
 Single reference for the web team. The machine-readable contract is the **OpenAPI document** served by the API.
 
 The desktop/offline v1 contract and revised D10 remote-management/local-execution boundary are defined in

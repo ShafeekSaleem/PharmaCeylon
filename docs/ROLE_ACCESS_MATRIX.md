@@ -106,6 +106,7 @@ The Inventory page is visible to every role holding `inventory.view` (all five b
 | Settle an approved stock case at the counter (count, correct, post) | `inventory.manage` | yes | yes | — | — | yes |
 | Settle a refused offline record (record it or don't honour it) | `sales.review_offline_entries` | yes | yes | — | — | — |
 | Export the Sales list as a CSV (customer columns also need `customers.view`) | `sales.export` | yes | yes | — | — | — |
+| Change a product's price, a branch's own price or the NMRA maximum | `products.price` | yes | yes | — | — | — |
 | Export the prescription register as a CSV, with patient names | `prescriptions.export` | yes | yes | — | — | — |
 
 - **Cost is one permission for the whole app.** `costs.view` governs every figure that says what something cost or what it earns — batch costs and stock valuation, unit costs and order values, supplier prices on an order line, stocktake variance values, and any margin derived from them. It replaced the per-module `inventory.view_cost` and `purchasing.view_cost`, which answered the same question differently depending on the screen you were standing on. The API withholds the value (`null`); pages show a dash, never a zero.

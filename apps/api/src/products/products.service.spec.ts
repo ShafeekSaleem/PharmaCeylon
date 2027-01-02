@@ -10,6 +10,8 @@ import { ProductsService } from "./products.service";
  * *any* NMRA product (which always has Dosage Form/Schedule/Registration Type maps) failed
  * with "One or more categories are invalid" even when the user never touched categories.
  */
+const prices = { apply: jest.fn() };
+
 describe("ProductsService — category dimension scoping", () => {
   const tenantId = "tenant-1";
   const productId = "product-1";
@@ -48,7 +50,7 @@ describe("ProductsService — category dimension scoping", () => {
       syncProductCategories: jest.fn(),
       syncProductTags: jest.fn(),
     } as unknown as ProductMetaService;
-    const service = new ProductsService(prisma as never, audit, meta);
+    const service = new ProductsService(prisma as never, audit, meta, prices as never);
     return { service, prisma };
   }
 
@@ -94,6 +96,9 @@ describe("ProductsService — category dimension scoping", () => {
 
   it("scopes the final product update by tenant as well as id", async () => {
     const { service, prisma } = makeService();
+    (prisma as unknown as { $transaction: jest.Mock }).$transaction = jest.fn(
+      (run: (tx: unknown) => unknown) => run(prisma),
+    );
     await service.update(tenantId, "user-1", productId, {
       name: "Updated name",
     });
@@ -156,7 +161,7 @@ describe("ProductsService — bulk range/status actions", () => {
       syncProductCategories: jest.fn(),
       syncProductTags: jest.fn(),
     } as unknown as ProductMetaService;
-    const service = new ProductsService(prisma as never, audit, meta);
+    const service = new ProductsService(prisma as never, audit, meta, prices as never);
     return { service, prisma, audit };
   }
 
