@@ -420,11 +420,13 @@ export class ProductMetaService {
     tenantId: string,
     productId: string,
     categoryIds: string[] | undefined,
+    tx?: Prisma.TransactionClient,
   ) {
     if (categoryIds === undefined) return;
+    const db = tx ?? this.prisma;
     const unique = [...new Set(categoryIds)];
     if (unique.length) {
-      const count = await this.prisma.productCategory.count({
+      const count = await db.productCategory.count({
         where: { tenantId, id: { in: unique }, dimension: "COMMERCIAL" },
       });
       if (count !== unique.length) {
@@ -432,7 +434,7 @@ export class ProductMetaService {
       }
     }
 
-    await this.prisma.productCategoryMap.deleteMany({
+    await db.productCategoryMap.deleteMany({
       where: { tenantId, productId, dimension: "COMMERCIAL", categoryId: { notIn: unique } },
     });
     if (unique.length === 0) return;
@@ -440,26 +442,27 @@ export class ProductMetaService {
     const [primaryId, ...secondaryIds] = unique;
     await this.categoryTaxonomy.setPrimaryCommercialCategory(tenantId, productId, primaryId, {
       assignmentSource: "MANUAL",
-    });
+    }, tx);
     for (const categoryId of secondaryIds) {
-      await this.categoryTaxonomy.addSecondaryCommercialCategory(tenantId, productId, categoryId);
+      await this.categoryTaxonomy.addSecondaryCommercialCategory(tenantId, productId, categoryId, tx);
     }
   }
 
-  async syncProductTags(tenantId: string, productId: string, tagIds: string[] | undefined) {
+  async syncProductTags(tenantId: string, productId: string, tagIds: string[] | undefined, tx?: Prisma.TransactionClient) {
     if (tagIds === undefined) return;
+    const db = tx ?? this.prisma;
     const unique = [...new Set(tagIds)];
     if (unique.length) {
-      const count = await this.prisma.productTag.count({
+      const count = await db.productTag.count({
         where: { tenantId, id: { in: unique } },
       });
       if (count !== unique.length) {
         throw new ConflictException("One or more tags are invalid");
       }
     }
-    await this.prisma.productTagMap.deleteMany({ where: { tenantId, productId } });
+    await db.productTagMap.deleteMany({ where: { tenantId, productId } });
     if (unique.length) {
-      await this.prisma.productTagMap.createMany({
+      await db.productTagMap.createMany({
         data: unique.map((tagId) => ({ tenantId, productId, tagId })),
       });
     }
@@ -471,6 +474,7 @@ export class ProductMetaService {
       // "categories" must never mix in Dosage Form/Schedule/Registration Type maps.
       this.prisma.productCategoryMap.findMany({
         where: { tenantId, productId, dimension: "COMMERCIAL" },
+        orderBy: [{ isPrimary: "desc" }, { categoryId: "asc" }],
         include: { category: true },
       }),
       this.prisma.productTagMap.findMany({

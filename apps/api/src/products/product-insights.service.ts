@@ -48,7 +48,7 @@ export class ProductInsightsService {
   /** What sold in 30 days, how long the stock lasts at that pace, and what is on its way. */
   async product(
     tenantId: string, branchId: string | undefined, productId: string,
-    opts: { canViewSales: boolean; canViewSuppliers: boolean },
+    opts: { canViewSales: boolean; canViewSuppliers: boolean; canViewPurchasing: boolean },
   ) {
     const since = new Date(Date.now() - SALES_DAYS * 86_400_000);
     const [branches, batches, sold, onOrder, suppliers] = await Promise.all([
@@ -99,9 +99,12 @@ export class ProductInsightsService {
             : null,
           /** Null when nothing sold in the period, so there is no pace to divide by. */
           daysLeft: qty > 0 && perDay > 0 ? Math.floor(qty / perDay) : null,
-          onOrder: onOrder
-            .filter((line) => line.purchaseOrder.branchId === branch.id)
-            .reduce((sum, line) => sum + Math.max(0, line.orderedQty - line.receivedQty), 0),
+          /** Null for someone who can't see purchase orders. */
+          onOrder: opts.canViewPurchasing
+            ? onOrder
+                .filter((line) => line.purchaseOrder.branchId === branch.id)
+                .reduce((sum, line) => sum + Math.max(0, line.orderedQty - line.receivedQty), 0)
+            : null,
         };
       }),
     };

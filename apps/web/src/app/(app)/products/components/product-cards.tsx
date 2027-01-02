@@ -313,7 +313,7 @@ export function BranchStockCard({
       }
     >
       {rows.map((row) => {
-        const ordered = row.onOrder > 0 ? `${countUnits(row.onOrder, detail.product.unit)} on order` : null;
+        const ordered = row.onOrder ? `${countUnits(row.onOrder, detail.product.unit)} on order` : null;
         const sub =
           row.qty > 0
             ? row.branchId === branchId && row.nextExpiry

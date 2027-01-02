@@ -227,8 +227,11 @@ export class CategoryTaxonomyOps {
     productId: string,
     categoryId: string,
     opts?: { assignmentSource?: CategoryAssignmentSource; confidence?: number },
+    /** The caller's transaction, when the category has to be saved with something else. */
+    tx?: Prisma.TransactionClient,
   ): Promise<void> {
-    const category = await this.prisma.productCategory.findFirst({
+    const db = tx ?? this.prisma;
+    const category = await db.productCategory.findFirst({
       where: { id: categoryId, tenantId },
       select: { id: true, dimension: true },
     });
@@ -237,8 +240,8 @@ export class CategoryTaxonomyOps {
       throw new ConflictException("Only a COMMERCIAL category can be a product's primary category");
     }
 
-    await this.prisma.$transaction([
-      this.prisma.productCategoryMap.updateMany({
+    const write = (client: Prisma.TransactionClient) => [
+      () => client.productCategoryMap.updateMany({
         where: {
           tenantId,
           productId,
@@ -248,7 +251,7 @@ export class CategoryTaxonomyOps {
         },
         data: { isPrimary: false },
       }),
-      this.prisma.productCategoryMap.upsert({
+      () => client.productCategoryMap.upsert({
         where: { tenantId_productId_categoryId: { tenantId, productId, categoryId } },
         create: {
           tenantId,
@@ -265,12 +268,18 @@ export class CategoryTaxonomyOps {
           confidence: opts?.confidence,
         },
       }),
-    ]);
+    ];
+    // In this order: the old primary has to step down before the new one takes its place.
+    if (tx) for (const step of write(tx)) await step();
+    else await this.prisma.$transaction(write(this.prisma).map((step) => step()) as Prisma.PrismaPromise<unknown>[]);
   }
 
   /** Add a non-primary COMMERCIAL category association for discovery (never used for financial reporting). */
-  async addSecondaryCommercialCategory(tenantId: string, productId: string, categoryId: string): Promise<void> {
-    const category = await this.prisma.productCategory.findFirst({
+  async addSecondaryCommercialCategory(
+    tenantId: string, productId: string, categoryId: string, tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const db = tx ?? this.prisma;
+    const category = await db.productCategory.findFirst({
       where: { id: categoryId, tenantId },
       select: { id: true, dimension: true },
     });
@@ -278,7 +287,7 @@ export class CategoryTaxonomyOps {
     if (category.dimension !== "COMMERCIAL") {
       throw new ConflictException("Only a COMMERCIAL category can be added as a secondary category");
     }
-    await this.prisma.productCategoryMap.upsert({
+    await db.productCategoryMap.upsert({
       where: { tenantId_productId_categoryId: { tenantId, productId, categoryId } },
       create: {
         tenantId,

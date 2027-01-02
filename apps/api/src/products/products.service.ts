@@ -222,6 +222,8 @@ const productInclude = {
   // categories are invalid" even when the user never touched categories.
   categoryMaps: {
     where: { dimension: "COMMERCIAL" as const },
+    // The one it is filed under first: the edit form takes the first as the main category.
+    orderBy: [{ isPrimary: "desc" as const }, { categoryId: "asc" as const }],
     include: { category: true },
   },
   tagMaps: { include: { tag: true } },
@@ -716,10 +718,10 @@ export class ProductsService {
         },
         tx,
       );
+      await this.meta.syncProductCategories(tenantId, created.id, dto.categoryIds, tx);
+      await this.meta.syncProductTags(tenantId, created.id, dto.tagIds, tx);
       return created;
     });
-    await this.meta.syncProductCategories(tenantId, product.id, dto.categoryIds);
-    await this.meta.syncProductTags(tenantId, product.id, dto.tagIds);
     return this.getById(tenantId, product.id);
   }
 
@@ -736,6 +738,8 @@ export class ProductsService {
       }
       if (dto.barcodeChanges) await this.editBarcodes(tx, tenantId, userId, id, dto.barcodeChanges);
       if (dto.prices) await this.prices.apply(tx, tenantId, userId, id, dto.prices, "manual");
+      await this.meta.syncProductCategories(tenantId, id, dto.categoryIds, tx);
+      await this.meta.syncProductTags(tenantId, id, dto.tagIds, tx);
       return tx.product.updateMany({
         where: { id, tenantId },
         data: {
@@ -823,8 +827,6 @@ export class ProductsService {
       });
     });
     assertOneScopedMutation(mutation, "Product");
-    await this.meta.syncProductCategories(tenantId, id, dto.categoryIds);
-    await this.meta.syncProductTags(tenantId, id, dto.tagIds);
 
     const after = await this.getById(tenantId, id);
     const tracked = [
@@ -1566,17 +1568,17 @@ export class ProductsService {
           { sellingPrice: dto.sellingPrice, maxRetailPrice: dto.maxRetailPrice }, "manual",
         );
       }
+      if (dto.categoryIds?.length) await this.meta.syncProductCategories(tenantId, id, dto.categoryIds, tx);
+      if (dto.tagIds) {
+        // The register's own tags stay: the form only offers the shop's.
+        const kept = await tx.productTagMap.findMany({ where: { tenantId, productId: id }, select: { tagId: true } });
+        await this.meta.syncProductTags(tenantId, id, [...new Set([...kept.map((row) => row.tagId), ...dto.tagIds])], tx);
+      }
       await this.audit.log({
         tenantId, actorUserId: userId, eventName: "products.reference_added", entityName: "product", entityId: id,
         payload: { count: 1, productIds: [id], name: item.name },
       }, tx);
     });
-    if (dto.categoryIds?.length) await this.meta.syncProductCategories(tenantId, id, dto.categoryIds);
-    if (dto.tagIds) {
-      // The register's own tags stay: the form only offers the shop's.
-      const kept = await this.prisma.productTagMap.findMany({ where: { tenantId, productId: id }, select: { tagId: true } });
-      await this.meta.syncProductTags(tenantId, id, [...new Set([...kept.map((row) => row.tagId), ...dto.tagIds])]);
-    }
     return this.getById(tenantId, id);
   }
 

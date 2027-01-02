@@ -356,6 +356,7 @@ export class ProductsController {
       this.products.getDetail(user.tenantId, req.branchId, id, { canViewCost: access.has("costs.view") }),
       this.insights.product(user.tenantId, req.branchId, id, {
         canViewSales: access.has("sales.view"), canViewSuppliers: access.has("suppliers.view"),
+        canViewPurchasing: access.has("purchasing.view"),
       }),
     ]);
     return { ...detail, insights };

@@ -1,5 +1,5 @@
 import type { Product } from "../types";
-import { expiryFromMonth, readPrice, readWhole } from "./product-words";
+import { expiryFromMonth, holdsSeveral, isPastMonth, readPrice, readWhole } from "./product-words";
 
 export type AddKind = "item" | "medicine" | "register";
 
@@ -100,9 +100,8 @@ export function addErrors(kind: AddKind, form: AddForm, canPrice: boolean): AddE
   }
   const cost = readPrice(form.cost);
   if (cost !== null && Number.isNaN(cost)) errors.cost = "Enter a price like 90 or 90.50";
-  for (const key of ["unitHolds", "reorderLevel"] as const) {
-    if (Number.isNaN(readWhole(form[key]))) errors[key] = "Enter a whole number";
-  }
+  if (holdsSeveral(form.unit) && Number.isNaN(readWhole(form.unitHolds))) errors.unitHolds = "Enter a whole number";
+  if (Number.isNaN(readWhole(form.reorderLevel))) errors.reorderLevel = "Enter a whole number";
   const pack = readWhole(form.unitsPerPack);
   if (pack === null || !(pack > 0)) errors.unitsPerPack = "Enter a whole number, 1 or more";
   const qty = readWhole(form.qty);
@@ -111,6 +110,7 @@ export function addErrors(kind: AddKind, form: AddForm, canPrice: boolean): AddE
     // Stock is held in batches, and a batch has an expiry date and a cost.
     if (!form.expiry.trim()) errors.expiry = "Needed to count stock";
     else if (!expiryFromMonth(form.expiry)) errors.expiry = "Month and year, like 03 / 2028";
+    else if (isPastMonth(form.expiry)) errors.expiry = "Already expired";
     if (cost === null) errors.cost = "Needed to count stock";
     if (price === null) errors.price = "Needed to count stock";
   } else if (form.expiry.trim() && !expiryFromMonth(form.expiry)) errors.expiry = "Month and year, like 03 / 2028";
@@ -127,7 +127,8 @@ export function addBody(kind: AddKind, form: AddForm, canPrice: boolean): Record
     categoryIds: [form.categoryId],
     ...(form.tagIds.length ? { tagIds: form.tagIds } : {}),
     unit: text(form.unit),
-    unitHolds: readWhole(form.unitHolds) ?? undefined,
+    // A number typed before "sold by" became a bottle isn't asked for any more.
+    unitHolds: holdsSeveral(form.unit) ? (readWhole(form.unitHolds) ?? undefined) : undefined,
     unitsPerPack: pack,
     packLabel: pack > 1 ? text(form.packLabel) : undefined,
     reorderLevel: readWhole(form.reorderLevel) ?? undefined,

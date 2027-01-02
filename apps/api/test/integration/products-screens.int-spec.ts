@@ -7,6 +7,7 @@ import { CategoryTaxonomyService } from "../../src/catalog/category-taxonomy.ser
 import { StockService } from "../../src/inventory/stock/stock.service";
 import { AddReferenceDto } from "../../src/products/dto/reference-add.dto";
 import { ProductInsightsService } from "../../src/products/product-insights.service";
+import { ProductMetaService } from "../../src/products/product-meta.service";
 import { ProductPriceService } from "../../src/products/product-price.service";
 import { ProductsService } from "../../src/products/products.service";
 import { createPrisma, createStockedBatch, createTenant, type TenantFixture } from "./fixtures";
@@ -15,8 +16,8 @@ import { createPrisma, createStockedBatch, createTenant, type TenantFixture } fr
 const prisma: PrismaClient = createPrisma();
 const audit = new AuditService(prisma as never);
 const prices = new ProductPriceService(prisma as never, audit);
-const meta = { syncProductCategories: async () => undefined, syncProductTags: async () => undefined };
-const products = new ProductsService(prisma as never, audit, meta as never, prices);
+const meta = new ProductMetaService(prisma as never, new CategoryTaxonomyService(prisma as never));
+const products = new ProductsService(prisma as never, audit, meta, prices);
 const insights = new ProductInsightsService(prisma as never, new CategoryTaxonomyService(prisma as never));
 const stock = new StockService();
 let fx: TenantFixture;
@@ -136,9 +137,40 @@ it("works out 30-day sales, days of stock left and the next batch to expire", as
   await sale(daysAgo(3), 30);
   await sale(daysAgo(4), 99, "voided");
   await sale(daysAgo(45), 500);
-  const seen = await insights.product(fx.tenantId, fx.mainBranchId, row.id, { canViewSales: true, canViewSuppliers: true });
+  const seen = await insights.product(fx.tenantId, fx.mainBranchId, row.id, { canViewSales: true, canViewSuppliers: true, canViewPurchasing: true });
   expect(seen.sold30Days).toEqual({ units: 30, amount: "2850.00" });
   expect(seen.branches.find((b) => b.branchId === fx.mainBranchId)).toMatchObject({ qty: 60, batchCount: 1, daysLeft: 60, onOrder: 0 });
-  const hidden = await insights.product(fx.tenantId, fx.mainBranchId, row.id, { canViewSales: false, canViewSuppliers: false });
+  const hidden = await insights.product(fx.tenantId, fx.mainBranchId, row.id, { canViewSales: false, canViewSuppliers: false, canViewPurchasing: false });
   expect(hidden.sold30Days).toEqual({ units: 30, amount: null });
+});
+
+it("keeps the main category first, and saves nothing when a category or tag is wrong", async () => {
+  const [a, b] = await Promise.all(
+    ["Skin", "Antibiotics"].map((name) =>
+      prisma.productCategory.create({ data: { tenantId: fx.tenantId, name: `${name} ${randomUUID().slice(0, 4)}`, dimension: "COMMERCIAL" } }),
+    ),
+  );
+  const row = await create({ name: "Fusidic", sellingPrice: 300, categoryIds: [a!.id, b!.id] });
+  const categories = async () => (await products.getById(fx.tenantId, row.id)).categories.map((c) => c.id);
+  expect(await categories()).toEqual([a!.id, b!.id]);
+  await products.update(fx.tenantId, fx.ownerId, row.id, { categoryIds: [b!.id, a!.id] } as never);
+  expect(await categories()).toEqual([b!.id, a!.id]);
+
+  await expect(
+    products.update(fx.tenantId, fx.ownerId, row.id, { name: "Changed", prices: { sellingPrice: 350 }, tagIds: [randomUUID()] } as never),
+  ).rejects.toThrow("tags are invalid");
+  expect(await products.getById(fx.tenantId, row.id)).toMatchObject({ name: "Fusidic" });
+  expect((await prisma.product.findUniqueOrThrow({ where: { id: row.id } })).sellingPrice?.toFixed(2)).toBe("300.00");
+  const before = await prisma.product.count({ where: { tenantId: fx.tenantId } });
+  await expect(create({ name: "Half", categoryIds: [randomUUID()] })).rejects.toThrow("categories are invalid");
+  expect(await prisma.product.count({ where: { tenantId: fx.tenantId } })).toBe(before);
+});
+
+it("finds a register medicine by a barcode it already has, and adds it with that code", async () => {
+  const held = code();
+  const reference = await register({ barcode: held, barcodes: { create: { tenantId: fx.tenantId, code: held, isPrimary: true } } });
+  const found = await products.list(fx.tenantId, fx.mainBranchId, { q: held, rangeStatus: "REFERENCE", take: 3 } as never);
+  expect(found.items.map((p) => p.id)).toEqual([reference.id]);
+  const added = await products.addReference(fx.tenantId, fx.ownerId, reference.id, { barcode: held, sellingPrice: 10 } as never);
+  expect(added.barcodes.map((row) => row.code)).toEqual([held]);
 });

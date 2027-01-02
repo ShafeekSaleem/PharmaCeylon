@@ -13,7 +13,7 @@ export type Found = {
   mineTotal: number;
   register: Product[];
   registerTotal: number;
-  /** The text is a code no product sold here has. */
+  /** The text is a code nothing has, sold here or on the register. */
   newCode: string | null;
 };
 
@@ -39,18 +39,17 @@ export function useProductFinder(text: string) {
         const code = looksLikeBarcode(q);
         const [sold, register, lookup] = await Promise.all([
           productsApi.find(q, "RANGED", 5),
-          code ? null : productsApi.find(q, "REFERENCE", 3),
+          productsApi.find(q, "REFERENCE", 3),
           code ? productsApi.lookup(q) : null,
         ]);
         if (turn.current !== mine) return;
-        const owned = lookup?.match?.product.rangeStatus === "RANGED";
         setFound({
           q,
           mine: sold.items,
           mineTotal: sold.total,
-          register: register?.items ?? [],
-          registerTotal: register?.total ?? 0,
-          newCode: lookup && !owned && sold.total === 0 ? lookup.code : null,
+          register: register.items,
+          registerTotal: register.total,
+          newCode: lookup && !lookup.match && sold.total === 0 && register.total === 0 ? lookup.code : null,
         });
       } catch (err) {
         if (turn.current === mine) setError(err instanceof Error ? err.message : "Couldn't search");
