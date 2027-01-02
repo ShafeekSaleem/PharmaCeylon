@@ -55,6 +55,7 @@ import {
   overDiscountLimit,
   percentText,
   isSlmcRefusal,
+  looksLikeBarcode,
   minor,
   money,
   moveSelection,
@@ -63,6 +64,7 @@ import {
   scannedProduct,
   slmcRefusal,
   stockText,
+  unknownCodeText,
   type FindFilter,
   type SlmcRefusal,
 } from "./sell-model";
@@ -301,6 +303,7 @@ export function Sell({
   const [holds, setHolds] = useState<HeldCart[]>([]);
   const [menu, setMenu] = useState<"held" | "more" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [unknownCode, setUnknownCode] = useState<{ code: string; text: string } | null>(null);
   const [customer, setCustomer] = useState<CustomerView | null>(null);
   const [customerSearching, setCustomerSearching] = useState(false);
   // C1 #397: the customer's rewards membership, the sign-up sheet (F3) and points as payment (F4).
@@ -537,6 +540,7 @@ export function Sell({
   /** `quantity` is what a scanned code stands for: 10 for the barcode on a box of ten strips. */
   function add(product: CatalogProduct, quantity = 1) {
     if (sale) dismissReceipt();
+    setUnknownCode(null);
     const inCart =
       lines.find((l) => l.product.productId === product.productId)?.qty ?? 0;
     setNotice(
@@ -1029,6 +1033,20 @@ export function Sell({
     const exact = scannedProduct(catalog ?? [], query);
     const chosen = exact?.product ?? results[resultIndex];
     if (chosen && chosen.available > 0) add(chosen, exact?.quantity);
+    else if (catalog && !chosen && looksLikeBarcode(query)) unknownScan(query.trim());
+  }
+
+  /** The box is emptied, so the next scan doesn't join on to this one. */
+  function unknownScan(code: string) {
+    setQuery("");
+    setUnknownCode({ code, text: unknownCodeText(code, null) });
+    void invoke(() => window.pos.reportUnknownBarcode({ code })).then((result) => {
+      // Selling never waits for this, and a counter that can't reach the server just carries on.
+      if (result.ok)
+        setUnknownCode((now) =>
+          now?.code === code ? { code, text: unknownCodeText(code, result.value) } : now,
+        );
+    });
   }
 
   const rxLines: RxLine[] = rxProducts.map((l) => ({
@@ -1180,6 +1198,11 @@ export function Sell({
               ))}
             </div>
           </div>
+          {unknownCode && !query.trim() && (
+            <p className={s.unknownCode} role="alert">
+              {unknownCode.text}
+            </p>
+          )}
           {catalog === null && !error ? (
             <p className={s.findEmpty}>Loading products…</p>
           ) : !query.trim() ? (

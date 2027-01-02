@@ -802,6 +802,11 @@
   overflow-x: hidden;
 }
 
+/* `hidden` makes this a scroll box, which a sticky foot would stick to instead of the window. */
+.content:has([data-sticky-foot]) {
+  overflow-x: clip;
+}
+
 /* ── Loading state ── */
 
 .loadingShell {

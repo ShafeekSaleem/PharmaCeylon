@@ -13,7 +13,9 @@ import {
   IconGrid,
   IconPause,
   IconPlus,
+  IconPrinter,
   IconSearch,
+  IconTable,
   IconTag,
   IconUpload,
 } from "@/components/icons";
@@ -47,6 +49,7 @@ import { buildProductFilterParams, useProductsList } from "../hooks/use-products
 import { useProductsUrlState } from "../hooks/use-products-url-state";
 import { CONTROLLED_LABELS, productFiltersAreActive, ProductsFilterPanel, STATUS_LABELS } from "../products-filter-panel";
 import css from "../products.module.css";
+import gridCss from "../quick-edit/quick-edit.module.css";
 import type { BulkProductAction, ColumnKey, Product, ProductScope, ProductView } from "../types";
 import {
   downloadProductsCsv,
@@ -62,6 +65,7 @@ import { BulkOrganiseModal, type BulkOrganiseMode } from "./bulk-organise-modal"
 import { CatalogTabs } from "./catalog-tabs";
 import { ColumnPicker } from "./column-picker";
 import { NmraImportModal, type ImportMode } from "./nmra-import-modal";
+import { PrintLabelsDialog } from "./print-labels-dialog";
 import { ProductDeleteDialog } from "./product-delete-dialog";
 import { ProductSheet } from "./product-sheet";
 import { ProductTable } from "./product-table";
@@ -117,8 +121,9 @@ export function ProductsPageContent() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [opened, setOpened] = useState<Opened | null>(null);
   /** The add panel: empty, or already on a register row. */
-  const [adding, setAdding] = useState<{ reference: Product | null } | null>(null);
+  const [adding, setAdding] = useState<{ reference: Product | null; startWith?: string } | null>(null);
   const openAdd = (reference: Product | null = null) => setAdding({ reference });
+  const [printing, setPrinting] = useState<string[] | null>(null);
 
   const { categories, tags, refresh: refreshMeta } = useProductMeta();
   /* Set by the import's last screen. Not a panel filter: it narrows the list to one upload. */
@@ -133,7 +138,7 @@ export function ProductsPageContent() {
   });
 
   const { summary: taskSummary, reload: reloadTaskSummary } = useCatalogTaskSummary(canManageCatalog);
-  const openTaskCount = taskSummary?.open ?? 0;
+  const openTaskCount = (taskSummary?.open ?? 0) + (list.summary?.unknownBarcodes ?? 0);
 
   /* Several register rows at once: look for problems first, add second. */
   const [addPreview, setAddPreview] = useState<ReferenceAddPreview | null>(null);
@@ -149,6 +154,17 @@ export function ProductsPageContent() {
     setImportModal("nmra");
     const params = new URLSearchParams(searchParams.toString());
     params.delete("import");
+    const qs = params.toString();
+    router.replace(qs ? `/products?${qs}` : "/products", { scroll: false });
+  }, [searchParams, router]);
+
+  /* ?add=<code> opens the add panel on a code: the work queue links here for one a counter scanned. */
+  useEffect(() => {
+    const code = searchParams.get("add");
+    if (!code) return;
+    setAdding({ reference: null, startWith: code });
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("add");
     const qs = params.toString();
     router.replace(qs ? `/products?${qs}` : "/products", { scroll: false });
   }, [searchParams, router]);
@@ -336,6 +352,14 @@ export function ProductsPageContent() {
   }
 
   const filtersActive = productFiltersAreActive(appliedFilters);
+  /* Quick edit opens on what is filtered here. It has no chip for the others, so they don't go along. */
+  const quickEditHref = (() => {
+    const params = new URLSearchParams(listQueryString);
+    for (const key of ["page", "scope", "importId"]) params.delete(key);
+    if (view !== "no_price") params.delete("show");
+    const qs = params.toString();
+    return qs ? `/products/quick-edit?${qs}` : "/products/quick-edit";
+  })();
 
   const openProduct = useCallback(
     (row: Product) => {
@@ -511,6 +535,12 @@ export function ProductsPageContent() {
               </Link>
             ) : null}
             {canManage ? (
+              <Link href="/products/scan" className={css.manageCatalogBtn}>
+                <IconBarcodeScan size={15} aria-hidden />
+                Scan barcodes
+              </Link>
+            ) : null}
+            {canManage ? (
               <ActionButton icon={<IconPlus size={15} />} onClick={() => openAdd()}>
                 Add product
               </ActionButton>
@@ -563,6 +593,12 @@ export function ProductsPageContent() {
             )}
           </ListToolbarFilters>
           <ListToolbarActions>
+            {scope === "mine" && (canManage || canPrice) ? (
+              <Link href={quickEditHref} className={gridCss.toolButton}>
+                <IconTable size={15} aria-hidden />
+                Quick edit
+              </Link>
+            ) : null}
             <div className={profileCss.more}>
               <RowMenu label="the product list" actions={menu} />
             </div>
@@ -665,6 +701,10 @@ export function ProductsPageContent() {
                   >
                     <IconTag size={14} />
                     Tags
+                  </button>
+                  <button type="button" className={css.selectionBtn} onClick={() => setPrinting([...selectedIds])}>
+                    <IconPrinter size={14} />
+                    Print labels
                   </button>
                   <button
                     type="button"
@@ -782,6 +822,7 @@ export function ProductsPageContent() {
       {adding ? (
         <AddProductSheet
           reference={adding.reference}
+          startWith={adding.startWith}
           may={{
             canPrice,
             canStock: can("inventory.manage"),
@@ -803,6 +844,15 @@ export function ProductsPageContent() {
             setAdding(null);
             router.push(`/products?${new URLSearchParams({ scope: "reference", q: text })}`);
           }}
+        />
+      ) : null}
+
+      {printing ? (
+        <PrintLabelsDialog
+          productIds={printing}
+          canMake={canManage}
+          onClose={() => setPrinting(null)}
+          onMade={list.reload}
         />
       ) : null}
 

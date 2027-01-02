@@ -1,0 +1,269 @@
+/* PD1 #559: Quick edit, many products as a grid. */
+
+.scroll {
+  overflow-x: auto;
+}
+
+.grid {
+  width: 100%;
+  min-width: 61rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: var(--ui-text);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid th {
+  height: 2.3rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface-raised);
+  color: var(--ui-text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.grid td {
+  height: 2.875rem;
+  box-sizing: border-box;
+  padding: 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--ui-line);
+  line-height: 1.15rem;
+}
+
+.grid tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.grid .pick {
+  width: 2.9rem;
+}
+
+.pick input {
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--ui-accent);
+}
+
+.grid .cost {
+  width: 6.7rem;
+}
+
+.grid .priceCol {
+  width: 14.7rem;
+}
+
+.grid .margin {
+  width: 5.9rem;
+}
+
+.grid .reorderCol {
+  width: 7.4rem;
+}
+
+.grid .codeCol {
+  width: 16.2rem;
+}
+
+.grid th.end,
+.grid td.end {
+  text-align: right;
+}
+
+.name,
+.sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.sub {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 0.78rem;
+}
+
+.quiet {
+  color: var(--ui-text-muted);
+}
+
+.priceCell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.was,
+.bad {
+  font-size: 0.78rem;
+  line-height: 0.95rem;
+}
+
+.was {
+  color: var(--ui-text-muted);
+}
+
+.bad {
+  color: var(--ui-danger-ink);
+}
+
+.cell {
+  box-sizing: border-box;
+  width: 100%;
+  height: 2rem;
+  padding: 0 0.56rem;
+  border: 1px solid var(--ui-line);
+  border-radius: 7px;
+  background: var(--ui-field);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.cell.price {
+  flex: 0 0 5.75rem;
+  width: 5.75rem;
+  text-align: right;
+}
+
+.cell.reorder {
+  text-align: right;
+}
+
+.cell.barcode {
+  text-align: left;
+}
+
+.cell.edited {
+  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent-soft) 45%, var(--ui-field));
+  font-weight: 600;
+}
+
+.cell.missing {
+  border: 1px dashed var(--ui-warn);
+  background: color-mix(in srgb, var(--ui-warn-soft) 45%, var(--ui-field));
+}
+
+.cell.missing::placeholder {
+  color: var(--ui-text-muted);
+}
+
+.cell.wrong {
+  border: 1px solid var(--ui-danger);
+  background: var(--ui-danger-soft);
+  font-weight: 600;
+}
+
+.cell:focus {
+  border-color: var(--ui-accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--pc-focus-ring);
+}
+
+.cell:disabled {
+  border-color: transparent;
+  background: transparent;
+}
+
+.toolButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-card-bg);
+  color: var(--pc-foreground);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.toolButton:hover:not(:disabled) {
+  background: var(--ui-surface-sunken);
+}
+
+.toolButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.toolButton:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+/* Stays in view while typing down a long page. */
+.foot {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 30%, var(--ui-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ui-accent-soft) 45%, var(--ui-surface));
+}
+
+.barText {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.barText .sub {
+  white-space: normal;
+}
+
+.barTitle {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.barBad {
+  color: var(--ui-danger-ink);
+}
+
+/* ── Change prices by % ── */
+
+.ways {
+  align-items: center;
+  height: 2.375rem;
+}
+
+.example:first-child {
+  border-top: 0;
+}
+
+.fromTo {
+  flex: 0 0 auto;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}

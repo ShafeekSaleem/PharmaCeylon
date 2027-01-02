@@ -12,7 +12,7 @@ const FIELD_WORDS: Record<string, string> = {
 };
 
 const SOURCES: Record<string, string> = {
-  delivery: "from a delivery", import: "from an import", quick_edit: "in quick edit", opening: "with opening stock",
+  delivery: "from a delivery", import: "from an import", quick_edit: "in quick edit", percent: "with a % change", opening: "with opening stock",
 };
 
 function changedFields(payload: Record<string, unknown>): string | null {
@@ -40,6 +40,7 @@ function auditLine(item: AuditHistoryItem): Omit<ActivityLine, "id" | "at" | "wh
       return {
         what: `Barcode ${code} added`,
         detail: [
+          payload.made ? "Your own code, made for a label" : null,
           Number(payload.quantity) > 1 ? `Adds ${Number(payload.quantity)} when scanned` : null,
           payload.movedFrom ? `Moved from ${String(payload.movedFrom)}` : null,
         ].filter(Boolean).join(" · ") || undefined,

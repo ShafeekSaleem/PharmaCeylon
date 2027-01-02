@@ -34,7 +34,7 @@ export type ProductFilterQuery = {
    */
   importId?: string;
   /** One of the quick views above the Products list. */
-  view?: ProductView;
+  view?: ProductView | QuickEditView;
 };
 
 /** PD1 #559: the quick views above the Products list. */
@@ -42,6 +42,14 @@ export const PRODUCT_VIEWS = ["medicine", "other", "low", "no_barcode", "no_pric
 export type ProductView = (typeof PRODUCT_VIEWS)[number];
 export const isProductView = (value: string | undefined): value is ProductView =>
   PRODUCT_VIEWS.includes(value as ProductView);
+
+/** Two more on Quick edit. Low margin gives away costs, so only its own route takes them. */
+export const QUICK_EDIT_VIEWS = ["over_max", "low_margin"] as const;
+export type QuickEditView = (typeof QUICK_EDIT_VIEWS)[number];
+export const isQuickEditView = (value: string | undefined): value is QuickEditView =>
+  QUICK_EDIT_VIEWS.includes(value as QuickEditView);
+/** Below this share of the price left after cost, a margin is worth a look. */
+export const LOW_MARGIN_PERCENT = 15;
 
 const SEARCH_WORD_LIMIT = 8;
 
@@ -106,7 +114,7 @@ export async function lowOrOutProductIds(prisma: PrismaService, tenantId: string
 }
 
 export async function productViewWhere(
-  prisma: PrismaService, tenantId: string, branchId: string | undefined, view: ProductView,
+  prisma: PrismaService, tenantId: string, branchId: string | undefined, view: ProductView | QuickEditView,
 ): Promise<Prisma.ProductWhereInput> {
   switch (view) {
     case "medicine":
@@ -123,6 +131,27 @@ export async function productViewWhere(
         sellingPrice: null,
         ...(branchId ? { branchPrices: { none: { tenantId, branchId } } } : {}),
       };
+    case "over_max": {
+      const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT p.id FROM product p
+        WHERE p.tenant_id = ${tenantId}::uuid AND p.range_status = 'RANGED' AND p.max_retail_price IS NOT NULL
+          AND (p.selling_price > p.max_retail_price OR EXISTS (
+            SELECT 1 FROM product_branch_price b
+            WHERE b.tenant_id = p.tenant_id AND b.product_id = p.id AND b.selling_price > p.max_retail_price))`;
+      return { id: { in: rows.map((row) => row.id) } };
+    }
+    case "low_margin": {
+      const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT p.id FROM product p
+        JOIN LATERAL (
+          SELECT b.cost_price FROM batch b
+          WHERE b.tenant_id = p.tenant_id AND b.product_id = p.id AND b.cost_price > 0
+          ORDER BY b.received_at DESC, b.id LIMIT 1
+        ) c ON true
+        WHERE p.tenant_id = ${tenantId}::uuid AND p.range_status = 'RANGED' AND p.selling_price > 0
+          AND (p.selling_price - c.cost_price) / p.selling_price * 100 < ${LOW_MARGIN_PERCENT}`;
+      return { id: { in: rows.map((row) => row.id) } };
+    }
   }
 }
 

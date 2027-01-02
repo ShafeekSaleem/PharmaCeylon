@@ -74,6 +74,7 @@ type Permissions = {
 export function AddProductSheet({
   may,
   reference = null,
+  startWith = "",
   onClose,
   onAdded,
   onOpen,
@@ -82,6 +83,8 @@ export function AddProductSheet({
   may: Permissions;
   /** Straight to the form, for a register row picked from the list. */
   reference?: Product | null;
+  /** Already in the box: a code a counter scanned that nothing has. */
+  startWith?: string;
   onClose: () => void;
   onAdded: (product: Product) => void;
   onOpen: (product: Pick<Product, "id" | "name">) => void;
@@ -285,6 +288,8 @@ export function AddProductSheet({
         ) : null}
         {step.at === "find" ? (
           <FindStep
+            // Only the first time: after an add, the box starts empty for the next one.
+            startWith={notice || error ? "" : startWith}
             notice={notice}
             onOpen={onOpen}
             onPick={(kind, seed) => open(kind, seed)}
@@ -369,21 +374,23 @@ function useBranchName(): string | null {
 /* ── One box to start ── */
 
 function FindStep({
+  startWith,
   notice,
   onOpen,
   onPick,
   onSeeRegister,
 }: {
+  startWith: string;
   notice: string | null;
   onOpen: (product: Product) => void;
   onPick: (kind: AddKind, seed: { name?: string; barcode?: string; reference?: Product }) => void;
   onSeeRegister: (q: string) => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(startWith);
   /** A scanned code nobody has: kept while its name is typed. */
   const [code, setCode] = useState<string | null>(null);
   /** Enter was pressed on a code before its answer came back. */
-  const [entered, setEntered] = useState<string | null>(null);
+  const [entered, setEntered] = useState<string | null>(startWith || null);
   const { found, searching, error } = useProductFinder(text);
   const boxRef = useRef<HTMLInputElement>(null);
 

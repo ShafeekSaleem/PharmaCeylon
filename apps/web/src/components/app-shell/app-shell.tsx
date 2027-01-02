@@ -261,6 +261,8 @@ Object.assign(PAGE_TITLES, {
   "/products/nmra-matches": "NMRA matches",
   "/products/import": "Import products",
   "/products/manage": "Catalog management",
+  "/products/scan": "Scan barcodes",
+  "/products/quick-edit": "Quick edit",
   "/returns": "Returns",
   "/refund-approvals": "Refund approvals",
   "/insights": "Insights",

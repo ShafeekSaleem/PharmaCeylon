@@ -192,6 +192,15 @@ box of ten scans as 10). One code means one product per tenant. Write codes only
 `products/product-barcode.writes.ts`, which also keeps `Product.barcode` equal to the main code.
 Anything that looks a product up by barcode must search `ProductBarcode`, not `Product.barcode`.
 
+A pack with no barcode gets the pharmacy's own code from `products/own-barcode.service.ts`: an
+EAN-13 starting 20 (kept for use inside a shop), numbered by `TenantSettings.ownBarcodeSerial`.
+Labels are drawn in the browser (`apps/web/src/app/(app)/products/utils/barcode-bars.ts`,
+`labels.ts`, `print-labels.tsx`), with bars in whole printer dots so a 203 dpi roll prints them
+cleanly. A counter scan no product has is kept in `UnknownBarcode` and shown at the top of the
+catalog work queue until a product gets the code or someone ignores it. Quick edit and % changes
+save through `product-quick-edit.service.ts`, which reuses the normal product update row by row, so
+one refused row never stops the others.
+
 ### What the pharmacy owes its suppliers
 
 `purchasing/ledger/` is the supplier money model. Three rules hold it together:

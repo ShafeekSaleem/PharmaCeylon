@@ -737,6 +737,15 @@ function registerIpc(
             );
           return checkout.hold(lines, label, details);
         }),
+      reportUnknownBarcode: ({ code }) =>
+        act(logger, "reportUnknownBarcode", () => {
+          if (!checkout)
+            throw new ActionFailure(
+              "NOT_READY",
+              "The counter is still starting.",
+            );
+          return checkout.reportUnknownBarcode(code);
+        }),
       listHolds: () =>
         act(logger, "listHolds", () => {
           if (!checkout)

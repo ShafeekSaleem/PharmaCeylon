@@ -1,13 +1,22 @@
 import { apiJson } from "@/lib/auth-client";
 import type {
   BarcodeLookup,
+  LabelProduct,
   PriceChange,
+  PriceSheet,
   Product,
+  ProductBarcode,
   ProductCategory,
   ProductDetail,
   ProductList,
   ProductPrices,
   ProductSummary,
+  QueueProduct,
+  QuickEditChange,
+  QuickEditCounts,
+  QuickEditResult,
+  QuickEditRow,
+  UnknownBarcode,
 } from "../types";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -56,10 +65,32 @@ export const productsApi = {
   setPrices: (id: string, body: PriceChanges) => send<ProductPrices>(`/products/${id}/prices`, "PATCH", body),
   remove: (id: string) => send<unknown>(`/products/${id}`, "DELETE"),
 
-  addBarcode: (id: string, body: NewBarcode) => send<unknown>(`/products/${id}/barcodes`, "POST", body),
+  addBarcode: (id: string, body: NewBarcode) => send<ProductBarcode[]>(`/products/${id}/barcodes`, "POST", body),
   makeMainBarcode: (id: string, barcodeId: string) =>
     send<unknown>(`/products/${id}/barcodes/${barcodeId}`, "PATCH", { isPrimary: true }),
   removeBarcode: (id: string, barcodeId: string) => send<unknown>(`/products/${id}/barcodes/${barcodeId}`, "DELETE"),
+
+  /** Products without a code, most in stock first. */
+  barcodeQueue: (take: number) =>
+    apiJson<{ items: QueueProduct[]; total: number }>(`/products/barcodes/queue?take=${take}`),
+  /** A code of the pharmacy's own for each product that has none. */
+  makeBarcodes: (productIds: string[]) =>
+    send<{ codes: Array<{ productId: string; code: string; made: boolean }> }>("/products/barcodes/own", "POST", { productIds }),
+  labels: (ids: string[]) =>
+    apiJson<{ pharmacyName: string; items: LabelProduct[] }>(`/products/labels?ids=${ids.join(",")}`),
+
+  unknownBarcodes: () => apiJson<{ items: UnknownBarcode[] }>("/products/barcodes/unknown"),
+  ignoreUnknownBarcode: (id: string) => send<unknown>(`/products/barcodes/unknown/${id}/ignore`, "POST", {}),
+
+  quickEdit: (params: string) => apiJson<{ items: QuickEditRow[]; total: number }>(`/products/quick-edit?${params}`),
+  quickEditCounts: () => apiJson<QuickEditCounts>("/products/quick-edit/counts"),
+  /** Every price a filter selects, to work out a percentage change before saving it. */
+  priceSheet: (params: string) => apiJson<PriceSheet>(`/products/quick-edit/prices?${params}`),
+  saveQuickEdit: (body: {
+    rows: QuickEditChange[];
+    applyTo: "stock" | "deliveries";
+    source: "quick_edit" | "percent";
+  }) => send<{ results: QuickEditResult[] }>("/products/quick-edit", "POST", body),
 
   /** Stock already on the shelf, where the web still keeps the branch's stock. */
   openingStock: (

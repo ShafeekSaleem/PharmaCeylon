@@ -518,6 +518,18 @@ export class CheckoutService {
     return { holdRef: held.holdRef };
   }
 
+  /** PD1 #559: tells the catalog about a scanned code no product here has. Moves nothing. */
+  async reportUnknownBarcode(code: string) {
+    const { identity } = this.counter();
+    return this.deps.api.request<{
+      recorded: boolean;
+      product: { name: string; isActive: boolean } | null;
+    }>("POST", "/products/barcodes/unknown", {
+      branchId: identity.branchId,
+      body: { code },
+    });
+  }
+
   async holds(): Promise<HeldCart[]> {
     const { identity } = this.counter();
     const rows = await this.deps.api.request<

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDisplayDate } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import { IconBox, IconClock, IconEdit, IconLayers, IconTag } from "@/components/icons";
+import { IconBox, IconClock, IconEdit, IconLayers, IconPrinter, IconTag } from "@/components/icons";
 import { ActionButton, RowMenu, type RowMenuAction } from "@/components/ui";
 import { usePageChrome } from "@/lib/page-chrome-context";
 import { usePermissions } from "@/lib/permissions";
@@ -20,6 +20,7 @@ import { useProductRecord } from "../hooks/use-product-record";
 import type { ProductDetail, ProductDetailTab } from "../types";
 import { boughtIn, genericAndMaker, isMedicineRow } from "../utils/product-words";
 import { AddProductSheet } from "./add-product-sheet";
+import { PrintLabelsDialog } from "./print-labels-dialog";
 import { ProductBranchNotice } from "./product-branch-notice";
 import {
   BarcodesCard,
@@ -55,6 +56,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   const { detail, prices, changes, error, reload, branchId } = useProductRecord(productId);
   const remove = useProductDelete(() => router.push(returnTo));
   const [editing, setEditing] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -182,6 +184,11 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 </div>
               </div>
               <div className={pageCss.headActions}>
+                {ranged ? (
+                  <ActionButton variant="secondary" icon={<IconPrinter size={15} />} onClick={() => setPrinting(true)}>
+                    Print labels
+                  </ActionButton>
+                ) : null}
                 {ranged && edit ? (
                   <ActionButton icon={<IconEdit size={15} />} onClick={edit}>
                     Edit
@@ -276,6 +283,14 @@ export function ProductDetailPage({ productId }: { productId: string }) {
           }}
           onOpen={(other) => router.push(`/products/${other.id}`)}
           onSeeRegister={(text) => router.push(`/products?${new URLSearchParams({ scope: "reference", q: text })}`)}
+        />
+      ) : null}
+      {printing ? (
+        <PrintLabelsDialog
+          productIds={[product.id]}
+          canMake={canManage}
+          onClose={() => setPrinting(false)}
+          onMade={() => void reload()}
         />
       ) : null}
       <ProductDeleteDialog remove={remove} />

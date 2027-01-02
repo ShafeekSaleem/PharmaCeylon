@@ -19,6 +19,7 @@ import {
   slmcRefusal,
   stockText,
 } from "./sell-model";
+import { looksLikeBarcode, unknownCodeText } from "./sell-model";
 
 let n = 0;
 const product = (over: Partial<CatalogProduct> = {}): CatalogProduct => ({
@@ -228,5 +229,21 @@ describe("line discounts (P2b #103)", () => {
     expect(isDiscountRefusal("DISCOUNT_APPROVAL_REQUIRED")).toBe(true);
     expect(isDiscountRefusal("DISCOUNT_COSIGN_REFUSED")).toBe(true);
     expect(isDiscountRefusal("APPROVER_PIN_INCORRECT")).toBe(false);
+  });
+});
+
+describe("a code nothing here has (PD1 #559)", () => {
+  it("knows a scan from a quantity or a name", () => {
+    expect(looksLikeBarcode(" 4791045211181 ")).toBe(true);
+    expect(looksLikeBarcode("500")).toBe(false);
+    expect(looksLikeBarcode("panadol 500")).toBe(false);
+  });
+
+  it("says what to do, and only promises the list when the server took it", () => {
+    expect(unknownCodeText("123456", null)).toBe("No product has the barcode 123456. Search for it by name.");
+    expect(unknownCodeText("123456", { recorded: true, product: null })).toContain("on the catalog list");
+    expect(unknownCodeText("123456", { recorded: false, product: { name: "Panadol", isActive: false } })).toBe(
+      "123456 is Panadol, which is no longer sold.",
+    );
   });
 });

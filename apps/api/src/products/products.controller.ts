@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -12,8 +13,11 @@ import {
   Req,
   StreamableFile,
 } from "@nestjs/common";
+import { isUUID } from "class-validator";
 import { AccessService } from "../security/access.service";
+import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
+import { RequireBranchId } from "../security/decorators/require-branch.decorator";
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import {
   AuthenticatedRequest,
@@ -27,13 +31,17 @@ import { AddReferenceDto, RangeExitDto, ReferenceAddDto } from "./dto/reference-
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { AddProductBarcodeDto, UpdateProductBarcodeDto } from "./dto/product-barcode.dto";
+import { MakeBarcodesDto, QuickEditDto, UnknownBarcodeDto } from "./dto/quick-edit.dto";
 import { SetProductPricesDto } from "./dto/product-price.dto";
+import { OwnBarcodeService } from "./own-barcode.service";
 import { ProductBarcodeService } from "./product-barcode.service";
 import { ProductInsightsService } from "./product-insights.service";
 import { ProductOrganizeService } from "./product-organize.service";
 import { ProductPriceService } from "./product-price.service";
-import { isProductView } from "./product-query.util";
+import { isProductView, isQuickEditView, parseCsv } from "./product-query.util";
+import { ProductQuickEditService, type QuickEditQuery } from "./product-quick-edit.service";
 import { ProductsService } from "./products.service";
+import { UnknownBarcodeService } from "./unknown-barcode.service";
 
 @Controller("products")
 export class ProductsController {
@@ -44,6 +52,9 @@ export class ProductsController {
     private readonly barcodes: ProductBarcodeService,
     private readonly prices: ProductPriceService,
     private readonly insights: ProductInsightsService,
+    private readonly ownBarcodes: OwnBarcodeService,
+    private readonly quickEdit: ProductQuickEditService,
+    private readonly unknownBarcodes: UnknownBarcodeService,
   ) {}
 
   @RequirePermission("products.view")
@@ -283,6 +294,99 @@ export class ProductsController {
     return this.barcodes.clashes(user.tenantId);
   }
 
+  /** Products without a code, most in stock first: what Scan barcodes walks through. */
+  @RequirePermission("products.view")
+  @Get("barcodes/queue")
+  barcodeQueue(@CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest, @Query("take") take?: string) {
+    const wanted = Math.trunc(Number(take));
+    return this.ownBarcodes.queue(user.tenantId, req.branchId, wanted >= 1 ? Math.min(wanted, 500) : 50);
+  }
+
+  /** Makes a code for each product that has none. A product that has one is answered with it. */
+  @RequirePermission("products.manage")
+  @Post("barcodes/own")
+  makeBarcodes(@CurrentUser() user: RequestUser, @Body() dto: MakeBarcodesDto) {
+    return this.ownBarcodes.make(user.tenantId, user.userId, dto.productIds);
+  }
+
+  /** What to print on labels for these products. */
+  @RequirePermission("products.view")
+  @Get("labels")
+  labels(@CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest, @Query("ids") ids?: string) {
+    const wanted = parseCsv(ids);
+    if (wanted.length === 0 || wanted.length > 100 || !wanted.every((id) => isUUID(id))) {
+      throw new BadRequestException("Choose between 1 and 100 products");
+    }
+    return this.ownBarcodes.labels(user.tenantId, req.branchId, wanted);
+  }
+
+  /** Codes counters scanned that no product has. */
+  @RequirePermission("products.view")
+  @Get("barcodes/unknown")
+  listUnknownBarcodes(@CurrentUser() user: RequestUser) {
+    return this.unknownBarcodes.list(user.tenantId);
+  }
+
+  /** A counter scanned a code it doesn't know. */
+  @RequirePermission("sales.pos_use")
+  @CounterRoute()
+  @Post("barcodes/unknown")
+  reportUnknownBarcode(
+    @CurrentUser() user: RequestUser, @RequireBranchId() branchId: string, @Body() dto: UnknownBarcodeDto,
+  ) {
+    return this.unknownBarcodes.report(user.tenantId, branchId, user.userId, dto.code);
+  }
+
+  @RequirePermission("products.manage")
+  @Post("barcodes/unknown/:id/ignore")
+  ignoreUnknownBarcode(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
+    return this.unknownBarcodes.ignore(user.tenantId, user.userId, id);
+  }
+
+  @RequirePermission("products.manage", "products.price")
+  @Get("quick-edit")
+  async quickEditList(
+    @CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest, @Query() query: Record<string, string>,
+  ) {
+    const access = await this.access.resolve(user, req.branchId);
+    return this.quickEdit.list(user.tenantId, req.branchId, {
+      ...quickEditQuery(query, access.has("costs.view")),
+      skip: query.skip ? Number(query.skip) : undefined,
+      take: query.take ? Number(query.take) : undefined,
+    }, { canViewCost: access.has("costs.view") });
+  }
+
+  @RequirePermission("products.manage", "products.price")
+  @Get("quick-edit/counts")
+  async quickEditCounts(@CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest) {
+    const access = await this.access.resolve(user, req.branchId);
+    return this.quickEdit.counts(user.tenantId, req.branchId, { canViewCost: access.has("costs.view") });
+  }
+
+  /** Every price the same filters select, to work out a percentage change before saving it. */
+  @RequirePermission("products.price")
+  @Get("quick-edit/prices")
+  async quickEditPrices(
+    @CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest, @Query() query: Record<string, string>,
+  ) {
+    const access = await this.access.resolve(user, req.branchId);
+    return this.quickEdit.prices(user.tenantId, req.branchId, quickEditQuery(query, access.has("costs.view")));
+  }
+
+  /** Saves each row on its own and says which ones were refused, and why. */
+  @RequirePermission("products.manage", "products.price")
+  @Post("quick-edit")
+  async saveQuickEdit(
+    @CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest, @Body() dto: QuickEditDto,
+  ) {
+    const access = await this.access.resolve(user, req.branchId);
+    if (dto.rows.some((row) => row.sellingPrice !== undefined)) await this.mayPrice(user, req.branchId);
+    if (dto.rows.some((row) => row.reorderLevel !== undefined || row.barcode !== undefined) && !access.has("products.manage")) {
+      throw new ForbiddenException("Changing reorder levels and barcodes needs permission to manage products.");
+    }
+    return this.quickEdit.save(user.tenantId, user.userId, dto);
+  }
+
   @RequirePermission("products.manage")
   @Post(":id/barcodes")
   addBarcode(
@@ -410,4 +514,25 @@ export class ProductsController {
       throw new ForbiddenException("Setting a price needs the \"Change prices\" permission.");
     }
   }
+}
+
+/** The list's own filters, and Quick edit's two extra views. */
+function quickEditQuery(query: Record<string, string>, canViewCost: boolean): QuickEditQuery {
+  const { view } = query;
+  return {
+    q: query.q,
+    dosageForm: query.dosageForm,
+    brandName: query.brandName,
+    schedule: query.schedule,
+    isControlled: query.isControlled,
+    requiresPrescription: query.requiresPrescription === "true",
+    status: query.status || "all",
+    lowStock: query.lowStock === "true",
+    categoryId: query.categoryId,
+    commercialCategoryId: query.commercialCategoryId,
+    tagId: query.tagId,
+    view: isProductView(view) || (isQuickEditView(view) && (canViewCost || view !== "low_margin")) ? view : undefined,
+    sortBy: query.sortBy,
+    sortDir: query.sortDir,
+  };
 }

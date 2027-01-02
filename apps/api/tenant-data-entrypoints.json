@@ -559,6 +559,16 @@
       "reason": "PD1 #559: the product row lock binds the caller's tenant_id and product id, and the clash list filters product by the bound tenant_id and joins product_barcode and the owning product on that same tenant_id."
     },
     {
+      "path": "src/products/own-barcode.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "PD1 #559: the product row lock binds the caller's tenant_id and product id. The queue of products without a code filters product by the bound tenant_id and joins batch_stock and product_barcode on that same tenant_id. Neither writes."
+    },
+    {
+      "path": "src/products/unknown-barcode.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "PD1 #559: a list and a count of codes counters scanned that no product has. unknown_barcode is filtered by the bound tenant_id, and branch, app_user, product_barcode and product are joined on it. Raw SQL writes nothing."
+    },
+    {
       "path": "src/products/product-barcode.writes.ts",
       "mode": "database-readiness",
       "reason": "PD1 #559: an import's promotion of an existing code to main binds tenant_id and the import's own product ids, and joins product and product_barcode on tenant_id."
@@ -581,7 +591,7 @@
     {
       "path": "src/products/product-query.util.ts",
       "mode": "tenant-filtered-read-model",
-      "reason": "PD1 #559: read-only ids of ranged products at or below their reorder level, bound by tenant_id on product and batch_stock and by the caller's selected branch."
+      "reason": "PD1 #559: read-only ids of ranged products at or below their reorder level, bound by tenant_id on product and batch_stock and by the caller's selected branch; and of ranged products priced over their maximum or at a low margin, bound by tenant_id on product, product_branch_price and batch."
     }
   ]
 }

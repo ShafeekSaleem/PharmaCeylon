@@ -86,6 +86,15 @@ holds the price people set, and a change is carried to the batches in the same t
   or other names. Rows carry `price` (what this branch charges) and `stockPrices`.
 - `GET /products/summary`: `{ total, reference, medicines, otherItems, lowOrOut, noBarcode, noPrice }`
   for the selected branch.
+- Own codes and labels: `GET /products/barcodes/queue` (products with no code, most in stock first),
+  `POST /products/barcodes/own` `{ productIds }` makes an EAN-13 starting 20 for each one without a
+  code (`products.manage`), `GET /products/labels?ids=` returns what a label can say at the branch.
+- Unknown scans: `POST /products/barcodes/unknown` `{ code }` from a counter (`sales.pos_use`) answers
+  `{ recorded, product }`; `GET /products/barcodes/unknown` lists them and
+  `POST /products/barcodes/unknown/:id/ignore` hides one. A row goes when a product gets the code.
+- Quick edit: `GET /products/quick-edit`, `/counts` and `/prices` read; `POST /products/quick-edit`
+  takes up to 50 `rows` (`sellingPrice` + `priceWas`, `reorderLevel`, `barcode`) and answers one
+  result per row. `priceWas` that no longer matches refuses that row with `PRICE_MOVED`.
 - `GET /products/category-guess?name=&genericName=`: the category a new product probably belongs
   in, or null. Sending `genericName` says it is a medicine.
 - `POST /products/reference/:id/add`: takes a register row into the shop's products with its price,

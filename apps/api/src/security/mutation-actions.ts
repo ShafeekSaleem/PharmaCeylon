@@ -145,6 +145,11 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/products/:productId/aliases": "management",
   "DELETE /api/v1/products/:productId/aliases/:aliasId": "management",
   "POST /api/v1/products/barcodes/import": "management",
+  // PD1 #559: a code a counter scanned that no product has. A list entry; nothing is sold or moved.
+  "POST /api/v1/products/barcodes/unknown": "local_record",
+  "POST /api/v1/products/barcodes/unknown/:id/ignore": "management",
+  "POST /api/v1/products/barcodes/own": "management",
+  "POST /api/v1/products/quick-edit": "management",
   "POST /api/v1/products/:id/barcodes": "management",
   "PATCH /api/v1/products/:id/barcodes/:barcodeId": "management",
   "DELETE /api/v1/products/:id/barcodes/:barcodeId": "management",
