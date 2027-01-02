@@ -458,6 +458,36 @@ button.pharm:focus-visible {
   color: var(--pos-bad);
 }
 
+/* A prescription no pharmacist has checked, and the check itself. */
+.check {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.checkHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.checkHead > :global(.pos-ic) {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  color: var(--pos-warn);
+}
+
+.checkHead > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.checkHead p {
+  margin: 2px 0 0;
+}
+
 .refusal {
   flex-direction: column;
   gap: 8px;

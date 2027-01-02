@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, StreamableFile } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CounterRoute } from "../security/decorators/counter-route.decorator";
 import { CurrentUser } from "../security/decorators/current-user.decorator";
@@ -6,7 +6,14 @@ import { RequireBranchId } from "../security/decorators/require-branch.decorator
 import { RequirePermission } from "../security/decorators/require-permission.decorator";
 import { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { RecordPrescriptionDto } from "./dto/create-prescription.dto";
+import {
+  CancelPrescriptionDto,
+  CheckPrescriptionDto,
+  CorrectPrescriptionDto,
+  LinkPrescriptionCustomerDto,
+} from "./dto/prescription-lifecycle.dto";
 import { PrescriptionNoteDto } from "./dto/prescription-note.dto";
+import { PrescriptionLifecycleService } from "./prescription-lifecycle.service";
 import { PrescriptionRecordService } from "./prescription-record.service";
 import { PrescriptionsService } from "./prescriptions.service";
 
@@ -16,6 +23,7 @@ export class PrescriptionsController {
   constructor(
     private readonly prescriptions: PrescriptionsService,
     private readonly records: PrescriptionRecordService,
+    private readonly lifecycle: PrescriptionLifecycleService,
   ) {}
 
   @ApiOperation({ summary: "Search prescriptions at the active branch" })
@@ -110,6 +118,14 @@ export class PrescriptionsController {
     return this.prescriptions.cosigners(user.tenantId, branchId);
   }
 
+  @ApiOperation({ summary: "How many months a prescription lasts here when the doctor wrote no end date (0 = no end)" })
+  @RequirePermission("prescriptions.view")
+  @CounterRoute()
+  @Get("rules")
+  rules(@CurrentUser() user: RequestUser) {
+    return this.prescriptions.rules(user.tenantId);
+  }
+
   @RequirePermission("prescriptions.view")
   @CounterRoute()
   @Get(":id")
@@ -121,26 +137,24 @@ export class PrescriptionsController {
     return this.prescriptions.getOne(user.tenantId, branchId, id);
   }
 
-  @ApiOperation({ summary: "One prescription with the sales dispensed against it here and their items" })
+  @ApiOperation({ summary: "One prescription, from any branch the caller may view them at, with its sales and their items" })
   @RequirePermission("prescriptions.view")
   @Get(":id/record")
   record(
     @CurrentUser() user: RequestUser,
-    @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
-    return this.records.record(user, branchId, id);
+    return this.records.record(user, id);
   }
 
-  @ApiOperation({ summary: "What happened to one prescription, newest first: recorded, dispensed, notes" })
+  @ApiOperation({ summary: "What happened to one prescription, newest first: recorded, corrected, checked, dispensed, cancelled, notes" })
   @RequirePermission("prescriptions.view")
   @Get(":id/activity")
   activity(
     @CurrentUser() user: RequestUser,
-    @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
-    return this.records.activity(user.tenantId, branchId, id);
+    return this.records.activity(user, id);
   }
 
   @ApiOperation({ summary: "Add a note to a prescription; notes are never edited or deleted" })
@@ -148,11 +162,63 @@ export class PrescriptionsController {
   @Post(":id/notes")
   addNote(
     @CurrentUser() user: RequestUser,
-    @RequireBranchId() branchId: string,
     @Param("id", ParseUUIDPipe) id: string,
     @Body() dto: PrescriptionNoteDto,
   ) {
-    return this.records.addNote(user, branchId, id, dto.body);
+    return this.records.addNote(user, id, dto.body);
+  }
+
+  @ApiOperation({
+    summary: "Correct a prescription not dispensed yet; any pharmacist's check is cleared and needed again",
+  })
+  @RequirePermission("prescriptions.manage")
+  @HttpCode(200)
+  @Post(":id/correct")
+  correct(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: CorrectPrescriptionDto,
+  ) {
+    return this.lifecycle.correct(user, id, dto);
+  }
+
+  @ApiOperation({ summary: "Cancel a prescription, with a reason; it stays on record and is never dispensed again" })
+  @RequirePermission("prescriptions.manage")
+  @HttpCode(200)
+  @Post(":id/cancel")
+  cancel(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: CancelPrescriptionDto,
+  ) {
+    return this.lifecycle.cancel(user, id, dto);
+  }
+
+  @ApiOperation({ summary: "Link a prescription to a customer, or take the customer off (null)" })
+  @RequirePermission("prescriptions.manage")
+  @Put(":id/customer")
+  linkCustomer(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: LinkPrescriptionCustomerDto,
+  ) {
+    return this.lifecycle.linkCustomer(user, id, dto.customerId);
+  }
+
+  @ApiOperation({
+    summary:
+      "Record a registered pharmacist's check. At a branch live on PharmaCeylon POS this is a signed counter command instead",
+  })
+  @RequirePermission("prescriptions.create")
+  @HttpCode(200)
+  @Post(":id/check")
+  check(
+    @CurrentUser() user: RequestUser,
+    @RequireBranchId() branchId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: CheckPrescriptionDto,
+  ) {
+    return this.lifecycle.checkOnWeb(user, branchId, id, dto);
   }
 
   @ApiOperation({

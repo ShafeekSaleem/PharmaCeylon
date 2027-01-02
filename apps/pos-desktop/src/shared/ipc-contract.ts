@@ -662,8 +662,17 @@ export const prescriptionSchema = z.object({
   patientName: z.string(),
   doctorName: z.string(),
   issuedOn: z.string(),
+  /** Its last day: the doctor's own, or the one the pharmacy's rule gives. */
   validUntil: z.string().nullable(),
+  validByRule: z.boolean(),
   expired: z.boolean(),
+  /** Kept on record but never dispensed again. Only a held sale can still carry one. */
+  cancelled: z.boolean(),
+  /** A registered pharmacist has compared it with the paper. */
+  checked: z.boolean(),
+  checkedByName: z.string().nullable(),
+  /** The details' version a check covers; null from an older server, which can't take a check. */
+  revision: z.number().int().positive().nullable(),
   customerId: uuid.nullable(),
   customerName: z.string().nullable(),
 });
@@ -701,6 +710,13 @@ export const recordPrescriptionWithCoSignSchema =
   recordPrescriptionSchema.extend({
     coSign: coSignSchema.optional(),
   });
+/** A registered pharmacist's check of a recorded prescription: their own, or with their PIN. */
+export const checkPrescriptionSchema = z.object({
+  prescriptionId: uuid,
+  revision: z.number().int().positive(),
+  coSign: coSignSchema.optional(),
+});
+export type CheckPrescription = z.infer<typeof checkPrescriptionSchema>;
 export type RecordPrescription = z.infer<
   typeof recordPrescriptionWithCoSignSchema
 >;
@@ -2038,6 +2054,17 @@ export const ipcContract = {
     channel: "pos:dispensing:record-prescription",
     input: recordPrescriptionWithCoSignSchema,
     output: result(prescriptionSchema),
+  },
+  checkPrescription: {
+    channel: "pos:dispensing:check-prescription",
+    input: checkPrescriptionSchema,
+    output: result(prescriptionSchema),
+  },
+  /** How long one lasts here when the doctor wrote no end date. Null: this server didn't say. */
+  prescriptionRules: {
+    channel: "pos:dispensing:prescription-rules",
+    input: noInput,
+    output: result(z.object({ validityMonths: z.number().int().min(0).nullable() })),
   },
   listApprovers: {
     channel: "pos:dispensing:approvers",

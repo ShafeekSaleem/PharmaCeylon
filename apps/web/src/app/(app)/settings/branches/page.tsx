@@ -16,6 +16,7 @@ import bc from "./branches.module.css";
 import { BranchFormModal, hoursStatus } from "./components/branch-form-modal";
 import { BranchHoursPanel } from "./components/branch-hours-panel";
 import { BranchTargetsSection } from "./components/branch-targets-section";
+import { PharmacistInCharge } from "./components/pharmacist-in-charge";
 import { detailChanges, licenceState, toDraft, toUpdate, type DetailDraft, type DetailKey } from "./lib/branch-details";
 import type { Branch } from "./types";
 
@@ -255,12 +256,14 @@ function BranchDetail({ branch, canEdit, isOwner, onEditIdentity, onSaved }: Det
         >
           {field("pharmacyLicenceExpiry", "br-expiry", { type: "date" })}
         </SettingsRow>
-        <SettingsRow label="Pharmacist in charge" htmlFor="br-pharmacist">
-          {field("responsiblePharmacist", "br-pharmacist")}
-        </SettingsRow>
-        <SettingsRow label="SLMC number" htmlFor="br-slmc">
-          {field("pharmacistSlmcNo", "br-slmc", { mono: true })}
-        </SettingsRow>
+        <PharmacistInCharge
+          value={{ name: draft.responsiblePharmacist, slmcNumber: draft.pharmacistSlmcNo }}
+          disabled={!canEdit}
+          onChange={(next) => {
+            setJustSaved(false);
+            setDraft((d) => ({ ...d, responsiblePharmacist: next.name, pharmacistSlmcNo: next.slmcNumber }));
+          }}
+        />
       </SettingsSection>
 
       {canEdit ? (

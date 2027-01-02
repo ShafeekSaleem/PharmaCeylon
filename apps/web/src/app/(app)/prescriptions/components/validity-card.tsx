@@ -7,7 +7,6 @@ import {
   daysBetweenDates,
   daysLate,
   daysSince,
-  daysUntilShown,
   inDays,
   validityOf,
 } from "../rx-row-display";
@@ -23,12 +22,13 @@ type Mark = { key: string; label: string; date: string; detail: string; dot: str
 export function ValidityCard({ rx, today = new Date() }: { rx: PrescriptionRecord; today?: Date }) {
   const { state, daysLeft } = validityOf(rx.validUntil, today);
   const expired = state === "expired";
+  const ruled = rx.validUntilSource === "rule";
   const passed = Math.max(0, daysSince(rx.issuedOn, today));
   const length = rx.validUntil ? daysBetweenDates(rx.issuedOn, rx.validUntil) : null;
   const sales = rx.dispensings.map((sale) => ({
     id: sale.saleId,
     at: sale.dispensedAt,
-    day: Math.max(0, daysUntilShown(rx.issuedOn, new Date(sale.dispensedAt))),
+    day: Math.max(0, daysSince(rx.issuedOn, new Date(sale.dispensedAt))),
   }));
   const latest = sales[0];
 
@@ -43,12 +43,16 @@ export function ValidityCard({ rx, today = new Date() }: { rx: PrescriptionRecor
     },
   ];
   if (latest) {
-    const late = daysLate(rx.validUntil, latest.at);
+    const late = daysLate(rx, latest.at);
     marks.push({
       key: "dispensed",
       label: sales.length > 1 ? "Last dispensed" : "Dispensed",
       date: formatDisplayDate(latest.at),
-      detail: late ? `${dayCount(late)} after it ended` : latest.day === 0 ? "The same day" : `${dayCount(latest.day)} after issue`,
+      detail: late
+        ? `${dayCount(late)} after it ended`
+        : latest.day === 0
+          ? "The same day"
+          : `${dayCount(latest.day)} after issue`,
       dot: css.dotSale!,
       day: latest.day,
     });
@@ -58,15 +62,18 @@ export function ValidityCard({ rx, today = new Date() }: { rx: PrescriptionRecor
       key: "end",
       label: expired ? "Ended" : "Ends",
       date: calendarDate(rx.validUntil),
-      detail: expired ? daysAgo(-daysLeft) : sentence(inDays(daysLeft)),
+      detail: [expired ? daysAgo(-daysLeft) : sentence(inDays(daysLeft)), ruled ? "set by pharmacy rule" : null]
+        .filter(Boolean)
+        .join(" · "),
       dot: expired ? css.dotLate! : css.dotAhead!,
       day: length,
     });
   }
   marks.sort((a, b) => a.day - b.day);
 
-  const note =
-    length === null || daysLeft === null
+  const note = rx.cancelled
+    ? "Cancelled"
+    : length === null || daysLeft === null
       ? "No end date"
       : expired
         ? `Was valid for ${dayCount(length)}`
@@ -89,7 +96,11 @@ export function ValidityCard({ rx, today = new Date() }: { rx: PrescriptionRecor
             <span className={css.trackUsed} style={{ width: at(Math.min(length, passed)) }} />
             {expired ? <span className={css.trackLate} style={{ left: at(length) }} /> : null}
             {sales.map((sale) => (
-              <span key={sale.id} className={css.trackSale} style={{ left: `clamp(0.5rem, ${at(sale.day)}, calc(100% - 0.5rem))` }} />
+              <span
+                key={sale.id}
+                className={css.trackSale}
+                style={{ left: `clamp(0.5rem, ${at(sale.day)}, calc(100% - 0.5rem))` }}
+              />
             ))}
           </div>
         )}

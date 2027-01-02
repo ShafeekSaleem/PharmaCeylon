@@ -57,6 +57,8 @@ describe("DispensingService", () => {
   it("marks a prescription expired from the day after validUntil, as the server does", () => {
     expect(toPrescription(rx("2026-11-01T00:00:00.000Z"), now).expired).toBe(false);
     expect(toPrescription(rx("2026-10-31T00:00:00.000Z"), now).expired).toBe(true);
+    // The server's own word wins: it knows the pharmacy's rule and time zone.
+    expect(toPrescription({ ...rx("2026-12-31T00:00:00.000Z"), expired: true }, now).expired).toBe(true);
     expect(toPrescription(rx(null), now)).toMatchObject({
       expired: false,
       issuedOn: "2026-10-20",
@@ -122,8 +124,13 @@ describe("DispensingService", () => {
         doctorName: "Silva",
         issuedOn: "2026-10-20",
         validUntil: "2026-10-31",
+        validByRule: false,
         // Lapsed already: the same boundary as a prescription read from the server.
         expired: true,
+        cancelled: false,
+        checked: true,
+        checkedByName: null,
+        revision: 1,
         customerId,
         customerName: null,
       });
@@ -262,6 +269,44 @@ describe("DispensingService", () => {
         closed.dispensing.record({ patientName: "Nimal", doctorName: "Silva", issuedOn: "2026-10-20" }),
       ).rejects.toBe(hours);
     });
+  });
+
+  it("shows the rule's end date on one recorded without its own, and sends none", async () => {
+    const { dispensing, commands } = service(
+      (path) => (path === "/prescriptions/rules" ? { validityMonths: 3 } : undefined),
+      () => ({ result: { type: "prescription.recorded", prescriptionId: randomUUID(), rxNumber: "RX-1" } }),
+    );
+    await expect(dispensing.rules()).resolves.toEqual({ validityMonths: 3 });
+    await expect(
+      dispensing.record({ patientName: "Nimal", doctorName: "Silva", issuedOn: "2026-10-20" }),
+    ).resolves.toMatchObject({ validUntil: "2027-01-20", validByRule: true, expired: false });
+    expect(commands.execute.mock.calls[0]![1]).toMatchObject({ validUntil: null });
+  });
+
+  it("does without the rule on an older server, which takes the address for an id", async () => {
+    const { dispensing } = service(() => {
+      throw new ApiError(400, "BAD_REQUEST", "Validation failed (uuid is expected)");
+    });
+    await expect(dispensing.rules()).resolves.toEqual({ validityMonths: null });
+  });
+
+  it("checks a recorded prescription with a co-sign for exactly that version, then reads it again", async () => {
+    const prescriptionId = randomUUID();
+    const approverUserId = randomUUID();
+    const pharmacistEvidenceId = randomUUID();
+    const { dispensing, calls, commands } = service(
+      (path) =>
+        path === "/terminal-commands/pharmacist-cosigns"
+          ? { pharmacistEvidenceId }
+          : { ...rx(null), id: prescriptionId, revision: 2, checkedBy: { fullName: "Anjali" } },
+      () => ({ result: {} }),
+    );
+    const body = { prescriptionId, revision: 2 };
+    await expect(
+      dispensing.check({ ...body, coSign: { approverUserId, pin: "735190" } }),
+    ).resolves.toMatchObject({ prescriptionId, checked: true, checkedByName: "Anjali" });
+    expect(calls[0]!.body).toMatchObject({ operation: "POST /api/v1/prescriptions/:id/check", body });
+    expect(commands.execute).toHaveBeenCalledWith("POST /api/v1/prescriptions/:id/check", body, null, pharmacistEvidenceId);
   });
 
   it("refuses when nobody is signed in", async () => {

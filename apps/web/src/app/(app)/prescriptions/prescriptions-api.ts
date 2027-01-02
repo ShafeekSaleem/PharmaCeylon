@@ -52,6 +52,32 @@ export function addPrescriptionNote(id: string, body: string): Promise<Prescript
   });
 }
 
+const change = (id: string, path: string, method: "POST" | "PUT", body: unknown) =>
+  apiJson<{ id: string }>(`/prescriptions/${encodeURIComponent(id)}/${path}`, { method, body: JSON.stringify(body) });
+
+export type PrescriptionCorrection = {
+  revision: number;
+  patientName: string;
+  doctorName: string;
+  doctorRegNo: string | null;
+  /** `YYYY-MM-DD`. */
+  issuedOn: string;
+  /** Null: the doctor wrote none, so the pharmacy's rule sets it. */
+  validUntil: string | null;
+};
+
+/** Only until the first sale on it; a pharmacist's check is cleared and needed again. */
+export const correctPrescription = (id: string, body: PrescriptionCorrection) => change(id, "correct", "POST", body);
+/** It stays on record; counters can't use it any more. */
+export const cancelPrescription = (id: string, reason: string) => change(id, "cancel", "POST", { reason });
+/** Null takes the customer off. */
+export const linkPrescriptionCustomer = (id: string, customerId: string | null) =>
+  change(id, "customer", "PUT", { customerId });
+
+export type CustomerMatch = { id: string; fullName: string; phone: string | null };
+export const searchCustomers = (q: string) =>
+  apiJson<CustomerMatch[]>(`/customers?${new URLSearchParams({ q, take: "8" }).toString()}`);
+
 /** The register under these filters as a CSV file the browser saves. */
 export async function downloadRegister(filters: RegisterFilters, today: Date = new Date()): Promise<void> {
   const res = await apiFetch(`/prescriptions/register/export?${registerParams(filters).toString()}`);

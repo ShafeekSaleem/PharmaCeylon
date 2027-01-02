@@ -590,6 +590,7 @@ model Tenant {
   productBarcodes         ProductBarcode[]
   productBranchPrices     ProductBranchPrice[]
   productPriceChanges     ProductPriceChange[]
+  prescriptionEvents      PrescriptionEvent[]
   notificationRefreshes   NotificationRefresh[]
   notificationDigests     NotificationDigest[]
   emailOutbox             EmailOutbox[]
@@ -1572,6 +1573,11 @@ model TenantSettings {
   /// nobody disputes paying less — but it is recorded just the same.
   purchasePriceVarianceTolerancePercent Decimal @default(0) @map("purchase_price_variance_tolerance_percent") @db.Decimal(5, 2)
 
+  // ── Prescriptions (Settings → Prescriptions) ──
+  /// How many months after its issue date a prescription ends when the doctor wrote no end date.
+  /// 0 = such a prescription never ends.
+  prescriptionValidityMonths Int @default(3) @map("prescription_validity_months")
+
   // ── Transfers & returns defaults (Settings → Modules → Operations) ──
   defaultReturnWindowDays   Int     @default(14) @map("default_return_window_days")
   requireTransferReasonNote Boolean @default(true) @map("require_transfer_reason_note")
@@ -1708,6 +1714,8 @@ model AppUser {
   workRoutinesStopped      WorkRoutine[]            @relation("WorkRoutineStoppedBy")
   prescriptionsCreated     Prescription[]           @relation("PrescriptionCreator")
   prescriptionsChecked     Prescription[]           @relation("PrescriptionChecker")
+  prescriptionsCancelled   Prescription[]           @relation("PrescriptionCanceller")
+  prescriptionEvents       PrescriptionEvent[]      @relation("PrescriptionEventActor")
   heldSales                HeldSale[]               @relation("HeldSaleHolder")
   notifications            Notification[]
   notificationPreferences  NotificationPreference[]
@@ -3461,9 +3469,20 @@ model Prescription {
   doctorName            String    @map("doctor_name")
   doctorRegNo           String?   @map("doctor_reg_no") @db.VarChar(64)
   issuedOn              DateTime  @map("issued_on") @db.Date
+  /// The last day it may be dispensed on. Null = the doctor wrote none and it was recorded before
+  /// the pharmacy's rule was kept: the rule is then worked out from `issuedOn` when it is read
+  /// (`customers/prescription-validity.ts`).
   validUntil            DateTime? @map("valid_until") @db.Date
+  /// `validUntil` came from the pharmacy's rule, not from the doctor.
+  validUntilByRule      Boolean   @default(false) @map("valid_until_by_rule")
   notes                 String?   @db.VarChar(512)
   customerId            String?   @map("customer_id") @db.Uuid
+  /// Goes up with each correction, so a pharmacist's check covers the details they saw.
+  revision              Int       @default(1)
+  /// Cancelled: kept on record, never dispensed again. All three set together.
+  cancelledAt           DateTime? @map("cancelled_at")
+  cancelledBy           String?   @map("cancelled_by") @db.Uuid
+  cancelReason          String?   @map("cancel_reason") @db.VarChar(300)
   createdBy             String    @map("created_by") @db.Uuid
   /// P1 #47: the pharmacist who verified it, whose SLMC registration the signed counter command
   /// relied on: the PIN co-signer, or the registered pharmacist recording it alone. Null when it
@@ -3477,9 +3496,11 @@ model Prescription {
   customer            Customer?               @relation(fields: [customerId], references: [id])
   creator             AppUser                 @relation("PrescriptionCreator", fields: [createdBy], references: [id])
   checker             AppUser?                @relation("PrescriptionChecker", fields: [checkedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  canceller           AppUser?                @relation("PrescriptionCanceller", fields: [cancelledBy], references: [id], onDelete: Restrict)
   checkedRegistration PharmacistRegistration? @relation(fields: [tenantId, checkedBy, checkedRegistrationId], references: [tenantId, userId, id], onDelete: Restrict, onUpdate: Restrict)
   sales               Sale[]
   teamNotes           PrescriptionNote[]
+  events              PrescriptionEvent[]
 
   @@unique([tenantId, branchId, rxNumber])
   @@index([tenantId, branchId, issuedOn(sort: Desc)])
@@ -5250,4 +5271,25 @@ model PrescriptionNote {
 
   @@index([tenantId, prescriptionId, createdAt])
   @@map("prescription_note")
+}
+
+/// What changed on a recorded prescription, for its Activity tab: `corrected` (old and new values),
+/// `checked` (by which pharmacist), `cancelled` (why) or `linked` (to which customer). Append-only.
+/// Kept here rather than in the audit log because the values name the patient and the doctor.
+model PrescriptionEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  prescriptionId String   @map("prescription_id") @db.Uuid
+  kind           String   @db.VarChar(16)
+  details        Json
+  createdBy      String   @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  actor        AppUser      @relation("PrescriptionEventActor", fields: [createdBy], references: [id])
+
+  @@index([tenantId, prescriptionId, createdAt])
+  @@map("prescription_event")
 }

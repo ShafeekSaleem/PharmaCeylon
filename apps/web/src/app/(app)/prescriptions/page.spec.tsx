@@ -1,26 +1,25 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { apiFetch, apiJson } from "@/lib/auth-client";
+import { pharmacyDay } from "@/lib/pharmacy-day";
 import PrescriptionsPage from "./page";
 
 let search = new URLSearchParams();
+const replace = jest.fn();
 let permissionKeys: string[] = [];
 let branchId = "branch-a";
 jest.mock("next/navigation", () => ({
   useSearchParams: () => search,
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), replace }),
 }));
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn(), apiFetch: jest.fn() }));
 jest.mock("@/lib/use-auth", () => ({ useAuth: () => ({ branchId }) }));
 jest.mock("@/lib/permissions", () => ({ usePermissions: () => ({ permissionKeys }) }));
 
 const api = jest.mocked(apiJson);
-const today = new Date();
-/** A calendar date this many days from today, as the API sends it. */
-const day = (offset: number) =>
-  new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset)).toISOString();
+/** A calendar date this many days from the pharmacy's today, as the API sends it. */
+const day = (offset: number) => new Date(pharmacyDay() + offset * 86_400_000).toISOString();
 /** Mid-morning (UTC) that many days from today. */
-const moment = (offset: number) =>
-  new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset, 10, 30)).toISOString();
+const moment = (offset: number) => day(offset).replace("T00:00", "T10:30");
 
 const pharmacist = { id: "u-pharm", fullName: "Dilshan Wickramasinghe", slmcNumber: "PH-1234" };
 const base = {
@@ -79,6 +78,9 @@ function serve(extra: Record<string, unknown> = {}, register: object = { views, 
       return {
         ...record,
         branch: { id: "branch-a", name: "Colombo — Main" },
+        revision: 1,
+        validityMonths: 3,
+        canManage: true,
         dispensings: record.dispensings.map((d) => ({ ...(d as object), grandTotal: "1250.00", items })),
       };
     if (path.startsWith("/prescriptions/register?"))
@@ -148,8 +150,8 @@ describe("the prescription register", () => {
     expect(second.getByText(/^Expired /)).toBeInTheDocument();
   });
 
-  it("doesn't flag a sale checkout allowed just after midnight in Sri Lanka", async () => {
-    const at = day(-15).replace("T00:00", "T20:30"); // 02:00 the next day there
+  it("doesn't flag a sale made late on the prescription's last day in Sri Lanka", async () => {
+    const at = day(-15).replace("T00:00", "T18:00"); // 23:30 there
     serve({}, { items: [{ ...lapsed, dispensings: [{ ...sale, dispensedAt: at }] }] });
     render(<PrescriptionsPage />);
     const second = within(await row("RX-00042"));
@@ -157,10 +159,10 @@ describe("the prescription register", () => {
     expect(second.getByText("INV-0009")).toBeInTheDocument();
   });
 
-  it("is view-only, and says where recording and dispensing happen", async () => {
+  it("says where recording, checking and dispensing happen, and offers none of them", async () => {
     render(<PrescriptionsPage />);
     await row("RX-00041");
-    expect(screen.getByText("View only. Recorded and dispensed at the counter.")).toBeInTheDocument();
+    expect(screen.getByText("Recorded, checked and dispensed at the counter")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /record|add|new|dispense$/i })).toBeNull();
   });
 });
@@ -326,6 +328,23 @@ describe("the side panel", () => {
     expect(within(list).getByText("Called the doctor")).toBeInTheDocument();
   });
 
+  it("opens the prescription a link names, and keeps the one on screen in the address", async () => {
+    search = new URLSearchParams("rx=rx-2");
+    render(<PrescriptionsPage />);
+    expect(await screen.findByRole("dialog", { name: "RX-00042" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(replace).toHaveBeenLastCalledWith("/prescriptions", { scroll: false });
+    fireEvent.click(await screen.findByText("RX-00041"));
+    expect(replace).toHaveBeenLastCalledWith("/prescriptions?rx=rx-1", { scroll: false });
+  });
+
+  it("opens one from another branch of a link, and says it isn't in this list", async () => {
+    search = new URLSearchParams("rx=rx-far");
+    serve({ "/prescriptions/rx-far/record": { ...open, id: "rx-far", rxNumber: "RX-00900", branch: { id: "branch-z", name: "Galle" } } });
+    render(<PrescriptionsPage />);
+    expect(await screen.findByText(/Recorded at Galle, so it isn't in the list behind/)).toBeInTheDocument();
+  });
+
   it("closes when the branch changes: the other branch has its own register", async () => {
     const view = render(<PrescriptionsPage />);
     fireEvent.click(await screen.findByText("RX-00041"));
@@ -333,5 +352,118 @@ describe("the side panel", () => {
     branchId = "branch-b";
     view.rerender(<PrescriptionsPage />);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("changing a prescription", () => {
+  const record = (extra: object) => ({
+    "/prescriptions/rx-3/record": {
+      ...open, branch: { id: "branch-a", name: "Colombo" }, revision: 4, validityMonths: 3, canManage: true, ...extra,
+    },
+  });
+  const sent = (path: string) => JSON.parse(String(api.mock.calls.find(([p, init]) => p === path && init)![1]!.body));
+
+  it("corrects what was typed wrong, and says a pharmacist has to check it again", async () => {
+    serve({ ...record({ checkedBy: pharmacist }), "/prescriptions/rx-3/correct": { id: "rx-3" } });
+    const sheet = within(await openSheet("RX-00043"));
+    fireEvent.click(sheet.getByRole("button", { name: "Correct" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Correct RX-00043" }));
+    expect(dialog.getByText(/Dilshan Wickramasinghe's check is cleared/)).toBeInTheDocument();
+    expect(dialog.getByText(/it lasts 3 months from its issue date/)).toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText(/^Patient/), { target: { value: " Nimal Pereira " } });
+    await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Save correction" })));
+    expect(sent("/prescriptions/rx-3/correct")).toEqual({
+      revision: 4, patientName: "Nimal Pereira", doctorName: "Silva", doctorRegNo: "SLMC-9921",
+      issuedOn: day(-40).slice(0, 10), validUntil: null,
+    });
+    expect(screen.queryByRole("dialog", { name: "Correct RX-00043" })).toBeNull();
+  });
+
+  it("names the rule's end date it keeps, and says when the branch has no counter to check at", async () => {
+    serve(record({ checkedBy: pharmacist, validUntil: "2027-02-28T00:00:00.000Z", validUntilSource: "rule", hasCounter: false }));
+    const sheet = within(await openSheet("RX-00043"));
+    fireEvent.click(sheet.getByRole("button", { name: "Correct" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Correct RX-00043" }));
+    expect(dialog.getByText(/^Ends 28 Feb 2027 by pharmacy rule/)).toBeInTheDocument();
+    expect(dialog.getByText(/Colombo isn't live on PharmaCeylon POS yet/)).toBeInTheDocument();
+  });
+
+  it("can't correct one that was dispensed, but can still cancel it with a reason", async () => {
+    serve({ "/prescriptions/rx-1/cancel": { id: "rx-1" } });
+    const sheet = within(await openSheet("RX-00041"));
+    expect(sheet.getByRole("button", { name: "Correct" })).toBeDisabled();
+    expect(sheet.queryByRole("button", { name: /customer/ })).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel prescription" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Cancel RX-00041?" }));
+    const confirm = dialog.getByRole("button", { name: "Cancel prescription" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/Why is it cancelled/), { target: { value: "Recorded twice" } });
+    await act(async () => void fireEvent.click(confirm));
+    expect(sent("/prescriptions/rx-1/cancel")).toEqual({ reason: "Recorded twice" });
+  });
+
+  it("links a walk-in's to a customer found by name", async () => {
+    serve({
+      ...record({}),
+      "/customers?q=Nimal+Perera&take=8": [{ id: "c9", fullName: "Nimal Perera", phone: "0770001111" }],
+      "/prescriptions/rx-3/customer": { id: "rx-3" },
+    });
+    const sheet = within(await openSheet("RX-00043"));
+    fireEvent.click(sheet.getByRole("button", { name: "Link to customer" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Link to a customer" }));
+    fireEvent.click(await dialog.findByRole("button", { name: /0770001111/ }));
+    await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Link to Nimal Perera" })));
+    expect(sent("/prescriptions/rx-3/customer")).toEqual({ customerId: "c9" });
+  });
+
+  it("keeps the dialog open with the reason when the change is refused", async () => {
+    serve(record({}));
+    const sheet = within(await openSheet("RX-00043"));
+    const rest = api.getMockImplementation()!;
+    api.mockImplementation(async (path, init) => {
+      if (path === "/prescriptions/rx-3/cancel") throw new Error("RX-00043 was cancelled.");
+      return rest(path, init);
+    });
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel prescription" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Cancel RX-00043?" }));
+    fireEvent.change(dialog.getByLabelText(/Why/), { target: { value: "Recorded twice" } });
+    await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Cancel prescription" })));
+    expect(dialog.getByText("RX-00043 was cancelled.")).toBeInTheDocument();
+  });
+
+  it("offers nothing to someone who can't manage prescriptions, or on a cancelled one", async () => {
+    serve(record({ canManage: false }));
+    const sheet = within(await openSheet("RX-00043"));
+    expect(sheet.queryByRole("button", { name: /Correct|Cancel prescription|customer/ })).toBeNull();
+  });
+
+  it("says who cancelled it and why, and that the pharmacy's rule set an end date", async () => {
+    serve(record({
+      cancelled: { at: moment(-1), reason: "Doctor replaced it", by: { id: "u", fullName: "Kavindi" } },
+      validUntil: day(50), validUntilSource: "rule",
+    }));
+    const sheet = within(await openSheet("RX-00043"));
+    expect(sheet.getByText(/^Cancelled on .* by Kavindi\.$/)).toBeInTheDocument();
+    expect(sheet.getByText("Doctor replaced it")).toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: "Correct" })).toBeNull();
+    expect(sheet.getByText(/set by pharmacy rule/)).toBeInTheDocument();
+  });
+
+  it("shows a correction's old and new details in the activity", async () => {
+    serve({
+      ...record({}),
+      "/prescriptions/rx-3/activity": [
+        { id: "e", kind: "prescription.corrected", at: moment(-1), actor: { id: "u", fullName: "Kavindi" }, details: {
+          changes: [{ field: "issuedOn", from: "2026-11-02", to: "2026-11-12" }, { field: "doctorRegNo", from: null, to: "9921" }],
+          clearedCheck: { fullName: "Dilshan", slmcNumber: "PH-1" } } },
+        { id: "l", kind: "prescription.linked", at: moment(-2), actor: null, details: { from: null, to: { id: "c9", fullName: "Nimal" } } },
+      ],
+    });
+    const sheet = within(await openSheet("RX-00043"));
+    fireEvent.click(sheet.getByRole("tab", { name: "Activity" }));
+    expect((await sheet.findByText("12 Nov 2026")).closest("li")).toHaveTextContent("Issued on: 2 Nov 2026 → 12 Nov 2026");
+    expect(sheet.getByText("9921").closest("li")).toHaveTextContent("Doctor reg. no.: none → 9921");
+    expect(sheet.getByText(/Dilshan's check was cleared/)).toBeInTheDocument();
+    expect(sheet.getByRole("link", { name: "Nimal" })).toHaveAttribute("href", "/customers/c9");
   });
 });

@@ -9,6 +9,7 @@ import {
   type SignedPhysicalOperation,
 } from "@pharmaceylon/shared";
 import { CustomerPaymentsService } from "../customers/customer-payments.service";
+import { PrescriptionLifecycleService } from "../customers/prescription-lifecycle.service";
 import { PrescriptionsService } from "../customers/prescriptions.service";
 import { AdjustmentService } from "../inventory/adjustment.service";
 import type { QuarantineBatchDto, ReleaseQuarantineDto } from "../inventory/dto/quarantine-batch.dto";
@@ -209,6 +210,13 @@ function prescriptionBody(raw: unknown): PrescriptionBody {
   if (body.notes !== null) trimmed(body.notes, 512);
   return body as PrescriptionBody;
 }
+type PrescriptionCheckBody = SignedOperationBody["POST /api/v1/prescriptions/:id/check"];
+function prescriptionCheckBody(raw: unknown): PrescriptionCheckBody {
+  const body = object(raw, ["prescriptionId", "revision"]);
+  uuid(body.prescriptionId);
+  count(body.revision, 1);
+  return body as PrescriptionCheckBody;
+}
 type StockCaseBody = SignedOperationBody["POST /api/v1/offline-stock-cases/resolutions/:id/execute"];
 /** One count per batch for count_and_correct, none otherwise; the service checks them against the case. */
 function stockCaseBody(raw: unknown): StockCaseBody {
@@ -296,6 +304,7 @@ export class SignedOperations {
     stockCases?: StockCasesService,
     customerPayments?: CustomerPaymentsService,
     saleVoids?: SaleVoidService,
+    prescriptionLifecycle?: PrescriptionLifecycleService,
   ) {
     this.registry = Object.freeze<Registry>({
       "POST /api/v1/stocktakes/:id/post": {
@@ -880,6 +889,26 @@ export class SignedOperations {
               pharmacistRegistrationId: registrationId,
             },
           };
+        },
+      },
+      // Clinical too, and co-signed the same way: the pharmacist whose registration is relied on is
+      // the one who checked it, whoever is signed in at the counter.
+      "POST /api/v1/prescriptions/:id/check": {
+        descriptor: {
+          method: "POST",
+          routeTemplate: "/api/v1/prescriptions/:id/check",
+          permission: "prescriptions.create",
+          parseBody: prescriptionCheckBody,
+          cosign: { permission: "sales.pos_use" },
+        },
+        async execute(tx, user, branchId, body, context) {
+          const { pharmacistRegistrationId: registrationId, pharmacistUserId } = context.command;
+          if (!registrationId || !pharmacistUserId)
+            throw new Error("Clinical evidence missing from a prescription check");
+          if (!prescriptionLifecycle) throw new Error("Prescription checks are not wired into signed operations");
+          const checked = await prescriptionLifecycle.checkInTransaction(tx, user, branchId, body,
+            { pharmacistUserId, registrationId }, context.command);
+          return { result: { type: "prescription.checked", ...checked, pharmacistRegistrationId: registrationId } };
         },
       },
       // P5 #51: resolve an offline stock case with its remotely approved plan. Physical stock

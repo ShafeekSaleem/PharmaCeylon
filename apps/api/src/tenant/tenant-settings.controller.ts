@@ -14,6 +14,7 @@ import {
   UpdateInsightsSettingsDto,
   UpdateInventorySettingsDto,
   UpdatePosSettingsDto,
+  UpdatePrescriptionSettingsDto,
   UpdateProductDisplaySettingsDto,
   UpdatePurchasingSettingsDto,
   UpdateReceiptSettingsDto,
@@ -80,6 +81,12 @@ export class TenantSettingsController {
   @Patch("inventory")
   updateInventory(@CurrentUser() user: RequestUser, @Body() dto: UpdateInventorySettingsDto) {
     return this.settings.updateInventory(user.tenantId, user.userId, dto);
+  }
+
+  @RequirePermission("tenant.management")
+  @Patch("prescriptions")
+  updatePrescriptions(@CurrentUser() user: RequestUser, @Body() dto: UpdatePrescriptionSettingsDto) {
+    return this.settings.updatePrescriptions(user.tenantId, user.userId, dto);
   }
 
   @RequirePermission("tenant.management")

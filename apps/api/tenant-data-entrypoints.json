@@ -439,6 +439,11 @@
       "reason": "Transaction-scoped advisory lock on the tenant + seller + checkout idempotency key only, taken by checkout and by resolving that key from another sign-in at the same counter, so overlapping attempts serialize and a 'never landed' answer can't overtake a running original; no data is read or written by raw SQL."
     },
     {
+      "path": "src/customers/prescription-lifecycle.service.ts",
+      "mode": "scoped-domain-lock",
+      "reason": "Locks one prescription row by the caller's tenant id, its branch and its id (FOR UPDATE) before it is corrected, cancelled, linked or checked, so none of them races a checkout on it; no data is written by raw SQL."
+    },
+    {
       "path": "src/customers/receivables.ts",
       "mode": "tenant-filtered-read-model",
       "reason": "Customer payments: what is unpaid on each credit sale. Sums credit sale_payment rows joined to their sale WHERE sale.tenant_id = the caller's tenant (the join also matches sale_payment.tenant_id), less customer_payment_allocation rows joined to a standing customer_payment WHERE allocation.tenant_id = the caller's tenant (the join also matches customer_payment.tenant_id). Read only. Also SELECT ... FOR UPDATE on the caller's customer row by tenant_id and id, inside checkout's transaction, to serialise credit-limit checks."

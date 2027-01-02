@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { prescriptionEndByRule } from "@pharmaceylon/shared";
 import type {
   ApproverView,
   CustomerView,
@@ -83,7 +84,8 @@ function RefusalNote({
  * login password, if they have no PIN), or the person signed in, if they hold a registration. The
  * server checks the PIN and the pharmacist's SLMC registration; the PIN is sent once and not kept.
  */
-function RecordCosigner({
+function PrescriptionCosigner({
+  purpose,
   approvers,
   cosignerId,
   pin,
@@ -91,6 +93,7 @@ function RecordCosigner({
   onCosigner,
   onPin,
 }: {
+  purpose: "record" | "check";
   approvers: ApproverView[];
   cosignerId: string;
   pin: string;
@@ -99,9 +102,10 @@ function RecordCosigner({
   onPin: (pin: string) => void;
 }) {
   return (
-    <div className={cx(d.list, d.wide)} id="rx-record-cosigners">
+    <div className={cx(d.list, d.wide)} id={`rx-${purpose}-cosigners`}>
       <div className={d.subH}>
-        Recorded with <span>a registered pharmacist</span>
+        {purpose === "record" ? "Recorded with" : "Checked by"}{" "}
+        <span>a registered pharmacist</span>
       </div>
       {approvers.map((a) => {
         const on = a.userId === cosignerId;
@@ -145,7 +149,7 @@ function RecordCosigner({
                     inputMode="numeric"
                     autoComplete="off"
                     autoFocus
-                    aria-label={`${a.fullName}'s PIN to record the prescription`}
+                    aria-label={`${a.fullName}'s PIN to ${purpose} the prescription`}
                     value={pin}
                     maxLength={8}
                     onChange={(e) => onPin(e.target.value.replace(/\D/g, ""))}
@@ -157,7 +161,7 @@ function RecordCosigner({
                   autoComplete="off"
                   autoFocus
                   className={cx(ui.in, d.password)}
-                  aria-label={`${a.fullName}'s login password to record the prescription`}
+                  aria-label={`${a.fullName}'s login password to ${purpose} the prescription`}
                   value={pin}
                   maxLength={128}
                   onChange={(e) => onPin(e.target.value)}
@@ -177,7 +181,7 @@ function RecordCosigner({
           <Icon name="user" />
         </span>
         <div>
-          <b>I&apos;m recording it myself</b>
+          <b>I&apos;m {purpose === "record" ? "recording" : "checking"} it myself</b>
           <small>Only if you have a current SLMC registration at this branch.</small>
         </div>
       </button>
@@ -203,7 +207,9 @@ function RecordPrescription({
   const [doctorName, setDoctorName] = useState("");
   const [doctorRegNo, setDoctorRegNo] = useState("");
   const [issuedOn, setIssuedOn] = useState(today());
+  /** The doctor's own end date; empty while the pharmacy's rule sets it. */
   const [validUntil, setValidUntil] = useState("");
+  const [validityMonths, setValidityMonths] = useState(0);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -212,6 +218,8 @@ function RecordPrescription({
   const [cosignerId, setCosignerId] = useState("");
   const [pin, setPin] = useState("");
   const [refusedIds, setRefusedIds] = useState<string[]>([]);
+  const ruledEnd = prescriptionEndByRule(issuedOn, validityMonths);
+  const endsOn = validUntil || ruledEnd;
   const fromCustomer = Boolean(customer) && patientName === customer?.fullName;
   const cosignReady = !cosignerId || pin.length >= 4;
 
@@ -219,6 +227,9 @@ function RecordPrescription({
   useEffect(() => {
     void invoke(() => window.pos.listApprovers()).then((result) => {
       if (result.ok) setApprovers(result.value);
+    });
+    void invoke(() => window.pos.prescriptionRules()).then((result) => {
+      if (result.ok) setValidityMonths(result.value.validityMonths ?? 0);
     });
   }, []);
 
@@ -327,16 +338,26 @@ function RecordPrescription({
       </div>
       <div className={ui.f}>
         <label htmlFor="rx-valid" className={ui.label}>
-          Valid until <span>optional</span>
+          Valid until{" "}
+          <span>{validUntil || !ruledEnd ? "optional" : `pharmacy rule, ${months(validityMonths)}`}</span>
         </label>
         <input
           id="rx-valid"
           className={ui.in}
           type="date"
-          value={validUntil}
+          value={endsOn ?? ""}
           min={issuedOn}
-          onChange={(e) => setValidUntil(e.target.value)}
+          aria-describedby="rx-valid-hint"
+          // Cleared, or put back to the rule's own date, it is the rule's again.
+          onChange={(e) => setValidUntil(e.target.value === ruledEnd ? "" : e.target.value)}
         />
+        <small id="rx-valid-hint" className={endsOn && endsOn < today() ? ui.badText : ui.muted}>
+          {endsOn && endsOn < today()
+            ? "It has already ended, so it can't be dispensed on."
+            : ruledEnd
+              ? "Change it if the doctor wrote an end date."
+              : "Only if the doctor wrote one."}
+        </small>
       </div>
       <div className={cx(ui.f, d.wide)}>
         <label htmlFor="rx-notes" className={ui.label}>
@@ -351,7 +372,8 @@ function RecordPrescription({
         />
       </div>
       {approvers.length > 0 && (
-        <RecordCosigner
+        <PrescriptionCosigner
+          purpose="record"
           approvers={approvers}
           cosignerId={cosignerId}
           pin={pin}
@@ -394,6 +416,124 @@ function RecordPrescription({
         <p role="alert" className={cx(ui.badText, d.wide)}>
           {error}
         </p>
+      )}
+    </form>
+  );
+}
+
+const months = (n: number) => `${n} month${n === 1 ? "" : "s"}`;
+
+/**
+ * One no pharmacist has checked: recorded on the web before registrations were checked there, or
+ * corrected since. The pharmacist compares it with the paper here and confirms with their own PIN.
+ */
+function CheckPrescription({
+  prescription,
+  onChecked,
+  onCommandSent,
+}: {
+  prescription: PrescriptionView;
+  onChecked: (prescription: PrescriptionView) => void;
+  onCommandSent?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [approvers, setApprovers] = useState<ApproverView[]>([]);
+  const [cosignerId, setCosignerId] = useState("");
+  const [pin, setPin] = useState("");
+  const [refusedIds, setRefusedIds] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    void invoke(() => window.pos.listApprovers()).then((result) => {
+      if (!result.ok) return;
+      setApprovers(result.value);
+      // With one registered pharmacist here, go straight to their PIN.
+      if (result.value.length === 1) setCosignerId(result.value[0]!.userId);
+    });
+  }, [open]);
+
+  async function confirm(event: FormEvent) {
+    event.preventDefault();
+    if (prescription.revision === null || (cosignerId && pin.length < 4)) return;
+    const coSign = cosignerId ? { approverUserId: cosignerId, pin } : null;
+    setBusy(true);
+    setError(null);
+    setPin("");
+    try {
+      const result = await invoke(() =>
+        window.pos.checkPrescription({
+          prescriptionId: prescription.prescriptionId,
+          revision: prescription.revision!,
+          ...(coSign ? { coSign } : {}),
+        }),
+      );
+      if (result.ok) onChecked(result.value);
+      else {
+        if (result.error.code === "APPROVER_NOT_QUALIFIED" && coSign)
+          setRefusedIds((ids) => [...ids, coSign.approverUserId]);
+        setError(result.error.message);
+      }
+    } finally {
+      setBusy(false);
+      onCommandSent?.();
+    }
+  }
+
+  return (
+    <form className={cx(ui.note, ui.noteWarn, d.check)} onSubmit={confirm} aria-label="Check prescription">
+      <div className={d.checkHead}>
+        <Icon name="alert-triangle" />
+        <div>
+          <b>No pharmacist has checked this prescription</b>
+          <p>
+            {prescription.revision === null
+              ? "Checking it needs a newer server. Ask the owner to update PharmaCeylon."
+              : open
+                ? "Compare the patient, doctor and dates above with the paper. A check can't be undone."
+                : "A registered pharmacist compares it with the paper and confirms with their PIN."}
+          </p>
+        </div>
+        {!open && prescription.revision !== null && (
+          <button type="button" className={cx(ui.btn, ui.outline, ui.sm)} onClick={() => setOpen(true)}>
+            Check it
+          </button>
+        )}
+      </div>
+      {open && (
+        <>
+          <PrescriptionCosigner
+            purpose="check"
+            approvers={approvers}
+            cosignerId={cosignerId}
+            pin={pin}
+            refusedIds={refusedIds}
+            onCosigner={(id) => {
+              setCosignerId(id);
+              setPin("");
+            }}
+            onPin={setPin}
+          />
+          {error && (
+            <p role="alert" className={ui.badText}>
+              {error}
+            </p>
+          )}
+          <div className={d.formActions}>
+            <button
+              type="submit"
+              className={cx(ui.btn, ui.outline)}
+              disabled={busy || (Boolean(cosignerId) && pin.length < 4)}
+            >
+              <Icon name="check" />
+              {busy ? "Saving…" : "It matches the paper"}
+            </button>
+            <button type="button" className={cx(ui.btn, ui.ghost)} onClick={() => setOpen(false)} disabled={busy}>
+              Not now
+            </button>
+          </div>
+        </>
       )}
     </form>
   );
@@ -481,7 +621,7 @@ function FindPrescription({
             {rx.patientName} · Dr {rx.doctorName}
           </span>
           <span className={d.q}>
-            {rx.expired ? "Expired" : longDate(rx.issuedOn)}
+            {rx.expired ? "Expired" : rx.checked ? longDate(rx.issuedOn) : "Not checked"}
           </span>
         </button>
       ))}
@@ -668,7 +808,7 @@ export function PrescriptionSheet({
   const [mode, setMode] = useState<"find" | "record">(
     customer ? "find" : "record",
   );
-  const detailsDone = Boolean(prescription && !prescription.expired);
+  const detailsDone = Boolean(prescription && !prescription.expired && !prescription.cancelled);
   const checkDone = !hasControlled || !approverId || pin.length >= 4;
   const ready = detailsDone && checkDone;
   const current = !detailsDone ? 1 : !checkDone ? 2 : 3;
@@ -783,7 +923,7 @@ export function PrescriptionSheet({
                   Dr {prescription.doctorName} · issued{" "}
                   {longDate(prescription.issuedOn)}
                   {prescription.validUntil
-                    ? ` · valid until ${longDate(prescription.validUntil)}`
+                    ? ` · valid until ${longDate(prescription.validUntil)}${prescription.validByRule ? " (pharmacy rule)" : ""}`
                     : ""}
                 </small>
               </div>
@@ -811,6 +951,14 @@ export function PrescriptionSheet({
               customer={customer}
               onChange={onPrescription}
               onRecord={() => setMode("record")}
+            />
+          )}
+          {prescription && detailsDone && !prescription.checked && (
+            <CheckPrescription
+              key={prescription.prescriptionId}
+              prescription={prescription}
+              onChecked={onPrescription}
+              onCommandSent={onCommandSent}
             />
           )}
           <div className={d.list}>
@@ -846,10 +994,10 @@ export function PrescriptionSheet({
           )}
           {prescription && (
             <div className={d.autochecks}>
-              {prescription.expired ? (
+              {!detailsDone ? (
                 <span className={d.warnCheck}>
                   <Icon name="x" />
-                  Expired, so it can&apos;t be dispensed
+                  {prescription.cancelled ? "Cancelled" : "Expired"}, so it can&apos;t be dispensed
                 </span>
               ) : (
                 <span>
@@ -857,7 +1005,13 @@ export function PrescriptionSheet({
                   {issuedAgo(prescription.issuedOn, today())}
                 </span>
               )}
-              {!prescription.expired && (
+              {detailsDone && prescription.checked && (
+                <span>
+                  <Icon name="check" />
+                  Checked by {prescription.checkedByName ?? "a pharmacist"}
+                </span>
+              )}
+              {detailsDone && (
                 <span>
                   <Icon name="check" />
                   {prescription.validUntil

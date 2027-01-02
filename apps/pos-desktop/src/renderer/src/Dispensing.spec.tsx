@@ -12,17 +12,25 @@ const recorded = {
   patientName: "Nimal Perera",
   doctorName: "Dr Silva",
   issuedOn: "2026-11-04",
-  validUntil: null,
+  validUntil: null as string | null,
+  validByRule: false,
   expired: false,
+  cancelled: false,
+  checked: true,
+  checkedByName: null as string | null,
+  revision: 1 as number | null,
   customerId: null,
   customerName: null,
 };
 
 let pos: Record<string, jest.Mock>;
 let onPrescription: jest.Mock;
+let linked: typeof recorded | null = null;
 
 beforeEach(() => {
+  linked = null;
   pos = stubPos({
+    prescriptionRules: async () => ({ ok: true, value: { validityMonths: 3 } }),
     listApprovers: async () => ({
       ok: true,
       value: [{ userId: ids.ben, fullName: "Dilshan Wickramasinghe", hasPin: true }],
@@ -39,7 +47,7 @@ async function renderSheet() {
         rxLines={[{ productId: ids.ana, name: "Amoxicillin 500mg Capsules", qty: 21, unit: "caps" }]}
         hasControlled={false}
         customer={null}
-        prescription={null}
+        prescription={linked}
         approverId=""
         pin=""
         refusal={null}
@@ -56,6 +64,7 @@ async function renderSheet() {
     </KeyScope>,
   );
   await act(async () => undefined);
+  if (linked) return;
   fireEvent.change(screen.getByLabelText("Patient"), { target: { value: "Nimal Perera" } });
   fireEvent.change(screen.getByLabelText("Doctor"), { target: { value: "Dr Silva" } });
 }
@@ -120,5 +129,87 @@ describe("recording a prescription at the counter", () => {
     expect(screen.getByText("No current SLMC registration at this branch")).toBeTruthy();
     expect((screen.getByLabelText(/PIN to record/) as HTMLInputElement).value).toBe("");
     expect(screen.getByRole("button", { name: /Co-sign and save/ })).toHaveProperty("disabled", true);
+  });
+});
+
+describe("the end date", () => {
+  const field = () => screen.getByLabelText(/^Valid until/) as HTMLInputElement;
+  const sent = () => pos.recordPrescription!.mock.calls[0]![0] as Record<string, unknown>;
+
+  it("starts at the pharmacy's rule, follows the issue date and isn't sent as the doctor's", async () => {
+    pos.recordPrescription = jest.fn(async () => ({ ok: true, value: recorded }));
+    await renderSheet();
+    fireEvent.change(screen.getByLabelText("Issued on"), { target: { value: "2026-11-30" } });
+    expect(field().value).toBe("2027-02-28");
+    expect(screen.getByText("pharmacy rule, 3 months")).toBeTruthy();
+    await save(/Save prescription/);
+    expect(sent()).not.toHaveProperty("validUntil");
+  });
+
+  it("sends the doctor's own date once someone enters it", async () => {
+    pos.recordPrescription = jest.fn(async () => ({ ok: true, value: recorded }));
+    await renderSheet();
+    fireEvent.change(field(), { target: { value: "2099-01-31" } });
+    expect(screen.queryByText(/pharmacy rule/)).toBeNull();
+    await save(/Save prescription/);
+    expect(sent()).toMatchObject({ validUntil: "2099-01-31" });
+  });
+
+  it("leaves it empty with the rule off or on an older server, and warns about one already over", async () => {
+    pos.prescriptionRules = jest.fn(async () => ({ ok: true, value: { validityMonths: null } }));
+    await renderSheet();
+    expect(field().value).toBe("");
+    fireEvent.change(screen.getByLabelText("Issued on"), { target: { value: "2020-01-01" } });
+    fireEvent.change(field(), { target: { value: "2020-02-01" } });
+    expect(screen.getByText(/It has already ended/)).toBeTruthy();
+  });
+});
+
+describe("one no pharmacist has checked", () => {
+  const unchecked = { ...recorded, checked: false, revision: 2 };
+
+  it("is checked with the pharmacist's PIN, for the details on screen", async () => {
+    const checked = { ...unchecked, checked: true, checkedByName: "Dilshan Wickramasinghe" };
+    pos.checkPrescription = jest.fn(async () => ({ ok: true, value: checked }));
+    linked = unchecked;
+    await renderSheet();
+    await save(/Check it/);
+    fireEvent.change(screen.getByLabelText("Dilshan Wickramasinghe's PIN to check the prescription"), {
+      target: { value: "735190" },
+    });
+    await save(/It matches the paper/);
+    expect(pos.checkPrescription).toHaveBeenCalledWith({
+      prescriptionId: unchecked.prescriptionId,
+      revision: 2,
+      coSign: { approverUserId: ids.ben, pin: "735190" },
+    });
+    expect(onPrescription).toHaveBeenCalledWith(checked);
+  });
+
+  it("says why a check was refused and asks for the PIN again", async () => {
+    pos.checkPrescription = jest.fn(async () => ({
+      ok: false,
+      error: { code: "PRESCRIPTION_CHANGED", message: "Someone corrected this prescription while you had it open." },
+    }));
+    linked = unchecked;
+    await renderSheet();
+    await save(/Check it/);
+    fireEvent.change(screen.getByLabelText(/PIN to check/), { target: { value: "735190" } });
+    await save(/It matches the paper/);
+    expect(screen.getByRole("alert").textContent).toMatch(/corrected this prescription/);
+    expect((screen.getByLabelText(/PIN to check/) as HTMLInputElement).value).toBe("");
+  });
+
+  it("offers no check once it was checked, or when it can't be dispensed anyway", async () => {
+    linked = { ...recorded, checkedByName: "Dilshan Wickramasinghe" };
+    await renderSheet();
+    expect(screen.queryByRole("button", { name: /Check it/ })).toBeNull();
+    expect(screen.getByText("Checked by Dilshan Wickramasinghe")).toBeTruthy();
+    cleanup();
+    linked = { ...unchecked, cancelled: true };
+    await renderSheet();
+    expect(screen.queryByRole("button", { name: /Check it/ })).toBeNull();
+    expect(screen.getByText(/Cancelled, so it can't be dispensed/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Continue to payment/ })).toHaveProperty("disabled", true);
   });
 });

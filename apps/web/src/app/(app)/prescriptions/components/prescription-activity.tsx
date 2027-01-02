@@ -2,26 +2,87 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { slmcLabel } from "@/lib/slmc";
 import { saleHref } from "@/lib/sale-href";
 import salesCss from "../../sales/sales.module.css";
 import { formatDateTime } from "../../sales/utils";
+import { calendarDate } from "../rx-row-display";
 import { refundNote } from "../prescription-people";
 import { addPrescriptionNote, fetchPrescriptionActivity } from "../prescriptions-api";
 import type { PrescriptionActivityEntry } from "../types";
+import css from "../prescriptions.module.css";
 
 const NOTE_MAX = 1000;
 
 /** What an entry is called. A voided sale dispensed nothing in the end, so it says so. */
 export function activityTitle(entry: PrescriptionActivityEntry): string {
-  if (entry.kind === "prescription.note") return "Note";
-  if (entry.kind === "prescription.recorded") return "Recorded";
+  switch (entry.kind) {
+    case "prescription.note":
+      return "Note";
+    case "prescription.recorded":
+      return "Recorded";
+    case "prescription.corrected":
+      return "Corrected";
+    case "prescription.checked":
+      return "Checked by a pharmacist";
+    case "prescription.cancelled":
+      return "Cancelled";
+    case "prescription.linked":
+      return entry.details.to ? "Linked to a customer" : "Customer taken off";
+  }
   return entry.details.saleStatus === "voided" ? "Sold, then voided" : "Dispensed";
 }
 
-function detail(entry: PrescriptionActivityEntry, canOpenSale: boolean) {
+const FIELD_LABELS = {
+  patientName: "Patient",
+  doctorName: "Doctor",
+  doctorRegNo: "Doctor reg. no.",
+  issuedOn: "Issued on",
+  validUntil: "Valid until",
+} as const;
+
+function Changes({ details }: { details: PrescriptionActivityEntry["details"] }) {
+  const shown = (field: keyof typeof FIELD_LABELS, value: string | null) =>
+    value === null ? "none" : field === "issuedOn" || field === "validUntil" ? calendarDate(value) : value;
+  return (
+    <>
+      <ul className={css.changes}>
+        {(details.changes ?? []).map(({ field, from, to }) => (
+          <li key={field}>
+            {FIELD_LABELS[field]}: <del>{shown(field, from)}</del> <span aria-hidden>→</span>{" "}
+            <ins>{shown(field, to)}</ins>
+          </li>
+        ))}
+      </ul>
+      {details.clearedCheck ? `${details.clearedCheck.fullName}'s check was cleared; it needs checking again.` : null}
+    </>
+  );
+}
+
+function CustomerName({ customer, linked }: { customer: { id: string; fullName: string }; linked: boolean }) {
+  return linked ? <Link href={`/customers/${customer.id}`}>{customer.fullName}</Link> : <>{customer.fullName}</>;
+}
+
+function detail(entry: PrescriptionActivityEntry, canOpenSale: boolean, canOpenCustomer: boolean) {
+  const { reason, from, to } = entry.details;
+  if (entry.kind === "prescription.corrected") return <Changes details={entry.details} />;
+  if (entry.kind === "prescription.cancelled") return reason;
+  if (entry.kind === "prescription.linked")
+    return (
+      <>
+        {to ? <CustomerName customer={to} linked={canOpenCustomer} /> : null}
+        {from ? (
+          <>
+            {to ? " instead of " : null}
+            <CustomerName customer={from} linked={canOpenCustomer} />
+          </>
+        ) : null}
+      </>
+    );
   const { saleId, invoiceNo, saleStatus, dispensedBy, checkedBy } = entry.details;
+  if (entry.kind === "prescription.checked" && checkedBy) return `${checkedBy.fullName} · ${slmcLabel(checkedBy.slmcNumber)}`;
   if (entry.kind === "prescription.recorded")
-    return checkedBy ? `Checked by ${checkedBy.fullName} · SLMC ${checkedBy.slmcNumber}` : "Not checked by a pharmacist";
+    return checkedBy ? `Checked by ${checkedBy.fullName} · ${slmcLabel(checkedBy.slmcNumber)}` : "Not checked by a pharmacist";
   if (!saleId) return null;
   return (
     <>
@@ -35,10 +96,13 @@ function detail(entry: PrescriptionActivityEntry, canOpenSale: boolean) {
 export function PrescriptionActivity({
   prescriptionId,
   canOpenSale,
+  canOpenCustomer,
 }: {
   prescriptionId: string;
   /** Without `sales.view` a receipt is named, not linked. */
   canOpenSale: boolean;
+  /** Without `customers.view` a customer is named, not linked. */
+  canOpenCustomer: boolean;
 }) {
   const [entries, setEntries] = useState<PrescriptionActivityEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -151,7 +215,7 @@ export function PrescriptionActivity({
                 <span className={salesCss.itemName}>{activityTitle(entry)}</span>
                 {entry.body ? <span className={salesCss.activityBody}>{entry.body}</span> : null}
                 {entry.kind === "prescription.note" ? null : (
-                  <span className={salesCss.panelNote}>{detail(entry, canOpenSale)}</span>
+                  <div className={salesCss.panelNote}>{detail(entry, canOpenSale, canOpenCustomer)}</div>
                 )}
                 <span className={salesCss.panelNote}>
                   {formatDateTime(entry.at)}
