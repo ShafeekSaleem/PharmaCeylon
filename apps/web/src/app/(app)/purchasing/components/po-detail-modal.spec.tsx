@@ -90,3 +90,14 @@ it("saves an explicit supplier-price change only for the current delivery", asyn
   const body = JSON.parse(jest.mocked(apiJson).mock.calls[0][1]!.body as string);
   expect(body.updateSupplierPrice).toBe(false);
 });
+
+it("starts the sell price at the product's price, not at what the last batch sold for", async () => {
+  const detail = { ...order("one", "10.00"), heldDeliveries: [] } as PurchaseOrderDetail;
+  detail.items[0] = { ...detail.items[0]!, lastBatchPrices: { costPrice: "10.00", sellingPrice: "100.00" }, startingPrice: "150.00" };
+  show(order("one", "10.00"));
+  jest.mocked(usePurchaseOrderDetail).mockReturnValue({ detail, loading: false, error: null, reload } as never);
+  render(<PoDetailModal {...props} canReceiveGoods poId="one" />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Receive/ }));
+  expect(await screen.findByLabelText("Sell price")).toHaveValue(150);
+  expect(screen.getByText("This product's price at this branch")).toBeInTheDocument();
+});

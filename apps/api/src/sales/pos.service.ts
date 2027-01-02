@@ -6,6 +6,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
 import { counterQuickKeys } from "../tenant/quick-keys.service";
 import { classifyLoyaltyItem, type LoyaltyItemClass } from "../loyalty/loyalty-math";
+import { ownedBarcode } from "../products/barcode.util";
 
 const TOP_PRODUCTS_WINDOW_DAYS = 30;
 const FREQUENT_ITEMS_WINDOW_DAYS = 90;
@@ -231,7 +232,7 @@ export class PosService {
           id: p.id,
           sku: p.sku,
           name: p.name,
-          barcode: p.barcode,
+          barcode: ownedBarcode(p),
           barcodes: p.barcodes,
           genericName: p.genericName,
           brandName: p.brandName,

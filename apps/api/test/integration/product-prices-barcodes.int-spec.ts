@@ -4,9 +4,9 @@ import { AuditService } from "../../src/audit/audit.service";
 import { InventoryService } from "../../src/inventory/inventory.service";
 import { StockService } from "../../src/inventory/stock/stock.service";
 import { ProductBarcodeService } from "../../src/products/product-barcode.service";
-import { claimImportedBarcodes } from "../../src/products/product-barcode.writes";
+import { claimBarcode, claimImportedBarcodes } from "../../src/products/product-barcode.writes";
 import { ProductPriceService } from "../../src/products/product-price.service";
-import { priceFromArrival } from "../../src/products/product-price.util";
+import { priceFromArrival, startingPrices } from "../../src/products/product-price.util";
 import { ProductsService } from "../../src/products/products.service";
 import { createPrisma, createStockedBatch, createTenant, type TenantFixture } from "./fixtures";
 
@@ -119,6 +119,79 @@ describe("barcodes", () => {
     const elsewhere = await createTenant(prisma, "pd1b");
     await barcodes.add(elsewhere.tenantId, elsewhere.ownerId, elsewhere.productId, { code: shared });
     expect((await barcodes.lookup(elsewhere.tenantId, shared)).match?.product.id).toBe(elsewhere.productId);
+  });
+});
+
+describe("barcode review findings", () => {
+  it("saves a product whose shown code belongs to another product, without claiming it", async () => {
+    const shared = code();
+    const owner = await create({ barcode: shared });
+    const clash = await prisma.product.create({
+      data: { tenantId: fx.tenantId, sku: randomUUID(), name: "Clashing", barcode: shared },
+    });
+    const saved = await products.update(fx.tenantId, fx.ownerId, clash.id, { name: "Clashing, renamed", barcode: shared });
+    expect(saved.name).toBe("Clashing, renamed");
+    expect((await barcodes.lookup(fx.tenantId, shared)).match?.product.id).toBe(owner.id);
+    // Once the owner lets go of the code, saving the form gives it to the product that shows it.
+    await products.update(fx.tenantId, fx.ownerId, owner.id, { barcode: null } as never);
+    await products.update(fx.tenantId, fx.ownerId, clash.id, { barcode: shared });
+    expect((await barcodes.lookup(fx.tenantId, shared)).match?.product.id).toBe(clash.id);
+  });
+
+  it("keeps a box a box when its code is claimed again", async () => {
+    const [strip, box] = [code(), code()];
+    const product = await create({ barcode: strip, extraBarcodes: [{ code: box, quantity: 10, label: "Box" }] });
+    await barcodes.add(fx.tenantId, fx.ownerId, product.id, { code: box });
+    await claimBarcode(prisma, fx.tenantId, product.id, box, { source: "import" });
+    await expect(products.update(fx.tenantId, fx.ownerId, product.id, { barcode: box })).rejects.toThrow("for 10 units");
+    await expect(claimBarcode(prisma, fx.tenantId, product.id, box, { isPrimary: true })).rejects.toThrow("for 10 units");
+    expect((await barcodes.list(fx.tenantId, product.id)).map((b) => [b.code, b.quantity, b.label, b.isPrimary]))
+      .toEqual([[strip, 1, null, true], [box, 10, "Box", false]]);
+  });
+
+  it("gives an imported code to one product, in either spelling, and lists the other as a clash", async () => {
+    const upc = `7${String(Date.now()).slice(-11)}`;
+    const owner = await create({ barcode: upc });
+    const row = await prisma.product.create({
+      data: { tenantId: fx.tenantId, sku: randomUUID(), name: "Same pack, EAN", barcode: `0${upc}` },
+    });
+    await claimImportedBarcodes(prisma, fx.tenantId, [row.id]);
+    expect(await prisma.productBarcode.count({ where: { productId: row.id } })).toBe(0);
+    expect((await barcodes.clashes(fx.tenantId)).find((c) => c.productId === row.id)?.ownerId).toBe(owner.id);
+  });
+});
+
+describe("price review findings", () => {
+  it("starts new stock at the branch's own price, else the product's, never above its maximum", async () => {
+    const product = await create({ sellingPrice: 100, maxRetailPrice: 200 });
+    const start = async (branchId: string) =>
+      (await startingPrices(prisma, fx.tenantId, branchId, [product.id])).get(product.id)?.toFixed(2);
+    await prices.set(fx.tenantId, fx.ownerId, product.id, {
+      sellingPrice: 150, branchPrices: [{ branchId: fx.otherBranchId, sellingPrice: 120 }], applyTo: "deliveries",
+    });
+    expect([await start(fx.mainBranchId), await start(fx.otherBranchId)]).toEqual(["150.00", "120.00"]);
+    await prisma.product.update({ where: { id: product.id }, data: { maxRetailPrice: 110 } });
+    expect(await start(fx.mainBranchId)).toBe("110.00");
+  });
+
+  it("never stores an arrival's price above the maximum, and says so", async () => {
+    const product = await create({ maxRetailPrice: 100 });
+    const over = await priceFromArrival(prisma, { tenantId: fx.tenantId, userId: fx.ownerId, source: "import" }, [
+      { productId: product.id, sellingPrice: new Prisma.Decimal(250) },
+    ]);
+    expect(over.map((row) => [row.productId, row.maximum.toFixed(2)])).toEqual([[product.id, "100.00"]]);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).sellingPrice).toBeNull();
+  });
+
+  it("leaves an older batch's maximum alone when the maximum is cleared and set again", async () => {
+    const product = await create({ sellingPrice: 80, maxRetailPrice: 100 });
+    const old = await batch(product.id, 80, { maximum: 100 });
+    const unmarked = await batch(product.id, 80);
+    const set = (maxRetailPrice: number | null) => prices.set(fx.tenantId, fx.ownerId, product.id, { maxRetailPrice });
+    await set(null);
+    await set(130);
+    const maximum = async (id: string) => (await prisma.batch.findUniqueOrThrow({ where: { id } })).maxRetailPrice?.toFixed(2);
+    expect([await maximum(old), await maximum(unmarked)]).toEqual(["100.00", "130.00"]);
   });
 });
 

@@ -445,6 +445,7 @@ export class ProductsController {
     @Body() dto: SetProductPricesDto,
   ) {
     const access = await this.access.resolve(user, req.branchId);
+    await this.mayPriceBranches(user, req.branchId, dto);
     return this.prices.set(user.tenantId, user.userId, id, dto, { canViewCost: access.has("costs.view") });
   }
 
@@ -496,7 +497,10 @@ export class ProductsController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body() dto: UpdateProductDto,
   ) {
-    if (dto.prices) await this.mayPrice(user, req.branchId);
+    if (dto.prices) {
+      await this.mayPrice(user, req.branchId);
+      await this.mayPriceBranches(user, req.branchId, dto.prices);
+    }
     return this.products.update(user.tenantId, user.userId, id, dto);
   }
 
@@ -513,6 +517,15 @@ export class ProductsController {
     const access = await this.access.resolve(user, branchId);
     if (!access.has("products.price")) {
       throw new ForbiddenException("Setting a price needs the \"Change prices\" permission.");
+    }
+  }
+
+  /** A branch's own price needs the permission at that branch, not only at the one selected. */
+  private async mayPriceBranches(user: RequestUser, current: string | undefined, dto: SetProductPricesDto) {
+    for (const branchId of new Set((dto.branchPrices ?? []).map((row) => row.branchId))) {
+      if (branchId !== current && !(await this.access.resolve(user, branchId)).has("products.price")) {
+        throw new ForbiddenException("You can't change prices at one of those branches.");
+      }
     }
   }
 }

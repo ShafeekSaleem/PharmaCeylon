@@ -30,7 +30,7 @@ import { assertOneScopedMutation } from "../common/scoped-mutation.util";
 import { IDEMPOTENCY_SCOPE } from "../common/idempotency.constants";
 import { isPrismaUniqueFieldError, normalizeIdempotencyKey } from "../common/idempotency.util";
 import { PrismaService } from "../prisma/prisma.service";
-import { maximumForArrival, assertWithinMaximum, priceFromArrival } from "../products/product-price.util";
+import { maximumForArrival, assertWithinMaximum, priceFromArrival, startingPrices } from "../products/product-price.util";
 import { AuditService } from "../audit/audit.service";
 import {
   businessDateKey,
@@ -351,6 +351,7 @@ export class PurchasingService {
       select: { productId: true, costPrice: true, sellingPrice: true },
     });
     const lastByProduct = new Map(lastBatches.map((b) => [b.productId, b]));
+    const starting = await startingPrices(this.prisma, tenantId, branchId, po.items.map((item) => item.productId));
     return {
       ...po,
       ...(insights
@@ -388,6 +389,8 @@ export class PurchasingService {
             canViewCost && last
               ? { costPrice: last.costPrice.toString(), sellingPrice: last.sellingPrice.toString() }
               : null,
+          /** What new stock sells for here unless the receiver types another price. */
+          startingPrice: starting.get(item.productId)?.toFixed(2) ?? null,
           ...(insights ? { lastPaid: insights.lastPaid.get(item.productId) ?? null } : {}),
         };
       }),
@@ -1082,6 +1085,8 @@ export class PurchasingService {
 
         let receiptValue = new Prisma.Decimal(0);
         const arrivals: Array<{ productId: string; batchId: string; qty: number }> = [];
+        /** Lines whose typed price a batch took; a batch kept as it was ignores the typed one. */
+        const priced: Array<{ productId: string; sellingPrice: Prisma.Decimal }> = [];
         const holds: Array<{
           productId: string;
           batchId: string;
@@ -1180,7 +1185,17 @@ export class PurchasingService {
                   data: { costPrice: line.effectiveCost, sellingPrice: line.sellingPrice },
                 });
                 assertOneScopedMutation(repriced, "Batch");
+                if (!batch.sellingPrice.equals(line.sellingPrice)) {
+                  await this.audit.log({
+                    tenantId, branchId, actorUserId: userId, eventName: "batch.repriced", entityName: "batch", entityId: batch.id,
+                    payload: {
+                      productId: line.productId, from: batch.sellingPrice.toFixed(2), to: line.sellingPrice.toFixed(2),
+                      whileReceiving: grnNumber,
+                    },
+                  }, tx);
+                }
                 batch = { ...batch, costPrice: line.effectiveCost, sellingPrice: line.sellingPrice };
+                priced.push(line);
               } else if (!line.onCostConflict) {
                 costConflicts.push({
                   productId: line.productId,
@@ -1205,6 +1220,7 @@ export class PurchasingService {
                 supplierId: locked.supplierId,
               },
             });
+            priced.push(line);
           }
 
           await tx.goodsReceiptItem.create({
@@ -1287,7 +1303,7 @@ export class PurchasingService {
           });
         }
 
-        await priceFromArrival(tx, { tenantId, userId, source: "delivery" }, resolvedLines);
+        await priceFromArrival(tx, { tenantId, userId, source: "delivery" }, priced);
 
         if (expiryConflicts.length > 0) {
           const first = expiryConflicts[0]!;

@@ -10,7 +10,7 @@ import { Prisma, StockMovementType } from "@prisma/client";
 import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
 import { PrismaService } from "../prisma/prisma.service";
 import { claimBarcode } from "../products/product-barcode.writes";
-import { maximumForArrival, priceFromArrival } from "../products/product-price.util";
+import { maximumForArrival, priceFromArrival, startingPrices } from "../products/product-price.util";
 import type { CommandProvenance } from "../terminals/command-provenance";
 import { StockService } from "../inventory/stock/stock.service";
 import { AuditService } from "../audit/audit.service";
@@ -1642,11 +1642,19 @@ export class ProductImportService {
     userId: string,
     productId: string,
     item: PlannedRow,
+    issues: ImportRowIssue[],
   ) {
     if (!item.row.sellingPrice) return;
-    await priceFromArrival(tx, { tenantId, userId, source: "import" }, [
+    const [over] = await priceFromArrival(tx, { tenantId, userId, source: "import" }, [
       { productId, sellingPrice: new Prisma.Decimal(item.row.sellingPrice) },
     ]);
+    if (over) {
+      issues.push({
+        rowNumber: item.row.rowNumber,
+        name: item.row.name,
+        message: `Saved without its price: LKR ${item.row.sellingPrice.toFixed(2)} is above the NMRA maximum of LKR ${over.maximum.toFixed(2)}.`,
+      });
+    }
   }
 
   private async writeProducts(
@@ -1719,7 +1727,7 @@ export class ProductImportService {
                 },
               });
               if (item.row.barcode && !before.barcode) await this.claimImported(tx, tenantId, candidateId, item, issues);
-              await this.priceImported(tx, tenantId, userId, candidateId, item);
+              await this.priceImported(tx, tenantId, userId, candidateId, item, issues);
               if (before?.rangeStatus === "REFERENCE") ranged += 1;
               productIdByRow.set(item.row.rowNumber, candidateId);
               updated += 1;
@@ -1749,7 +1757,7 @@ export class ProductImportService {
                 select: { id: true },
               });
               if (item.row.barcode) await this.claimImported(tx, tenantId, product.id, item, issues);
-              await this.priceImported(tx, tenantId, userId, product.id, item);
+              await this.priceImported(tx, tenantId, userId, product.id, item, issues);
               productIdByRow.set(item.row.rowNumber, product.id);
               created += 1;
             }
@@ -1838,7 +1846,10 @@ export class ProductImportService {
               continue;
             }
 
-            const sellingPrice = new Prisma.Decimal(item.row.sellingPrice ?? 0);
+            // No price in the file: the stock sells at the price the product already has here.
+            const sellingPrice = item.row.sellingPrice
+              ? new Prisma.Decimal(item.row.sellingPrice)
+              : (await startingPrices(tx, tenantId, branchId, [productId])).get(productId) ?? new Prisma.Decimal(0);
             const batch = await tx.batch.create({
               data: {
                 tenantId,

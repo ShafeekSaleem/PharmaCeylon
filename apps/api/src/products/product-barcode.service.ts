@@ -41,7 +41,7 @@ export class ProductBarcodeService {
     await this.prisma.$transaction(async (tx) => {
       const product = await this.lockProduct(tx, tenantId, productId);
       const result = await claimBarcode(tx, tenantId, productId, dto.code, {
-        quantity: dto.quantity ?? 1,
+        quantity: dto.quantity,
         label: dto.label,
         isPrimary: dto.isPrimary,
         moveHere: dto.moveHere === true,
@@ -50,7 +50,7 @@ export class ProductBarcodeService {
       await this.audit.log({
         tenantId, actorUserId: userId, eventName: "product.barcode_added", entityName: "product", entityId: productId,
         payload: {
-          code: result.code, quantity: dto.quantity ?? 1, name: product.name,
+          code: result.code, quantity: result.quantity, name: product.name,
           ...(result.movedFrom ? { movedFrom: result.movedFrom.name, movedFromId: result.movedFrom.id } : {}),
         },
       }, tx);
@@ -127,7 +127,11 @@ export class ProductBarcodeService {
     }>>`
       SELECT b.code, p.id AS "productId", p.name AS "productName", o.id AS "ownerId", o.name AS "ownerName"
       FROM product p
-      JOIN product_barcode b ON b.tenant_id = p.tenant_id AND b.code = BTRIM(p.barcode) AND b.product_id <> p.id
+      CROSS JOIN LATERAL (SELECT regexp_replace(p.barcode, '\\s', '', 'g') AS code) shown
+      JOIN product_barcode b ON b.tenant_id = p.tenant_id AND b.product_id <> p.id AND b.code IN (
+        shown.code,
+        CASE WHEN shown.code ~ '^[0-9]{12}$' THEN '0' || shown.code END,
+        CASE WHEN shown.code ~ '^0[0-9]{12}$' THEN substr(shown.code, 2) END)
       JOIN product o ON o.id = b.product_id AND o.tenant_id = b.tenant_id
       WHERE p.tenant_id = ${tenantId}::uuid AND p.range_status = 'RANGED'
       ORDER BY p.name

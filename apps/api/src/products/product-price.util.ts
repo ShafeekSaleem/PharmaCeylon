@@ -37,23 +37,56 @@ export function marginPercent(price: Money | null, cost: Money | null): number |
 }
 
 /**
+ * What new stock of each product sells for at a branch when nobody types a price: the branch's
+ * own price or the shared one, never above the NMRA maximum new stock arrives under. Products
+ * without a price are left out.
+ */
+export async function startingPrices(
+  db: Prisma.TransactionClient, tenantId: string, branchId: string, productIds: readonly string[],
+): Promise<Map<string, Money>> {
+  if (productIds.length === 0) return new Map();
+  const products = await db.product.findMany({
+    where: { tenantId, id: { in: [...productIds] } },
+    select: {
+      id: true, sellingPrice: true, maxRetailPrice: true,
+      branchPrices: { where: { tenantId, branchId }, select: { sellingPrice: true } },
+    },
+  });
+  return new Map(products.flatMap((p) => {
+    const price = effectivePrice(p.sellingPrice, p.branchPrices[0]?.sellingPrice);
+    return price ? [[p.id, batchPrice(price, p.maxRetailPrice)] as const] : [];
+  }));
+}
+
+/**
  * Stock arrived with a price on it (a delivery, opening stock, an import). A product nobody has
- * priced takes the first one; a priced product keeps its own, and only the batch differs. Call on
- * the transaction that creates the batches.
+ * priced takes the first one; a priced product keeps its own, and only the batch differs. A price
+ * above the product's NMRA maximum is never stored: those products are returned. Call on the
+ * transaction that creates the batches.
  */
 export async function priceFromArrival(
   tx: Prisma.TransactionClient,
   ctx: { tenantId: string; userId: string; source: PriceSource },
   arrivals: ReadonlyArray<{ productId: string; sellingPrice: Money }>,
-): Promise<void> {
+): Promise<Array<{ productId: string; maximum: Money }>> {
+  const overMaximum: Array<{ productId: string; maximum: Money }> = [];
   const first = new Map<string, Money>();
   for (const a of arrivals) if (a.sellingPrice.greaterThan(0) && !first.has(a.productId)) first.set(a.productId, a.sellingPrice);
   for (const [productId, price] of [...first].sort(([a], [b]) => a.localeCompare(b))) {
     const set = await tx.product.updateMany({
-      where: { id: productId, tenantId: ctx.tenantId, sellingPrice: null },
+      where: {
+        id: productId, tenantId: ctx.tenantId, sellingPrice: null,
+        OR: [{ maxRetailPrice: null }, { maxRetailPrice: { gte: price } }],
+      },
       data: { sellingPrice: price },
     });
-    if (set.count === 0) continue;
+    if (set.count === 0) {
+      const unpriced = await tx.product.findFirst({
+        where: { id: productId, tenantId: ctx.tenantId, sellingPrice: null }, select: { maxRetailPrice: true },
+      });
+      if (unpriced?.maxRetailPrice) overMaximum.push({ productId, maximum: unpriced.maxRetailPrice });
+      continue;
+    }
     await tx.productPriceChange.create({
       data: {
         tenantId: ctx.tenantId, productId, kind: "selling", oldPrice: null, newPrice: price,
@@ -61,6 +94,7 @@ export async function priceFromArrival(
       },
     });
   }
+  return overMaximum;
 }
 
 /** The NMRA maximum to stamp on a new batch, after refusing a price above it. */

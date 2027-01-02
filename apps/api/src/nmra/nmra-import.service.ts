@@ -6,6 +6,7 @@ import {
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { barcodeVariants, normalizeBarcode } from "../products/barcode.util";
 import { claimBarcode, claimImportedBarcodes } from "../products/product-barcode.writes";
 import { tenantTransactionStorage } from "../prisma/tenant-transaction.store";
 import { AuditService } from "../audit/audit.service";
@@ -365,7 +366,7 @@ export class NmraImportService {
 
     // Barcodes already claimed by other products in this tenant (conflict check).
     const fileBarcodes = [
-      ...new Set(uniqueRows.map((r) => r.barcode).filter((b): b is string => Boolean(b))),
+      ...new Set(uniqueRows.flatMap((r) => barcodeVariants(r.barcode))),
     ];
     const barcodeOwners = fileBarcodes.length
       ? await this.prisma.product.findMany({
@@ -373,10 +374,9 @@ export class NmraImportService {
           select: { id: true, barcode: true, registrationNo: true },
         })
       : [];
+    // Kept under both spellings of a code, so a UPC and its EAN never go to two products.
     const ownerByBarcode = new Map(
-      barcodeOwners
-        .filter((p) => p.barcode)
-        .map((p) => [p.barcode!, p]),
+      barcodeOwners.flatMap((p) => barcodeVariants(p.barcode).map((code) => [code, p] as const)),
     );
     // A shop product's extra codes (a box, an older pack) are taken too.
     if (fileBarcodes.length) {
@@ -384,7 +384,7 @@ export class NmraImportService {
         where: { tenantId, code: { in: fileBarcodes } },
         select: { code: true, product: { select: { id: true, barcode: true, registrationNo: true } } },
       });
-      for (const row of codes) ownerByBarcode.set(row.code, row.product);
+      for (const row of codes) for (const code of barcodeVariants(row.code)) ownerByBarcode.set(code, row.product);
     }
 
     const toCreate: Prisma.ProductCreateManyInput[] = [];
@@ -398,7 +398,7 @@ export class NmraImportService {
     for (const row of uniqueRows) {
       const match = byReg.get(row.registrationNo) ?? null;
       const fileBc = row.barcode;
-      const owner = fileBc ? ownerByBarcode.get(fileBc) : undefined;
+      const owner = fileBc ? ownerByBarcode.get(normalizeBarcode(fileBc)!) : undefined;
       const barcodeOwnedByOther =
         Boolean(owner && match && owner.id !== match.id) ||
         Boolean(owner && !match);
@@ -435,11 +435,9 @@ export class NmraImportService {
           barcode,
         });
         if (fileBc && !barcodeOwnedByOther) {
-          ownerByBarcode.set(fileBc, {
-            id,
-            barcode: fileBc,
-            registrationNo: row.registrationNo,
-          });
+          for (const code of barcodeVariants(fileBc)) {
+            ownerByBarcode.set(code, { id, barcode: fileBc, registrationNo: row.registrationNo });
+          }
         }
       }
     }
