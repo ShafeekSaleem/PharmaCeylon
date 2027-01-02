@@ -581,6 +581,26 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/prescriptions/:id/cancel",
+    "source": "apps/api/src/customers/prescriptions.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/prescriptions/:id/check",
+    "source": "apps/api/src/customers/prescriptions.controller.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/prescriptions/:id/correct",
+    "source": "apps/api/src/customers/prescriptions.controller.ts"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/prescriptions/:id/customer",
+    "source": "apps/api/src/customers/prescriptions.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/prescriptions/:id/notes",
     "source": "apps/api/src/customers/prescriptions.controller.ts"
   },
@@ -1317,6 +1337,11 @@
   {
     "method": "PATCH",
     "path": "/api/v1/tenant/settings/pos",
+    "source": "apps/api/src/tenant/tenant-settings.controller.ts"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/tenant/settings/prescriptions",
     "source": "apps/api/src/tenant/tenant-settings.controller.ts"
   },
   {

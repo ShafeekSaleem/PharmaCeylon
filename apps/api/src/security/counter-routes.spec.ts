@@ -77,7 +77,7 @@ describe("routes a PIN-opened counter login may call", () => {
     [CustomerLoyaltyController, ["get", "enrol", "requestCode", "verifyCode"]],
     // Tier badges beside the names in the counter's customer search.
     [LoyaltyController, ["badges"]],
-    [PrescriptionsController, ["search", "getOne"]],
+    [PrescriptionsController, ["search", "getOne", "rules"]],
     [TerminalCommandsController, ["prepare", "execute", "cosign"]],
     // P6 #52: `report` is "Something doesn't match"; answering it (`dismiss`) and reading it stay on the web.
     [CounterWorkController, ["list", "imports", "detail", "report"]],

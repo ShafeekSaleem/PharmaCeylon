@@ -38,6 +38,7 @@ import {
   type RefundDisposition,
 } from "./dto/refund-sale.dto";
 import { allocateRefund } from "./refund-allocation";
+import { readValidityRule, validityOf } from "../customers/prescription-validity";
 import { assertCreditSaleAllowed } from "../customers/receivables";
 import { meetsApprovalThreshold } from "../common/approval-threshold.util";
 import type { ActorAccess } from "../security/access.service";
@@ -87,13 +88,11 @@ function d(s: string): Prisma.Decimal {
   return new Prisma.Decimal(s);
 }
 
-/** UTC calendar date at 00:00:00.000Z for "today". */
-function startOfTodayUtc(): Date {
-  const now = new Date();
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  );
-}
+const prescriptionCancelled = (rxNumber: string) =>
+  new BadRequestException({
+    code: "PRESCRIPTION_CANCELLED",
+    message: `${rxNumber} was cancelled and can't be dispensed. Link another prescription.`,
+  });
 
 function isBatchExpired(expiryDate: Date, todayUtc: Date): boolean {
   const exp = new Date(expiryDate);
@@ -594,11 +593,17 @@ export class SalesService {
     }
 
     let rxWarnings: ReturnType<typeof softRxMatchWarnings> = [];
+    let prescriptionRevision = 0;
     if (dto.prescriptionId) {
       const prescription = await this.prisma.prescription.findFirst({
         where: { id: dto.prescriptionId, tenantId, branchId },
         select: {
           id: true,
+          rxNumber: true,
+          revision: true,
+          cancelledAt: true,
+          issuedOn: true,
+          validUntilByRule: true,
           validUntil: true,
           patientName: true,
           customerId: true,
@@ -606,10 +611,11 @@ export class SalesService {
       });
       if (!prescription)
         throw new BadRequestException("Prescription not found at this branch");
-      if (
-        prescription.validUntil &&
-        prescription.validUntil < startOfTodayUtc()
-      ) {
+      if (prescription.cancelledAt) throw prescriptionCancelled(prescription.rxNumber);
+      prescriptionRevision = prescription.revision;
+      // Its last day is the pharmacy's own calendar day, and with no end date written the
+      // pharmacy's rule gives it one.
+      if (validityOf(prescription, await readValidityRule(this.prisma, tenantId)).expired) {
         throw new BadRequestException(
           "Prescription has expired and cannot be dispensed",
         );
@@ -705,6 +711,19 @@ export class SalesService {
           attribution = { terminalId: identity.terminalId, tillId: session.tillId, workSessionId: session.id, shiftId };
         } else {
           await assertWebPosOpen(tx, tenantId, branchId, "sell");
+        }
+        if (dto.prescriptionId) {
+          // Shared with other sales, but not with a correction or a cancellation: one of those
+          // either finished before this and is seen here, or waits for the sale and is refused.
+          const [rx] = await tx.$queryRaw<{ rx_number: string; revision: number; cancelled_at: Date | null }[]>`
+            SELECT rx_number, revision, cancelled_at FROM prescription
+            WHERE id = ${dto.prescriptionId}::uuid AND tenant_id = ${tenantId}::uuid FOR SHARE`;
+          if (!rx || rx.cancelled_at) throw prescriptionCancelled(rx?.rx_number ?? "The prescription");
+          if (rx.revision !== prescriptionRevision)
+            throw new BadRequestException({
+              code: "PRESCRIPTION_CHANGED",
+              message: `${rx.rx_number} was just corrected. Link it again and check its details.`,
+            });
         }
         registration = dispense.clinical
           ? await this.assertDispenserQualified(tx, tenantId, branchId, dispense.clinical)

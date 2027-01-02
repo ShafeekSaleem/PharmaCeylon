@@ -3,6 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { AuditService } from "../../src/audit/audit.service";
 import { PrescriptionRecordService } from "../../src/customers/prescription-record.service";
 import { PrescriptionsService } from "../../src/customers/prescriptions.service";
+import { businessToday } from "../../src/common/business-date.util";
 import { StockService } from "../../src/inventory/stock/stock.service";
 import type { RequestUser } from "../../src/security/interfaces/authenticated-request.interface";
 import { createPrisma, createStockedBatch, createTenant, type TenantFixture } from "./fixtures";
@@ -12,17 +13,21 @@ const prisma: PrismaClient = createPrisma();
 const audit = new AuditService(prisma as never);
 const register = new PrescriptionsService(prisma as never, audit);
 let grants = new Set<string>(["prescriptions.view", "sales.view"]);
-const access = { resolve: async () => ({ has: (key: string) => grants.has(key) }) };
-const records = new PrescriptionRecordService(prisma as never, audit, access as never);
+/** Grants apply at the branches the person works at; anywhere else they hold nothing. */
+let worksAt: string[] | "all" = "all";
+const access = {
+  resolve: async (_user: RequestUser, branchId: string) => ({
+    has: (key: string) => (worksAt === "all" || worksAt.includes(branchId)) && grants.has(key),
+  }),
+};
+const records = new PrescriptionRecordService(prisma as never, audit, access as never, register);
 const stock = new StockService();
 
 let fx: TenantFixture;
 let otcProductId: string;
 const ids: Record<string, string> = {};
-const day = (offset: number) => {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset));
-};
+/** The pharmacy's calendar, which the register counts days on. */
+const day = (offset: number) => new Date(businessToday("Asia/Colombo").getTime() + offset * 86_400_000);
 const user = (): RequestUser => ({
   userId: fx.ownerId,
   tenantId: fx.tenantId,
@@ -88,6 +93,7 @@ beforeAll(async () => {
   await prescription("TODAY", { issued: -10, until: 0 });
   await prescription("SOON", { issued: -20, until: 14, doctor: "Perera" });
   await prescription("LATER", { issued: -5, until: 15, patient: "=Formula" });
+  // No end date written and four months old: the pharmacy's three-month rule has ended it.
   await prescription("OPEN", { issued: -120 });
   await prescription("ELSEWHERE", { issued: -1, branchId: fx.otherBranchId });
   await dispense("TODAY", { otc: true });
@@ -99,8 +105,8 @@ afterAll(async () => prisma.$disconnect());
 describe("the register's quick filters", () => {
   it("keeps each to what it says, and counts exactly what it would show", async () => {
     const expected = {
-      valid: ["RX-LATER", "RX-TODAY", "RX-SOON", "RX-OPEN"],
-      expired: ["RX-LAPSED"],
+      valid: ["RX-LATER", "RX-TODAY", "RX-SOON"],
+      expired: ["RX-LAPSED", "RX-OPEN"],
       runs_out: ["RX-TODAY", "RX-SOON"],
       // A voided sale and a sale at another branch dispensed nothing here.
       not_dispensed: ["RX-LATER", "RX-SOON", "RX-LAPSED", "RX-OPEN"],
@@ -120,22 +126,36 @@ describe("the register's quick filters", () => {
     expect(res.views).toMatchObject({ all: 1, runs_out: 1, expired: 0 });
     expect(res.summary).toEqual({
       total: 5,
-      valid: 4,
+      valid: 3,
       notChecked: 5,
       runsOut: { count: 2, soonest: day(0).toISOString().slice(0, 10) },
     });
   });
 
-  it("filters by when it was issued and sorts by the end date, no end date last", async () => {
+  it("filters by when it was issued and sorts by the end date, the rule's included", async () => {
     expect(await numbers({ issued: "over90" })).toEqual(["RX-OPEN"]);
     expect(await numbers({ issued: "30", sort: "validUntil", dir: "desc" })).toEqual(["RX-LATER", "RX-SOON", "RX-TODAY"]);
-    expect((await numbers({ sort: "validUntil", dir: "asc" })).at(-1)).toBe("RX-OPEN");
+    expect(await numbers({ sort: "validUntil", dir: "asc" })).toEqual([
+      "RX-OPEN", "RX-LAPSED", "RX-TODAY", "RX-SOON", "RX-LATER",
+    ]);
+    expect(await numbers({ validity: "by_rule" })).toEqual(["RX-OPEN"]);
+  });
+
+  it("leaves one with no end date open when the pharmacy turns the rule off", async () => {
+    await prisma.tenantSettings.create({ data: { tenantId: fx.tenantId, prescriptionValidityMonths: 0 } });
+    try {
+      expect(await numbers({ status: "expired" })).toEqual(["RX-LAPSED"]);
+      expect(await numbers({ validity: "no_end" })).toEqual(["RX-OPEN"]);
+      expect((await numbers({ sort: "validUntil", dir: "asc" })).at(-1)).toBe("RX-OPEN");
+    } finally {
+      await prisma.tenantSettings.delete({ where: { tenantId: fx.tenantId } });
+    }
   });
 });
 
 describe("one prescription's panel", () => {
   it("lists what was sold on it and which items needed the prescription", async () => {
-    const rx = await records.record(user(), fx.mainBranchId, ids.TODAY!);
+    const rx = await records.record(user(), ids.TODAY!);
     expect(rx._count.sales).toBe(1);
     expect(rx.dispensings[0]).toMatchObject({ status: "posted", grandTotal: "30.00" });
     const items = rx.dispensings[0]!.items.map((i) => [i.qty, i.needsPrescription]);
@@ -144,24 +164,34 @@ describe("one prescription's panel", () => {
 
   it("holds the sale's total back from someone who can't see sales", async () => {
     grants = new Set(["prescriptions.view"]);
-    const rx = await records.record(user(), fx.mainBranchId, ids.TODAY!);
+    const rx = await records.record(user(), ids.TODAY!);
     grants = new Set(["prescriptions.view", "sales.view"]);
     expect(rx.dispensings[0]!.grandTotal).toBeNull();
   });
 
-  it("is not found from another branch, for its record, activity or notes", async () => {
-    const id = ids.TODAY!;
-    await expect(records.record(user(), fx.otherBranchId, id)).rejects.toMatchObject({ status: 404 });
-    await expect(records.activity(fx.tenantId, fx.otherBranchId, id)).rejects.toMatchObject({ status: 404 });
-    await expect(records.addNote(user(), fx.otherBranchId, id, "x")).rejects.toMatchObject({ status: 404 });
+  it("opens from any branch the person works at, and is not found to someone who doesn't work there", async () => {
+    const id = ids.ELSEWHERE!;
+    expect((await records.record(user(), id)).branch.id).toBe(fx.otherBranchId);
+    worksAt = [fx.mainBranchId];
+    try {
+      await expect(records.record(user(), id)).rejects.toMatchObject({ status: 404 });
+      await expect(records.activity(user(), id)).rejects.toMatchObject({ status: 404 });
+      await expect(records.addNote(user(), id, "x")).rejects.toMatchObject({ status: 404 });
+    } finally {
+      worksAt = "all";
+    }
+  });
+
+  it("is never found from another tenant", async () => {
+    await expect(records.record({ ...user(), tenantId: randomUUID() }, ids.TODAY!)).rejects.toMatchObject({ status: 404 });
   });
 });
 
 describe("its activity", () => {
   it("adds a note, audits it without its text, and lists everything newest first", async () => {
     const id = ids.LATER!;
-    await records.addNote(user(), fx.mainBranchId, id, "  Called the doctor  ");
-    const entries = await records.activity(fx.tenantId, fx.mainBranchId, id);
+    await records.addNote(user(), id, "  Called the doctor  ");
+    const entries = await records.activity(user(), id);
     expect(entries.map((e) => e.kind).sort()).toEqual([
       "prescription.dispensed",
       "prescription.note",
@@ -181,12 +211,12 @@ describe("the export", () => {
   it("holds the filtered register, defuses formulas and audits who took it", async () => {
     const csv = await records.exportCsv(user(), fx.mainBranchId, { status: "valid" });
     const lines = csv.trim().split("\r\n");
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(4);
     expect(csv).toContain("'=Formula");
     expect(csv).not.toContain("RX-LAPSED");
     const event = await prisma.auditEvent.findFirstOrThrow({
       where: { tenantId: fx.tenantId, eventName: "prescriptions.exported" },
     });
-    expect(event.payload).toMatchObject({ count: 4, filters: { status: "valid" } });
+    expect(event.payload).toMatchObject({ count: 3, filters: { status: "valid" } });
   });
 });

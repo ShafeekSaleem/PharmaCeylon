@@ -1,6 +1,11 @@
 import { ForbiddenException } from "@nestjs/common";
 import { PrescriptionsService } from "./prescriptions.service";
 
+/** The pharmacy's rule: months a prescription with no end date lasts, 0 for never ending. */
+const tenantWith = (prescriptionValidityMonths: number) => ({
+  findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo", settings: { prescriptionValidityMonths } }),
+});
+
 describe("PrescriptionsService.list", () => {
   let prisma: any;
   let service: PrescriptionsService;
@@ -14,11 +19,14 @@ describe("PrescriptionsService.list", () => {
         groupBy: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
       },
+      tenant: tenantWith(0),
     };
     service = new PrescriptionsService(prisma as never, { log: jest.fn() } as never);
   });
 
-  const whereOf = () => prisma.prescription.findMany.mock.calls[0][0].where;
+  /** What the list asked for: the filters, then "not cancelled", then the quick filter. */
+  const whereOf = () => prisma.prescription.findMany.mock.calls[0][0].where.AND[0];
+  const quickFilter = () => prisma.prescription.findMany.mock.calls[0][0].where.AND[2];
 
   it("filters to prescriptions not checked by a pharmacist, and to one prescriber (#365)", async () => {
     await service.list("t1", "b1", { checked: "no", prescriber: " Wijesinghe " });
@@ -31,8 +39,13 @@ describe("PrescriptionsService.list", () => {
     prisma.prescription.groupBy.mockResolvedValue([{ doctorName: "Perera", _count: { _all: 4 } }]);
     const res = await service.list("t1", "b1", { checked: "yes" });
     expect(whereOf().checkedBy).toEqual({ not: null });
-    expect(prisma.prescription.count.mock.calls[1][0].where).toEqual({ tenantId: "t1", branchId: "b1", checkedBy: null });
-    expect(prisma.prescription.groupBy.mock.calls[0][0].where).toEqual({ tenantId: "t1", branchId: "b1" });
+    expect(prisma.prescription.count.mock.calls[1][0].where).toEqual({
+      tenantId: "t1",
+      branchId: "b1",
+      cancelledAt: null,
+      checkedBy: null,
+    });
+    expect(prisma.prescription.groupBy.mock.calls[0][0].where).toEqual({ tenantId: "t1", branchId: "b1", cancelledAt: null });
     expect(res.notCheckedCount).toBe(5);
     expect(res.prescribers).toEqual([{ name: "Perera", count: 4 }]);
   });
@@ -51,7 +64,7 @@ describe("PrescriptionsService.list", () => {
     expect(args.skip).toBe(300);
   });
 
-  it("treats a prescription with no expiry as still valid", async () => {
+  it("with the rule off, treats a prescription with no end date as still valid", async () => {
     // The subtle case: `validUntil: null` means "never lapses", so filtering to
     // valid must include it rather than silently dropping it.
     await service.list("t1", "b1", { validity: "valid" });
@@ -98,21 +111,30 @@ describe("PrescriptionsService.list", () => {
 
   it("puts the quick filter beside the search and the other filters, not in place of them", async () => {
     await service.list("t1", "b1", { status: "valid", validity: "no_end", prescriber: "Silva" });
-    const [base, status] = whereOf().AND;
+    const base = whereOf();
     expect(base).toMatchObject({ tenantId: "t1", branchId: "b1", validUntil: null });
     expect(base.doctorName.equals).toBe("Silva");
-    expect(status.OR).toContainEqual({ validUntil: null });
+    expect(quickFilter().OR).toContainEqual({ validUntil: null });
   });
 
   it("flags only prescriptions ending within two weeks as running out", async () => {
     await service.list("t1", "b1", { status: "runs_out" });
-    const { gte, lte } = whereOf().AND[1].validUntil;
+    const { gte, lte } = quickFilter().validUntil;
     expect((lte.getTime() - gte.getTime()) / 86_400_000).toBe(14);
   });
 
   it("ignores a quick filter it doesn't know rather than showing nothing", async () => {
     await service.list("t1", "b1", { status: "nonsense" });
     expect(whereOf()).toEqual({ tenantId: "t1", branchId: "b1" });
+    expect(quickFilter()).toBeUndefined();
+  });
+
+  it("keeps cancelled prescriptions to their own quick filter", async () => {
+    await service.list("t1", "b1", {});
+    expect(prisma.prescription.findMany.mock.calls[0][0].where.AND[1]).toEqual({ cancelledAt: null });
+    prisma.prescription.findMany.mockClear();
+    await service.list("t1", "b1", { status: "cancelled" });
+    expect(prisma.prescription.findMany.mock.calls[0][0].where.AND[1]).toEqual({ cancelledAt: { not: null } });
   });
 
   it("counts a prescription as dispensed only by a sale here that isn't voided", async () => {
@@ -249,7 +271,8 @@ describe("PrescriptionsService.create (the browser route)", () => {
 describe("the dispensing register (W5 #67)", () => {
   const row = (sales: unknown[]) => ({
     id: "rx1", rxNumber: "RX-1", patientName: "A", doctorName: "Dr B", doctorRegNo: null, issuedOn: new Date("2026-11-01"),
-    validUntil: null, notes: null, customerId: null, createdAt: new Date("2026-11-01"), customer: null,
+    validUntil: null, validUntilByRule: false, revision: 1, cancelledAt: null, cancelReason: null, canceller: null,
+    notes: null, customerId: null, createdAt: new Date("2026-11-01"), customer: null,
     creator: { id: "u1", fullName: "Cashier" }, checker: null, checkedRegistration: null,
     _count: { sales: sales.length }, sales,
   });
@@ -267,6 +290,7 @@ describe("the dispensing register (W5 #67)", () => {
         groupBy: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
       },
+      tenant: tenantWith(3),
     };
     const service = new PrescriptionsService(prisma as never, { log: jest.fn() } as never);
     const { items } = await service.list("t1", "b1", {});
@@ -280,6 +304,10 @@ describe("the dispensing register (W5 #67)", () => {
     expect(items[0]).toMatchObject({
       recordedBy: { id: "u1", fullName: "Cashier" },
       _count: { sales: 2 },
+      // No end date was written, so the pharmacy's three months count from the issue date.
+      validUntil: new Date("2027-02-01"),
+      validUntilSource: "rule",
+      cancelled: null,
       dispensings: [
         { saleId: "s2", invoiceNo: "INV-2", status: "posted", dispensedAt: "2026-11-05T10:00:00.000Z",
           dispensedBy: { id: "p1", fullName: "Pharmacist P", slmcNumber: "SLMC-123" } },

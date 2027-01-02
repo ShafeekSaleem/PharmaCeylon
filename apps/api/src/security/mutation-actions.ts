@@ -134,6 +134,13 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/owner/approval-cover": "identity",
   "POST /api/v1/owner/approval-cover/:id/end": "identity",
   "POST /api/v1/prescriptions": "clinical",
+  // A pharmacist's check is clinical like recording one: signed at a counter once a branch is live.
+  "POST /api/v1/prescriptions/:id/check": "clinical",
+  // Records only: none dispenses, moves stock or money, or stands in for a pharmacist's check
+  // (a correction clears it).
+  "POST /api/v1/prescriptions/:id/correct": "management",
+  "POST /api/v1/prescriptions/:id/cancel": "management",
+  "PUT /api/v1/prescriptions/:id/customer": "management",
   // A note for the team. Changes nothing the pharmacist checked, and moves no sale or stock.
   "POST /api/v1/prescriptions/:id/notes": "management",
   "POST /api/v1/products": "management",
@@ -301,6 +308,7 @@ export const MUTATION_ACTIONS = Object.freeze({
   "PATCH /api/v1/tenant/settings/dashboard": "management",
   "PATCH /api/v1/tenant/settings/insights": "management",
   "PATCH /api/v1/tenant/settings/inventory": "management",
+  "PATCH /api/v1/tenant/settings/prescriptions": "management",
   "PATCH /api/v1/tenant/settings/pos": "management",
   "PATCH /api/v1/tenant/settings/product-display": "management",
   "PATCH /api/v1/tenant/settings/purchasing": "management",

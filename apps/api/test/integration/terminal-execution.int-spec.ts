@@ -17,6 +17,7 @@ import { CategoryTaxonomyService } from "../../src/catalog/category-taxonomy.ser
 import { PharmacistCosignService } from "../../src/clinical/pharmacist-cosign.service";
 import { PharmacistRegistrationService } from "../../src/clinical/pharmacist-registration.service";
 import { businessDateKey } from "../../src/common/business-date.util";
+import { PrescriptionLifecycleService } from "../../src/customers/prescription-lifecycle.service";
 import { PrescriptionsService } from "../../src/customers/prescriptions.service";
 import { AdjustmentService } from "../../src/inventory/adjustment.service";
 import { InventoryController } from "../../src/inventory/inventory.controller";
@@ -111,6 +112,7 @@ const cosignEvidence = new PharmacistCosignService(registrations, audit);
 const authorization = new OperationAuthorizationService(access, trust,
   new OpenHours(undefined, undefined, registrations, cosignEvidence), approvals);
 const prescriptions = new PrescriptionsService(proxy as never, audit);
+const prescriptionLifecycle = new PrescriptionLifecycleService(proxy as never, audit, access, prescriptions);
 const notifications = { notifyByPermission: jest.fn().mockResolvedValue(1), refreshApprovers: jest.fn().mockResolvedValue(1), notifyUser: jest.fn().mockResolvedValue(undefined) };
 const stocktakes = new StocktakesService(proxy as never, audit, stock, access, approvals);
 const inventory = new InventoryService(proxy as never, audit, stock, read);
@@ -123,7 +125,8 @@ const imports = new ProductImportService(proxy as never, audit, new CategoryTaxo
   { start: (_j: string, _t: string, id: string, work: (ctx: unknown) => Promise<void>) => {
     runImport = () => work({ jobId: id, importId: id, progress: () => {} });
   } } as never, { refresh: async () => {} } as never, stock, new WorkerAuthority(access));
-const operations = new SignedOperations(stocktakes, adjustments, inventory, deliveries, importStock, imports, {} as never, {} as never, {} as never, {} as never, {} as never, prescriptions);
+const operations = new SignedOperations(stocktakes, adjustments, inventory, deliveries, importStock, imports, {} as never, {} as never, {} as never, {} as never, {} as never, prescriptions,
+  undefined, undefined, undefined, prescriptionLifecycle);
 const executor = new TerminalCommandExecutor(proxy as never, trust, authorization, operations, audit, access);
 const pinApprovals = new PharmacistApprovalService(proxy as never, audit,
   new PermissionsService(proxy as never, { get: () => 30 } as never), registrations,
@@ -944,7 +947,9 @@ describe("prescriptions through signed commands (clinical)", () => {
       pharmacistRegistrationId: registration.id });
     expect(await recorded(number)).toBe(1);
     const row = await prisma.prescription.findFirstOrThrow({ where: { tenantId: fx.tenantId, rxNumber: number } });
-    expect(row).toMatchObject({ createdBy: pharmacistId, doctorRegNo: "SLMC 9921", validUntil: null,
+    expect(row).toMatchObject({ createdBy: pharmacistId, doctorRegNo: "SLMC 9921",
+      // None was written, so the pharmacy's rule set it.
+      validUntil: expect.any(Date), validUntilByRule: true,
       checkedBy: pharmacistId, checkedRegistrationId: registration.id });
     const event = await prisma.auditEvent.findFirstOrThrow({ where: { tenantId: fx.tenantId,
       eventName: "prescription.recorded", entityId: row.id } });
@@ -1067,6 +1072,35 @@ describe("prescriptions through signed commands (clinical)", () => {
       expect(resent).toMatchObject({ receiptId: a.receiptId, replayed: true, result: a.result });
       expect(await recorded(number)).toBe(1);
       expect(await executionAudits(payload.commandId)).toBe(1);
+    });
+
+    it("checks a recorded one with a pharmacist's PIN, once, and only for the details they saw", async () => {
+      const CHECK = "POST /api/v1/prescriptions/:id/check" as const;
+      const registration = await registered();
+      const rx = await prisma.prescription.create({ data: { tenantId: fx.tenantId, branchId: branch(),
+        rxNumber: rxNumber(), patientName: "Nimal Perera", doctorName: "Silva",
+        issuedOn: new Date(`${businessDateKey("Asia/Colombo", new Date())}T00:00:00Z`), createdBy: cashierId } });
+      const check = async (revision: number) => {
+        const body = { prescriptionId: rx.id, revision };
+        const cosign = await issue(body, { operation: CHECK });
+        const { request } = await signedCommand(cashier, CHECK, body, null, cosign.pharmacistEvidenceId);
+        return run(cashier, request);
+      };
+      const row = () => prisma.prescription.findFirstOrThrow({ where: { tenantId: fx.tenantId, id: rx.id } });
+      // A cashier can't check it alone, whoever asks.
+      await expect(signedCommand(cashier, CHECK, { prescriptionId: rx.id, revision: 1 }, null))
+        .rejects.toMatchObject({ response: { code: "PERMISSION_DENIED" } });
+      // Someone corrected it after the counter showed it.
+      await prisma.prescription.updateMany({ where: { tenantId: fx.tenantId, id: rx.id }, data: { revision: 2 } });
+      await expect(check(1)).rejects.toMatchObject({ response: { code: "PRESCRIPTION_CHANGED" } });
+      expect((await row()).checkedBy).toBeNull();
+      expect((await check(2)).result).toEqual({ type: "prescription.checked", prescriptionId: rx.id,
+        rxNumber: rx.rxNumber, pharmacistRegistrationId: registration.id });
+      expect(await row()).toMatchObject({ checkedBy: pharmacistId, checkedRegistrationId: registration.id });
+      expect(await prisma.prescriptionEvent.findFirstOrThrow({ where: { tenantId: fx.tenantId, prescriptionId: rx.id } }))
+        .toMatchObject({ kind: "checked", createdBy: cashierId,
+          details: { fullName: "Rx Pharmacist", slmcNumber: registration.slmcNumber } });
+      await expect(check(2)).rejects.toMatchObject({ response: { code: "PRESCRIPTION_ALREADY_CHECKED" } });
     });
 
     it("backfills who checked a prescription recorded before this was stored, from its audit provenance", async () => {
