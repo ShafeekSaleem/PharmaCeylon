@@ -1,21 +1,62 @@
 import { Type } from "class-transformer";
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from "class-validator";
 import type { CatalogSource } from "@prisma/client";
+import { AddProductBarcodeDto } from "./product-barcode.dto";
+import { SetProductPricesDto } from "./product-price.dto";
 import { ProductRelationsDto } from "./product-relations.dto";
 
 const CATALOG_SOURCES: CatalogSource[] = ["NMRA", "MANUAL", "SUPPLIER", "CSV_IMPORT", "BARCODE"];
 
+/** Codes added and removed in one edit. Removals happen first, so a code can change its quantity. */
+export class EditBarcodesDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsUUID("4", { each: true })
+  remove?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => AddProductBarcodeDto)
+  add?: AddProductBarcodeDto[];
+}
+
 export class UpdateProductDto extends ProductRelationsDto {
+  /** Saved with the rest of the edit or not at all. Needs `products.price`. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SetProductPricesDto)
+  prices?: SetProductPricesDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EditBarcodesDto)
+  barcodeChanges?: EditBarcodesDto;
+
+  /** How many tablets or capsules one unit holds: 10 in a strip of 10. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  unitHolds?: number | null;
+
   @IsOptional()
   @IsIn(CATALOG_SOURCES)
   /**

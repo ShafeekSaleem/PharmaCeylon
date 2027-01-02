@@ -23,14 +23,16 @@ import {
   BulkProductsDto,
   BulkSelectionDto,
 } from "./dto/bulk-products.dto";
-import { RangeExitDto, ReferenceAddDto } from "./dto/reference-add.dto";
+import { AddReferenceDto, RangeExitDto, ReferenceAddDto } from "./dto/reference-add.dto";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { AddProductBarcodeDto, UpdateProductBarcodeDto } from "./dto/product-barcode.dto";
 import { SetProductPricesDto } from "./dto/product-price.dto";
 import { ProductBarcodeService } from "./product-barcode.service";
+import { ProductInsightsService } from "./product-insights.service";
 import { ProductOrganizeService } from "./product-organize.service";
 import { ProductPriceService } from "./product-price.service";
+import { isProductView } from "./product-query.util";
 import { ProductsService } from "./products.service";
 
 @Controller("products")
@@ -41,6 +43,7 @@ export class ProductsController {
     private readonly access: AccessService,
     private readonly barcodes: ProductBarcodeService,
     private readonly prices: ProductPriceService,
+    private readonly insights: ProductInsightsService,
   ) {}
 
   @RequirePermission("products.view")
@@ -63,6 +66,7 @@ export class ProductsController {
     @Query("commercialCategoryId") commercialCategoryId?: string,
     @Query("tagId") tagId?: string,
     @Query("importId") importId?: string,
+    @Query("view") view?: string,
     @Query("sortBy") sortBy?: string,
     @Query("sortDir") sortDir?: string,
   ) {
@@ -82,6 +86,7 @@ export class ProductsController {
       commercialCategoryId,
       tagId,
       importId,
+      view: isProductView(view) ? view : undefined,
       sortBy,
       sortDir,
     });
@@ -106,6 +111,7 @@ export class ProductsController {
     @Query("commercialCategoryId") commercialCategoryId?: string,
     @Query("tagId") tagId?: string,
     @Query("importId") importId?: string,
+    @Query("view") view?: string,
     @Query("sortBy") sortBy?: string,
     @Query("sortDir") sortDir?: string,
   ): Promise<StreamableFile> {
@@ -123,6 +129,7 @@ export class ProductsController {
       commercialCategoryId,
       tagId,
       importId,
+      view: isProductView(view) ? view : undefined,
       sortBy,
       sortDir,
     });
@@ -209,6 +216,19 @@ export class ProductsController {
     );
   }
 
+  /** One register medicine, with the barcode, price and pack typed while adding it. */
+  @RequirePermission("products.manage")
+  @Post("reference/:id/add")
+  async addOneReference(
+    @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: AddReferenceDto,
+  ) {
+    if (dto.sellingPrice !== undefined || dto.maxRetailPrice !== undefined) await this.mayPrice(user, req.branchId);
+    return this.products.addReference(user.tenantId, user.userId, id, dto);
+  }
+
   @RequirePermission("products.manage")
   @Post("reference/add")
   addReference(@CurrentUser() user: RequestUser, @Body() dto: ReferenceAddDto) {
@@ -229,6 +249,24 @@ export class ProductsController {
   @Post("range/exit")
   rangeExit(@CurrentUser() user: RequestUser, @Body() dto: RangeExitDto) {
     return this.products.applyRangeExit(user.tenantId, dto.productIds);
+  }
+
+  /** What the list's header and quick views count, for the whole range at this branch. */
+  @RequirePermission("products.view")
+  @Get("summary")
+  summary(@CurrentUser() user: RequestUser, @Req() req: AuthenticatedRequest) {
+    return this.insights.summary(user.tenantId, req.branchId);
+  }
+
+  /** Where a product with this name is likely to be filed. */
+  @RequirePermission("products.view")
+  @Get("category-guess")
+  categoryGuess(
+    @CurrentUser() user: RequestUser,
+    @Query("name") name?: string,
+    @Query("genericName") genericName?: string,
+  ) {
+    return this.insights.guessCategory(user.tenantId, name ?? "", genericName);
   }
 
   /** What a scanned code stands for: the product and how many units. Before the `:id` routes. */
@@ -314,9 +352,13 @@ export class ProductsController {
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     const access = await this.access.resolve(user, req.branchId);
-    return this.products.getDetail(user.tenantId, req.branchId, id, {
-      canViewCost: access.has("costs.view"),
-    });
+    const [detail, insights] = await Promise.all([
+      this.products.getDetail(user.tenantId, req.branchId, id, { canViewCost: access.has("costs.view") }),
+      this.insights.product(user.tenantId, req.branchId, id, {
+        canViewSales: access.has("sales.view"), canViewSuppliers: access.has("suppliers.view"),
+      }),
+    ]);
+    return { ...detail, insights };
   }
 
   @RequirePermission("products.view")
@@ -336,21 +378,20 @@ export class ProductsController {
     @Body() dto: CreateProductDto,
   ) {
     if (dto.sellingPrice !== undefined || dto.maxRetailPrice !== undefined) {
-      const access = await this.access.resolve(user, req.branchId);
-      if (!access.has("products.price")) {
-        throw new ForbiddenException("You can add products, but setting a price needs \"Change prices\".");
-      }
+      await this.mayPrice(user, req.branchId);
     }
     return this.products.create(user.tenantId, user.userId, dto);
   }
 
   @RequirePermission("products.manage")
   @Patch(":id")
-  update(
+  async update(
     @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
     @Param("id", ParseUUIDPipe) id: string,
     @Body() dto: UpdateProductDto,
   ) {
+    if (dto.prices) await this.mayPrice(user, req.branchId);
     return this.products.update(user.tenantId, user.userId, id, dto);
   }
 
@@ -361,5 +402,12 @@ export class ProductsController {
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     return this.products.remove(user.tenantId, user.userId, id);
+  }
+
+  private async mayPrice(user: RequestUser, branchId: string | undefined) {
+    const access = await this.access.resolve(user, branchId);
+    if (!access.has("products.price")) {
+      throw new ForbiddenException("Setting a price needs the \"Change prices\" permission.");
+    }
   }
 }

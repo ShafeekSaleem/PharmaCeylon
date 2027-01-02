@@ -572,6 +572,16 @@
       "path": "src/products/sku.util.ts",
       "mode": "tenant-filtered-read-model",
       "reason": "PD1 #559: reads the highest made SKU for the bound tenant_id only."
+    },
+    {
+      "path": "src/products/product-insights.service.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "PD1 #559: one read-only 30-day sales total for one product, grouped by branch; sale_item binds the caller's tenant_id and sale is joined on that same tenant_id."
+    },
+    {
+      "path": "src/products/product-query.util.ts",
+      "mode": "tenant-filtered-read-model",
+      "reason": "PD1 #559: read-only ids of ranged products at or below their reorder level, bound by tenant_id on product and batch_stock and by the caller's selected branch."
     }
   ]
 }

@@ -349,8 +349,14 @@ export class NmraImportService {
         registrationNo: true,
         sku: true,
         barcode: true,
+        unit: true,
+        rangeStatus: true,
       },
     });
+    /** A product the pharmacy sells keeps the unit it is sold by: its price is per that unit. */
+    const unitKept = new Map(
+      existing.filter((e) => e.rangeStatus === "RANGED" && e.unit).map((e) => [e.id, e.unit]),
+    );
     const byReg = new Map<string, ExistingForNmraUpsert>(
       existing
         .filter((e) => e.registrationNo)
@@ -403,7 +409,7 @@ export class NmraImportService {
         toUpdate.push({
           id: match.id,
           registrationNo: row.registrationNo,
-          data: mutable,
+          data: { ...mutable, unit: unitKept.get(match.id) ?? mutable.unit },
         });
       } else {
         const id = randomUUID();

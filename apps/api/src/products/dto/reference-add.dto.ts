@@ -6,6 +6,19 @@ import {
   IsOptional,
   IsUUID,
 } from "class-validator";
+import { PickType } from "@nestjs/swagger";
+import { CreateProductDto } from "./create-product.dto";
+
+/** What is typed while adding one register medicine. The register supplies everything else. */
+export class AddReferenceDto extends PickType(CreateProductDto, [
+  "barcode", "extraBarcodes", "sellingPrice", "maxRetailPrice", "reorderLevel", "unit", "unitHolds",
+  "unitsPerPack", "packLabel", "storage", "imageUrl", "categoryIds", "tagIds",
+] as const) {
+  /** The person has seen that they may already sell this. */
+  @IsOptional()
+  @IsBoolean()
+  acknowledgeWarnings?: boolean;
+}
 
 /**
  * "Add to my products" over NMRA reference rows.

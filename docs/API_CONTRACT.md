@@ -81,6 +81,23 @@ holds the price people set, and a change is carried to the batches in the same t
 - `POST /products` no longer needs a `sku` (the next `ITM-00001` is given) and accepts
   `extraBarcodes: [{ code, quantity }]`, `sellingPrice` and `maxRetailPrice`; the two prices need
   `products.price`. `Product.barcode` mirrors the main code.
+- `GET /products` and the export take `view`: `medicine`, `other`, `low`, `no_barcode` or `no_price`.
+  `q` matches when every word is found somewhere in the name, generic name, maker, strength, codes
+  or other names. Rows carry `price` (what this branch charges) and `stockPrices`.
+- `GET /products/summary`: `{ total, reference, medicines, otherItems, lowOrOut, noBarcode, noPrice }`
+  for the selected branch.
+- `GET /products/category-guess?name=&genericName=`: the category a new product probably belongs
+  in, or null. Sending `genericName` says it is a medicine.
+- `POST /products/reference/:id/add`: takes a register row into the shop's products with its price,
+  barcodes, pack and category in one step. A row that needs a look first is **409**
+  `REFERENCE_REVIEW`; send `acknowledgeWarnings: true` to go ahead.
+- `PATCH /products/:id` also takes `prices` (the body of `PATCH …/prices`, needs `products.price`)
+  and `barcodeChanges: { remove: [barcodeId], add: [{ code, quantity?, label?, isPrimary?, moveHere? }] }`.
+  Details, prices and barcodes are saved together or not at all. `unitHolds` is how many tablets or
+  capsules one sold unit holds (10 in a strip of 10); it is shown to people and never divides stock.
+- `GET /products/:id/detail` includes `insights`: units and amount sold in 30 days at the branch
+  (amount only with `sales.view`), the usual supplier, and per branch the quantity, the next batch
+  to expire, days of stock left and what is on order.
 
 Single reference for the web team. The machine-readable contract is the **OpenAPI document** served by the API.
 

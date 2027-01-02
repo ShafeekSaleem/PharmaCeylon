@@ -107,6 +107,14 @@ export class CreateProductDto extends ProductRelationsDto {
   @MaxLength(64)
   unit?: string | null;
 
+  /** How many tablets or capsules one unit holds: 10 in a strip of 10. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  unitHolds?: number | null;
+
   @IsOptional()
   @IsString()
   @MaxLength(128)

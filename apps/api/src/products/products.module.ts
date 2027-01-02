@@ -7,6 +7,7 @@ import {
 } from "../nmra/nmra-import.controller";
 import { NmraImportService } from "../nmra/nmra-import.service";
 import { ProductBarcodeService } from "./product-barcode.service";
+import { ProductInsightsService } from "./product-insights.service";
 import { ProductMetaController } from "./product-meta.controller";
 import { ProductMetaService } from "./product-meta.service";
 import { ProductNmraLinkController } from "./product-nmra-link.controller";
@@ -30,6 +31,7 @@ import { ProductsService } from "./products.service";
     ProductsService,
     ProductBarcodeService,
     ProductPriceService,
+    ProductInsightsService,
     ProductMetaService,
     ProductOrganizeService,
     ProductNmraLinkService,

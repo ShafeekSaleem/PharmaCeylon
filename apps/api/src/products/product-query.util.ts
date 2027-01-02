@@ -33,7 +33,98 @@ export type ProductFilterQuery = {
    * whole catalog, and so an import's effect stays inspectable afterwards.
    */
   importId?: string;
+  /** One of the quick views above the Products list. */
+  view?: ProductView;
 };
+
+/** PD1 #559: the quick views above the Products list. */
+export const PRODUCT_VIEWS = ["medicine", "other", "low", "no_barcode", "no_price"] as const;
+export type ProductView = (typeof PRODUCT_VIEWS)[number];
+export const isProductView = (value: string | undefined): value is ProductView =>
+  PRODUCT_VIEWS.includes(value as ProductView);
+
+const SEARCH_WORD_LIMIT = 8;
+
+/** "amoxicillin 500" finds "Amoxicillin capsules 500 mg": every word has to be somewhere. */
+export function searchWords(q: string | undefined): string[] {
+  return [...new Set((q ?? "").trim().split(/\s+/).filter(Boolean))].slice(0, SEARCH_WORD_LIMIT);
+}
+
+function searchWordWhere(tenantId: string, word: string): Prisma.ProductWhereInput {
+  const has = { contains: word, mode: "insensitive" as const };
+  return {
+    OR: [
+      { name: has },
+      { sku: has },
+      { barcode: has },
+      { barcodes: { some: { tenantId, code: has } } },
+      { brandName: has },
+      { genericName: has },
+      { manufacturer: has },
+      { strength: has },
+      { registrationNo: has },
+      { dossierNo: has },
+      { aliases: { some: { tenantId, aliasText: has } } },
+    ],
+  };
+}
+
+/**
+ * Filed under Medicines, or filed nowhere and described like one: the same rule the forms use to
+ * decide which questions to ask.
+ */
+export async function medicineWhere(prisma: PrismaService, tenantId: string): Promise<Prisma.ProductWhereInput> {
+  const department = await prisma.productCategory.findFirst({
+    where: { tenantId, dimension: "COMMERCIAL", canonicalKey: "MEDICINES", parentCategoryId: null },
+    select: { id: true },
+  });
+  const ids = department ? await expandCommercialCategoryIds(prisma, tenantId, [department.id]) : [];
+  return {
+    OR: [
+      { categoryMaps: { some: { tenantId, dimension: "COMMERCIAL", isPrimary: true, categoryId: { in: ids } } } },
+      {
+        categoryMaps: { none: { tenantId, dimension: "COMMERCIAL", isPrimary: true } },
+        OR: [
+          { registrationNo: { not: null } }, { genericName: { not: null } },
+          { dosageForm: { not: null } }, { strength: { not: null } },
+        ],
+      },
+    ],
+  };
+}
+
+/** Out of stock at the branch, or at or below the reorder level. Discontinued products aren't. */
+export async function lowOrOutProductIds(prisma: PrismaService, tenantId: string, branchId: string): Promise<string[]> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT p.id
+    FROM product p
+    LEFT JOIN batch_stock s ON s.tenant_id = p.tenant_id AND s.product_id = p.id AND s.branch_id = ${branchId}::uuid
+    WHERE p.tenant_id = ${tenantId}::uuid AND p.range_status = 'RANGED' AND p.is_active
+    GROUP BY p.id, p.reorder_level
+    HAVING COALESCE(SUM(s.on_hand_qty), 0) <= p.reorder_level`;
+  return rows.map((row) => row.id);
+}
+
+export async function productViewWhere(
+  prisma: PrismaService, tenantId: string, branchId: string | undefined, view: ProductView,
+): Promise<Prisma.ProductWhereInput> {
+  switch (view) {
+    case "medicine":
+      return medicineWhere(prisma, tenantId);
+    case "other":
+      return { NOT: await medicineWhere(prisma, tenantId) };
+    case "low":
+      return { id: { in: branchId ? await lowOrOutProductIds(prisma, tenantId, branchId) : [] } };
+    case "no_barcode":
+      return { barcodes: { none: { tenantId } } };
+    case "no_price":
+      // A branch may have its own price before the shared one is set.
+      return {
+        sellingPrice: null,
+        ...(branchId ? { branchPrices: { none: { tenantId, branchId } } } : {}),
+      };
+  }
+}
 
 /**
  * Expand a set of COMMERCIAL category ids to include all their descendants, so selecting a
@@ -225,6 +316,14 @@ export async function buildProductWhere(
     return EMPTY_WHERE(tenantId);
   }
 
+  const and: Prisma.ProductWhereInput[] = [
+    ...(commercialCategoryIds.length
+      ? [{ categoryMaps: { some: { tenantId, categoryId: { in: commercialCategoryIds } } } }]
+      : []),
+    ...searchWords(query.q).map((word) => searchWordWhere(tenantId, word)),
+    ...(query.view ? [await productViewWhere(prisma, tenantId, branchId, query.view)] : []),
+  ];
+
   const where: Prisma.ProductWhereInput = {
     tenantId,
     // A reference row absorbed into a shop's own product via an NMRA link is no longer a
@@ -276,46 +375,12 @@ export async function buildProductWhere(
             },
           }
         : {}),
-    ...(commercialCategoryIds.length
-      ? {
-          AND: [
-            {
-              categoryMaps: {
-                some: { tenantId, categoryId: { in: commercialCategoryIds } },
-              },
-            },
-          ],
-        }
-      : {}),
     ...(tagIds.length === 1
       ? { tagMaps: { some: { tenantId, tagId: tagIds[0] } } }
       : tagIds.length > 1
         ? { tagMaps: { some: { tenantId, tagId: { in: tagIds } } } }
         : {}),
-    ...(query.q?.trim()
-      ? {
-          OR: [
-            { name: { contains: query.q.trim(), mode: "insensitive" } },
-            { sku: { contains: query.q.trim(), mode: "insensitive" } },
-            { barcode: { contains: query.q.trim(), mode: "insensitive" } },
-            { barcodes: { some: { tenantId, code: { contains: query.q.trim(), mode: "insensitive" } } } },
-            { brandName: { contains: query.q.trim(), mode: "insensitive" } },
-            { genericName: { contains: query.q.trim(), mode: "insensitive" } },
-            {
-              registrationNo: { contains: query.q.trim(), mode: "insensitive" },
-            },
-            { dossierNo: { contains: query.q.trim(), mode: "insensitive" } },
-            {
-              aliases: {
-                some: {
-                  tenantId,
-                  aliasText: { contains: query.q.trim(), mode: "insensitive" },
-                },
-              },
-            },
-          ],
-        }
-      : {}),
+    ...(and.length ? { AND: and } : {}),
   };
 
   return { where, isEmpty: false };
