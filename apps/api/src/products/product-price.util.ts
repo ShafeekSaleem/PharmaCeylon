@@ -1,5 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import type { PrismaService } from "../prisma/prisma.service";
 
 type Money = Prisma.Decimal;
 
@@ -106,4 +107,32 @@ export async function maximumForArrival(
   const maximum = product?.maxRetailPrice ?? null;
   assertWithinMaximum(sellingPrice, maximum, product?.name ?? "This product");
   return maximum;
+}
+
+/**
+ * What the Products list shows for a page of rows: the price here, and the prices the stock on
+ * the shelf sells at when they aren't all that one.
+ */
+export async function listPrices(
+  prisma: PrismaService, tenantId: string, branchId: string | undefined,
+  rows: readonly { id: string }[],
+) {
+  const ids = rows.map((row) => row.id);
+  const [own, held] = branchId && ids.length
+    ? await Promise.all([
+        prisma.productBranchPrice.findMany({
+          where: { tenantId, branchId, productId: { in: ids } }, select: { productId: true, sellingPrice: true },
+        }),
+        prisma.batch.findMany({
+          where: { tenantId, branchId, productId: { in: ids }, stock: { onHandQty: { gt: 0 } } },
+          select: { productId: true, sellingPrice: true },
+        }),
+      ])
+    : [[], []];
+  const ownPrice = new Map(own.map((row) => [row.productId, row.sellingPrice]));
+  return (row: { id: string; sellingPrice: Prisma.Decimal | null }) => ({
+    price: effectivePrice(row.sellingPrice, ownPrice.get(row.id))?.toFixed(2) ?? null,
+    stockPrices: [...new Set(held.filter((b) => b.productId === row.id).map((b) => b.sellingPrice.toFixed(2)))]
+      .sort((a, b) => Number(a) - Number(b)),
+  });
 }

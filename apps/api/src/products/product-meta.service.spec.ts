@@ -87,8 +87,9 @@ describe("ProductMetaService — commercial category scoping", () => {
         productId,
         "primary-cat",
         expect.objectContaining({ assignmentSource: "MANUAL" }),
+        undefined,
       );
-      expect(taxonomy.addSecondaryCommercialCategory).toHaveBeenCalledWith(tenantId, productId, "secondary-cat");
+      expect(taxonomy.addSecondaryCommercialCategory).toHaveBeenCalledWith(tenantId, productId, "secondary-cat", undefined);
     });
 
     it("clears all commercial maps when given an empty list, without calling setPrimary", async () => {

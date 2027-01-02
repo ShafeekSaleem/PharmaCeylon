@@ -8,7 +8,8 @@ export type ModalProps = {
   open: boolean;
   onClose: () => void;
   title: string;
-  description?: string;
+  /** One line under the title. Text, or text with a link in it. */
+  description?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
@@ -63,6 +64,8 @@ export function Modal({
   useEffect(() => {
     if (open) {
       requestAnimationFrame(() => {
+        // Someone quick is already in one of its boxes, or the box asked for focus itself.
+        if (dialogRef.current?.contains(document.activeElement)) return;
         const first = dialogRef.current?.querySelector<HTMLElement>(
           "input:not([type=hidden]),select,textarea,button:not([data-dismiss])",
         );

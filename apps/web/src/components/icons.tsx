@@ -635,7 +635,7 @@ export function IconCloudOff(props: IconProps) {
 export function IconPill(props: IconProps) {
   return (
     <svg {...defaults(props)}>
-      <path d="m10.5 20.5-7-7a4.95 4.95 0 0 1 7-7l7 7a4.95 4.95 0 0 1-7 7Z" />
+      <path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z" />
       <path d="m8.5 8.5 7 7" />
     </svg>
   );
@@ -874,6 +874,25 @@ export function IconWallet(props: IconProps) {
       <path d="M19 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v3" />
       <path d="M3 6v12a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-3" />
       <path d="M18 12h4v4h-4a2 2 0 0 1 0-4z" />
+    </svg>
+  );
+}
+
+export function IconLayers(props: IconProps) {
+  return (
+    <svg {...defaults(props)}>
+      <path d="M12 3 3 8l9 5 9-5-9-5z" />
+      <path d="m3 13 9 5 9-5" />
+    </svg>
+  );
+}
+
+export function IconImage(props: IconProps) {
+  return (
+    <svg {...defaults(props)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="1.75" />
+      <path d="m4 18 5.5-5 3.5 3 3-2.5 4 4" />
     </svg>
   );
 }

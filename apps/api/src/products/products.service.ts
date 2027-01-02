@@ -14,13 +14,14 @@ import {
   type BulkProductAction,
 } from "./dto/bulk-products.dto";
 import { CreateProductDto } from "./dto/create-product.dto";
-import { UpdateProductDto } from "./dto/update-product.dto";
-import { claimBarcode, setMainBarcode } from "./product-barcode.writes";
-import { startingPrices } from "./product-price.util";
+import { AddReferenceDto } from "./dto/reference-add.dto";
+import { EditBarcodesDto, UpdateProductDto } from "./dto/update-product.dto";
+import { claimBarcode, mirrorMain, setMainBarcode } from "./product-barcode.writes";
 import { ProductMetaService } from "./product-meta.service";
 import { ProductPriceService } from "./product-price.service";
+import { listPrices, startingPrices } from "./product-price.util";
 import { nextSku } from "./sku.util";
-import { buildProductWhere } from "./product-query.util";
+import { buildProductWhere, type ProductView } from "./product-query.util";
 import {
   attachStockFields,
   resolveStockStatus,
@@ -40,6 +41,7 @@ const SORTABLE_FIELDS = new Set([
   "brandName",
   "registrationNo",
   "schedule",
+  "sellingPrice",
   "reorderLevel",
   "createdAt",
   "updatedAt",
@@ -137,6 +139,7 @@ type ProductListQuery = {
   commercialCategoryId?: string;
   tagId?: string;
   importId?: string;
+  view?: ProductView;
   sortBy?: string;
   sortDir?: string;
 };
@@ -203,6 +206,9 @@ function resolveOrderBy(
   if (!SORTABLE_FIELDS.has(sortBy)) {
     return { id: "asc" };
   }
+  if (sortBy === "sellingPrice") {
+    return { sellingPrice: { sort: sortDir === "desc" ? "desc" : "asc", nulls: "last" } };
+  }
   return {
     [sortBy]: sortDir === "desc" ? "desc" : "asc",
   };
@@ -216,6 +222,8 @@ const productInclude = {
   // categories are invalid" even when the user never touched categories.
   categoryMaps: {
     where: { dimension: "COMMERCIAL" as const },
+    // The one it is filed under first: the edit form takes the first as the main category.
+    orderBy: [{ isPrimary: "desc" as const }, { categoryId: "asc" as const }],
     include: { category: true },
   },
   tagMaps: { include: { tag: true } },
@@ -292,11 +300,13 @@ export class ProductsService {
         )
       : null;
 
-    const starting = branchId
-      ? await startingPrices(this.prisma, tenantId, branchId, rows.map((r) => r.id))
-      : null;
+    const [prices, starting] = await Promise.all([
+      listPrices(this.prisma, tenantId, branchId, rows),
+      branchId ? startingPrices(this.prisma, tenantId, branchId, rows.map((r) => r.id)) : null,
+    ]);
     const mapped = rows.map((p) => ({
       ...this.mapProductWithRelations({ ...p, aliases: [] }),
+      ...prices(p),
       /** What new stock sells for at the branch unless another price is typed. */
       startingPrice: starting?.get(p.id)?.toFixed(2) ?? null,
     }));
@@ -663,6 +673,7 @@ export class ProductsService {
           dosageForm: dto.dosageForm?.trim() || null,
           strength: dto.strength?.trim() || null,
           unit: dto.unit?.trim() || null,
+          unitHolds: dto.unitHolds ?? null,
           packSize: dto.packSize?.trim() || null,
           packType: dto.packType?.trim() || null,
           unitsPerPack: dto.unitsPerPack ?? 1,
@@ -712,10 +723,10 @@ export class ProductsService {
         },
         tx,
       );
+      await this.meta.syncProductCategories(tenantId, created.id, dto.categoryIds, tx);
+      await this.meta.syncProductTags(tenantId, created.id, dto.tagIds, tx);
       return created;
     });
-    await this.meta.syncProductCategories(tenantId, product.id, dto.categoryIds);
-    await this.meta.syncProductTags(tenantId, product.id, dto.tagIds);
     return this.getById(tenantId, product.id);
   }
 
@@ -730,6 +741,10 @@ export class ProductsService {
       if (dto.barcode !== undefined) {
         await setMainBarcode(tx, tenantId, id, dto.barcode, { userId });
       }
+      if (dto.barcodeChanges) await this.editBarcodes(tx, tenantId, userId, id, dto.barcodeChanges);
+      if (dto.prices) await this.prices.apply(tx, tenantId, userId, id, dto.prices, "manual");
+      await this.meta.syncProductCategories(tenantId, id, dto.categoryIds, tx);
+      await this.meta.syncProductTags(tenantId, id, dto.tagIds, tx);
       return tx.product.updateMany({
         where: { id, tenantId },
         data: {
@@ -753,6 +768,7 @@ export class ProductsService {
             ? { strength: dto.strength?.trim() || null }
             : {}),
           ...(dto.unit !== undefined ? { unit: dto.unit?.trim() || null } : {}),
+          ...(dto.unitHolds !== undefined ? { unitHolds: dto.unitHolds } : {}),
           ...(dto.packSize !== undefined
             ? { packSize: dto.packSize?.trim() || null }
             : {}),
@@ -816,8 +832,6 @@ export class ProductsService {
       });
     });
     assertOneScopedMutation(mutation, "Product");
-    await this.meta.syncProductCategories(tenantId, id, dto.categoryIds);
-    await this.meta.syncProductTags(tenantId, id, dto.tagIds);
 
     const after = await this.getById(tenantId, id);
     const tracked = [
@@ -830,6 +844,9 @@ export class ProductsService {
       "dosageForm",
       "strength",
       "unit",
+      "unitHolds",
+      "unitsPerPack",
+      "packLabel",
       "packSize",
       "packType",
       "storage",
@@ -1516,6 +1533,82 @@ export class ProductsService {
     }
 
     return { added: toAdd, held };
+  }
+
+  /**
+   * Add one register medicine with what the person typed: barcode, price, pack, category. One
+   * transaction, so a taken barcode leaves the register row where it was.
+   */
+  async addReference(tenantId: string, userId: string, id: string, dto: AddReferenceDto) {
+    const { items } = await this.previewReferenceAdd(tenantId, [id]);
+    const item = items[0];
+    if (!item) throw new NotFoundException("That medicine isn't on the register");
+    if (!item.allowed) throw new ConflictException(item.reason ?? "This can't be added.");
+    if (item.needsReview && !dto.acknowledgeWarnings) {
+      throw new ConflictException({ code: "REFERENCE_REVIEW", message: item.warnings.join(" ") });
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const promoted = await tx.product.updateMany({
+        where: { id, tenantId, rangeStatus: "REFERENCE" },
+        data: {
+          rangeStatus: "RANGED",
+          rangedAt: new Date(),
+          ...(dto.reorderLevel !== undefined ? { reorderLevel: dto.reorderLevel } : {}),
+          ...(dto.unit !== undefined ? { unit: dto.unit?.trim() || null } : {}),
+          ...(dto.unitHolds !== undefined ? { unitHolds: dto.unitHolds } : {}),
+          ...(dto.unitsPerPack !== undefined ? { unitsPerPack: dto.unitsPerPack } : {}),
+          ...(dto.packLabel !== undefined ? { packLabel: dto.packLabel?.trim() || null } : {}),
+          ...(dto.storage?.trim() ? { storage: dto.storage.trim() } : {}),
+          ...(dto.imageUrl?.trim() ? { imageUrl: dto.imageUrl.trim() } : {}),
+        },
+      });
+      if (promoted.count === 0) throw new ConflictException(`"${item.name}" is already in your products.`);
+      // Adding to the shop asks for the code the register row shows, so a clash is settled here.
+      if (dto.barcode?.trim()) await setMainBarcode(tx, tenantId, id, dto.barcode, { userId, claimShown: true });
+      for (const extra of dto.extraBarcodes ?? []) {
+        await claimBarcode(tx, tenantId, id, extra.code, { quantity: extra.quantity, label: extra.label, userId });
+      }
+      if (dto.sellingPrice !== undefined || dto.maxRetailPrice !== undefined) {
+        await this.prices.apply(
+          tx, tenantId, userId, id,
+          { sellingPrice: dto.sellingPrice, maxRetailPrice: dto.maxRetailPrice }, "manual",
+        );
+      }
+      if (dto.categoryIds?.length) await this.meta.syncProductCategories(tenantId, id, dto.categoryIds, tx);
+      if (dto.tagIds) {
+        // The register's own tags stay: the form only offers the shop's.
+        const kept = await tx.productTagMap.findMany({ where: { tenantId, productId: id }, select: { tagId: true } });
+        await this.meta.syncProductTags(tenantId, id, [...new Set([...kept.map((row) => row.tagId), ...dto.tagIds])], tx);
+      }
+      await this.audit.log({
+        tenantId, actorUserId: userId, eventName: "products.reference_added", entityName: "product", entityId: id,
+        payload: { count: 1, productIds: [id], name: item.name },
+      }, tx);
+    });
+    return this.getById(tenantId, id);
+  }
+
+  private async editBarcodes(
+    tx: Prisma.TransactionClient, tenantId: string, userId: string, productId: string, changes: EditBarcodesDto,
+  ) {
+    const log = (eventName: string, entityId: string, payload: Prisma.InputJsonValue) =>
+      this.audit.log({ tenantId, actorUserId: userId, eventName, entityName: "product", entityId, payload }, tx);
+    if (changes.remove?.length) {
+      const where = { tenantId, productId, id: { in: changes.remove } };
+      const gone = await tx.productBarcode.findMany({ where, select: { code: true, quantity: true } });
+      await tx.productBarcode.deleteMany({ where: { tenantId, productId, id: { in: changes.remove } } });
+      await mirrorMain(tx, tenantId, productId);
+      for (const row of gone) await log("product.barcode_removed", productId, { code: row.code, quantity: row.quantity });
+    }
+    for (const row of changes.add ?? []) {
+      const { code, quantity, movedFrom } = await claimBarcode(tx, tenantId, productId, row.code, {
+        quantity: row.quantity, label: row.label, isPrimary: row.isPrimary, moveHere: row.moveHere === true, userId,
+      });
+      await log("product.barcode_added", productId, {
+        code, quantity, ...(movedFrom ? { movedFrom: movedFrom.name, movedFromId: movedFrom.id } : {}),
+      });
+      if (movedFrom) await log("product.barcode_removed", movedFrom.id, { code, movedToId: productId });
+    }
   }
 
   /** The tenant's Unclassified Medicines id — the floor every product falls back to. */

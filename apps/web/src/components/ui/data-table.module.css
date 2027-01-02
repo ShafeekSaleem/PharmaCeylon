@@ -542,6 +542,7 @@
 
 .list .selectCell {
   width: 40px;
+  text-align: center;
 }
 
 .list .selectBox {

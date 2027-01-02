@@ -179,6 +179,7 @@ export const MUTATION_ACTIONS = Object.freeze({
   "POST /api/v1/products/nmra-import/preview": "management",
   "POST /api/v1/products/nmra-link/bulk": "management",
   "POST /api/v1/products/range/exit": "management",
+  "POST /api/v1/products/reference/:id/add": "management",
   "POST /api/v1/products/reference/add": "management",
   "POST /api/v1/products/reference/preview-add": "management",
   "POST /api/v1/products/tags": "management",

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { IconArchive, IconPackage } from "@/components/icons";
+import { IconBox, IconLayers } from "@/components/icons";
 import css from "../products.module.css";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
@@ -53,7 +53,7 @@ export function CatalogTabs({
         <ScopeTab
           tab="mine"
           active={active}
-          icon={<IconPackage size={15} />}
+          icon={<IconBox size={15} />}
           label="My products"
           countLabel="products in your range"
           count={rangedCount}
@@ -65,7 +65,7 @@ export function CatalogTabs({
         <ScopeTab
           tab="reference"
           active={active}
-          icon={<IconArchive size={15} />}
+          icon={<IconLayers size={15} />}
           label="Reference catalog"
           countLabel="medicines on the NMRA register"
           count={referenceCount}

@@ -781,6 +781,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/products/reference/:id/add",
+    "source": "apps/api/src/products/products.controller.ts"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/products/reference/add",
     "source": "apps/api/src/products/products.controller.ts"
   },

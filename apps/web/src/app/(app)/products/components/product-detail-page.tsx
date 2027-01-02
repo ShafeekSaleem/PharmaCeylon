@@ -1,305 +1,381 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { formatDisplayDate } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
-import {
-  IconBox,
-  IconDollarSign,
-  IconFileText,
-  IconPackage,
-} from "@/components/icons";
-import { apiJson } from "@/lib/auth-client";
+import { IconBox, IconClock, IconEdit, IconLayers, IconTag } from "@/components/icons";
+import { ActionButton, RowMenu, type RowMenuAction } from "@/components/ui";
 import { usePageChrome } from "@/lib/page-chrome-context";
-import { useAuth } from "@/lib/use-auth";
-import { hasPermission, usePermissions } from "@/lib/permissions";
+import { usePermissions } from "@/lib/permissions";
+import { MetricStrip } from "../../customers/components/metric-strip";
+import { RecordTabs, type RecordTab } from "../../customers/components/record-tabs";
+import pageCss from "../../customers/[id]/profile.module.css";
+import { productsApi } from "../api/products-api";
+import { CATALOG_SOURCE_LABELS } from "../constants";
+import { useProductDelete } from "../hooks/use-product-delete";
 import { useProductDetailUrl } from "../hooks/use-product-detail-url";
-import { useProductMeta } from "../hooks/use-product-meta";
-import { useProductMetaMutations } from "../hooks/use-product-meta-mutations";
-import { useProductMutations } from "../hooks/use-product-mutations";
-import detailCss from "../product-detail.module.css";
-import listCss from "../products.module.css";
+import { useProductRecord } from "../hooks/use-product-record";
 import type { ProductDetail, ProductDetailTab } from "../types";
-import { hasWriteAccess } from "../utils";
-import { productOperationalLinks } from "../utils/product-routes";
-import { ConfirmDialog } from "./confirm-dialog";
+import { boughtIn, genericAndMaker, isMedicineRow } from "../utils/product-words";
+import { AddProductSheet } from "./add-product-sheet";
 import { ProductBranchNotice } from "./product-branch-notice";
-import { ProductDetailHero } from "./product-detail-hero";
-import { ProductDetailHistoryTab } from "./product-detail-history-tab";
-import { ProductDetailOverviewTab } from "./product-detail-overview-tab";
-import { ProductDetailPricingTab } from "./product-detail-pricing-tab";
-import { ProductDetailSidebar } from "./product-detail-sidebar";
+import {
+  BarcodesCard,
+  BranchStockCard,
+  PriceCard,
+  SaleClassPill,
+  daysLeftMetric,
+  productMetrics,
+} from "./product-cards";
+import { ProductDeleteDialog } from "./product-delete-dialog";
 import { ProductDetailSkeleton } from "./product-detail-skeleton";
-import { ProductDetailStockTab } from "./product-detail-stock-tab";
+import { ProductNmraLinkCard } from "./product-nmra-link-card";
+import { ProductPhoto } from "./product-photo";
 import { ProductReferenceNotice } from "./product-reference-notice";
-import { ProductFormModal } from "./product-form-modal";
+import { ProductSheet } from "./product-sheet";
+import { ActivityCard, BatchesCard, MovementsCard } from "./product-tabs";
+import css from "./product-record.module.css";
 
-const TAB_DEFS: {
-  id: ProductDetailTab;
-  label: string;
-  icon: ReactNode;
-  countKey?: keyof Pick<ProductDetail, "batches" | "history"> | "pricing";
-}[] = [
-  { id: "overview", label: "Overview", icon: <IconPackage size={15} /> },
-  {
-    id: "stock",
-    label: "Stock & batches",
-    icon: <IconBox size={15} />,
-    countKey: "batches",
-  },
-  {
-    id: "pricing",
-    label: "Pricing",
-    icon: <IconDollarSign size={15} />,
-    countKey: "pricing",
-  },
-  {
-    id: "history",
-    label: "History",
-    icon: <IconFileText size={15} />,
-    countKey: "history",
-  },
-];
+const PANEL_ID = "product-record";
 
-function tabCount(
-  detail: ProductDetail | null,
-  key?: string,
-): number | undefined {
-  if (!detail || !key) return undefined;
-  if (key === "batches") return detail.batches.length;
-  if (key === "history") return detail.history.length;
-  if (key === "pricing") return detail.pricing.batchCount;
-  return undefined;
-}
-
+/**
+ * A product's own page, laid out as a customer's: who it is and its figures, four tabs, and the
+ * details that stay true whichever tab is open. Editing uses the same panel as the list.
+ */
 export function ProductDetailPage({ productId }: { productId: string }) {
   const router = useRouter();
-  const { user, branchId } = useAuth();
   const { permissionKeys } = usePermissions();
-  const canWrite = hasWriteAccess(user, branchId);
-  const canDeleteProduct = hasPermission(permissionKeys, ["products.delete"]);
-  const { setLastSegmentLabel, setExtraCrumbs } = usePageChrome();
+  const can = (key: string) => permissionKeys.includes(key);
+  const canManage = can("products.manage");
+  const canPrice = can("products.price");
+  const { setLastSegmentLabel } = usePageChrome();
   const { tab, setTab, returnTo } = useProductDetailUrl(productId);
-  const { categories, tags, refresh: refreshMeta } = useProductMeta();
-  const metaMutations = useProductMetaMutations(refreshMeta);
-
-  const [detail, setDetail] = useState<ProductDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  const reloadDetail = useCallback(() => {
-    setLoading(true);
-    setLoadError(null);
-    return apiJson<ProductDetail>(`/products/${productId}/detail`)
-      .then(setDetail)
-      .catch((err) => {
-        setLoadError(
-          err instanceof Error ? err.message : "Failed to load product",
-        );
-      })
-      .finally(() => setLoading(false));
-  }, [productId]);
-
-  useEffect(() => {
-    setDetail(null);
-    setLoadError(null);
-    setLoading(true);
-    void reloadDetail();
-  }, [productId, branchId, reloadDetail]);
-
-  const mutations = useProductMutations(() => {
-    void reloadDetail();
-    refreshMeta();
-  });
+  const { detail, prices, changes, error, reload, branchId } = useProductRecord(productId);
+  const remove = useProductDelete(() => router.push(returnTo));
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const product = detail?.product;
-  const navLinks = productOperationalLinks(productId, {
-    sku: product?.sku,
-    name: product?.name,
-  });
-
   useEffect(() => {
-    setExtraCrumbs([]);
     if (product?.name) setLastSegmentLabel(product.name);
-    return () => {
-      setLastSegmentLabel(null);
-      setExtraCrumbs([]);
-    };
-  }, [product?.name, setExtraCrumbs, setLastSegmentLabel]);
+    return () => setLastSegmentLabel(null);
+  }, [product?.name, setLastSegmentLabel]);
 
-  const handleDelete = useCallback(async () => {
-    const ok = await mutations.handleDelete();
-    if (ok) router.push(returnTo);
-  }, [mutations, router, returnTo]);
+  const back = (
+    <Link href={returnTo} className={pageCss.back}>
+      ← Back to products
+    </Link>
+  );
 
-  if (loadError && !loading) {
+  if (!detail || !product) {
+    if (!error) return <ProductDetailSkeleton />;
     return (
-      <div className={detailCss.page}>
-        <Link href={returnTo} className={detailCss.backLink}>
-          ← Back to products
-        </Link>
-        <Alert variant="error">{loadError}</Alert>
+      <div className={pageCss.page}>
+        {back}
+        <Alert variant="error">{error}</Alert>
       </div>
     );
   }
 
-  if (loading || !product || !detail) {
-    return <ProductDetailSkeleton />;
+  const ranged = product.rangeStatus === "RANGED";
+  const edit = canManage || canPrice ? () => setEditing(true) : null;
+  const q = `productId=${product.id}`;
+
+  async function setSelling(isActive: boolean) {
+    setActionError(null);
+    try {
+      await productsApi.update(productId, { isActive });
+      setNotice(
+        isActive
+          ? `${product!.name} is selling again.`
+          : `${product!.name} isn't selling any more. Counters won't offer it; its stock and history stay.`,
+      );
+      await reload();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Couldn't change that");
+    }
   }
 
+  const menu: RowMenuAction[] = [
+    ...(ranged && can("inventory.manage") ? [{ label: "Adjust stock", onClick: () => router.push(`/inventory?${q}&openAdjustment=1`) }] : []),
+    ...(ranged && can("purchasing.manage") ? [{ label: "Order more", onClick: () => router.push(`/purchasing?${q}&action=create-po`) }] : []),
+    ...(can("audit.view")
+      ? [
+          {
+            label: "Open in the audit log",
+            onClick: () =>
+              router.push(`/audit?entityName=product&entityId=${product.id}&entityLabel=${encodeURIComponent(product.name)}`),
+          },
+        ]
+      : []),
+    ...(ranged && canManage
+      ? [
+          {
+            label: product.isActive ? "Stop selling" : "Sell it again",
+            separated: true,
+            hint: product.isActive ? "Counters won't offer it. You can undo this." : undefined,
+            onClick: () => void setSelling(!product.isActive),
+          },
+        ]
+      : []),
+    ...(ranged && can("products.delete") ? [{ label: "Delete", danger: true, onClick: () => remove.ask(product) }] : []),
+  ];
+
+  const held = detail.batches.filter((b) => b.qtyOnHand > 0).length;
+  const tabs: RecordTab<ProductDetailTab>[] = [
+    { id: "overview", label: "Overview", icon: <IconBox size={15} /> },
+    { id: "stock", label: "Batches and stock", count: held, icon: <IconLayers size={15} /> },
+    { id: "pricing", label: "Prices", icon: <IconTag size={15} /> },
+    { id: "history", label: "Activity", icon: <IconClock size={15} /> },
+  ];
+  const orderHref = can("purchasing.manage") ? `/purchasing?${q}&action=create-po` : null;
+  const priceCard = prices ? <PriceCard prices={prices} onChange={canPrice ? edit : null} /> : null;
+  const stockCard = <BranchStockCard detail={detail} branchId={branchId} orderHref={orderHref} />;
+
   return (
-    <div className={detailCss.page}>
-      <Link href={returnTo} className={detailCss.backLink}>
-        ← Back to products
-      </Link>
-      <ProductBranchNotice />
-      {product.rangeStatus === "REFERENCE" && (
-        <ProductReferenceNotice
-          productId={product.id}
-          productName={product.name}
-          canWrite={canWrite}
-          onRanged={() => void reloadDetail()}
-        />
-      )}
+    <div className={pageCss.page}>
+      {back}
+      {ranged ? <ProductBranchNotice /> : <ProductReferenceNotice name={product.name} onAdd={canManage ? () => setAdding(true) : null} />}
+      {error ? <Alert variant="error">{error}</Alert> : null}
+      {actionError ? (
+        <Alert variant="error" onClose={() => setActionError(null)}>
+          {actionError}
+        </Alert>
+      ) : null}
+      {notice ? (
+        <Alert variant="success" onClose={() => setNotice(null)}>
+          {notice}
+        </Alert>
+      ) : null}
 
-      <div className={detailCss.shell}>
-        <div className={detailCss.pageLayout}>
-          <div className={detailCss.mainColumn}>
-            <ProductDetailHero
-              product={product}
-              detail={detail}
-              canWrite={canWrite}
-              canDelete={canDeleteProduct}
-              onEdit={() => mutations.openEdit(product)}
-              onDelete={() => mutations.openDelete(product)}
-              onImageChanged={() => void reloadDetail()}
-            />
-
-            <div className={detailCss.tabs} role="tablist">
-              {TAB_DEFS.map((t) => {
-                const count = tabCount(detail, t.countKey);
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === t.id}
-                    className={`${detailCss.tab} ${tab === t.id ? detailCss.tabActive : ""}`}
-                    onClick={() => setTab(t.id)}
-                  >
-                    <span className={detailCss.tabIcon}>{t.icon}</span>
-                    {t.label}
-                    {count != null && count > 0 && (
-                      <span className={detailCss.tabCount}>{count}</span>
-                    )}
-                  </button>
-                );
-              })}
+      <div className={pageCss.shell}>
+        <div className={pageCss.main}>
+          <header className={pageCss.hero}>
+            <div className={pageCss.heroTop}>
+              <ProductPhoto
+                product={product}
+                canChange={ranged && canManage && can("uploads.image")}
+                onChanged={() => void reload()}
+                onError={setActionError}
+              />
+              <div className={pageCss.who}>
+                <h1 className={pageCss.name}>{product.name}</h1>
+                <p className={pageCss.contactLine}>
+                  {[...genericAndMaker(product), product.barcode].filter(Boolean).join(" · ")}
+                </p>
+                <div className={pageCss.badges}>
+                  {ranged ? (
+                    <span className={`${css.pill} ${product.isActive ? css.pillOk : css.pillWarn}`}>
+                      {product.isActive ? "Selling" : "Not selling"}
+                    </span>
+                  ) : null}
+                  {isMedicineRow(product) ? <SaleClassPill product={product} /> : null}
+                  {(product.categories ?? []).map((c) => (
+                    <span key={c.id} className={`${css.pill} ${css.pillGrey}`}>
+                      {c.name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className={pageCss.headActions}>
+                {ranged && edit ? (
+                  <ActionButton icon={<IconEdit size={15} />} onClick={edit}>
+                    Edit
+                  </ActionButton>
+                ) : null}
+                {menu.length > 0 ? (
+                  <span className={pageCss.more}>
+                    <RowMenu label={product.name} actions={menu} />
+                  </span>
+                ) : null}
+              </div>
             </div>
+            {ranged ? (
+              <MetricStrip metrics={[...productMetrics(detail, prices, branchId), daysLeftMetric(detail, branchId)]} />
+            ) : null}
+          </header>
 
-            <div
-              className={`${detailCss.tabPanel}${
-                tab === "overview" ? ` ${detailCss.tabPanelCompact}` : ""
-              }`}
-              role="tabpanel"
-            >
-              {tab === "overview" && (
-                <ProductDetailOverviewTab
-                  product={product}
-                  canWrite={canWrite}
-                  onEditAssignments={() => mutations.openEdit(product)}
-                  onAliasesChanged={() => void reloadDetail()}
-                />
-              )}
-              {tab === "stock" && (
-                <ProductDetailStockTab product={product} detail={detail} />
-              )}
-              {tab === "pricing" && (
-                <ProductDetailPricingTab
-                  product={product}
-                  detail={detail}
-                  branchName={detail.branchName}
-                />
-              )}
-              {tab === "history" && (
-                <ProductDetailHistoryTab
-                  history={detail.history}
-                  onSelectTab={setTab}
-                />
-              )}
-            </div>
-          </div>
-
-          <ProductDetailSidebar
-            activeTab={tab}
-            navLinks={navLinks}
-            detail={detail}
-            product={product}
-            productId={productId}
-            canWrite={canWrite}
-            onProductChanged={() => void reloadDetail()}
-          />
+          {ranged ? (
+            <>
+              <RecordTabs label="Product" tabs={tabs} active={tab} panelId={PANEL_ID} onChange={setTab} />
+              <div id={PANEL_ID} role="tabpanel" aria-labelledby={`${PANEL_ID}-${tab}`} className={pageCss.tabBody}>
+                {tab === "overview" ? (
+                  <>
+                    {priceCard}
+                    <BarcodesCard product={product} canEdit={canManage} onChanged={() => void reload()} />
+                    <BatchesCard
+                      detail={detail}
+                      action={
+                        <button type="button" className={css.headButton} onClick={() => setTab("stock")}>
+                          See every branch
+                        </button>
+                      }
+                    />
+                    {stockCard}
+                  </>
+                ) : null}
+                {tab === "stock" ? (
+                  <>
+                    {stockCard}
+                    <BatchesCard detail={detail} />
+                    <MovementsCard detail={detail} ledgerHref={can("inventory.view") ? `/inventory/movements?${q}` : null} />
+                  </>
+                ) : null}
+                {tab === "pricing" ? (
+                  <>
+                    {priceCard}
+                    <ActivityCard detail={detail} changes={changes} only="price" />
+                  </>
+                ) : null}
+                {tab === "history" ? <ActivityCard detail={detail} changes={changes} /> : null}
+              </div>
+            </>
+          ) : null}
         </div>
+
+        <aside className={pageCss.aside} aria-label="Product details">
+          <DetailsCard detail={detail} onEdit={ranged && canManage ? edit : null} canOpenSupplier={can("suppliers.view")} />
+          <ProductNmraLinkCard product={product} canWrite={canManage} onChanged={() => void reload()} />
+        </aside>
       </div>
 
-      <ProductFormModal
-        open={mutations.modalOpen}
-        canWrite={canWrite}
-        editingProduct={mutations.editingProduct}
-        form={mutations.form}
-        saving={mutations.saving}
-        formError={mutations.formError}
-        fieldErrors={mutations.fieldErrors}
-        categories={categories}
-        tags={tags}
-        onClose={mutations.closeModal}
-        onSave={() => void mutations.handleSave()}
-        onFieldChange={mutations.updateField}
-        onCreateCategory={canWrite ? metaMutations.createCategory : undefined}
-        onCreateTag={canWrite ? metaMutations.createTag : undefined}
-        onManageMeta={() =>
-          window.open(
-            "/products/manage?section=categories",
-            "_blank",
-            "noopener,noreferrer",
-          )
-        }
-        onAliasesChanged={
-          mutations.editingProduct
-            ? () => {
-                void mutations.refreshEditingProduct();
-                void reloadDetail();
-              }
-            : undefined
-        }
-      />
-
-      <ConfirmDialog
-        open={mutations.deleteTarget !== null}
-        title="Delete product?"
-        confirmLabel="Delete"
-        loading={mutations.deleting}
-        onCancel={() => {
-          if (!mutations.deleting) mutations.setDeleteTarget(null);
-        }}
-        onConfirm={() => void handleDelete()}
-      >
-        {mutations.deleteError && (
-          <Alert variant="error" className={listCss.modalAlert}>
-            {mutations.deleteError}
-          </Alert>
-        )}
-        <p>
-          Permanently delete <strong>{mutations.deleteTarget?.name}</strong> (
-          {mutations.deleteTarget?.sku})?
-        </p>
-        <p className={listCss.confirmDialogHint}>
-          This cannot be undone. Deletion fails if the product is linked to
-          inventory, sales, or purchase records. Mark inactive via Edit instead.
-        </p>
-      </ConfirmDialog>
+      {editing ? (
+        <ProductSheet
+          row={product}
+          startEditing
+          editOnly
+          canManage={canManage}
+          canPrice={canPrice}
+          orderHref={orderHref}
+          pageHref={`/products/${product.id}`}
+          onClose={() => setEditing(false)}
+          onChanged={(message) => {
+            if (message) setNotice(message);
+            void reload();
+          }}
+        />
+      ) : null}
+      {adding ? (
+        <AddProductSheet
+          reference={product}
+          may={{
+            canPrice,
+            canStock: can("inventory.manage"),
+            canDraftStock: can("products.import") && can("costs.view"),
+            canImport: can("products.import"),
+            canUpload: can("uploads.image"),
+          }}
+          onClose={() => setAdding(false)}
+          onAdded={(added) => {
+            setNotice(`${added.name} is one of your products now.`);
+            void reload();
+          }}
+          onOpen={(other) => router.push(`/products/${other.id}`)}
+          onSeeRegister={(text) => router.push(`/products?${new URLSearchParams({ scope: "reference", q: text })}`)}
+        />
+      ) : null}
+      <ProductDeleteDialog remove={remove} />
     </div>
   );
 }
+
+/** Everything that rarely changes. Only what is known is listed, so nothing reads as a row of dashes. */
+function DetailsCard({
+  detail,
+  onEdit,
+  canOpenSupplier,
+}: {
+  detail: ProductDetail;
+  onEdit: (() => void) | null;
+  canOpenSupplier: boolean;
+}) {
+  const { product, insights } = detail;
+  const [every, setEvery] = useState(false);
+  const supplier = insights?.usualSupplier;
+  const registration = product.registrationNo
+    ? `${product.registrationNo}${product.nmraRegistrationValid === false ? ", not current" : product.nmraRegistrationValid ? ", valid" : ""}`
+    : null;
+  const names = (product.aliases ?? []).filter((a) => !CODE_NAMES.has(a.aliasType)).map((a) => a.aliasText);
+  const facts: Array<[string, ReactNode]> = [
+    ["Maker", product.manufacturer],
+    ["Strength and form", [product.strength, product.dosageForm?.toLocaleLowerCase()].filter(Boolean).join(" · ")],
+    ["Registration", registration],
+    ...(product.rangeStatus === "RANGED"
+      ? ([
+          ["Buying pack", boughtIn(product)],
+          [
+            "Usual supplier",
+            supplier && canOpenSupplier ? (
+              <Link href={`/suppliers?supplier=${supplier.id}`} className={css.headLink}>
+                {supplier.name}
+              </Link>
+            ) : (
+              supplier?.name
+            ),
+          ],
+        ] as Array<[string, ReactNode]>)
+      : []),
+    ["Storage", product.storage],
+    ["Code (SKU)", product.sku],
+    ["Other names", names.join(", ")],
+  ];
+  const rest: Array<[string, ReactNode]> = [
+    ["Brand", same(product.brandName, product.name) ? null : product.brandName],
+    ["Registered on", product.registrationDate ? formatDisplayDate(product.registrationDate) : null],
+    ["Registration type", product.regType],
+    ["Dossier", product.dossierNo],
+    ["Made in", product.countryOfOrigin],
+    ["Local agent", product.localAgent],
+    ["Pack on the register", [product.packSize, product.packType].filter(Boolean).join(" · ")],
+    ["Shelf life", product.shelfLife],
+    ["Tax", product.taxCategory],
+    ["Tags", (product.tags ?? []).map((t) => t.name).join(", ")],
+    ["Added", `${formatDisplayDate(product.createdAt)} · ${CATALOG_SOURCE_LABELS[product.source] ?? product.source}`],
+  ];
+  // A register medicine has no tabs beside this card, so everything known about it is shown.
+  const shown = every || product.rangeStatus !== "RANGED" ? [...facts, ...rest] : facts;
+  return (
+    <section className={pageCss.card}>
+      <div className={pageCss.cardHead}>
+        <h2 className={css.cardTitle}>Details</h2>
+        {onEdit ? (
+          <button type="button" className={css.headButton} onClick={onEdit}>
+            Edit
+          </button>
+        ) : null}
+      </div>
+      <dl className={pageCss.facts}>
+        {shown
+          .filter(([, value]) => Boolean(value))
+          .map(([label, value]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </Fragment>
+          ))}
+      </dl>
+      {product.rangeStatus === "RANGED" ? (
+        <button
+          type="button"
+          className={`${css.headButton} ${css.allFacts}`}
+          aria-expanded={every}
+          onClick={() => setEvery((v) => !v)}
+        >
+          {every ? "Show less" : "Show everything"}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+/** Codes the import files as names so that search finds them; they aren't what anyone calls it. */
+const CODE_NAMES = new Set(["barcode", "registration_no", "dossier_no"]);
+
+function same(a: string | null, b: string): boolean {
+  return a?.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+}
+

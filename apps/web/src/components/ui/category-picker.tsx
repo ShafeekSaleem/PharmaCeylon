@@ -39,6 +39,8 @@ type Props = {
   extra?: CategoryPickerExtra;
   /** Row-height trigger for use inside a dense table. */
   compact?: boolean;
+  /** Show only the category's own name on the button; its department is in the tooltip. */
+  shortName?: boolean;
   disabled?: boolean;
   className?: string;
 };
@@ -77,6 +79,7 @@ export function CategoryPicker({
   meta,
   extra,
   compact = false,
+  shortName = false,
   disabled = false,
   className,
 }: Props) {
@@ -363,7 +366,9 @@ export function CategoryPicker({
           setOpen((v) => !v);
         }}
       >
-        <span className={css.triggerText}>{selectedPath ?? placeholder}</span>
+        <span className={css.triggerText} title={shortName ? (selectedPath ?? undefined) : undefined}>
+          {(shortName ? byId.get(value)?.name : null) ?? selectedPath ?? placeholder}
+        </span>
         <IconChevronDown
           size={14}
           className={`${css.triggerChevron}${open ? ` ${css.triggerChevronOpen}` : ""}`}

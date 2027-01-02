@@ -1,7 +1,7 @@
 import { apiFetch } from "@/lib/auth-client";
 import { parseApiError } from "@/lib/api-error";
-import { COLUMN_META, COLUMN_STORAGE_KEY, DEFAULT_VISIBLE, WRITE_ROLES } from "./constants";
-import type { ColumnKey, Product, ProductForm } from "./types";
+import { COLUMN_STORAGE_KEY, columnMeta, defaultColumns, WRITE_ROLES } from "./constants";
+import type { ColumnKey, Product, ProductScope } from "./types";
 
 /**
  * Branch-scoped, mirroring the API's `RolesGuard` (owner on *any* branch
@@ -23,98 +23,28 @@ export function hasWriteAccess(
   return scoped.some((br) => WRITE_ROLES.has(br.role));
 }
 
-export function formToBody(form: ProductForm, isEdit: boolean) {
-  const body: Record<string, unknown> = {
-    name: form.name.trim(),
-    barcode: form.barcode.trim() || null,
-    genericName: form.genericName.trim() || null,
-    brandName: form.brandName.trim() || null,
-    manufacturer: form.manufacturer.trim() || null,
-    dosageForm: form.dosageForm.trim() || null,
-    strength: form.strength.trim() || null,
-    unit: form.unit.trim() || null,
-    packSize: form.packSize.trim() || null,
-    unitsPerPack: Math.max(Number(form.unitsPerPack) || 1, 1),
-    packLabel: form.packLabel.trim() || null,
-    packType: form.packType.trim() || null,
-    storage: form.storage.trim() || null,
-    shelfLife: form.shelfLife.trim() || null,
-    taxCategory: form.taxCategory.trim() || null,
-    registrationNo: form.registrationNo.trim() || null,
-    registrationDate: form.registrationDate.trim() || null,
-    schedule: form.schedule.trim() || null,
-    regType: form.regType.trim() || null,
-    dossierNo: form.dossierNo.trim() || null,
-    countryOfOrigin: form.countryOfOrigin.trim() || null,
-    localAgent: form.localAgent.trim() || null,
-    imageUrl: form.imageUrl || null,
-    reorderLevel: form.reorderLevel,
-    isControlled: form.isControlled,
-    requiresPrescription: form.isControlled ? true : form.requiresPrescription,
-    categoryIds: form.categoryIds,
-    tagIds: form.tagIds,
-  };
-  if (!isEdit) {
-    body.sku = form.sku.trim();
-  } else {
-    body.isActive = form.isActive;
-  }
-  return body;
+function columnStorageKey(scope: ProductScope): string {
+  return scope === "reference" ? `${COLUMN_STORAGE_KEY}-register` : COLUMN_STORAGE_KEY;
 }
 
-export function productToForm(product: Product): ProductForm {
-  return {
-    sku: product.sku,
-    barcode: product.barcode ?? "",
-    name: product.name,
-    genericName: product.genericName ?? "",
-    brandName: product.brandName ?? "",
-    manufacturer: product.manufacturer ?? "",
-    dosageForm: product.dosageForm ?? "",
-    strength: product.strength ?? "",
-    unit: product.unit ?? "",
-    packSize: product.packSize ?? "",
-    unitsPerPack: String(product.unitsPerPack ?? 1),
-    packLabel: product.packLabel ?? "",
-    packType: product.packType ?? "",
-    storage: product.storage ?? "",
-    shelfLife: product.shelfLife ?? "",
-    taxCategory: product.taxCategory ?? "",
-    registrationNo: product.registrationNo ?? "",
-    registrationDate: product.registrationDate
-      ? String(product.registrationDate).slice(0, 10)
-      : "",
-    schedule: product.schedule ?? "",
-    regType: product.regType ?? "",
-    dossierNo: product.dossierNo ?? "",
-    countryOfOrigin: product.countryOfOrigin ?? "",
-    localAgent: product.localAgent ?? "",
-    imageUrl: product.imageUrl,
-    reorderLevel: product.reorderLevel,
-    isControlled: product.isControlled,
-    requiresPrescription: product.requiresPrescription || product.isControlled,
-    isActive: product.isActive,
-    categoryIds: product.categories?.map((c) => c.id) ?? [],
-    tagIds: product.tags?.map((t) => t.id) ?? [],
-  };
-}
-
-export function loadVisibleColumns(): Set<ColumnKey> {
-  if (typeof window === "undefined") return new Set(DEFAULT_VISIBLE);
+/** The columns someone chose on this device, or the usual ones. */
+export function loadVisibleColumns(scope: ProductScope): Set<ColumnKey> {
+  if (typeof window === "undefined") return defaultColumns(scope);
   try {
-    const raw = localStorage.getItem(COLUMN_STORAGE_KEY);
-    if (!raw) return new Set(DEFAULT_VISIBLE);
-    const parsed = JSON.parse(raw) as ColumnKey[];
-    const next = new Set<ColumnKey>();
-    for (const key of parsed) {
-      if (COLUMN_META.some((c) => c.key === key)) next.add(key);
-    }
-    for (const c of COLUMN_META) {
-      if (!c.hideable) next.add(c.key);
-    }
-    return next.size > 0 ? next : new Set(DEFAULT_VISIBLE);
+    const raw = localStorage.getItem(columnStorageKey(scope));
+    if (!raw) return defaultColumns(scope);
+    const saved = new Set(JSON.parse(raw) as ColumnKey[]);
+    return new Set(columnMeta(scope).filter((c) => !c.hideable || saved.has(c.key)).map((c) => c.key));
   } catch {
-    return new Set(DEFAULT_VISIBLE);
+    return defaultColumns(scope);
+  }
+}
+
+export function saveVisibleColumns(scope: ProductScope, columns: Set<ColumnKey>): void {
+  try {
+    localStorage.setItem(columnStorageKey(scope), JSON.stringify([...columns]));
+  } catch {
+    /* A full or blocked store only means the choice lasts for this visit. */
   }
 }
 

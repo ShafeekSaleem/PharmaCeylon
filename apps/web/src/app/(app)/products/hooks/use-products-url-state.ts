@@ -7,7 +7,8 @@ import {
   EMPTY_PRODUCT_FILTERS,
   type ProductFilters,
 } from "../products-filter-panel";
-import type { ProductScope } from "../types";
+import { PRODUCT_VIEWS } from "../constants";
+import type { ProductScope, ProductView } from "../types";
 
 function parseList(value: string | null): string[] {
   if (!value?.trim()) return [];
@@ -70,6 +71,9 @@ export function useProductsUrlState() {
   // import no longer decides what the Products page opens on.
   const scope: ProductScope =
     searchParams.get("scope") === "reference" ? "reference" : "mine";
+  // `show`, not `view`: an old `?view=<id>` link still opens that product.
+  const show = searchParams.get("show");
+  const view: ProductView | null = (scope === "mine" && PRODUCT_VIEWS.find((v) => v.id === show)?.id) || null;
   const appliedFilters = useMemo(() => parseFilters(searchParams), [searchParams]);
 
   const replaceParams = useCallback(
@@ -124,6 +128,7 @@ export function useProductsUrlState() {
       replaceParams((p) => {
         if (value === "reference") p.set("scope", "reference");
         else p.delete("scope");
+        p.delete("show");
         p.delete("page");
       });
     },
@@ -140,9 +145,21 @@ export function useProductsUrlState() {
     [replaceParams],
   );
 
+  const setView = useCallback(
+    (value: ProductView | null) => {
+      replaceParams((p) => {
+        if (value) p.set("show", value);
+        else p.delete("show");
+        p.delete("page");
+      });
+    },
+    [replaceParams],
+  );
+
   const clearFilters = useCallback(() => {
     replaceParams((p) => {
       filtersToParams(EMPTY_PRODUCT_FILTERS, p);
+      p.delete("show");
       p.delete("page");
     });
   }, [replaceParams]);
@@ -153,11 +170,13 @@ export function useProductsUrlState() {
     sortBy,
     sortDir,
     scope,
+    view,
     appliedFilters,
     setQ,
     setPage,
     setSort,
     setScope,
+    setView,
     setFilters,
     clearFilters,
     listQueryString: searchParams.toString(),

@@ -26,13 +26,13 @@ export function barcodeTaken(code: string, owner: BarcodeOwner): ConflictExcepti
  */
 export async function setMainBarcode(
   tx: Prisma.TransactionClient, tenantId: string, productId: string, raw: string | null | undefined,
-  opts: { userId?: string; source?: ProductBarcodeSource } = {},
+  opts: { userId?: string; source?: ProductBarcodeSource; claimShown?: boolean } = {},
 ) {
   const code = normalizeBarcode(raw);
   const current = await tx.productBarcode.findFirst({ where: { tenantId, productId, isPrimary: true } });
   // The same code in its other UPC/EAN spelling is the same row: nothing to replace.
   if (code && current && barcodeVariants(current.code).includes(code)) return mirrorMain(tx, tenantId, productId);
-  if (code) {
+  if (code && !opts.claimShown) {
     // An unsettled clash: the product shows a code another one owns, and the form sends it back
     // unchanged. Saving the rest of the form must not ask for the code.
     const product = await tx.product.findFirst({
@@ -49,7 +49,9 @@ export async function setMainBarcode(
       if (owner && owner.productId !== productId && !yields) return;
     }
   }
-  if (code) await claimBarcode(tx, tenantId, productId, code, { ...opts, isPrimary: true });
+  if (code) {
+    await claimBarcode(tx, tenantId, productId, code, { userId: opts.userId, source: opts.source, isPrimary: true });
+  }
   if (current) await tx.productBarcode.deleteMany({ where: { id: current.id, tenantId, productId } });
   // Emptying the box also lets go of a code the product only shows.
   if (!code) await tx.product.updateMany({ where: { id: productId, tenantId }, data: { barcode: null } });
