@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { DISPLAY_LOCALE, formatDisplayDate } from "@pharmaceylon/shared";
 import { Alert } from "@/components/alert";
 import { IconDownload, IconFileText, IconLock, IconSearch, IconUser } from "@/components/icons";
@@ -22,6 +22,7 @@ import {
   type SortDir,
 } from "@/components/ui";
 import { usePermissions } from "@/lib/permissions";
+import { slmcLabel } from "@/lib/slmc";
 import { useAuth } from "@/lib/use-auth";
 import customersCss from "../customers/customers.module.css";
 import { PrescriptionSheet } from "./components/prescription-sheet";
@@ -47,6 +48,7 @@ const STATUS_CHIPS: { id: RegisterStatus; label: string; hint?: string }[] = [
   { id: "runs_out", label: "Runs out soon", hint: "Ends within two weeks" },
   { id: "valid", label: "Valid" },
   { id: "expired", label: "Expired" },
+  { id: "cancelled", label: "Cancelled", hint: "Kept on record; can't be dispensed on" },
 ];
 
 /** Columns the server can sort by, and what it calls them. */
@@ -81,8 +83,11 @@ function PrescriptionsPageContent() {
   const canOpenSale = permissionKeys.includes("sales.view");
   const canOpenCustomer = permissionKeys.includes("customers.view");
   const exampleTile = usePracticeExampleTile();
-  // `?q=` opens the register already searched — how a sale links to its prescription.
+  const router = useRouter();
+  // `?q=` opens the register already searched; `?rx=` opens one prescription over it, from any
+  // branch the person works at (`prescriptionHref`): how sales and customers link here.
   const searchParams = useSearchParams();
+  const linkedRx = searchParams.get("rx");
   const [searchInput, setSearchInput] = useState(() => searchParams.get("q") ?? "");
   const [q, setQ] = useState(searchInput);
   const [status, setStatus] = useState<RegisterStatus>("all");
@@ -96,7 +101,8 @@ function PrescriptionsPageContent() {
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<PrescriptionRow | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(linkedRx);
+  const shownBranch = useRef(branchId);
   /** Only the newest request may fill the list, whatever order the answers come back in. */
   const latest = useRef(0);
 
@@ -133,16 +139,39 @@ function PrescriptionsPageContent() {
 
   // Another branch has its own register: a prescription open over the last one isn't in it.
   useEffect(() => {
-    setSelected(null);
+    // Not when the branch is only now known: a link may have opened one already.
+    if (shownBranch.current && shownBranch.current !== branchId) select(null);
+    shownBranch.current = branchId;
     setPage(1);
+    // Runs on a branch switch only; the rest is read as it stands then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId]);
+
+  // A link can name another prescription while this page is open.
+  useEffect(() => {
+    setSelectedId(linkedRx);
+  }, [linkedRx]);
+
+  /** Opens a prescription over the list, or closes it. In the address too, so a reload keeps it. */
+  function select(id: string | null) {
+    setSelectedId(id);
+    const params = new URLSearchParams(window.location.search);
+    if (id) params.set("rx", id);
+    else params.delete("rx");
+    const query = params.toString();
+    router.replace(query ? `/prescriptions?${query}` : "/prescriptions", { scroll: false });
+  }
 
   const total = register?.total ?? 0;
   const panelActive = panelIsActive(panel);
   const filtered = q.trim() !== "" || panelActive || status !== "all";
   // An older API doesn't know these filters, and its list would come back unfiltered.
   const knowsStatuses = !register || register.views !== undefined;
-  const chips: FilterChip<RegisterStatus>[] = STATUS_CHIPS.filter((chip) => chip.id === "all" || knowsStatuses).map(
+  const chips: FilterChip<RegisterStatus>[] = STATUS_CHIPS.filter(
+    (chip) =>
+      chip.id === "all" ||
+      (knowsStatuses && (chip.id !== "cancelled" || !register || register.views?.cancelled !== undefined)),
+  ).map(
     (chip) => ({ ...chip, count: register?.views?.[chip.id] }),
   );
 
@@ -215,10 +244,12 @@ function PrescriptionsPageContent() {
       header: "Checked by",
       width: "10.5rem",
       render: (r) =>
-        r.checkedBy ? (
+        r.cancelled && !r.checkedBy ? (
+          <span className={customersCss.muted}>Not checked</span>
+        ) : r.checkedBy ? (
           <div className={customersCss.nameCell}>
             <span className={customersCss.cellOneLine} title={r.checkedBy.fullName}>{r.checkedBy.fullName}</span>
-            <span className={customersCss.nameSub}>SLMC {r.checkedBy.slmcNumber}</span>
+            <span className={customersCss.nameSub}>{slmcLabel(r.checkedBy.slmcNumber)}</span>
           </div>
         ) : (
           <span title={NOT_CHECKED_HINT}>
@@ -238,6 +269,12 @@ function PrescriptionsPageContent() {
       width: "11rem",
       sortable: true,
       render: (r) => {
+        if (r.cancelled)
+          return (
+            <span title={r.cancelled.reason}>
+              <StatusBadge status="cancelled" label={`Cancelled ${formatDisplayDate(r.cancelled.at)}`} variant="muted" />
+            </span>
+          );
         const { state, date, detail } = validityOf(r.validUntil);
         if (!date) return <span className={customersCss.muted}>No end date</span>;
         if (state === "expired") return <StatusBadge status="expired" label={`Expired ${date}`} variant="danger" />;
@@ -260,7 +297,7 @@ function PrescriptionsPageContent() {
         actions={
           <span className={css.viewOnly}>
             <IconLock size={14} aria-hidden />
-            View only. Recorded and dispensed at the counter.
+            Recorded, checked and dispensed at the counter
           </span>
         }
       />
@@ -274,6 +311,7 @@ function PrescriptionsPageContent() {
           <PrescriptionsFilterPanel
             applied={panel}
             prescribers={register?.prescribers ?? []}
+            validityMonths={register?.validityMonths}
             onApply={(next) => {
               setPanel(next);
               setPage(1);
@@ -341,7 +379,7 @@ function PrescriptionsPageContent() {
           setPage(1);
         }}
         loading={loading}
-        onRowClick={setSelected}
+        onRowClick={(row) => select(row.id)}
         page={page}
         pageSize={PAGE_SIZE}
         total={total}
@@ -379,13 +417,16 @@ function PrescriptionsPageContent() {
         }
       />
 
-      {selected ? (
+      {selectedId ? (
         <PrescriptionSheet
-          key={selected.id}
-          row={selected}
+          key={selectedId}
+          id={selectedId}
+          row={register?.items.find((row) => row.id === selectedId) ?? null}
+          branchId={branchId}
           canOpenSale={canOpenSale}
           canOpenCustomer={canOpenCustomer}
-          onClose={() => setSelected(null)}
+          onChanged={() => void reload()}
+          onClose={() => select(null)}
         />
       ) : null}
     </div>
@@ -419,7 +460,7 @@ function HeaderLine({ summary }: { summary: RegisterResponse["summary"] }) {
 function DispensedCell({ row }: { row: PrescriptionRow }) {
   const sale = row.dispensings?.[0];
   if (!sale) return <span className={customersCss.muted}>Not yet</span>;
-  const late = daysLate(row.validUntil, sale.dispensedAt);
+  const late = daysLate(row, sale.dispensedAt);
   const count = row._count.sales;
   return (
     <div className={customersCss.nameCell}>
