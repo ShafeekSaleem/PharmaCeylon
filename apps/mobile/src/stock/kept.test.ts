@@ -33,6 +33,8 @@ describe("kept stock (phone plan Phase 3, offline stock)", () => {
     expect(keptMatches(pages, "cal-1").map((r) => r.productId)).toEqual(["p3"]);
     const scanned = [page([row("p4", "Vitamin C", { barcode: "4792024012345" })])];
     expect(keptMatches(scanned, "4792024012345").map((r) => r.productId)).toEqual(["p4"]);
+    const boxed = [page([row("p5", "Zinc", { barcode: "479", barcodes: ["479", "14792024012342"] })])];
+    expect(keptMatches(boxed, "14792024012342").map((r) => r.productId)).toEqual(["p5"]);
     expect(keptMatches(pages, "  ")).toEqual([]);
   });
 });

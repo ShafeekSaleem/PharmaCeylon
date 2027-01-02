@@ -28,8 +28,8 @@ const KINDS: Array<{ id: Kind; label: string; hint: string; direction: "in" | "o
   { id: "correction", label: "Correction", hint: "Fixing a mistake — say what it was", direction: "either" },
 ];
 
-type NewBatchForm = { batchNo: string; expiryDate: string; costPrice: string; sellingPrice: string };
-const EMPTY_NEW_BATCH: NewBatchForm = { batchNo: "", expiryDate: "", costPrice: "", sellingPrice: "" };
+type NewBatchForm = { batchNo: string; expiryDate: string; costPrice: string; /** Null until someone types one. */ sellingPrice: string | null };
+const EMPTY_NEW_BATCH: NewBatchForm = { batchNo: "", expiryDate: "", costPrice: "", sellingPrice: null };
 
 type AdjustmentModalProps = {
   open: boolean;
@@ -156,6 +156,8 @@ function AdjustmentModalContent({
     null;
   const selectedBatch = batches.rows.find((b) => b.id === batchId) ?? null;
   const onNewBatch = direction === "in" && useNewBatch;
+  // New stock takes the product's price at this branch unless another one is typed.
+  const newBatchPrice = newBatch.sellingPrice ?? selectedProduct?.startingPrice ?? "";
 
   // What a write-off can take: held units first for damaged or expired, otherwise what's free.
   const fromHeldFirst = kind === "damaged" || kind === "expired";
@@ -189,8 +191,8 @@ function AdjustmentModalContent({
     !!newBatch.expiryDate &&
     newBatch.costPrice !== "" &&
     Number(newBatch.costPrice) >= 0 &&
-    newBatch.sellingPrice !== "" &&
-    Number(newBatch.sellingPrice) >= 0;
+    newBatchPrice !== "" &&
+    Number(newBatchPrice) >= 0;
   const noteRequired = kind === "correction";
   const ready =
     !!kind &&
@@ -218,7 +220,7 @@ function AdjustmentModalContent({
                 batchNo: newBatch.batchNo.trim(),
                 expiryDate: newBatch.expiryDate,
                 costPrice: Number(newBatch.costPrice),
-                sellingPrice: Number(newBatch.sellingPrice),
+                sellingPrice: Number(newBatchPrice),
               },
             }
           : { batchId }),
@@ -448,7 +450,7 @@ function AdjustmentModalContent({
                   min={0}
                   step="0.01"
                   className={css.formControl}
-                  value={newBatch.sellingPrice}
+                  value={newBatchPrice}
                   onChange={(e) => setNewBatch((p) => ({ ...p, sellingPrice: e.target.value }))}
                 />
               </div>
