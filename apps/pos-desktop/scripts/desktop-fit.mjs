@@ -79,8 +79,9 @@ async function memberSale(page, base, theme, at, errors) {
   await page.getByLabel("Scan or search").waitFor();
   const find = async (n) => {
     await page.keyboard.press("F7");
+    // No Enter: typing looks them up after a pause, and on a slow machine that answer is already
+    // there, so Enter would pick the first customer and close the list this waits for.
     await page.getByLabel("Find a customer").fill("silva");
-    await page.keyboard.press("Enter");
     const row = page.getByRole("button", { name: /Silva/ }).nth(n);
     await row.waitFor();
     await check(page, `${at} member search`, errors);
