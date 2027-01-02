@@ -141,7 +141,7 @@ function RegisteredPharmacists() {
       title="Registered pharmacists"
       description="Only they can check a prescription or dispense a controlled medicine, with their own PIN."
       action={
-        <Link href="/users/registrations" className="pc-btn-outline">
+        <Link href="/users/registrations" className="pc-btn-outline" style={{ textDecoration: "none" }}>
           Manage registrations
         </Link>
       }

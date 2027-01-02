@@ -170,7 +170,8 @@ function PrescriptionsPageContent() {
   const chips: FilterChip<RegisterStatus>[] = STATUS_CHIPS.filter(
     (chip) =>
       chip.id === "all" ||
-      (knowsStatuses && (chip.id !== "cancelled" || !register || register.views?.cancelled !== undefined)),
+      // Cancelled only once there is one to show; an older API has none.
+      (knowsStatuses && (chip.id !== "cancelled" || status === "cancelled" || Boolean(register?.views?.cancelled))),
   ).map(
     (chip) => ({ ...chip, count: register?.views?.[chip.id] }),
   );
@@ -317,12 +318,12 @@ function PrescriptionsPageContent() {
               setPage(1);
             }}
           />
-          <div className={customersCss.listSearch} role="search">
+          <div className={`${customersCss.listSearch} ${css.search}`} role="search">
             <IconSearch size={15} className={customersCss.listSearchIcon} aria-hidden />
             <input
               type="search"
               className={customersCss.listSearchInput}
-              placeholder="Rx no., patient or doctor"
+              placeholder="Rx, patient or doctor"
               aria-label="Search prescriptions"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}

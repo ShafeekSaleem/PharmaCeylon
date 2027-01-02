@@ -48,7 +48,11 @@ export function ValidityCard({ rx, today = new Date() }: { rx: PrescriptionRecor
       key: "dispensed",
       label: sales.length > 1 ? "Last dispensed" : "Dispensed",
       date: formatDisplayDate(latest.at),
-      detail: late ? `${dayCount(late)} after it ended` : latest.day === 0 ? "The same day" : `${dayCount(latest.day)} after issue`,
+      detail: late
+        ? `${dayCount(late)} after it ended`
+        : latest.day === 0
+          ? "The same day"
+          : `${dayCount(latest.day)} after issue`,
       dot: css.dotSale!,
       day: latest.day,
     });
@@ -67,8 +71,9 @@ export function ValidityCard({ rx, today = new Date() }: { rx: PrescriptionRecor
   }
   marks.sort((a, b) => a.day - b.day);
 
-  const note =
-    length === null || daysLeft === null
+  const note = rx.cancelled
+    ? "Cancelled"
+    : length === null || daysLeft === null
       ? "No end date"
       : expired
         ? `Was valid for ${dayCount(length)}`
@@ -91,7 +96,11 @@ export function ValidityCard({ rx, today = new Date() }: { rx: PrescriptionRecor
             <span className={css.trackUsed} style={{ width: at(Math.min(length, passed)) }} />
             {expired ? <span className={css.trackLate} style={{ left: at(length) }} /> : null}
             {sales.map((sale) => (
-              <span key={sale.id} className={css.trackSale} style={{ left: `clamp(0.5rem, ${at(sale.day)}, calc(100% - 0.5rem))` }} />
+              <span
+                key={sale.id}
+                className={css.trackSale}
+                style={{ left: `clamp(0.5rem, ${at(sale.day)}, calc(100% - 0.5rem))` }}
+              />
             ))}
           </div>
         )}

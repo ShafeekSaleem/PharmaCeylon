@@ -286,7 +286,7 @@ function Overview({
           {
             label: "Checked",
             value: rx.checkedBy ? rx.checkedBy.fullName : "Not checked",
-            sub: rx.checkedBy ? slmcLabel(rx.checkedBy.slmcNumber) : NOT_CHECKED_HINT,
+            sub: rx.checkedBy ? slmcLabel(rx.checkedBy.slmcNumber) : rx.cancelled ? undefined : NOT_CHECKED_HINT,
             icon: <IconShield size={15} />,
           },
         ]}

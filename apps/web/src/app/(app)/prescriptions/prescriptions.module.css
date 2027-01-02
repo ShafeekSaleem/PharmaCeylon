@@ -9,6 +9,11 @@
   font-size: 0.8125rem;
 }
 
+/* Seven quick filters, the search and Export share one line on a laptop. */
+.search {
+  width: 11rem;
+}
+
 .lateSub {
   overflow: hidden;
   color: var(--ui-danger-ink);
