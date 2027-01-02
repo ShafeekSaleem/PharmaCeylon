@@ -136,6 +136,38 @@ describe("correcting", () => {
     expect(JSON.stringify(event.payload)).not.toContain("Pereira");
   });
 
+  it("never moves an end date the rule set when the rule has changed since, unless the issue date does", async () => {
+    const rule = (prescriptionValidityMonths: number) =>
+      prisma.tenantSettings.upsert({
+        where: { tenantId: fx.tenantId },
+        create: { tenantId: fx.tenantId, prescriptionValidityMonths },
+        update: { prescriptionValidityMonths },
+      });
+    const end = async (id: string) => (await records.record(user(), id)).validUntil?.toISOString().slice(0, 10) ?? null;
+    try {
+      for (const months of [1, 0]) {
+        const rx = await prescribe({ validUntil: day(80), validUntilByRule: true });
+        await rule(months);
+        await lifecycle.correct(user(), rx.id, correction({ patientName: "Nimal Pereira", validUntil: null }));
+        expect(await end(rx.id)).toBe(key(80));
+        const [corrected] = await records.activity(user(), rx.id);
+        expect(corrected!.details.changes!.map((c) => c.field)).toEqual(["patientName"]);
+        // A new issue date is counted by the rule as it is now.
+        await lifecycle.correct(
+          user(), rx.id, correction({ revision: 2, patientName: "Nimal Pereira", issuedOn: key(-9), validUntil: null }),
+        );
+        expect(await end(rx.id)).not.toBe(key(80));
+      }
+      // One from before the rule keeps its empty date, so it goes on following the setting.
+      await rule(3);
+      const legacy = await prescribe({ validUntil: null });
+      await lifecycle.correct(user(), legacy.id, correction({ doctorName: "Fernando", validUntil: null }));
+      expect((await prisma.prescription.findUniqueOrThrow({ where: { id: legacy.id } })).validUntil).toBeNull();
+    } finally {
+      await prisma.tenantSettings.delete({ where: { tenantId: fx.tenantId } });
+    }
+  });
+
   it("refuses details someone else just changed, no change at all, and an end before the issue date", async () => {
     const rx = await prescribe();
     await expect(lifecycle.correct(user(), rx.id, correction())).rejects.toMatchObject({ status: 400 });

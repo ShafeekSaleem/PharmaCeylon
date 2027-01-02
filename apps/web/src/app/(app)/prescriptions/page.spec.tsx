@@ -379,6 +379,15 @@ describe("changing a prescription", () => {
     expect(screen.queryByRole("dialog", { name: "Correct RX-00043" })).toBeNull();
   });
 
+  it("names the rule's end date it keeps, and says when the branch has no counter to check at", async () => {
+    serve(record({ checkedBy: pharmacist, validUntil: "2027-02-28T00:00:00.000Z", validUntilSource: "rule", hasCounter: false }));
+    const sheet = within(await openSheet("RX-00043"));
+    fireEvent.click(sheet.getByRole("button", { name: "Correct" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Correct RX-00043" }));
+    expect(dialog.getByText(/^Ends 28 Feb 2027 by pharmacy rule/)).toBeInTheDocument();
+    expect(dialog.getByText(/Colombo isn't live on PharmaCeylon POS yet/)).toBeInTheDocument();
+  });
+
   it("can't correct one that was dispensed, but can still cancel it with a reason", async () => {
     serve({ "/prescriptions/rx-1/cancel": { id: "rx-1" } });
     const sheet = within(await openSheet("RX-00041"));

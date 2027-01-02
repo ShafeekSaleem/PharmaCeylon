@@ -6,6 +6,7 @@ import { businessDateKey, safeTimeZone } from "../common/business-date.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { csvCell } from "../sales/sale-history-csv";
 import { AccessService } from "../security/access.service";
+import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
 import { findAccessiblePrescription } from "./prescription-access";
 import { MANAGE_PRESCRIPTIONS, type PrescriptionEventDetails } from "./prescription-lifecycle.service";
@@ -112,7 +113,7 @@ export class PrescriptionRecordService {
         where: { id, tenantId, branchId },
         select: {
           ...select,
-          branch: { select: { id: true, name: true } },
+          branch: { select: { id: true, name: true, ...POS_ROLLOUT_SELECT } },
           sales: {
             ...select.sales,
             select: {
@@ -135,11 +136,14 @@ export class PrescriptionRecordService {
     ]);
     if (!row) throw new NotFoundException("Prescription not found");
     const seesMoney = actor.has("sales.view");
-    const { sales, ...prescription } = row;
+    const { sales, branch, ...prescription } = row;
     return {
       ...presentPrescription(prescription, rule),
       /** Months the pharmacy's rule gives one with no end date; 0 = the rule is off. */
       validityMonths: rule.months,
+      branch: { id: branch.id, name: branch.name },
+      /** Its branch has gone live on PharmaCeylon POS, so it has counters to check this at. */
+      hasCounter: resolvePosRollout(branch).state !== "not_live",
       /** May this person correct, cancel or link it, at the branch it belongs to. */
       canManage: actor.has(MANAGE_PRESCRIPTIONS),
       dispensings: sales.map((sale) => ({

@@ -13,7 +13,7 @@ import {
   searchCustomers,
   type CustomerMatch,
 } from "../prescriptions-api";
-import { monthCount } from "../rx-row-display";
+import { calendarDate, monthCount } from "../rx-row-display";
 import type { PrescriptionRecord } from "../types";
 import css from "../prescriptions.module.css";
 
@@ -78,7 +78,8 @@ export function CorrectPrescriptionDialog({ rx, onClose, onDone }: DialogProps) 
     doctorName: rx.doctorName,
     doctorRegNo: rx.doctorRegNo ?? "",
     issuedOn: rx.issuedOn.slice(0, 10),
-    // A date the rule set isn't the doctor's, so the field stays empty and the rule applies again.
+    // A date the rule set isn't the doctor's, so the field stays empty. Sent empty, the server keeps
+    // it unless the issue date changes.
     validUntil: rx.validUntil && rx.validUntilSource !== "rule" ? rx.validUntil.slice(0, 10) : "",
   });
   const { saving, error, setError, save } = useSave(onDone);
@@ -88,6 +89,13 @@ export function CorrectPrescriptionDialog({ rx, onClose, onDone }: DialogProps) 
     disabled: saving,
   });
   const months = monthCount(rx.validityMonths);
+  const keepsRuledEnd = rx.validUntilSource === "rule" && values.issuedOn === rx.issuedOn.slice(0, 10);
+  const endHint =
+    keepsRuledEnd && rx.validUntil
+      ? `Ends ${calendarDate(rx.validUntil)} by pharmacy rule. Fill it in only if the doctor wrote a date.`
+      : months
+        ? `Leave empty if the doctor wrote none: it lasts ${months} from its issue date.`
+        : "Leave empty if the doctor wrote none.";
 
   function submit() {
     if (values.patientName.trim().length < 2 || values.doctorName.trim().length < 2)
@@ -133,13 +141,16 @@ export function CorrectPrescriptionDialog({ rx, onClose, onDone }: DialogProps) 
           label="Valid until (optional)"
           type="date"
           min={values.issuedOn || undefined}
-          hint={months ? `Leave empty if the doctor wrote none: it lasts ${months} from its issue date.` : "Leave empty if the doctor wrote none."}
+          hint={endHint}
           {...field("validUntil")}
         />
       </div>
       {rx.checkedBy ? (
         <Alert variant="warning">
           {rx.checkedBy.fullName}&apos;s check is cleared. A pharmacist needs to check it again at a counter.
+          {rx.hasCounter === false
+            ? ` ${rx.branch.name} isn't live on PharmaCeylon POS yet, so it stays Not checked until it is.`
+            : null}
         </Alert>
       ) : null}
     </Modal>

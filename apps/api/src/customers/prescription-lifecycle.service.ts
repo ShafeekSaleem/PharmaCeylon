@@ -97,7 +97,14 @@ export class PrescriptionLifecycleService {
         );
       this.assertRevision(now.revision, dto.revision);
       const rule = await readValidityRule(tx, user.tenantId);
-      const validUntil = written ?? endByRule(issuedOn, rule.months);
+      // With the same issue date and still no doctor's date, the end stays exactly as it was: the
+      // rule may have changed since, and a corrected name mustn't move a date someone was told.
+      const keepsEnd =
+        written === null &&
+        (now.validUntilByRule || now.validUntil === null) &&
+        now.issuedOn.getTime() === issuedOn.getTime();
+      const ending = validityOf(now, rule).validUntil;
+      const validUntil = keepsEnd ? ending : (written ?? endByRule(issuedOn, rule.months));
       const next = {
         patientName: dto.patientName,
         doctorName: dto.doctorName,
@@ -110,7 +117,7 @@ export class PrescriptionLifecycleService {
         doctorName: now.doctorName,
         doctorRegNo: now.doctorRegNo,
         issuedOn: day(now.issuedOn),
-        validUntil: day(validityOf(now, rule).validUntil),
+        validUntil: day(ending),
       };
       const changes = (Object.keys(next) as PrescriptionChange["field"][])
         .filter((field) => next[field] !== before[field])
@@ -127,8 +134,7 @@ export class PrescriptionLifecycleService {
           doctorName: next.doctorName,
           doctorRegNo: next.doctorRegNo,
           issuedOn,
-          validUntil,
-          validUntilByRule: written === null && validUntil !== null,
+          ...(keepsEnd ? {} : { validUntil, validUntilByRule: written === null && validUntil !== null }),
           checkedBy: null,
           checkedRegistrationId: null,
           revision: { increment: 1 },

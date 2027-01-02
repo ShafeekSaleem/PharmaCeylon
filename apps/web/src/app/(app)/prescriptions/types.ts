@@ -85,6 +85,8 @@ export type PrescriptionRecord = Omit<PrescriptionRow, "dispensings"> & {
   branch: { id: string; name: string };
   dispensings: PrescriptionSale[];
   validityMonths?: number;
+  /** Its branch has counters to check it at. Absent from an older API. */
+  hasCounter?: boolean;
   /** May this person correct, cancel or link it. Absent from an older API, which can't. */
   canManage?: boolean;
 };
