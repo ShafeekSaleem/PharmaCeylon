@@ -16,6 +16,7 @@ import {
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { claimBarcode, setMainBarcode } from "./product-barcode.writes";
+import { startingPrices } from "./product-price.util";
 import { ProductMetaService } from "./product-meta.service";
 import { ProductPriceService } from "./product-price.service";
 import { nextSku } from "./sku.util";
@@ -291,9 +292,14 @@ export class ProductsService {
         )
       : null;
 
-    const mapped = rows.map((p) =>
-      this.mapProductWithRelations({ ...p, aliases: [] }),
-    );
+    const starting = branchId
+      ? await startingPrices(this.prisma, tenantId, branchId, rows.map((r) => r.id))
+      : null;
+    const mapped = rows.map((p) => ({
+      ...this.mapProductWithRelations({ ...p, aliases: [] }),
+      /** What new stock sells for at the branch unless another price is typed. */
+      startingPrice: starting?.get(p.id)?.toFixed(2) ?? null,
+    }));
     const items = attachStockFields(mapped, stockMap);
 
     /*

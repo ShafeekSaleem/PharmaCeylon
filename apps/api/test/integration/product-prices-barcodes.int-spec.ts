@@ -149,6 +149,46 @@ describe("barcode review findings", () => {
       .toEqual([[strip, 1, null, true], [box, 10, "Box", false]]);
   });
 
+  it("keeps the barcode when it is saved in its other UPC/EAN spelling", async () => {
+    const upc = `6${String(Date.now()).slice(-11)}`;
+    const product = await create({ barcode: upc });
+    const saved = await products.update(fx.tenantId, fx.ownerId, product.id, { barcode: `0${upc}` });
+    expect(saved.barcodes.map((b) => [b.code, b.isPrimary])).toEqual([[upc, true]]);
+    // A register import wrote the other spelling, and a rename sends it back.
+    await prisma.product.update({ where: { id: product.id }, data: { barcode: `0${upc}` } });
+    const renamed = await products.update(fx.tenantId, fx.ownerId, product.id, { name: "Renamed", barcode: `0${upc}` });
+    expect(renamed).toMatchObject({ name: "Renamed", barcode: upc });
+    expect((await barcodes.lookup(fx.tenantId, `0${upc}`)).match?.product.id).toBe(product.id);
+  });
+
+  it("takes a shown code back from a register row, and a box code leaves a clash listed", async () => {
+    const shared = code();
+    const shown = () => prisma.product.create({
+      data: { tenantId: fx.tenantId, sku: randomUUID(), name: "Shop product", barcode: shared },
+    });
+    const register = await prisma.product.create({
+      data: { tenantId: fx.tenantId, sku: randomUUID(), name: "Register row", barcode: shared, rangeStatus: "REFERENCE" },
+    });
+    await claimImportedBarcodes(prisma, fx.tenantId, [register.id]);
+    const [first, second] = [await shown(), await shown()];
+    await products.update(fx.tenantId, fx.ownerId, first.id, { barcode: shared });
+    expect((await barcodes.lookup(fx.tenantId, shared)).match?.product.id).toBe(first.id);
+    await barcodes.add(fx.tenantId, fx.ownerId, second.id, { code: code(), quantity: 10 });
+    expect((await barcodes.clashes(fx.tenantId)).map((c) => c.productId)).toContain(second.id);
+    // Emptying the box settles it.
+    await products.update(fx.tenantId, fx.ownerId, second.id, { barcode: "" });
+    expect((await barcodes.clashes(fx.tenantId)).map((c) => c.productId)).not.toContain(second.id);
+  });
+
+  it("keeps the single-unit code main when a file names the box", async () => {
+    const [strip, box] = [code(), code()];
+    const product = await create({ barcode: strip, extraBarcodes: [{ code: box, quantity: 10 }] });
+    await prisma.product.update({ where: { id: product.id }, data: { barcode: box } });
+    await claimImportedBarcodes(prisma, fx.tenantId, [product.id]);
+    expect((await barcodes.list(fx.tenantId, product.id)).map((b) => [b.code, b.isPrimary])).toEqual([[strip, true], [box, false]]);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).barcode).toBe(strip);
+  });
+
   it("gives an imported code to one product, in either spelling, and lists the other as a clash", async () => {
     const upc = `7${String(Date.now()).slice(-11)}`;
     const owner = await create({ barcode: upc });

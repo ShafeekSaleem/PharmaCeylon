@@ -61,6 +61,8 @@ export type Product = {
   id: string;
   tenantId: string;
   sku: string;
+  /** What new stock sells for at the branch unless another price is typed. */
+  startingPrice?: string | null;
   source: CatalogSource;
   barcode: string | null;
   name: string;

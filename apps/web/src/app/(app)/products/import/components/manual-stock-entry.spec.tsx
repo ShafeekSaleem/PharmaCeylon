@@ -9,7 +9,7 @@ jest.mock("@/lib/permissions", () => ({ usePermissions: () => ({ permissionKeys 
 jest.mock("@/lib/auth-client", () => ({ apiJson: jest.fn() }));
 const api = apiJson as jest.Mock;
 
-const paracetamol = { id: "p-1", name: "Paracetamol 500mg", sku: "PCM-500", categories: [{ id: "c", name: "Medicines" }] };
+const paracetamol = { id: "p-1", name: "Paracetamol 500mg", sku: "PCM-500", startingPrice: "3.50", categories: [{ id: "c", name: "Medicines" }] };
 
 beforeEach(() => {
   permissionKeys = ["products.import", "costs.view"];
@@ -40,6 +40,7 @@ it("stages typed rows as a draft with no file, then opens it for review", async 
   const form = await openEntry();
   const save = within(form).getByRole("button", { name: /Save draft/ });
   expect(save).toBeDisabled();
+  expect(within(form).getByLabelText("Selling price for Paracetamol 500mg")).toHaveValue("3.50");
   expect(within(form).getByText(/Needs a batch number/)).toBeInTheDocument();
   fireEvent.change(within(form).getByLabelText("Batch for Paracetamol 500mg"), { target: { value: " B-77 " } });
   fireEvent.change(within(form).getByLabelText("Expiry for Paracetamol 500mg"), { target: { value: "2028-03-31" } });
