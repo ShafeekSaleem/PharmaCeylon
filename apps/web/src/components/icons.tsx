@@ -877,3 +877,22 @@ export function IconWallet(props: IconProps) {
     </svg>
   );
 }
+
+export function IconLayers(props: IconProps) {
+  return (
+    <svg {...defaults(props)}>
+      <path d="M12 3 3 8l9 5 9-5-9-5z" />
+      <path d="m3 13 9 5 9-5" />
+    </svg>
+  );
+}
+
+export function IconImage(props: IconProps) {
+  return (
+    <svg {...defaults(props)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="1.75" />
+      <path d="m4 18 5.5-5 3.5 3 3-2.5 4 4" />
+    </svg>
+  );
+}

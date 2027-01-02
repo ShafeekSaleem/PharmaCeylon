@@ -57,6 +57,15 @@ export type CatalogSource =
   | "CSV_IMPORT"
   | "BARCODE";
 
+/** One code that scans as a product, and how many sellable units one scan stands for. */
+export type ProductBarcode = {
+  id: string;
+  code: string;
+  quantity: number;
+  label: string | null;
+  isPrimary: boolean;
+};
+
 export type Product = {
   id: string;
   tenantId: string;
@@ -115,6 +124,98 @@ export type Product = {
    */
   matchType?: "exact" | "generic" | "alias" | "partial";
   matchField?: string;
+  /** Tablets or capsules in one sold unit: 10 in a strip of 10. Shown to people only. */
+  unitHolds?: number | null;
+  /** The price for every branch. */
+  sellingPrice?: string | null;
+  /** The NMRA maximum for later deliveries. */
+  maxRetailPrice?: string | null;
+  barcodes?: ProductBarcode[];
+  /** List rows: what this branch charges, and every price its shelf still sells at. */
+  price?: string | null;
+  stockPrices?: string[];
+};
+
+/** Quick views above the list; the API counts and filters them (`GET /products?view=`). */
+export type ProductView = "medicine" | "other" | "low" | "no_barcode" | "no_price";
+
+export type ProductSummary = {
+  total: number;
+  reference: number;
+  medicines: number;
+  otherItems: number;
+  lowOrOut: number;
+  noBarcode: number;
+  noPrice: number;
+};
+
+export type PriceSetBy = { at: string; by: string | null; source: string } | null;
+
+export type ProductBranchPrice = {
+  branchId: string;
+  branchName: string;
+  ownPrice: string | null;
+  price: string | null;
+  marginPercent: number | null;
+  set: PriceSetBy;
+  unitsHeld: number;
+  stockPrices: string[];
+};
+
+export type ProductPrices = {
+  productId: string;
+  unit: string | null;
+  sellingPrice: string | null;
+  maxRetailPrice: string | null;
+  marginPercent: number | null;
+  lastCost: string | null;
+  set: PriceSetBy;
+  branches: ProductBranchPrice[];
+};
+
+export type PriceChange = {
+  id: string;
+  kind: "selling" | "branch" | "maximum";
+  branchId: string | null;
+  branchName: string | null;
+  oldPrice: string | null;
+  newPrice: string | null;
+  appliedToStock: boolean;
+  batchesChanged: number;
+  source: string;
+  changedBy: string | null;
+  createdAt: string;
+};
+
+export type ProductInsights = {
+  sold30Days: { units: number; amount: string | null } | null;
+  usualSupplier: { id: string; name: string } | null;
+  branches: Array<{
+    branchId: string;
+    branchName: string;
+    qty: number;
+    batchCount: number;
+    nextExpiry: { batchNo: string; expiryDate: string } | null;
+    daysLeft: number | null;
+    onOrder: number;
+  }>;
+};
+
+export type BarcodeLookup = {
+  code: string;
+  match: {
+    code: string;
+    quantity: number;
+    label: string | null;
+    product: {
+      id: string;
+      name: string;
+      strength: string | null;
+      brandName: string | null;
+      rangeStatus: ProductRangeStatus;
+      isActive: boolean;
+    };
+  } | null;
 };
 
 export type ProductList = {
@@ -209,6 +310,7 @@ export type ProductDetail = {
   branchSummary: ProductBranchSummary | null;
   pricing: ProductPricing;
   history: AuditHistoryItem[];
+  insights?: ProductInsights;
 };
 
 export type FacetEntry = { value: string; count: number; label?: string };
@@ -278,15 +380,14 @@ export type ProductForm = {
 export type ColumnKey =
   | "sku"
   | "name"
+  | "barcode"
+  | "sellingPrice"
   | "brandName"
   | "dosageForm"
   | "manufacturer"
-  | "unit"
   | "registrationNo"
   | "schedule"
   | "stock"
-  | "reorderLevel"
-  | "status"
   | "actions";
 
 export type StatFilter =

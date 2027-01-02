@@ -529,6 +529,10 @@
   color: var(--ui-danger-ink);
 }
 
+.metricWarn {
+  color: var(--ui-warn-ink);
+}
+
 .metricIcon {
   position: absolute;
   top: 0.5rem;

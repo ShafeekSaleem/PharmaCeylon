@@ -8,7 +8,8 @@ export type ModalProps = {
   open: boolean;
   onClose: () => void;
   title: string;
-  description?: string;
+  /** One line under the title. Text, or text with a link in it. */
+  description?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";

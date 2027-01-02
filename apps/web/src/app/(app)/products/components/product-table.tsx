@@ -8,16 +8,19 @@ import {
   type Column,
   type SortDir,
 } from "@/components/ui";
-import { PAGE_SIZE, REFERENCE_HIDDEN_COLUMNS } from "../constants";
+import { PAGE_SIZE } from "../constants";
 import css from "../products.module.css";
-import type { ColumnKey, Product, ProductScope } from "../types";
+import type { ColumnKey, Product, ProductCategory, ProductScope } from "../types";
 import {
   distinctBrand,
   distinctGeneric,
   distinctSku,
+  itemDepartment,
+  priceCell,
   scheduleBadge,
   stockCell,
 } from "../utils/list-cells";
+import { genericAndMaker } from "../utils/product-words";
 import cells from "./product-table.module.css";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
@@ -39,6 +42,7 @@ type ProductTableProps = {
   visibleColumns: Set<ColumnKey>;
   canWrite: boolean;
   canDelete?: boolean;
+  categories?: ProductCategory[];
   /** Which tab the table is showing — changes the empty state and the actions column. */
   scope: ProductScope;
   selectedIds?: ReadonlySet<string>;
@@ -58,16 +62,12 @@ type ProductTableProps = {
   emptyActions?: ReactNode;
 };
 
+const NO_CATEGORIES: ProductCategory[] = [];
+
 /**
- * The Products list on the shared list pattern (#205, Products):
- * - generic name on a muted second line under the product name;
- * - one schedule badge (OTC / Rx · II B / Controlled · III) in place of the Rx tag, the
- *   "Prescription required" chip and the plain Schedule column;
- * - Brand left blank when it only repeats the name, SKU when it only repeats the reg. no.;
- * - no placeholder thumbnail column;
- * - stock as a number with a short note, only zero and low coloured;
- * - Status shows only Inactive;
- * - one row-actions menu, Delete behind a divider and never beside Edit.
+ * The Products list on the shared list pattern (#205): a name with its generic and maker under it,
+ * one Type badge for a medicine or the department of anything else, its main barcode, what this
+ * branch charges and what it holds. Amber marks only what someone has to fix.
  */
 export function ProductTable({
   products,
@@ -79,6 +79,7 @@ export function ProductTable({
   visibleColumns,
   canWrite,
   canDelete = true,
+  categories = NO_CATEGORIES,
   scope,
   selectedIds,
   onSelectionChange,
@@ -92,6 +93,7 @@ export function ProductTable({
   addingReferenceId,
   emptyActions,
 }: ProductTableProps) {
+  const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const allColumnDefs: Column<Product>[] = useMemo(
     () => [
       {
@@ -100,13 +102,11 @@ export function ProductTable({
         sortable: true,
         getValue: (row) => row.name,
         render: (row) => {
-          // Generic name on the muted second line. When the Brand column is hidden, a brand
-          // that differs from the name joins that line rather than disappearing.
-          const generic = distinctGeneric(row);
-          const brand = !visibleColumns.has("brandName")
-            ? distinctBrand(row)
-            : null;
-          const second = [generic, brand].filter(Boolean).join(" · ");
+          const second = (
+            visibleColumns.has("brandName") ? [distinctGeneric(row), row.manufacturer] : genericAndMaker(row)
+          )
+            .filter(Boolean)
+            .join(" · ");
           return (
             <div className={cells.nameCell}>
               <span className={cells.nameLine}>
@@ -126,17 +126,71 @@ export function ProductTable({
                     {MATCH_LABELS[row.matchType]}
                   </span>
                 ) : null}
+                {row.isActive ? null : <span className={cells.inactive}>Not selling</span>}
               </span>
               {second ? (
-                <span className={cells.secondLine}>{second}</span>
+                <span className={cells.secondLine} title={second}>
+                  {second}
+                </span>
               ) : null}
             </div>
           );
         },
       },
       {
+        key: "schedule",
+        header: "Type",
+        width: "14%",
+        sortable: true,
+        getValue: (row) => row.schedule ?? "",
+        render: (row) => {
+          const department = scope === "reference" ? null : itemDepartment(row, byId);
+          return department ? (
+            <span className={cells.department} title={department}>
+              {department}
+            </span>
+          ) : (
+            <ScheduleBadge row={row} />
+          );
+        },
+      },
+      {
+        key: "barcode",
+        header: "Barcode",
+        width: "15%",
+        render: (row) => {
+          const more = (row.barcodes?.length ?? 0) - 1;
+          if (!row.barcode) return <span className={cells.missing}>None</span>;
+          return (
+            <span className={cells.code}>
+              {row.barcode}
+              {more > 0 ? (
+                <span className={cells.quietTag} title={row.barcodes!.map((b) => b.code).join(", ")}>
+                  +{more}
+                </span>
+              ) : null}
+            </span>
+          );
+        },
+      },
+      {
+        key: "sellingPrice",
+        header: "Price",
+        width: "17%",
+        align: "right",
+        sortable: true,
+        getValue: (row) => Number(row.price ?? 0),
+        render: (row) => <PriceCell row={row} />,
+      },
+      {
+        key: "stock",
+        header: "In stock",
+        width: "14%",
+        render: (row) => <StockCell row={row} />,
+      },
+      {
         key: "sku",
-        header: "SKU",
+        header: "Code (SKU)",
         sortable: true,
         width: "96px",
         getValue: (row) => row.sku,
@@ -159,7 +213,7 @@ export function ProductTable({
       },
       {
         key: "dosageForm",
-        header: "Form / Strength",
+        header: "Form and strength",
         width: "160px",
         getValue: (row) => row.dosageForm ?? "",
         // One line, cut with an ellipsis; the full wording is in the tooltip.
@@ -170,17 +224,10 @@ export function ProductTable({
       },
       {
         key: "manufacturer",
-        header: "Manufacturer",
+        header: "Maker",
         width: "150px",
         getValue: (row) => row.manufacturer ?? "",
         render: (row) => <>{row.manufacturer ?? ""}</>,
-      },
-      {
-        key: "unit",
-        header: "Unit",
-        width: "70px",
-        getValue: (row) => row.unit ?? "",
-        render: (row) => <>{row.unit ?? ""}</>,
       },
       {
         key: "registrationNo",
@@ -189,39 +236,6 @@ export function ProductTable({
         sortable: true,
         getValue: (row) => row.registrationNo ?? "",
         render: (row) => <>{row.registrationNo ?? ""}</>,
-      },
-      {
-        key: "schedule",
-        header: "Schedule",
-        width: "132px",
-        sortable: true,
-        getValue: (row) => row.schedule ?? "",
-        render: (row) => <ScheduleBadge row={row} />,
-      },
-      {
-        key: "stock",
-        header: "Stock",
-        width: "128px",
-        render: (row) => <StockCell row={row} />,
-      },
-      {
-        key: "reorderLevel",
-        header: "Reorder level",
-        align: "right",
-        width: "104px",
-        sortable: true,
-        getValue: (row) => row.reorderLevel,
-        render: (row) => <>{row.reorderLevel}</>,
-      },
-      {
-        key: "status",
-        header: "Status",
-        width: "92px",
-        // Active is the normal state, so it is not shown; only Inactive is (#205 rule 1).
-        render: (row) =>
-          row.isActive ? null : (
-            <span className={cells.inactive}>Inactive</span>
-          ),
       },
       scope === "reference"
         ? {
@@ -268,11 +282,11 @@ export function ProductTable({
             (row) =>
               canWrite
                 ? [
-                    { label: "Edit product", onClick: () => onEdit(row) },
+                    { label: "Edit", onClick: () => onEdit(row) },
                     ...(canDelete
                       ? [
                           {
-                            label: "Delete product",
+                            label: "Delete",
                             danger: true,
                             onClick: () => onDelete(row),
                           },
@@ -286,6 +300,7 @@ export function ProductTable({
     [
       addedReferenceIds,
       addingReferenceId,
+      byId,
       canDelete,
       canWrite,
       onAddReference,
@@ -303,7 +318,7 @@ export function ProductTable({
           visibleColumns.has(col.key as ColumnKey) &&
           !(
             scope === "reference" &&
-            REFERENCE_HIDDEN_COLUMNS.has(col.key as ColumnKey)
+            ["barcode", "sellingPrice", "stock"].includes(col.key)
           ),
       ),
     [allColumnDefs, scope, visibleColumns],
@@ -327,16 +342,20 @@ export function ProductTable({
       onSelectionChange={onSelectionChange}
       variant="list"
       fixedLayout
-      minTableWidth="1180px"
+      minTableWidth={visibleColumns.size > 7 ? "1280px" : "960px"}
       emptyTitle={
         scope === "reference"
           ? "No reference products found"
-          : "No products yet"
+          : emptyActions
+            ? "No products yet"
+            : "No products match"
       }
       emptyDescription={
         scope === "reference"
           ? "Import the NMRA register to search every medicine registered in Sri Lanka, then add the ones you sell."
-          : "Add a product, or open the Reference catalog tab to pull one in from the register."
+          : emptyActions
+            ? "Add a product, or pick one from the NMRA register."
+            : "Try a shorter name, or clear the filters."
       }
       emptyIcon={<IconPackage size={42} />}
       emptyActions={scope === "reference" ? undefined : emptyActions}
@@ -393,6 +412,16 @@ export function StockCell({
       title={info.description}
     >
       <span className={cells.stockQty}>{info.qty.toLocaleString(DISPLAY_LOCALE)}</span>
+      {info.note ? <span className={cells.stockNote}>{info.note}</span> : null}
+    </span>
+  );
+}
+
+function PriceCell({ row }: { row: Product }) {
+  const info = priceCell(row);
+  return (
+    <span className={`${cells.price}${info.warn && info.price ? ` ${cells.priceWarn}` : ""}`}>
+      {info.price ? <span className={cells.stockQty}>{info.price}</span> : <span className={cells.missing}>No price yet</span>}
       {info.note ? <span className={cells.stockNote}>{info.note}</span> : null}
     </span>
   );

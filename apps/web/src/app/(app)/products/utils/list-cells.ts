@@ -1,4 +1,7 @@
-import type { Product } from "../types";
+import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
+import { formatMoney } from "@/lib/money";
+import type { Product, ProductCategory } from "../types";
+import { isMedicineRow, perUnit } from "./product-words";
 
 /**
  * Pure rules behind the Products list cells (#205, Products). Kept apart from the JSX so each
@@ -125,4 +128,42 @@ export function stockCell(
 
 function capitalise(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+export type PriceCellInfo = { price: string | null; note: string | null; warn: boolean };
+
+/** What this branch charges. Amber when it has no price, or the shelf still sells at another one. */
+export function priceCell(row: Pick<Product, "price" | "stockPrices" | "maxRetailPrice" | "unit">): PriceCellInfo {
+  const shelf = row.stockPrices ?? [];
+  const price = row.price ? Number(row.price) : null;
+  if (price === null) {
+    const only = shelf.length === 1 ? `${formatMoney(shelf[0])} in stock` : shelf.length ? `${shelf.length} prices in stock` : null;
+    return { price: null, note: only, warn: true };
+  }
+  const shown = formatMoney(price);
+  if (shelf.length > 1) return { price: shown, note: `${shelf.length} prices in stock`, warn: true };
+  if (shelf.length === 1 && Number(shelf[0]) !== price) return { price: shown, note: `${formatMoney(shelf[0])} in stock`, warn: true };
+  const max = row.maxRetailPrice ? ` · max ${amount(row.maxRetailPrice)}` : "";
+  return { price: shown, note: `${perUnit(row.unit)}${max}`, warn: false };
+}
+
+/** The line already says LKR, so the maximum is a figure. */
+function amount(value: string): string {
+  return Number(value).toLocaleString(DISPLAY_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/**
+ * The department an item is in, such as "Baby care", or null for a medicine, whose Type is how it
+ * may be sold. The department decides; the medicine's own fields only count without one.
+ */
+export function itemDepartment(row: Product, byId: ReadonlyMap<string, ProductCategory>): string | null {
+  const own = row.categories?.[0];
+  if (!own) return isMedicineRow(row) ? null : "Other item";
+  let top: ProductCategory = byId.get(own.id) ?? own;
+  for (let i = 0; i < 5 && top.parentCategoryId; i += 1) {
+    const parent = byId.get(top.parentCategoryId);
+    if (!parent) break;
+    top = parent;
+  }
+  return top.canonicalKey?.startsWith("MEDICINES") ? null : top.name;
 }

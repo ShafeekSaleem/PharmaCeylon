@@ -1,11 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { COLUMN_META, DEFAULT_VISIBLE, PAGE_SIZE } from "../constants";
+import { COLUMN_META, PAGE_SIZE, defaultColumns } from "../constants";
 import type { ColumnKey, Product } from "../types";
 import {
   distinctBrand,
   distinctGeneric,
   distinctSku,
+  priceCell,
   scheduleBadge,
   stockCell,
 } from "../utils/list-cells";
@@ -35,7 +36,7 @@ function product(over: Partial<Product> = {}): Product {
     rangeStatus: "RANGED",
     qtyOnHand: 120,
     stockStatus: "ok",
-    categories: [{ id: "c1", name: "Pain & Fever" }],
+    categories: [{ id: "c1", name: "Pain & Fever", canonicalKey: "MEDICINES_PAIN", parentCategoryId: "m" }],
     tags: [{ id: "t1", name: "Prescription required" }],
     ...over,
   } as Product;
@@ -52,7 +53,7 @@ function renderTable(
     page: 1,
     sortBy: "",
     sortDir: "asc" as const,
-    visibleColumns: new Set<ColumnKey>(DEFAULT_VISIBLE),
+    visibleColumns: defaultColumns("mine"),
     canWrite: true,
     scope: "mine" as const,
     onPageChange: jest.fn(),
@@ -86,26 +87,16 @@ describe("Products list columns", () => {
   it("shows the default columns, with no thumbnail column and no separate Rx column", () => {
     renderTable([product()]);
 
-    expect(headers()).toEqual([
-      "Product▲",
-      "SKU▲",
-      "Brand▲",
-      "Form / Strength",
-      "Reg. no.▲",
-      "Schedule▲",
-      "Stock",
-      "Status",
-      "Actions",
-    ]);
+    expect(headers()).toEqual(["Product▲", "Type▲", "Barcode", "Price▲", "In stock", "Actions"]);
     expect(COLUMN_META.map((c) => c.key)).not.toContain("image");
     expect(screen.queryByRole("img")).toBeNull();
   });
 
-  it("puts the generic name on a second line under the product name", () => {
+  it("puts the generic name and maker on a second line under the product name", () => {
     renderTable([product()]);
 
     const cell = cellsOf("Panadol")[0];
-    expect(cell).toHaveTextContent(/^PanadolParacetamol$/);
+    expect(cell).toHaveTextContent(/^PanadolParacetamol · GSK$/);
   });
 
   it("shows one schedule badge and none of the old Rx tag, prescription chip or category chip", () => {
@@ -123,18 +114,31 @@ describe("Products list columns", () => {
     expect(screen.queryByText("Pain & Fever")).toBeNull();
   });
 
-  it("leaves Brand blank when it repeats the name, and SKU blank when it repeats the reg. no.", () => {
-    renderTable([
-      product({ id: "a", name: "Panadol", brandName: "PANADOL", sku: "M001", registrationNo: "M001" }),
-      product({ id: "b", name: "Amlodipine 5", brandName: "Stamlo", sku: "SKU-9", registrationNo: "M009" }),
-    ]);
+  it("leaves Brand blank when it repeats the name, and the code blank when it repeats the reg. no.", () => {
+    renderTable(
+      [
+        product({ id: "a", name: "Panadol", brandName: "PANADOL", sku: "M001", registrationNo: "M001" }),
+        product({ id: "b", name: "Amlodipine 5", brandName: "Stamlo", sku: "SKU-9", registrationNo: "M009" }),
+      ],
+      { visibleColumns: new Set<ColumnKey>(["name", "sku", "brandName", "registrationNo"]) },
+    );
 
-    const [, sku, brand] = cellsOf("Panadol");
-    expect(sku).toBeEmptyDOMElement();
-    expect(brand).toBeEmptyDOMElement();
-    const other = cellsOf("Amlodipine 5");
-    expect(other[1]).toHaveTextContent("SKU-9");
-    expect(other[2]).toHaveTextContent("Stamlo");
+    expect(cellsOf("Panadol").slice(1).map((c) => c.textContent)).toEqual(["", "", "M001"]);
+    expect(cellsOf("Amlodipine 5").slice(1).map((c) => c.textContent)).toEqual(["SKU-9", "Stamlo", "M009"]);
+  });
+
+  it("says what is missing in amber: no barcode, no price", () => {
+    renderTable([product({ barcode: null, price: null })]);
+    expect(screen.getByText("None").className).toMatch(/missing/);
+    expect(screen.getByText("No price yet").className).toMatch(/missing/);
+  });
+
+  it("names the department of an item that isn't a medicine instead of calling it OTC", () => {
+    const baby = { id: "baby", name: "Baby care", parentCategoryId: null, canonicalKey: "BABY_CARE" };
+    const wipes = { id: "wipes", name: "Baby wipes", parentCategoryId: "baby", canonicalKey: null };
+    renderTable([product({ name: "Wipes 80s", categories: [wipes] })], { categories: [baby, wipes] });
+    expect(within(rowFor("Wipes 80s")).getByText("Baby care")).toBeInTheDocument();
+    expect(screen.queryByText("OTC")).toBeNull();
   });
 
   it("shows stock as a number with a short note, and colours only zero and low", () => {
@@ -144,7 +148,7 @@ describe("Products list columns", () => {
       product({ id: "c", name: "Empty", qtyOnHand: 0, stockStatus: "out" }),
     ]);
 
-    const stockOf = (name: string) => cellsOf(name)[6];
+    const stockOf = (name: string) => cellsOf(name)[4];
     expect(stockOf("Healthy")).toHaveTextContent("120Reorder at 20");
     expect(stockOf("Healthy").firstElementChild!.className).not.toMatch(/stockLow|stockOut/);
     expect(stockOf("Lowish")).toHaveTextContent("8Low · reorder at 20");
@@ -153,14 +157,14 @@ describe("Products list columns", () => {
     expect(stockOf("Empty").firstElementChild!.className).toMatch(/stockOut/);
   });
 
-  it("shows only Inactive in the Status column", () => {
+  it("marks only a product that isn't selling", () => {
     renderTable([
       product({ id: "a", name: "On sale", isActive: true }),
       product({ id: "b", name: "Delisted", isActive: false }),
     ]);
 
-    expect(within(rowFor("On sale")).queryByText(/active/i)).toBeNull();
-    expect(within(rowFor("Delisted")).getByText("Inactive")).toBeInTheDocument();
+    expect(within(rowFor("On sale")).queryByText("Not selling")).toBeNull();
+    expect(within(rowFor("Delisted")).getByText("Not selling")).toBeInTheDocument();
   });
 
   it("offers one actions menu per row, with Delete last and apart from Edit", async () => {
@@ -169,10 +173,10 @@ describe("Products list columns", () => {
     expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Actions for Panadol" }));
     const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
-    expect(items).toEqual(["Edit product", "Delete product"]);
+    expect(items).toEqual(["Edit", "Delete"]);
     expect(screen.getByRole("separator")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("menuitem", { name: "Delete product" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     expect(props.onDelete).toHaveBeenCalled();
     expect(props.onRowClick).not.toHaveBeenCalled();
   });
@@ -180,7 +184,7 @@ describe("Products list columns", () => {
   it("drops Delete for someone without the delete permission, and the menu for read-only users", async () => {
     renderTable([product()], { canDelete: false });
     await userEvent.click(screen.getByRole("button", { name: "Actions for Panadol" }));
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit product"]);
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit"]);
   });
 
   it("shows no actions menu to a user who cannot write", () => {
@@ -219,6 +223,14 @@ describe("Products list cell rules", () => {
     expect(distinctSku({ sku: "m001", registrationNo: "M001" })).toBeNull();
     expect(distinctSku({ sku: "SKU-1", registrationNo: null })).toBe("SKU-1");
     expect(distinctGeneric({ name: "Paracetamol", genericName: "paracetamol" })).toBeNull();
+  });
+
+  it("says what a price is for, and when the shelf sells at another one", () => {
+    const row = { unit: "STRIP", maxRetailPrice: "520", price: "480.00", stockPrices: ["480"] };
+    expect(priceCell(row)).toEqual({ price: "LKR 480.00", note: "per strip · max 520.00", warn: false });
+    expect(priceCell({ ...row, stockPrices: ["450", "480"] })).toMatchObject({ note: "2 prices in stock", warn: true });
+    expect(priceCell({ ...row, stockPrices: ["450"] })).toMatchObject({ note: "LKR 450.00 in stock", warn: true });
+    expect(priceCell({ ...row, price: null, stockPrices: [] })).toEqual({ price: null, note: null, warn: true });
   });
 
   it("says why stock is blank when no branch is selected", () => {
