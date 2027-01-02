@@ -37,7 +37,13 @@ describe("CustomersService", () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       $queryRaw: jest.fn().mockResolvedValue([]),
-      tenant: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo" }) },
+      // The no-end-date rule is off unless a test turns it on.
+      tenant: {
+        findUnique: jest.fn().mockResolvedValue({
+          timezone: "Asia/Colombo",
+          settings: { prescriptionValidityMonths: 0 },
+        }),
+      },
       sale: {
         groupBy: jest.fn().mockResolvedValue([]),
         findMany: jest.fn().mockResolvedValue([]),
@@ -104,7 +110,7 @@ describe("CustomersService", () => {
           _sum: { grandTotal: { toFixed: () => "12500.00" } },
         },
       ]);
-      prisma.prescription.groupBy.mockResolvedValue([
+      prisma.prescription.groupBy.mockResolvedValueOnce([
         { customerId: "cust-1", _count: { _all: 2 }, _min: { validUntil: new Date("2026-12-15") } },
       ]);
 
@@ -114,7 +120,7 @@ describe("CustomersService", () => {
       expect(saleArgs.where).toEqual({ tenantId: "t1", customerId: { in: ["cust-1", "cust-2"] }, status: "posted" });
       const rxArgs = prisma.prescription.groupBy.mock.calls[0][0];
       expect(rxArgs.where.tenantId).toBe("t1");
-      expect(rxArgs.where.OR[0]).toEqual({ validUntil: null });
+      expect(rxArgs.where.AND).toEqual([{ cancelledAt: null }, { OR: [{ validUntil: { gte: expect.any(Date) } }, { validUntil: null }] }]);
       expect(items[0]).toMatchObject({
         spend: "12500.00",
         activePrescriptions: 2,
@@ -189,7 +195,7 @@ describe("CustomersService", () => {
 
       expect(prisma.customer.findMany.mock.calls[0][0].where.isActive).toBe(true);
       expect(prisma.customer.findMany.mock.calls[0][0].where.prescriptions).toEqual({
-        some: { validUntil: { gte: new Date("2027-01-01"), lte: new Date("2027-01-15") } },
+        some: { AND: [{ cancelledAt: null }, { validUntil: { gte: new Date("2027-01-01"), lte: new Date("2027-01-15") } }] },
       });
       expect(res.refillDue).toEqual({ count: 0, by: "2027-01-15" });
     });
@@ -214,7 +220,7 @@ describe("CustomersService", () => {
             none: { status: "posted", soldAt: { gte: new Date("2026-10-03T06:00:00Z") } },
           },
         },
-        { prescriptions: { none: { OR: [{ validUntil: null }, { validUntil: { gte: new Date("2027-01-01") } }] } } },
+        { prescriptions: { none: { AND: [{ cancelledAt: null }, { OR: [{ validUntil: { gte: new Date("2027-01-01") } }, { validUntil: null }] }] } } },
       ]);
     });
 

@@ -15,22 +15,27 @@ it("says how long a prescription stays valid", () => {
 });
 
 it("counts a sale as late only from the day after the prescription ended", () => {
-  const sold = (y: number, m: number, d: number) => new Date(y, m - 1, d, 9).toISOString();
-  expect(daysLate(utc("2026-09-07"), sold(2026, 9, 7))).toBe(0);
-  expect(daysLate(utc("2026-09-07"), sold(2026, 9, 8))).toBe(1);
-  expect(daysLate(utc("2026-09-07"), sold(2026, 11, 26))).toBe(80);
-  // Still 1 Jan for checkout, though already 2 Jan in Sri Lanka (02:00): it allows this sale.
-  expect(daysLate(utc("2027-01-01"), "2027-01-01T20:30:00.000Z")).toBe(0);
-  expect(daysLate(utc("2027-01-01"), "2027-01-02T00:00:00.000Z")).toBeGreaterThan(0);
-  expect(daysLate(null, sold(2026, 11, 26))).toBe(0);
+  const ended = (day: string) => ({ validUntil: utc(day) });
+  expect(daysLate(ended("2026-09-07"), "2026-09-07T04:00:00.000Z")).toBe(0);
+  expect(daysLate(ended("2026-09-07"), "2026-09-08T04:00:00.000Z")).toBe(1);
+  expect(daysLate(ended("2026-09-07"), "2026-11-26T04:00:00.000Z")).toBe(80);
+  // 23:59 and 00:01 in Sri Lanka, whatever this computer's time zone.
+  expect(daysLate(ended("2027-01-01"), "2027-01-01T18:29:00.000Z")).toBe(0);
+  expect(daysLate(ended("2027-01-01"), "2027-01-01T18:31:00.000Z")).toBe(1);
+  expect(daysLate({ validUntil: null }, "2026-11-26T04:00:00.000Z")).toBe(0);
 });
 
-it("agrees with checkout in the hours after midnight in Sri Lanka", () => {
-  const twoAm = new Date("2027-01-01T20:30:00.000Z"); // 02:00 on 2 Jan there
-  expect(validityOf(utc("2027-01-01"), twoAm)).toMatchObject({ state: "soon", daysLeft: 0 });
-  expect(runsOutLine({ count: 1, soonest: "2027-01-01" }, twoAm)).toBe("1 runs out today");
-  const sixAm = new Date("2027-01-02T00:30:00.000Z");
-  expect(validityOf(utc("2027-01-01"), sixAm).state).toBe("expired");
+it("never calls a sale late by an end date only the pharmacy's rule worked out", () => {
+  // It was sold before there was a rule; checkout refuses one past a rule it knows.
+  expect(daysLate({ validUntil: utc("2026-09-07"), validUntilSource: "rule" }, "2026-11-26T04:00:00.000Z")).toBe(0);
+});
+
+it("turns over at midnight in Sri Lanka, as checkout does", () => {
+  const beforeMidnight = new Date("2027-01-01T18:29:00.000Z");
+  expect(validityOf(utc("2027-01-01"), beforeMidnight)).toMatchObject({ state: "soon", daysLeft: 0 });
+  expect(runsOutLine({ count: 1, soonest: "2027-01-01" }, beforeMidnight)).toBe("1 runs out today");
+  const afterMidnight = new Date("2027-01-01T18:31:00.000Z");
+  expect(validityOf(utc("2027-01-01"), afterMidnight).state).toBe("expired");
 });
 
 it("sums up what runs out soon for the header", () => {

@@ -198,6 +198,7 @@ const OPERATIONS: Record<string, string> = {
   "POST /api/v1/products/import/:importId/stock/post": "Opening stock",
   "POST /api/v1/products/import/:importId/undo-stock": "Undo opening stock",
   "POST /api/v1/prescriptions": "Prescription",
+  "POST /api/v1/prescriptions/:id/check": "Prescription check",
   "POST /api/v1/offline-stock-cases/resolutions/:id/execute": "Offline sale stock",
   "POST /api/v1/purchasing/cash-payouts/:id/execute": "Supplier cash payout",
 };

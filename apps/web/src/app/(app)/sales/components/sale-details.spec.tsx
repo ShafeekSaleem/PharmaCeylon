@@ -115,7 +115,7 @@ it("shows the items, the total and how it was paid in one tab, with no page to g
   expect(within(sheet).getByText("Total").nextSibling).toHaveTextContent("LKR 950.00");
   expect(within(sheet).getByText("Ruwan Jayasuriya")).toBeInTheDocument();
   expect(within(sheet).getByRole("link", { name: "Kamala Silva" })).toHaveAttribute("href", "/customers/customer-1");
-  expect(within(sheet).getByRole("link", { name: "Rx RX-17" })).toHaveAttribute("href", "/prescriptions?q=RX-17");
+  expect(within(sheet).getByRole("link", { name: "Rx RX-17" })).toHaveAttribute("href", expect.stringMatching(/^\/prescriptions\?rx=/));
 
   // 1,000.00 in, 50.00 change, 237.50 back: 712.50 stays.
   expect(paymentLines()).toEqual([

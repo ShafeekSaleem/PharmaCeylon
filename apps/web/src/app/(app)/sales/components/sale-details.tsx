@@ -6,6 +6,7 @@ import { Alert } from "@/components/alert";
 import { IconPrinter } from "@/components/icons";
 import { Modal, ModalButton, ModalFooter } from "@/components/ui";
 import { formatMoney } from "@/lib/money";
+import { prescriptionHref } from "@/lib/prescription-href";
 import { saleDisplayStatusBadge } from "../sale-row-display";
 import { saleTillLabel } from "../till-display";
 import type { SaleDetail, SaleListRow } from "../types";
@@ -191,7 +192,7 @@ function SaleTabs({
                   <dt>Prescription</dt>
                   <dd className={css.rxFact}>
                     <Link
-                      href={`/prescriptions?q=${encodeURIComponent(sale.prescription.rxNumber)}`}
+                      href={prescriptionHref(sale.prescription.id)}
                     >
                       Rx {sale.prescription.rxNumber}
                     </Link>

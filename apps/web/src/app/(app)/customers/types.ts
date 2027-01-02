@@ -81,7 +81,9 @@ export type CustomerPrescription = PrescriptionPeople & {
   doctorName: string;
   issuedOn: string;
   validUntil: string | null;
-  branch: { name: string };
+  validUntilSource?: "recorded" | "rule" | null;
+  cancelled?: { at: string; reason: string } | null;
+  branch: { id?: string; name: string };
 };
 
 /** C1 #397: a sale put on credit, for the customer page's credit and purchases. */

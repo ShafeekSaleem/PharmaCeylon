@@ -55,6 +55,17 @@ export const OPERATIONS_WITHOUT_SELLING_HOURS: ReadonlySet<string> = new Set<Sig
 ]);
 
 /**
+ * Part of serving someone at the counter, so they follow a counter sale's rule
+ * (`assertMandatoryForSale`): a mandatory limit stops them, while routine closing time and hours
+ * nobody has set yet don't. Refusing them where the sale itself goes ahead left a prescription
+ * item impossible to sell at a branch with no hours set.
+ */
+export const OPERATIONS_WITH_A_SALE: ReadonlySet<string> = new Set<SignedPhysicalOperation>([
+  "POST /api/v1/prescriptions",
+  "POST /api/v1/prescriptions/:id/check",
+]);
+
+/**
  * The real operating-hours provider for online signed commands (P1 #47, revised D8).
  *
  * Reads the branch's structured hours, confirmed dated exceptions (including gazette holidays a
@@ -81,6 +92,10 @@ export class OperatingHoursEvidence {
     if (command.operatingHoursExceptionId !== null) invalid();
     if (OPERATIONS_WITHOUT_SELLING_HOURS.has(command.operation)) return;
     const { tenantId, branchId } = command.identity;
+    if (OPERATIONS_WITH_A_SALE.has(command.operation)) {
+      await this.assertMandatoryForSale(tx, tenantId, branchId, at);
+      return;
+    }
     const branch = await tx.branch.findFirst({
       where: { id: branchId, tenantId, isActive: true },
       select: { operatingHours: true, timezone: true },

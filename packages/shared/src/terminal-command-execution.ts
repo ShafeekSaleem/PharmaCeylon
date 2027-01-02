@@ -27,6 +27,8 @@ export const SIGNED_PHYSICAL_OPERATIONS = [
   // W5 #67: the real expiry date of an imported batch that carried a placeholder.
   "POST /api/v1/inventory/batches/:id/confirm-expiry",
   "POST /api/v1/prescriptions",
+  // A registered pharmacist compares a recorded prescription with the paper and confirms it.
+  "POST /api/v1/prescriptions/:id/check",
   "POST /api/v1/offline-stock-cases/resolutions/:id/execute",
   "POST /api/v1/purchasing/cash-payouts/:id/execute",
   // Customer payments: cash a customer pays back against credit goes into the open shift's drawer,
@@ -114,10 +116,14 @@ export type SignedOperationBody = {
     doctorName: string;
     doctorRegNo: string | null;
     issuedOn: string;
-    validUntil: string | null; // null: never lapses
+    validUntil: string | null; // null: none written, so the pharmacy's rule sets it
     customerId: string | null;
     notes: string | null;
   }>;
+  /** A registered pharmacist's check of a recorded prescription. `revision` is the one on screen:
+   * a correction since then is refused, so the check covers the details the pharmacist saw.
+   * approvalEvidenceId must be null. */
+  "POST /api/v1/prescriptions/:id/check": Readonly<{ prescriptionId: string; revision: number }>;
   /** P5 #51: resolve an offline stock discrepancy case with its remotely approved plan, here at
    * the counter. approvalEvidenceId = the plan's executionApprovalId (always required). `counts`
    * is the local physical count of every batch of the case, in any order, for count_and_correct,
@@ -246,6 +252,9 @@ export type SignedOperationResult = {
     // command carried a co-sign (`pharmacistEvidenceId`). The co-signer is in the audit provenance.
     pharmacistRegistrationId: string;
   }>;
+  "POST /api/v1/prescriptions/:id/check": Readonly<{
+    type: "prescription.checked"; prescriptionId: string; rxNumber: string; pharmacistRegistrationId: string;
+  }>;
   /** Each batch of the case, once: what was posted, corrected or linked. */
   "POST /api/v1/purchasing/cash-payouts/:id/execute": Readonly<{
     type: "supplier_cash_payout.executed"; cashPayoutId: string; approvalId: string;
@@ -299,7 +308,10 @@ export type TerminalCommandPrepareRequest<O extends SignedPhysicalOperation = Si
 }>;
 
 /** Operations a registered pharmacist may co-sign by PIN for the signed-in staff member. */
-export const COSIGNABLE_OPERATIONS = ["POST /api/v1/prescriptions"] as const;
+export const COSIGNABLE_OPERATIONS = [
+  "POST /api/v1/prescriptions",
+  "POST /api/v1/prescriptions/:id/check",
+] as const;
 export type CosignableOperation = typeof COSIGNABLE_OPERATIONS[number];
 
 /** POST /api/v1/terminal-commands/pharmacist-cosigns (Bearer + x-branch-id). The PIN is checked

@@ -12,6 +12,7 @@ import {
   IconUsers,
   type IconProps,
 } from "@/components/icons";
+import { prescriptionHref } from "@/lib/prescription-href";
 import { saleHref } from "@/lib/sale-href";
 import type { AuditDateRangeFilter, AuditEventRow, AuditProvenanceView } from "./types";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
@@ -100,6 +101,7 @@ const ENTITY_LABELS: Record<string, string> = {
   app_user: "User",
   user_branch_role: "Branch Role",
   sale: "Sale",
+  prescription: "Prescription",
   transfer: "Transfer",
   role: "Role",
   stock_ledger: "Stock Ledger",
@@ -125,6 +127,8 @@ export function auditEntityHref(entityName: string, entityId: string): string | 
       return `/suppliers?supplier=${entityId}`;
     case "sale":
       return saleHref(entityId);
+    case "prescription":
+      return prescriptionHref(entityId);
     default:
       return null;
   }

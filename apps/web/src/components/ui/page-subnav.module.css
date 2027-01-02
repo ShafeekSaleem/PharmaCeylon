@@ -10,6 +10,11 @@
   border-bottom: 1px solid var(--pc-border);
 }
 
+/* Under a breadcrumb there is no spare room above to pull into: the two would touch. */
+:global(nav[aria-label="Breadcrumb"]) ~ * .subnav {
+  margin-top: 0;
+}
+
 .subnavLink {
   display: inline-flex;
   align-items: center;

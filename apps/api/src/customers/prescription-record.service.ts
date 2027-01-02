@@ -6,15 +6,21 @@ import { businessDateKey, safeTimeZone } from "../common/business-date.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { csvCell } from "../sales/sale-history-csv";
 import { AccessService } from "../security/access.service";
+import { POS_ROLLOUT_SELECT, resolvePosRollout } from "../tenant/pos-rollout";
 import type { RequestUser } from "../security/interfaces/authenticated-request.interface";
+import { findAccessiblePrescription } from "./prescription-access";
+import { MANAGE_PRESCRIPTIONS, type PrescriptionEventDetails } from "./prescription-lifecycle.service";
+import { readValidityRule } from "./prescription-validity";
 import {
-  registerOrder,
+  PrescriptionsService,
+  presentPrescription,
   registerRowSelect,
   registerWhere,
   toDispensing,
-  withPrescriptionPeople,
   type RegisterFilters,
 } from "./prescriptions.service";
+
+const VIEW_PRESCRIPTIONS = "prescriptions.view";
 
 /** The sales one prescription's panel lists; `_count.sales` has them all. */
 export const RECORD_SALES_SHOWN = 20;
@@ -24,7 +30,14 @@ export const PRESCRIPTIONS_EXPORT_LIMIT = 5000;
 
 export type PrescriptionActivityEntry = {
   id: string;
-  kind: "prescription.recorded" | "prescription.dispensed" | "prescription.note";
+  kind:
+    | "prescription.recorded"
+    | "prescription.dispensed"
+    | "prescription.note"
+    | "prescription.corrected"
+    | "prescription.checked"
+    | "prescription.cancelled"
+    | "prescription.linked";
   at: string;
   actor: { id: string; fullName: string } | null;
   /** The note's text, for `prescription.note`. */
@@ -37,6 +50,15 @@ export type PrescriptionActivityEntry = {
     /** `posted`, `voided`, `refunded` or `partially_refunded`. */
     saleStatus?: string;
     dispensedBy?: string | null;
+    /** `prescription.corrected`: what it said and what it says now. */
+    changes?: PrescriptionEventDetails["corrected"]["changes"];
+    /** `prescription.corrected`: the check it undid, if it had one. */
+    clearedCheck?: { fullName: string; slmcNumber: string } | null;
+    /** `prescription.cancelled`: why. */
+    reason?: string;
+    /** `prescription.linked`: the customer before and after. */
+    from?: { id: string; fullName: string } | null;
+    to?: { id: string; fullName: string } | null;
   };
 };
 
@@ -63,8 +85,9 @@ function noteEntry(
 /**
  * One prescription opened from the register: what was sold against it, what happened to it, the
  * team's notes, and the register as a file. What the doctor prescribed isn't recorded, so the
- * items are the linked sales' own lines. Everything is scoped to the active branch, like the
- * register.
+ * items are the linked sales' own lines. The register and its export are the active branch's; one
+ * prescription opens from any branch the person may view prescriptions at, since a customer's
+ * history links to all of them.
  */
 @Injectable()
 export class PrescriptionRecordService {
@@ -72,17 +95,25 @@ export class PrescriptionRecordService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly access: AccessService,
+    private readonly prescriptions: PrescriptionsService,
   ) {}
 
-  async record(user: RequestUser, branchId: string, id: string) {
+  async record(user: RequestUser, id: string) {
     const { tenantId } = user;
+    const { branchId, actor } = await findAccessiblePrescription(
+      this.prisma,
+      this.access,
+      user,
+      id,
+      VIEW_PRESCRIPTIONS,
+    );
     const select = registerRowSelect(tenantId, branchId, RECORD_SALES_SHOWN);
-    const [row, actor] = await Promise.all([
+    const [row, rule] = await Promise.all([
       this.prisma.prescription.findFirst({
         where: { id, tenantId, branchId },
         select: {
           ...select,
-          branch: { select: { id: true, name: true } },
+          branch: { select: { id: true, name: true, ...POS_ROLLOUT_SELECT } },
           sales: {
             ...select.sales,
             select: {
@@ -101,13 +132,20 @@ export class PrescriptionRecordService {
           },
         },
       }),
-      this.access.resolve(user, branchId),
+      readValidityRule(this.prisma, tenantId),
     ]);
     if (!row) throw new NotFoundException("Prescription not found");
     const seesMoney = actor.has("sales.view");
-    const { sales, ...prescription } = row;
+    const { sales, branch, ...prescription } = row;
     return {
-      ...withPrescriptionPeople(prescription),
+      ...presentPrescription(prescription, rule),
+      /** Months the pharmacy's rule gives one with no end date; 0 = the rule is off. */
+      validityMonths: rule.months,
+      branch: { id: branch.id, name: branch.name },
+      /** Its branch has gone live on PharmaCeylon POS, so it has counters to check this at. */
+      hasCounter: resolvePosRollout(branch).state !== "not_live",
+      /** May this person correct, cancel or link it, at the branch it belongs to. */
+      canManage: actor.has(MANAGE_PRESCRIPTIONS),
       dispensings: sales.map((sale) => ({
         ...toDispensing(sale),
         /** Null without `sales.view`. */
@@ -125,8 +163,10 @@ export class PrescriptionRecordService {
     };
   }
 
-  /** What happened to it, newest first: recorded, each sale against it, and the team's notes. */
-  async activity(tenantId: string, branchId: string, id: string): Promise<PrescriptionActivityEntry[]> {
+  /** What happened to it, newest first: recorded, changed, checked, each sale on it, and notes. */
+  async activity(user: RequestUser, id: string): Promise<PrescriptionActivityEntry[]> {
+    const { tenantId } = user;
+    const { branchId } = await findAccessiblePrescription(this.prisma, this.access, user, id, VIEW_PRESCRIPTIONS);
     const rx = await this.prisma.prescription.findFirst({
       where: { id, tenantId, branchId },
       select: {
@@ -138,7 +178,7 @@ export class PrescriptionRecordService {
       },
     });
     if (!rx) throw new NotFoundException("Prescription not found");
-    const [sales, notes] = await Promise.all([
+    const [sales, notes, events] = await Promise.all([
       this.prisma.sale.findMany({
         // Voided sales too: the register doesn't count them, but what happened stays visible here.
         where: { tenantId, branchId, prescriptionId: rx.id },
@@ -159,9 +199,44 @@ export class PrescriptionRecordService {
         orderBy: { createdAt: "desc" },
         take: ACTIVITY_LIMIT,
       }),
+      this.prisma.prescriptionEvent.findMany({
+        where: { tenantId, branchId, prescriptionId: rx.id },
+        select: {
+          id: true,
+          kind: true,
+          details: true,
+          createdAt: true,
+          actor: { select: { id: true, fullName: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: ACTIVITY_LIMIT,
+      }),
     ]);
+    // Who checked it when it was recorded: a correction since then kept the check it undid, and a
+    // later check means there was none.
+    const firstCheckChange = events.filter((e) => e.kind === "corrected" || e.kind === "checked").at(-1);
+    const checkedAtRecording = firstCheckChange
+      ? firstCheckChange.kind === "corrected"
+        ? (firstCheckChange.details as unknown as PrescriptionEventDetails["corrected"]).clearedCheck
+        : null
+      : rx.checker && rx.checkedRegistration
+        ? { fullName: rx.checker.fullName, slmcNumber: rx.checkedRegistration.slmcNumber }
+        : null;
     const entries: PrescriptionActivityEntry[] = [
       ...notes.map(noteEntry),
+      ...events.map((event) => {
+        const details = event.details as PrescriptionActivityEntry["details"] & { fullName?: string; slmcNumber?: string };
+        return {
+          id: event.id,
+          kind: `prescription.${event.kind}` as PrescriptionActivityEntry["kind"],
+          at: event.createdAt.toISOString(),
+          actor: event.actor,
+          details:
+            event.kind === "checked"
+              ? { checkedBy: { fullName: details.fullName ?? "", slmcNumber: details.slmcNumber ?? "" } }
+              : details,
+        };
+      }),
       ...sales.map((sale) => ({
         id: sale.id,
         kind: "prescription.dispensed" as const,
@@ -179,25 +254,17 @@ export class PrescriptionRecordService {
         kind: "prescription.recorded",
         at: rx.createdAt.toISOString(),
         actor: rx.creator,
-        details: {
-          checkedBy:
-            rx.checker && rx.checkedRegistration
-              ? { fullName: rx.checker.fullName, slmcNumber: rx.checkedRegistration.slmcNumber }
-              : null,
-        },
+        details: { checkedBy: checkedAtRecording },
       },
     ];
     return entries.sort((a, b) => b.at.localeCompare(a.at)).slice(0, ACTIVITY_LIMIT);
   }
 
   /** Notes are append-only, like a sale's: what someone wrote stays as they wrote it. */
-  async addNote(user: RequestUser, branchId: string, id: string, body: string): Promise<PrescriptionActivityEntry> {
+  async addNote(user: RequestUser, id: string, body: string): Promise<PrescriptionActivityEntry> {
     const { tenantId } = user;
-    const rx = await this.prisma.prescription.findFirst({
-      where: { id, tenantId, branchId },
-      select: { id: true, rxNumber: true },
-    });
-    if (!rx) throw new NotFoundException("Prescription not found");
+    const rx = await findAccessiblePrescription(this.prisma, this.access, user, id, VIEW_PRESCRIPTIONS);
+    const { branchId } = rx;
     return this.prisma.$transaction(async (tx) => {
       const note = await tx.prescriptionNote.create({
         data: { tenantId, branchId, prescriptionId: rx.id, body: body.trim(), createdBy: user.userId },
@@ -231,17 +298,16 @@ export class PrescriptionRecordService {
     filters: RegisterFilters & { sort?: string; dir?: string },
   ): Promise<string> {
     const { tenantId } = user;
-    const where = registerWhere(tenantId, branchId, filters);
+    const rule = await readValidityRule(this.prisma, tenantId);
+    const where = registerWhere(tenantId, branchId, filters, rule);
     const count = await this.prisma.prescription.count({ where });
     if (count > PRESCRIPTIONS_EXPORT_LIMIT)
       throw new BadRequestException(
         `These filters match ${count.toLocaleString("en")} prescriptions; one export holds ${PRESCRIPTIONS_EXPORT_LIMIT.toLocaleString("en")}. Narrow the list first.`,
       );
     const [rows, tenant] = await Promise.all([
-      this.prisma.prescription.findMany({
-        where,
-        select: registerRowSelect(tenantId, branchId, 1),
-        orderBy: registerOrder(filters.sort, filters.dir),
+      this.prescriptions.registerRows(where, rule, filters, registerRowSelect(tenantId, branchId, 1), {
+        skip: 0,
         take: PRESCRIPTIONS_EXPORT_LIMIT,
       }),
       this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { timezone: true } }),
@@ -252,6 +318,7 @@ export class PrescriptionRecordService {
       "Prescription",
       "Issued",
       "Valid until",
+      "End date set by",
       "Patient",
       "Doctor",
       "Doctor reg. no.",
@@ -261,14 +328,17 @@ export class PrescriptionRecordService {
       "Times dispensed",
       "Last dispensed",
       "Last receipt",
+      "Cancelled",
+      "Cancelled because",
     ];
     const lines = rows.map(({ sales, ...row }) => {
-      const rx = withPrescriptionPeople(row);
+      const rx = presentPrescription(row, rule);
       const last = sales[0];
       return [
         csvCell(rx.rxNumber),
         csvCell(day(rx.issuedOn), false),
         csvCell(day(rx.validUntil), false),
+        csvCell(rx.validUntilSource === "rule" ? "Pharmacy rule" : rx.validUntil ? "Prescription" : "", false),
         csvCell(rx.patientName),
         csvCell(rx.doctorName),
         csvCell(rx.doctorRegNo),
@@ -278,6 +348,8 @@ export class PrescriptionRecordService {
         csvCell(rx._count.sales, false),
         csvCell(last ? businessDateKey(timeZone, last.soldAt) : "", false),
         csvCell(last?.invoiceNo),
+        csvCell(rx.cancelled ? businessDateKey(timeZone, new Date(rx.cancelled.at)) : "", false),
+        csvCell(rx.cancelled?.reason),
       ].join(",");
     });
     await this.audit.log({

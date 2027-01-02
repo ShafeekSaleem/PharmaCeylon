@@ -218,6 +218,8 @@ export default function SlmcRegistrationsPage() {
       </div>
 
       <DataTable
+        variant="list"
+        minTableWidth="860px"
         columns={columns}
         data={sorted}
         rowKey={(r) => r.id}
