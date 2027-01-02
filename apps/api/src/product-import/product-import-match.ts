@@ -10,6 +10,8 @@ export type MatchCandidate = {
   id: string;
   name: string;
   barcode: string | null;
+  /** Other codes that scan as this product, such as the one on its box. */
+  extraBarcodes?: string[];
   registrationNo: string | null;
   genericName: string | null;
   strength: string | null;
@@ -133,8 +135,10 @@ export class CatalogIndex {
 
   constructor(candidates: MatchCandidate[]) {
     for (const c of candidates) {
-      const barcode = normalizeCode(c.barcode);
-      if (barcode && !this.byBarcode.has(barcode)) this.byBarcode.set(barcode, c);
+      for (const raw of [c.barcode, ...(c.extraBarcodes ?? [])]) {
+        const barcode = normalizeCode(raw);
+        if (barcode && !this.byBarcode.has(barcode)) this.byBarcode.set(barcode, c);
+      }
 
       const reg = normalizeCode(c.registrationNo);
       if (reg && !this.byRegistration.has(reg)) this.byRegistration.set(reg, c);

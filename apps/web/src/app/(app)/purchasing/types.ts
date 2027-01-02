@@ -56,6 +56,8 @@ export type PurchaseOrderItem = {
   product: PoProductRef;
   /** What this branch last paid and charged for the product — the receiving form's starting price. */
   lastBatchPrices?: { costPrice: string; sellingPrice: string } | null;
+  /** The product's price at this branch, which new stock takes unless another is typed. */
+  startingPrice?: string | null;
 };
 
 export type PoReceiptSummary = {

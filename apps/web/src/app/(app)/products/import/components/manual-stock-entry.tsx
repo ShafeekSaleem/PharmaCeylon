@@ -111,7 +111,7 @@ export function ManualStockEntry({
         expiry: "",
         qty: "",
         cost: "",
-        price: "",
+        price: product.startingPrice ?? "",
       },
     ]);
     setQ("");

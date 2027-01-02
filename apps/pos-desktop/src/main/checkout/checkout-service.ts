@@ -30,6 +30,8 @@ type RawCatalogProduct = {
   sku: string | null;
   name: string;
   barcode: string | null;
+  /** PD1 #559: absent from an older server. */
+  barcodes?: { code: string; quantity: number }[];
   strength: string | null;
   unit: string | null;
   isControlled: boolean;
@@ -223,6 +225,7 @@ export class CheckoutService {
         name: p.name,
         sku: p.sku,
         barcode: p.barcode,
+        ...(Array.isArray(p.barcodes) ? { barcodes: p.barcodes } : {}),
         strength: p.strength,
         unit: p.unit,
         // FEFO: the batch the server will sell first sets the price, as on the web POS.

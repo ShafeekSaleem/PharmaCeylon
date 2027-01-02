@@ -42,6 +42,7 @@ export function keptMatches(
         product.strength,
         product.sku,
         product.barcode,
+        ...(product.barcodes ?? []),
       ]
         .filter(Boolean)
         .join(" ")

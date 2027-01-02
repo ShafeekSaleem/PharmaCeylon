@@ -11,7 +11,7 @@ jest.mock("../hooks/use-inventory-access", () => ({
 }));
 jest.mock("../hooks/use-inventory-stock", () => ({
   useInventoryStock: () => ({ hasBranch: true, rows: [
-    { productId: "p1", qtyOnHand: 10, availableQty: 10, product: { id: "p1", name: "Paracetamol", sku: "P1" } },
+    { productId: "p1", qtyOnHand: 10, availableQty: 10, startingPrice: "150.00", product: { id: "p1", name: "Paracetamol", sku: "P1" } },
   ] }),
 }));
 jest.mock("../hooks/use-inventory-batches", () => ({
@@ -70,4 +70,16 @@ it("posts a write-off directly during an owner's fallback (review on #288)", asy
   fireEvent.click(await screen.findByRole("button", { name: "Write off" }));
   await waitFor(() => expect(apiJson).toHaveBeenCalledWith("/inventory/adjustments", expect.objectContaining({ method: "POST" })));
   expect(apiJson).not.toHaveBeenCalledWith("/inventory/adjustment-requests", expect.anything());
+});
+
+it("starts a new batch at the product's price, and keeps what someone types, also when cleared", () => {
+  rollout("not_live");
+  open();
+  fireEvent.click(screen.getByRole("radio", { name: /Opening stock/ }));
+  const price = screen.getByLabelText("Selling price");
+  expect(price).toHaveValue(150);
+  fireEvent.change(price, { target: { value: "" } });
+  expect(price).toHaveValue(null);
+  fireEvent.change(price, { target: { value: "140" } });
+  expect(price).toHaveValue(140);
 });

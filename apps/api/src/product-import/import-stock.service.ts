@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { Prisma, ProductImport, StockMovementType } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { maximumForArrival, priceFromArrival } from "../products/product-price.util";
 import { isDeepStrictEqual } from "node:util";
 import { IDEMPOTENCY_SCOPE } from "../common/idempotency.constants";
 import { isPrismaUniqueFieldError, normalizeIdempotencyKey } from "../common/idempotency.util";
@@ -322,6 +323,7 @@ export class ImportStockService {
           unitsPosted: 0,
         };
       const lines = [];
+      const arrivals: Array<{ productId: string; sellingPrice: Prisma.Decimal }> = [];
       for (const row of pending) {
         const product = await tx.product.findFirst({
           where: { id: row.productId, tenantId: user.tenantId },
@@ -344,6 +346,8 @@ export class ImportStockService {
           throw new ConflictException(
             `Batch "${row.batchNo}" already exists. Review the staged draft before posting.`,
           );
+        const sellingPrice = new Prisma.Decimal(row.sellingPrice);
+        arrivals.push({ productId: row.productId, sellingPrice });
         const batch = await tx.batch.create({
           data: {
             tenantId: user.tenantId,
@@ -355,7 +359,8 @@ export class ImportStockService {
               : new Date("2099-12-31T00:00:00Z"),
             needsExpiryReview: !row.expiryDate,
             costPrice: new Prisma.Decimal(row.costPrice),
-            sellingPrice: new Prisma.Decimal(row.sellingPrice),
+            sellingPrice,
+            maxRetailPrice: await maximumForArrival(tx, user.tenantId, row.productId, sellingPrice),
           },
           select: { id: true },
         });
@@ -379,6 +384,7 @@ export class ImportStockService {
         },
         lines,
       );
+      await priceFromArrival(tx, { tenantId: user.tenantId, userId: user.userId, source: "import" }, arrivals);
       // Stock locks may have waited. Re-read current executor authority before committing.
       await this.requireAccess(user, branchId, tx);
       const next = await tx.productImport.update({

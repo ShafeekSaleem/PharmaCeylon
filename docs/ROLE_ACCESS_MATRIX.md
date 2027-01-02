@@ -106,6 +106,7 @@ The Inventory page is visible to every role holding `inventory.view` (all five b
 | Settle an approved stock case at the counter (count, correct, post) | `inventory.manage` | yes | yes | — | — | yes |
 | Settle a refused offline record (record it or don't honour it) | `sales.review_offline_entries` | yes | yes | — | — | — |
 | Export the Sales list as a CSV (customer columns also need `customers.view`) | `sales.export` | yes | yes | — | — | — |
+| Change a product's price, a branch's own price or the NMRA maximum | `products.price` | yes | yes | — | — | — |
 | Export the prescription register as a CSV, with patient names | `prescriptions.export` | yes | yes | — | — | — |
 | Correct (until dispensed), cancel or link a prescription to a customer | `prescriptions.manage` | yes | yes | yes | — | — |
 | Check a recorded prescription at a counter | `prescriptions.create` **and** a current SLMC registration; anyone selling can take a pharmacist's PIN | — | — | yes | — | — |

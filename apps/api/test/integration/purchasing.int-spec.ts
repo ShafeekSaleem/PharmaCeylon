@@ -9,6 +9,7 @@ import { StockReadService } from "../../src/inventory/stock/stock-read.service";
 import { findStockProjectionMismatches } from "../../src/inventory/stock/stock-projection";
 import { StockService } from "../../src/inventory/stock/stock.service";
 import { PurchasingService } from "../../src/purchasing/purchasing.service";
+import { ProductPriceService } from "../../src/products/product-price.service";
 import { HeldDeliveryService } from "../../src/purchasing/held-delivery.service";
 import { SuppliersService } from "../../src/suppliers/suppliers.service";
 import { nextDocumentNumber } from "../../src/common/document-sequence.util";
@@ -460,6 +461,40 @@ describe("Purchasing against PostgreSQL", () => {
 
     it("leaves batch totals agreeing with the ledger after all of it", async () => {
       expect(await findStockProjectionMismatches(prisma, fx.tenantId)).toEqual([]);
+    });
+  });
+
+  describe("the product's price (PD1 #559)", () => {
+    const receive = (poId: string, batchNo: string, sellingPrice: string, over: Record<string, unknown> = {}) =>
+      purchasing().receiveGoods(fx.tenantId, fx.mainBranchId, fx.clerkId, receiver(), {
+        purchaseOrderId: poId,
+        receivedOn: today(),
+        lines: [{ productId: product.id, batchNo, expiryDate: expiry(), receivedQty: 5, costPrice: "50.00", sellingPrice, ...over }],
+      } as never);
+    const order = () => issuedOrder([{ productId: product.id, orderedQty: 5, unitCost: "50.00", taxPercent: 0 }]);
+    const starting = async (poId: string) =>
+      (await purchasing().getPurchaseOrder(fx.tenantId, fx.mainBranchId, poId)).items[0]!.startingPrice;
+    let product: { id: string };
+
+    it("offers a price set for new deliveries on the next delivery, and the batch takes it", async () => {
+      product = await prisma.product.create({ data: { tenantId: fx.tenantId, sku: randomUUID(), name: "Repriced" } });
+      const prices = new ProductPriceService(prisma as never, audit);
+      const first = await order();
+      expect(await starting(first)).toBeNull();
+      await receive(first, "PRICE-1", "100.00");
+      await prices.set(fx.tenantId, fx.ownerId, product.id, { sellingPrice: 150, applyTo: "deliveries" });
+      const second = await order();
+      const offered = await starting(second);
+      expect(offered).toBe("150.00");
+      await receive(second, "PRICE-2", offered!);
+      const batches = await prisma.batch.findMany({ where: { productId: product.id }, orderBy: { batchNo: "asc" } });
+      expect(batches.map((b) => b.sellingPrice.toFixed(2))).toEqual(["100.00", "150.00"]);
+    });
+
+    it("doesn't price the product from a line whose batch kept its own price", async () => {
+      await prisma.product.update({ where: { id: product.id }, data: { sellingPrice: null, maxRetailPrice: 120 } });
+      await receive(await order(), "PRICE-1", "250.00");
+      expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).sellingPrice).toBeNull();
     });
   });
 

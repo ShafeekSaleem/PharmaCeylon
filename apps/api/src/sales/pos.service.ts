@@ -6,6 +6,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
 import { counterQuickKeys } from "../tenant/quick-keys.service";
 import { classifyLoyaltyItem, type LoyaltyItemClass } from "../loyalty/loyalty-math";
+import { ownedBarcode } from "../products/barcode.util";
 
 const TOP_PRODUCTS_WINDOW_DAYS = 30;
 const FREQUENT_ITEMS_WINDOW_DAYS = 90;
@@ -26,6 +27,8 @@ export type PosProduct = {
   sku: string;
   name: string;
   barcode: string | null;
+  /** Every code that scans as this product, and the units one scan adds (PD1 #559). */
+  barcodes: Array<{ code: string; quantity: number }>;
   genericName: string | null;
   brandName: string | null;
   dosageForm: string | null;
@@ -128,6 +131,10 @@ export class PosService {
             sku: true,
             name: true,
             barcode: true,
+            barcodes: {
+              select: { code: true, quantity: true },
+              orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+            },
             genericName: true,
             brandName: true,
             dosageForm: true,
@@ -225,7 +232,8 @@ export class PosService {
           id: p.id,
           sku: p.sku,
           name: p.name,
-          barcode: p.barcode,
+          barcode: ownedBarcode(p),
+          barcodes: p.barcodes,
           genericName: p.genericName,
           brandName: p.brandName,
           dosageForm: p.dosageForm,

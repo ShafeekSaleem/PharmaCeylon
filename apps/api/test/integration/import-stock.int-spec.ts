@@ -366,7 +366,7 @@ it("redacts saved cost for an import-only role while letting it post server-held
   expect(batch.costPrice.toString()).toBe("10.25");
 });
 
-async function importer(rollout: "live" | "not_live", fallback = false) {
+async function importer(rollout: "live" | "not_live", fallback = false, row?: { name: string; sell: string }) {
   await prisma.branch.update({
     where: { id: fx.mainBranchId },
     data: {
@@ -398,7 +398,7 @@ async function importer(rollout: "live" | "not_live", fallback = false) {
   );
   const file = {
     buffer: Buffer.from(
-      `Name,Qty,Cost,Sell,Batch\nImported ${randomUUID()},5,8,12,${randomUUID()}\n`,
+      `Name,Qty,Cost,Sell,Batch\n${row?.name ?? `Imported ${randomUUID()}`},5,8,${row?.sell ?? "12"},${randomUUID()}\n`,
     ),
     originalname: "opening.csv",
   } as Express.Multer.File;
@@ -450,6 +450,18 @@ it.each([false, true])(
     ).toBe(0);
   },
 );
+
+it("stages a row priced 0 at the price the product already has here", async () => {
+  const name = `Priced ${randomUUID()}`;
+  await prisma.product.create({
+    data: {
+      tenantId: fx.tenantId, sku: randomUUID(), name, sellingPrice: 30,
+      branchPrices: { create: { tenantId: fx.tenantId, branchId: fx.mainBranchId, sellingPrice: 27.5 } },
+    },
+  });
+  const { record } = await importer("live", false, { name, sell: "0" });
+  expect((record.stagedStock as unknown as StagedStockRow[]).map((r) => r.sellingPrice)).toEqual([27.5]);
+});
 
 it("retains legacy non-live import and physical undo while remote undo cannot delete stock", async () => {
   const { service, record } = await importer("not_live");

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { barcodeVariants } from "../products/barcode.util";
 import { businessToday, safeTimeZone } from "../common/business-date.util";
 import {
   buildProductWhere,
@@ -173,6 +174,7 @@ export class CatalogService {
         OR: [
           { sku: { equals: term, mode: "insensitive" } },
           { barcode: { equals: term, mode: "insensitive" } },
+          { barcodes: { some: { tenantId, code: { in: barcodeVariants(term) } } } },
           { registrationNo: { equals: term, mode: "insensitive" } },
           { sku: { startsWith: term, mode: "insensitive" } },
           { barcode: { startsWith: term, mode: "insensitive" } },
@@ -205,6 +207,7 @@ export class CatalogService {
           select: { aliasText: true },
           take: 40,
         },
+        barcodes: { select: { code: true } },
       },
       take: RANK_CANDIDATE_CAP,
       // rangeStatus first, and only then name: the candidate pool is capped, and the pool now

@@ -11,6 +11,8 @@ import { ProductsService } from "./products.service";
  * with nothing to say so. These tests pin the preview that catches that and the acknowledgement
  * gate that stops a UI which forgets to show it.
  */
+const prices = { apply: jest.fn() };
+
 describe("ProductsService — adding reference products", () => {
   const tenantId = "t1";
   const userId = "u1";
@@ -44,7 +46,7 @@ describe("ProductsService — adding reference products", () => {
     const audit = { log: jest.fn() } as unknown as AuditService;
     const meta = {} as unknown as ProductMetaService;
     return {
-      service: new ProductsService(prisma as never, audit, meta),
+      service: new ProductsService(prisma as never, audit, meta, prices as never),
       prisma,
       audit,
     };

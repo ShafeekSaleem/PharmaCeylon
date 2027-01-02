@@ -1,6 +1,7 @@
 import { SNAPSHOT_DISPLAY_LIMITS, type StockSnapshotDisplay, type StockSnapshotLine } from "@pharmaceylon/shared";
 import type { Prisma } from "@prisma/client";
 import { addDays, businessToday, startOfBusinessDay } from "../common/business-date.util";
+import { ownedBarcode } from "../products/barcode.util";
 
 /** Read within the same transaction as the journal watermark and review blocks. */
 export async function readStockSnapshotLines(
@@ -34,7 +35,8 @@ export async function readStockSnapshotLines(
       expiryDate: true,
       sellingPrice: true,
       stock: { select: { onHandQty: true, quarantinedQty: true, reservedQty: true } },
-      product: { select: { name: true, strength: true, barcode: true } },
+      product: { select: { name: true, strength: true, barcode: true,
+        barcodes: { select: { code: true, quantity: true }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } },
     },
     orderBy: [{ expiryDate: "asc" }, { id: "asc" }],
   });
@@ -75,12 +77,21 @@ function clip(value: string | null | undefined, max: number): string | null {
 export function snapshotDisplay(batch: {
   id: string;
   batchNo: string;
-  product: { name: string; strength: string | null; barcode: string | null };
+  product: { name: string; strength: string | null; barcode: string | null;
+    barcodes?: ReadonlyArray<{ code: string; quantity: number }> };
 }): StockSnapshotDisplay {
+  const barcode = ownedBarcode(batch.product);
+  // Only what the one `barcode` field can't say: a second code, or one worth several units.
+  const more = (batch.product.barcodes ?? [])
+    .filter((row) => row.code.length <= SNAPSHOT_DISPLAY_LIMITS.barcode
+      && !(row.quantity === 1 && row.code === barcode))
+    .slice(0, SNAPSHOT_DISPLAY_LIMITS.moreBarcodes)
+    .map((row) => ({ code: row.code, quantity: row.quantity }));
   return {
     name: clip(batch.product.name, SNAPSHOT_DISPLAY_LIMITS.name) ?? "Unnamed product",
     strength: clip(batch.product.strength, SNAPSHOT_DISPLAY_LIMITS.strength),
-    barcode: clip(batch.product.barcode, SNAPSHOT_DISPLAY_LIMITS.barcode),
+    barcode: clip(barcode, SNAPSHOT_DISPLAY_LIMITS.barcode),
     batchNo: clip(batch.batchNo, SNAPSHOT_DISPLAY_LIMITS.batchNo) ?? batch.id.slice(0, 8),
+    ...(more.length ? { moreBarcodes: more } : {}),
   };
 }

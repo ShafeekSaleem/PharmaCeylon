@@ -1,6 +1,6 @@
 import type { OfflineModeState, OfflineStaff } from "../../shared/ipc-contract";
 import { time } from "./format";
-import { minor } from "./sell-model";
+import { codeQuantity, minor } from "./sell-model";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
 /** P4 #50: what the offline counter shows. Pure, so the wording is tested without a screen. */
@@ -18,6 +18,7 @@ export type OfflineStockLine = {
     strength: string | null;
     barcode: string | null;
     batchNo: string;
+    moreBarcodes?: readonly { code: string; quantity: number }[];
   } | null;
 };
 
@@ -39,6 +40,18 @@ export function offlineLineName(
     : line.display.name;
 }
 
+/** The units one scan of `query` adds, or null when it isn't one of this line's barcodes. */
+export const offlineScanQuantity = (
+  line: Pick<OfflineStockLine, "display">,
+  query: string,
+): number | null =>
+  line.display
+    ? codeQuantity(
+        { barcode: line.display.barcode, more: line.display.moreBarcodes },
+        query,
+      )
+    : null;
+
 /**
  * Lines matching a search: an exact barcode first, then names containing every word. A product
  * with several batches is listed once per batch, soonest to expire first, because the cashier
@@ -50,9 +63,7 @@ export function findOfflineLines(
 ): OfflineStockLine[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const scanned = lines.filter(
-    (l) => l.display?.barcode && l.display.barcode.toLowerCase() === q,
-  );
+  const scanned = lines.filter((l) => offlineScanQuantity(l, query) !== null);
   if (scanned.length) return byExpiry(scanned);
   const words = q.split(/\s+/);
   const hits = lines.filter((l) => {

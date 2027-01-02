@@ -298,6 +298,7 @@ export async function buildProductWhere(
             { name: { contains: query.q.trim(), mode: "insensitive" } },
             { sku: { contains: query.q.trim(), mode: "insensitive" } },
             { barcode: { contains: query.q.trim(), mode: "insensitive" } },
+            { barcodes: { some: { tenantId, code: { contains: query.q.trim(), mode: "insensitive" } } } },
             { brandName: { contains: query.q.trim(), mode: "insensitive" } },
             { genericName: { contains: query.q.trim(), mode: "insensitive" } },
             {

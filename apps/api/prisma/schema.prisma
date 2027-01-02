@@ -587,6 +587,9 @@ model Tenant {
   dailyWorkOverdueCounts  DailyWorkOverdueCount[]
   saleNotes               SaleNote[]
   prescriptionNotes       PrescriptionNote[]
+  productBarcodes         ProductBarcode[]
+  productBranchPrices     ProductBranchPrice[]
+  productPriceChanges     ProductPriceChange[]
   prescriptionEvents      PrescriptionEvent[]
   notificationRefreshes   NotificationRefresh[]
   notificationDigests     NotificationDigest[]
@@ -722,6 +725,9 @@ model Branch {
   customerPayments       CustomerPayment[]
   loyaltyRedemptionCodes LoyaltyRedemptionCode[]
   approvalCovers         ApprovalCoverBranch[]
+
+  productPrices       ProductBranchPrice[]
+  productPriceChanges ProductPriceChange[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1733,8 +1739,9 @@ model AppUser {
   dataImportsCreated       DataImport[]             @relation("DataImportCreator")
   openingBalancesCreated   CustomerOpeningBalance[] @relation("CustomerOpeningBalanceCreator")
 
-  saleNotes SaleNote[] @relation("SaleNoteAuthor")
-  prescriptionNotes PrescriptionNote[] @relation("PrescriptionNoteAuthor")
+  saleNotes           SaleNote[]           @relation("SaleNoteAuthor")
+  prescriptionNotes   PrescriptionNote[]   @relation("PrescriptionNoteAuthor")
+  productPriceChanges ProductPriceChange[] @relation("ProductPriceChangeAuthor")
 
   @@unique([tenantId, id])
   @@unique([tenantId, practiceOfUserId])
@@ -2609,6 +2616,13 @@ model Product {
   /// while nothing has been sold against it. Plain column rather than a relation, matching
   /// StockLedger.referenceId — it is a provenance stamp, not a dependency.
   importId              String?            @map("import_id") @db.Uuid
+  /// PD1 #559: what one unit sells for at every branch without its own price. Each batch still
+  /// carries the price the counters charge (`Batch.sellingPrice`); changing this moves them.
+  /// Null: no price set yet. Written only by `ProductPriceService` and the arrival helper.
+  sellingPrice          Decimal?           @map("selling_price") @db.Decimal(12, 2)
+  /// The NMRA maximum retail price for one unit, for deliveries from now on. Each batch keeps the
+  /// maximum it arrived under.
+  maxRetailPrice        Decimal?           @map("max_retail_price") @db.Decimal(12, 2)
   /// The REFERENCE (registry) product this one has been linked to, absorbing its registration
   /// number, schedule and compliance flags. Unique per tenant — a register row can be claimed
   /// by at most one shop product. Self-relation rather than a lookup on `ProductNmraLink` so
@@ -2631,6 +2645,9 @@ model Product {
   stocktakeSnapshotLines StocktakeSnapshotLine[]
   tagMaps                ProductTagMap[]
   aliases                ProductAlias[]
+  barcodes               ProductBarcode[]
+  branchPrices           ProductBranchPrice[]
+  priceChanges           ProductPriceChange[]
   categoryMaps           ProductCategoryMap[]
   similarities           ProductSimilarity[]     @relation("ProductSimilarityProduct")
   similarTo              ProductSimilarity[]     @relation("ProductSimilaritySimilar")
@@ -2827,6 +2844,92 @@ model ProductTagMap {
   @@map("product_tag_map")
 }
 
+/// PD1 #559: every code that scans as a product. One code belongs to one product per tenant.
+/// `Product.barcode` mirrors the main one, so older readers keep working.
+model ProductBarcode {
+  id        String               @id @default(uuid()) @db.Uuid
+  tenantId  String               @map("tenant_id") @db.Uuid
+  productId String               @map("product_id") @db.Uuid
+  code      String               @db.VarChar(64)
+  /// Sellable units one scan stands for: 1 for the unit itself, 10 for a box of ten strips.
+  quantity  Int                  @default(1)
+  /// What the code is printed on, when it isn't the unit ("Box").
+  label     String?              @db.VarChar(64)
+  /// The unit's own code, shown first and mirrored to `Product.barcode`. Always quantity 1.
+  isPrimary Boolean              @default(false) @map("is_primary")
+  source    ProductBarcodeSource @default(entered)
+  createdBy String?              @map("created_by") @db.Uuid
+  createdAt DateTime             @default(now()) @map("created_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, productId])
+  @@map("product_barcode")
+}
+
+enum ProductBarcodeSource {
+  entered
+  import
+  /// Made in the app for a pack with no barcode (starts with 20).
+  made
+}
+
+/// PD1 #559: a branch that sells a product at its own price. No row: the product's price.
+model ProductBranchPrice {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  productId    String   @map("product_id") @db.Uuid
+  sellingPrice Decimal  @map("selling_price") @db.Decimal(12, 2)
+  updatedBy    String?  @map("updated_by") @db.Uuid
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, productId, branchId])
+  @@index([tenantId, branchId])
+  @@map("product_branch_price")
+}
+
+/// PD1 #559: every change to a product's price, a branch's own price or the NMRA maximum.
+/// Append-only.
+model ProductPriceChange {
+  id             String           @id @default(uuid()) @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  productId      String           @map("product_id") @db.Uuid
+  /// The branch whose own price changed. Null: the price for every branch, or the maximum.
+  branchId       String?          @map("branch_id") @db.Uuid
+  kind           ProductPriceKind
+  /// Null: there was none before, or (new) a branch went back to the shared price.
+  oldPrice       Decimal?         @map("old_price") @db.Decimal(12, 2)
+  newPrice       Decimal?         @map("new_price") @db.Decimal(12, 2)
+  /// False: only stock arriving from now on takes it.
+  appliedToStock Boolean          @default(true) @map("applied_to_stock")
+  batchesChanged Int              @default(0) @map("batches_changed")
+  /// How it changed: manual, quick_edit, percent, delivery, import, stock.
+  source         String           @db.VarChar(24)
+  changedBy      String?          @map("changed_by") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  branch  Branch?  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  author  AppUser? @relation("ProductPriceChangeAuthor", fields: [changedBy], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, productId, createdAt])
+  @@map("product_price_change")
+}
+
+enum ProductPriceKind {
+  selling
+  branch
+  maximum
+}
+
 model ProductAlias {
   id        String   @id @default(uuid()) @db.Uuid
   tenantId  String   @map("tenant_id") @db.Uuid
@@ -2910,7 +3013,10 @@ model Batch {
   batchNo           String    @map("batch_no")
   expiryDate        DateTime  @map("expiry_date") @db.Date
   costPrice         Decimal   @map("cost_price") @db.Decimal(12, 2)
+  /// What the counters charge for this batch.
   sellingPrice      Decimal   @map("selling_price") @db.Decimal(12, 2)
+  /// The NMRA maximum this batch arrived under. A later revision covers later deliveries only.
+  maxRetailPrice    Decimal?  @map("max_retail_price") @db.Decimal(12, 2)
   /// Derived by `StockService`: true when every unit on hand is in quarantine, i.e. the whole
   /// batch is held (a recall, an expired lot). Part of a batch can be quarantined without this
   /// flag — sale and transfer checks read `BatchStock` quantities, not this.

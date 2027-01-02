@@ -175,6 +175,26 @@ instead of absorbed. Costs everywhere in Purchasing are withheld by the API with
 `costs.view`, and booking a delivery in needs `purchasing.receive` rather than
 `purchasing.manage`.
 
+### Selling prices and barcodes
+
+People set a price on the **product**; tills charge the price on the **batch**. `Product.sellingPrice`
+is the price for every branch, `ProductBranchPrice` a branch's own, and `Batch.sellingPrice` what
+counters, offline snapshots and reports read. `products/product-price.service.ts` is the only code
+that reprices existing batches: it moves product, branch prices, batches and
+`ProductPriceChange` history in one transaction, and can leave held stock alone
+(`applyTo: "deliveries"`). New stock starts at
+`startingPrices` (the branch's own price, else the product's, capped at its maximum), which arrival
+forms prefill and a person may change for that batch; `priceFromArrival` only prices a product
+nobody has priced yet.
+
+`Product.maxRetailPrice` is the NMRA maximum for *later* deliveries; each batch keeps the maximum
+it arrived under (`Batch.maxRetailPrice`), because a revised maximum doesn't cover older stock.
+
+`ProductBarcode` holds every code that scans as a product, each with the units it stands for (a
+box of ten scans as 10). One code means one product per tenant. Write codes only through
+`products/product-barcode.writes.ts`, which also keeps `Product.barcode` equal to the main code.
+Anything that looks a product up by barcode must search `ProductBarcode`, not `Product.barcode`.
+
 ### What the pharmacy owes its suppliers
 
 `purchasing/ledger/` is the supplier money model. Three rules hold it together:

@@ -15,7 +15,11 @@ import {
 } from "./dto/bulk-products.dto";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
+import { claimBarcode, setMainBarcode } from "./product-barcode.writes";
+import { startingPrices } from "./product-price.util";
 import { ProductMetaService } from "./product-meta.service";
+import { ProductPriceService } from "./product-price.service";
+import { nextSku } from "./sku.util";
 import { buildProductWhere } from "./product-query.util";
 import {
   attachStockFields,
@@ -216,6 +220,12 @@ const productInclude = {
   },
   tagMaps: { include: { tag: true } },
   aliases: { orderBy: { aliasText: "asc" as const } },
+  barcodes: {
+    orderBy: [{ isPrimary: "desc" as const }, { createdAt: "asc" as const }],
+    select: {
+      id: true, code: true, quantity: true, label: true, isPrimary: true, source: true, createdAt: true,
+    },
+  },
 };
 
 @Injectable()
@@ -224,6 +234,7 @@ export class ProductsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly meta: ProductMetaService,
+    private readonly prices: ProductPriceService,
   ) {}
 
   async list(
@@ -261,6 +272,7 @@ export class ProductsService {
             include: { category: true },
           },
           tagMaps: { include: { tag: true } },
+          barcodes: productInclude.barcodes,
           // Loaded only when there is a term to match — the alias tier is the whole reason
           // "panadol" finds a row registered as "PARACETAMOL TABLETS BP 500MG".
           ...(query.q?.trim()
@@ -280,9 +292,14 @@ export class ProductsService {
         )
       : null;
 
-    const mapped = rows.map((p) =>
-      this.mapProductWithRelations({ ...p, aliases: [] }),
-    );
+    const starting = branchId
+      ? await startingPrices(this.prisma, tenantId, branchId, rows.map((r) => r.id))
+      : null;
+    const mapped = rows.map((p) => ({
+      ...this.mapProductWithRelations({ ...p, aliases: [] }),
+      /** What new stock sells for at the branch unless another price is typed. */
+      startingPrice: starting?.get(p.id)?.toFixed(2) ?? null,
+    }));
     const items = attachStockFields(mapped, stockMap);
 
     /*
@@ -312,6 +329,7 @@ export class ProductsService {
             genericName: item.genericName,
             registrationNo: item.registrationNo,
             aliases: aliasesById.get(item.id),
+            barcodes: item.barcodes,
           },
           false,
         );
@@ -609,15 +627,35 @@ export class ProductsService {
   }
 
   async create(tenantId: string, userId: string, dto: CreateProductDto) {
-    try {
-      const product = await this.prisma.product.create({
+    const typedSku = dto.sku?.trim();
+    // A made SKU can lose a race for its number; take the next one rather than failing the form.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.createOnce(tenantId, userId, dto, typedSku);
+      } catch (e) {
+        if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2002") throw e;
+        if (!typedSku && attempt < 5) continue;
+        throw new ConflictException(
+          typedSku ? `The code ${typedSku} is already used by another product` : "Could not make a code. Try again.",
+        );
+      }
+    }
+  }
+
+  private async createOnce(
+    tenantId: string,
+    userId: string,
+    dto: CreateProductDto,
+    typedSku: string | undefined,
+  ) {
+    const product = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.product.create({
         data: {
           tenantId,
-          sku: dto.sku.trim(),
+          sku: typedSku || (await nextSku(tx, tenantId)),
           // Provenance is the server's to state: this endpoint is a person typing a product
           // in. The importers set NMRA / CSV_IMPORT on their own paths.
           source: "MANUAL",
-          barcode: dto.barcode?.trim() || null,
           name: dto.name.trim(),
           brandName: dto.brandName?.trim() || null,
           genericName: dto.genericName?.trim() || null,
@@ -650,30 +688,35 @@ export class ProductsService {
           reorderLevel: dto.reorderLevel ?? 0,
         },
       });
-      await this.meta.syncProductCategories(
-        tenantId,
-        product.id,
-        dto.categoryIds,
-      );
-      await this.meta.syncProductTags(tenantId, product.id, dto.tagIds);
-      await this.audit.log({
-        tenantId,
-        actorUserId: userId,
-        eventName: "product.created",
-        entityName: "product",
-        entityId: product.id,
-        payload: { sku: product.sku },
-      });
-      return this.getById(tenantId, product.id);
-    } catch (e) {
-      if (
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === "P2002"
-      ) {
-        throw new ConflictException("SKU must be unique within the tenant");
+      await setMainBarcode(tx, tenantId, created.id, dto.barcode, { userId });
+      for (const extra of dto.extraBarcodes ?? []) {
+        await claimBarcode(tx, tenantId, created.id, extra.code, {
+          quantity: extra.quantity, label: extra.label, userId,
+        });
       }
-      throw e;
-    }
+      if (dto.sellingPrice !== undefined || dto.maxRetailPrice !== undefined) {
+        await this.prices.apply(
+          tx, tenantId, userId, created.id,
+          { sellingPrice: dto.sellingPrice, maxRetailPrice: dto.maxRetailPrice },
+          "manual",
+        );
+      }
+      await this.audit.log(
+        {
+          tenantId,
+          actorUserId: userId,
+          eventName: "product.created",
+          entityName: "product",
+          entityId: created.id,
+          payload: { sku: created.sku },
+        },
+        tx,
+      );
+      return created;
+    });
+    await this.meta.syncProductCategories(tenantId, product.id, dto.categoryIds);
+    await this.meta.syncProductTags(tenantId, product.id, dto.tagIds);
+    return this.getById(tenantId, product.id);
   }
 
   async update(
@@ -683,92 +726,94 @@ export class ProductsService {
     dto: UpdateProductDto,
   ) {
     const before = await this.getById(tenantId, id);
-    const mutation = await this.prisma.product.updateMany({
-      where: { id, tenantId },
-      data: {
-        // `source` is deliberately absent: an edit can change what a product is, never how it
-        // arrived. It used to be a dropdown offering "CSV import" and "Barcode lookup" as
-        // things to pick, which described the record's history rather than the product.
-        ...(dto.barcode !== undefined
-          ? { barcode: dto.barcode?.trim() || null }
-          : {}),
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.brandName !== undefined
-          ? { brandName: dto.brandName?.trim() || null }
-          : {}),
-        ...(dto.genericName !== undefined
-          ? { genericName: dto.genericName?.trim() || null }
-          : {}),
-        ...(dto.manufacturer !== undefined
-          ? { manufacturer: dto.manufacturer?.trim() || null }
-          : {}),
-        ...(dto.dosageForm !== undefined
-          ? { dosageForm: dto.dosageForm?.trim() || null }
-          : {}),
-        ...(dto.strength !== undefined
-          ? { strength: dto.strength?.trim() || null }
-          : {}),
-        ...(dto.unit !== undefined ? { unit: dto.unit?.trim() || null } : {}),
-        ...(dto.packSize !== undefined
-          ? { packSize: dto.packSize?.trim() || null }
-          : {}),
-        ...(dto.packType !== undefined
-          ? { packType: dto.packType?.trim() || null }
-          : {}),
-        ...(dto.unitsPerPack !== undefined ? { unitsPerPack: dto.unitsPerPack } : {}),
-        ...(dto.packLabel !== undefined
-          ? { packLabel: dto.packLabel?.trim() || null }
-          : {}),
-        ...(dto.storage !== undefined
-          ? { storage: dto.storage?.trim() || null }
-          : {}),
-        ...(dto.shelfLife !== undefined
-          ? { shelfLife: dto.shelfLife?.trim() || null }
-          : {}),
-        ...(dto.taxCategory !== undefined
-          ? { taxCategory: dto.taxCategory?.trim() || null }
-          : {}),
-        ...(dto.imageUrl !== undefined
-          ? { imageUrl: dto.imageUrl?.trim() || null }
-          : {}),
-        ...(dto.registrationNo !== undefined
-          ? { registrationNo: dto.registrationNo?.trim() || null }
-          : {}),
-        ...(dto.registrationDate !== undefined
-          ? {
-              registrationDate: dto.registrationDate
-                ? new Date(dto.registrationDate)
-                : null,
-            }
-          : {}),
-        ...(dto.schedule !== undefined
-          ? { schedule: dto.schedule?.trim() || null }
-          : {}),
-        ...(dto.regType !== undefined
-          ? { regType: dto.regType?.trim() || null }
-          : {}),
-        ...(dto.dossierNo !== undefined
-          ? { dossierNo: dto.dossierNo?.trim() || null }
-          : {}),
-        ...(dto.countryOfOrigin !== undefined
-          ? { countryOfOrigin: dto.countryOfOrigin?.trim() || null }
-          : {}),
-        ...(dto.localAgent !== undefined
-          ? { localAgent: dto.localAgent?.trim() || null }
-          : {}),
-        ...(dto.isControlled !== undefined
-          ? { isControlled: dto.isControlled }
-          : {}),
-        ...(dto.isControlled === true
-          ? { requiresPrescription: true }
-          : dto.requiresPrescription !== undefined
-            ? { requiresPrescription: dto.requiresPrescription }
+    const mutation = await this.prisma.$transaction(async (tx) => {
+      if (dto.barcode !== undefined) {
+        await setMainBarcode(tx, tenantId, id, dto.barcode, { userId });
+      }
+      return tx.product.updateMany({
+        where: { id, tenantId },
+        data: {
+          // `source` is deliberately absent: an edit can change what a product is, never how it
+          // arrived. It used to be a dropdown offering "CSV import" and "Barcode lookup" as
+          // things to pick, which described the record's history rather than the product.
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.brandName !== undefined
+            ? { brandName: dto.brandName?.trim() || null }
             : {}),
-        ...(dto.reorderLevel !== undefined
-          ? { reorderLevel: dto.reorderLevel }
-          : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-      },
+          ...(dto.genericName !== undefined
+            ? { genericName: dto.genericName?.trim() || null }
+            : {}),
+          ...(dto.manufacturer !== undefined
+            ? { manufacturer: dto.manufacturer?.trim() || null }
+            : {}),
+          ...(dto.dosageForm !== undefined
+            ? { dosageForm: dto.dosageForm?.trim() || null }
+            : {}),
+          ...(dto.strength !== undefined
+            ? { strength: dto.strength?.trim() || null }
+            : {}),
+          ...(dto.unit !== undefined ? { unit: dto.unit?.trim() || null } : {}),
+          ...(dto.packSize !== undefined
+            ? { packSize: dto.packSize?.trim() || null }
+            : {}),
+          ...(dto.packType !== undefined
+            ? { packType: dto.packType?.trim() || null }
+            : {}),
+          ...(dto.unitsPerPack !== undefined ? { unitsPerPack: dto.unitsPerPack } : {}),
+          ...(dto.packLabel !== undefined
+            ? { packLabel: dto.packLabel?.trim() || null }
+            : {}),
+          ...(dto.storage !== undefined
+            ? { storage: dto.storage?.trim() || null }
+            : {}),
+          ...(dto.shelfLife !== undefined
+            ? { shelfLife: dto.shelfLife?.trim() || null }
+            : {}),
+          ...(dto.taxCategory !== undefined
+            ? { taxCategory: dto.taxCategory?.trim() || null }
+            : {}),
+          ...(dto.imageUrl !== undefined
+            ? { imageUrl: dto.imageUrl?.trim() || null }
+            : {}),
+          ...(dto.registrationNo !== undefined
+            ? { registrationNo: dto.registrationNo?.trim() || null }
+            : {}),
+          ...(dto.registrationDate !== undefined
+            ? {
+                registrationDate: dto.registrationDate
+                  ? new Date(dto.registrationDate)
+                  : null,
+              }
+            : {}),
+          ...(dto.schedule !== undefined
+            ? { schedule: dto.schedule?.trim() || null }
+            : {}),
+          ...(dto.regType !== undefined
+            ? { regType: dto.regType?.trim() || null }
+            : {}),
+          ...(dto.dossierNo !== undefined
+            ? { dossierNo: dto.dossierNo?.trim() || null }
+            : {}),
+          ...(dto.countryOfOrigin !== undefined
+            ? { countryOfOrigin: dto.countryOfOrigin?.trim() || null }
+            : {}),
+          ...(dto.localAgent !== undefined
+            ? { localAgent: dto.localAgent?.trim() || null }
+            : {}),
+          ...(dto.isControlled !== undefined
+            ? { isControlled: dto.isControlled }
+            : {}),
+          ...(dto.isControlled === true
+            ? { requiresPrescription: true }
+            : dto.requiresPrescription !== undefined
+              ? { requiresPrescription: dto.requiresPrescription }
+              : {}),
+          ...(dto.reorderLevel !== undefined
+            ? { reorderLevel: dto.reorderLevel }
+            : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        },
+      });
     });
     assertOneScopedMutation(mutation, "Product");
     await this.meta.syncProductCategories(tenantId, id, dto.categoryIds);

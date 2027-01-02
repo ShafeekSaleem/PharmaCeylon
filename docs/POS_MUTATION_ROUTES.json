@@ -620,6 +620,21 @@
     "source": "apps/api/src/products/products.controller.ts"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/products/:id/barcodes",
+    "source": "apps/api/src/products/products.controller.ts"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/products/:id/barcodes/:barcodeId",
+    "source": "apps/api/src/products/products.controller.ts"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/products/:id/barcodes/:barcodeId",
+    "source": "apps/api/src/products/products.controller.ts"
+  },
+  {
     "method": "DELETE",
     "path": "/api/v1/products/:id/nmra-link",
     "source": "apps/api/src/products/product-nmra-link.controller.ts"
@@ -633,6 +648,11 @@
     "method": "POST",
     "path": "/api/v1/products/:id/nmra-link/preview",
     "source": "apps/api/src/products/product-nmra-link.controller.ts"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/products/:id/prices",
+    "source": "apps/api/src/products/products.controller.ts"
   },
   {
     "method": "POST",

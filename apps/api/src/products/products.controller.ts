@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   ParseUUIDPipe,
@@ -25,7 +26,11 @@ import {
 import { RangeExitDto, ReferenceAddDto } from "./dto/reference-add.dto";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
+import { AddProductBarcodeDto, UpdateProductBarcodeDto } from "./dto/product-barcode.dto";
+import { SetProductPricesDto } from "./dto/product-price.dto";
+import { ProductBarcodeService } from "./product-barcode.service";
 import { ProductOrganizeService } from "./product-organize.service";
+import { ProductPriceService } from "./product-price.service";
 import { ProductsService } from "./products.service";
 
 @Controller("products")
@@ -34,6 +39,8 @@ export class ProductsController {
     private readonly products: ProductsService,
     private readonly organize: ProductOrganizeService,
     private readonly access: AccessService,
+    private readonly barcodes: ProductBarcodeService,
+    private readonly prices: ProductPriceService,
   ) {}
 
   @RequirePermission("products.view")
@@ -224,6 +231,87 @@ export class ProductsController {
     return this.products.applyRangeExit(user.tenantId, dto.productIds);
   }
 
+  /** What a scanned code stands for: the product and how many units. Before the `:id` routes. */
+  @RequirePermission("products.view")
+  @Get("barcodes/lookup")
+  barcodeLookup(@CurrentUser() user: RequestUser, @Query("code") code?: string) {
+    return this.barcodes.lookup(user.tenantId, code ?? "");
+  }
+
+  /** Products still showing a code another product owns. */
+  @RequirePermission("products.view")
+  @Get("barcodes/clashes")
+  barcodeClashes(@CurrentUser() user: RequestUser) {
+    return this.barcodes.clashes(user.tenantId);
+  }
+
+  @RequirePermission("products.manage")
+  @Post(":id/barcodes")
+  addBarcode(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: AddProductBarcodeDto,
+  ) {
+    return this.barcodes.add(user.tenantId, user.userId, id, dto);
+  }
+
+  @RequirePermission("products.manage")
+  @Patch(":id/barcodes/:barcodeId")
+  updateBarcode(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("barcodeId", ParseUUIDPipe) barcodeId: string,
+    @Body() dto: UpdateProductBarcodeDto,
+  ) {
+    return this.barcodes.update(user.tenantId, user.userId, id, barcodeId, dto);
+  }
+
+  @RequirePermission("products.manage")
+  @Delete(":id/barcodes/:barcodeId")
+  removeBarcode(
+    @CurrentUser() user: RequestUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("barcodeId", ParseUUIDPipe) barcodeId: string,
+  ) {
+    return this.barcodes.remove(user.tenantId, user.userId, id, barcodeId);
+  }
+
+  @RequirePermission("products.view")
+  @Get(":id/prices")
+  async getPrices(
+    @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    const access = await this.access.resolve(user, req.branchId);
+    return this.prices.get(user.tenantId, id, { canViewCost: access.has("costs.view") });
+  }
+
+  @RequirePermission("products.view")
+  @Get(":id/prices/history")
+  priceHistory(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
+    return this.prices.history(user.tenantId, id);
+  }
+
+  /** The price for every branch, branches' own prices and the NMRA maximum. */
+  @RequirePermission("products.price")
+  @Patch(":id/prices")
+  async setPrices(
+    @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: SetProductPricesDto,
+  ) {
+    const access = await this.access.resolve(user, req.branchId);
+    // A branch's own price needs the permission at that branch, not only at the one selected.
+    for (const branchId of new Set((dto.branchPrices ?? []).map((row) => row.branchId))) {
+      if (branchId !== req.branchId && !(await this.access.resolve(user, branchId)).has("products.price")) {
+        throw new ForbiddenException("You can't change prices at one of those branches.");
+      }
+    }
+    return this.prices.set(user.tenantId, user.userId, id, dto, { canViewCost: access.has("costs.view") });
+  }
+
   @RequirePermission("products.view")
   @Get(":id/detail")
   async detail(
@@ -248,7 +336,17 @@ export class ProductsController {
 
   @RequirePermission("products.manage")
   @Post()
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateProductDto) {
+  async create(
+    @CurrentUser() user: RequestUser,
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: CreateProductDto,
+  ) {
+    if (dto.sellingPrice !== undefined || dto.maxRetailPrice !== undefined) {
+      const access = await this.access.resolve(user, req.branchId);
+      if (!access.has("products.price")) {
+        throw new ForbiddenException("You can add products, but setting a price needs \"Change prices\".");
+      }
+    }
     return this.products.create(user.tenantId, user.userId, dto);
   }
 

@@ -13,6 +13,7 @@ import {
 } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../prisma/prisma.service";
+import { maximumForArrival, priceFromArrival, startingPrices } from "../products/product-price.util";
 import { AuditService } from "../audit/audit.service";
 import {
   addDays,
@@ -774,6 +775,7 @@ export class InventoryService {
         { sku: { contains: q, mode: "insensitive" } },
         { name: { contains: q, mode: "insensitive" } },
         { barcode: { contains: q, mode: "insensitive" } },
+        { barcodes: { some: { tenantId, code: { contains: q, mode: "insensitive" } } } },
         { genericName: { contains: q, mode: "insensitive" } },
         { brandName: { contains: q, mode: "insensitive" } },
         { registrationNo: { contains: q, mode: "insensitive" } },
@@ -843,7 +845,7 @@ export class InventoryService {
     const page = matched.slice(skip, skip + take);
     const pageIds = page.map((row) => row.product.id);
 
-    const [lastMoves, pageRelations, nextExpiries, pendingOffline, otherBranches, lastSales] = await Promise.all([
+    const [lastMoves, pageRelations, nextExpiries, pendingOffline, otherBranches, lastSales, starting] = await Promise.all([
       pageIds.length === 0
         ? Promise.resolve([])
         : this.prisma.stockLedger.findMany({
@@ -870,6 +872,7 @@ export class InventoryService {
                 select: { category: { select: { id: true, name: true } } },
               },
               tagMaps: { select: { tag: { select: { id: true, name: true } } } },
+              barcodes: { where: { tenantId }, select: { code: true } },
             },
           }),
       // The earliest in-date expiry with stock: the counter's "nearest expiry".
@@ -897,6 +900,7 @@ export class InventoryService {
             where: { tenantId, branchId, productId: { in: pageIds }, movementType: "sale_out" },
             _max: { occurredAt: true },
           }),
+      startingPrices(this.prisma, tenantId, branchId, pageIds),
     ]);
     const lastSoldByProduct = new Map(
       lastSales.map((row) => [row.productId, row._max.occurredAt?.toISOString() ?? null]),
@@ -917,15 +921,19 @@ export class InventoryService {
         {
           categories: p.categoryMaps.map((map) => map.category),
           tags: p.tagMaps.map((map) => map.tag),
+          /** Every code that scans as it, so a phone without signal can find it by any of them. */
+          barcodes: p.barcodes.map((row) => row.code),
         },
       ]),
     );
 
     const items = page.map((row) => {
       const last = lastMoveByProduct.get(row.product.id) ?? null;
-      const relations = relationsByProduct.get(row.product.id) ?? { categories: [], tags: [] };
+      const relations = relationsByProduct.get(row.product.id) ?? { categories: [], tags: [], barcodes: [] };
       return {
         productId: row.product.id,
+        /** What new stock sells for here unless another price is typed. */
+        startingPrice: starting.get(row.product.id)?.toFixed(2) ?? null,
         qtyOnHand: row.totals.onHand,
         availableQty: row.totals.available,
         quarantinedQty: row.totals.quarantined,
@@ -1493,6 +1501,7 @@ export class InventoryService {
             `Batch ${batchNo} already exists for this product — choose it instead of creating it again`,
           );
         }
+        const sellingPrice = new Prisma.Decimal(dto.newBatch.sellingPrice);
         const created = await tx.batch.create({
           data: {
             tenantId,
@@ -1501,11 +1510,13 @@ export class InventoryService {
             batchNo,
             expiryDate,
             costPrice: dto.newBatch.costPrice,
-            sellingPrice: dto.newBatch.sellingPrice,
+            sellingPrice,
+            maxRetailPrice: await maximumForArrival(tx, tenantId, dto.productId, sellingPrice),
             supplierId: dto.newBatch.supplierId,
           },
         });
         batchId = created.id;
+        await priceFromArrival(tx, { tenantId, userId, source: "stock" }, [{ productId: dto.productId, sellingPrice }]);
       }
 
       if (execution) {
