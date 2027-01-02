@@ -1,3 +1,4 @@
+import { addCalendarMonths } from "@pharmaceylon/shared";
 import type { Prisma } from "@prisma/client";
 import { addDays, businessToday, safeTimeZone } from "../common/business-date.util";
 
@@ -12,23 +13,16 @@ export type ValidityRule = {
   today: Date;
 };
 
-/** The same day `months` later, or that month's last day: 30 Nov + 3 = 28 Feb. */
-export function addMonths(date: Date, months: number): Date {
-  const first = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1));
-  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(date.getUTCDate(), lastDay)));
-}
-
 /** The end date the rule gives one issued on `issuedOn`; null when the rule is off. */
 export function endByRule(issuedOn: Date, months: number): Date | null {
-  return months > 0 ? addMonths(issuedOn, months) : null;
+  return months > 0 ? addCalendarMonths(issuedOn, months) : null;
 }
 
 /** The earliest issue date whose end by the rule is `day` or later. */
 export function earliestIssueEnding(day: Date, months: number): Date {
-  let issue = addMonths(day, -months);
+  let issue = addCalendarMonths(day, -months);
   // Month ends don't line up (31 May less 3 months is 28 Feb, which ends 28 May), so step forward.
-  while (addMonths(issue, months) < day) issue = addDays(issue, 1);
+  while (addCalendarMonths(issue, months) < day) issue = addDays(issue, 1);
   return issue;
 }
 

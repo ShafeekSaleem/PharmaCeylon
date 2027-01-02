@@ -1,5 +1,5 @@
+import { addCalendarMonths, prescriptionEndByRule } from "@pharmaceylon/shared";
 import {
-  addMonths,
   earliestIssueEnding,
   endedBefore,
   endsFrom,
@@ -16,7 +16,9 @@ describe("the pharmacy's end-date rule", () => {
     ["2027-11-30", 3, "2028-02-29"],
     ["2026-12-31", 2, "2027-02-28"],
   ])("ends one issued %s after %i months on %s", (issued, months, end) => {
-    expect(addMonths(day(issued), months)).toEqual(day(end));
+    expect(addCalendarMonths(day(issued), months)).toEqual(day(end));
+    // The counter shows the same day before it is saved.
+    expect(prescriptionEndByRule(issued, months)).toBe(end);
   });
 
   it("finds the same prescriptions in the database as it works out one by one", () => {
@@ -27,7 +29,7 @@ describe("the pharmacy's end-date rule", () => {
         const cutoff = earliestIssueEnding(today, months);
         for (let back = -3; back <= 3; back++) {
           const issued = new Date(cutoff.getTime() + back * 86_400_000);
-          expect(issued >= cutoff).toBe(addMonths(issued, months) >= today);
+          expect(issued >= cutoff).toBe(addCalendarMonths(issued, months) >= today);
         }
       }
     }
