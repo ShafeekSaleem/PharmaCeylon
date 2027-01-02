@@ -19,9 +19,9 @@ import { EditBarcodesDto, UpdateProductDto } from "./dto/update-product.dto";
 import { claimBarcode, mirrorMain, setMainBarcode } from "./product-barcode.writes";
 import { ProductMetaService } from "./product-meta.service";
 import { ProductPriceService } from "./product-price.service";
-import { listPrices, startingPrices } from "./product-price.util";
+import { listPrices, startingPrices, type PriceSource } from "./product-price.util";
 import { nextSku } from "./sku.util";
-import { buildProductWhere, type ProductView } from "./product-query.util";
+import { buildProductWhere, type ProductView, type QuickEditView } from "./product-query.util";
 import {
   attachStockFields,
   resolveStockStatus,
@@ -123,7 +123,7 @@ const CSV_HEADER = [
   "Stock status",
 ] as const;
 
-type ProductListQuery = {
+export type ProductListQuery = {
   q?: string;
   skip?: number;
   take?: number;
@@ -139,7 +139,7 @@ type ProductListQuery = {
   commercialCategoryId?: string;
   tagId?: string;
   importId?: string;
-  view?: ProductView;
+  view?: ProductView | QuickEditView;
   sortBy?: string;
   sortDir?: string;
 };
@@ -735,6 +735,7 @@ export class ProductsService {
     userId: string,
     id: string,
     dto: UpdateProductDto,
+    opts: { priceSource?: PriceSource; priceWas?: number | null } = {},
   ) {
     const before = await this.getById(tenantId, id);
     const mutation = await this.prisma.$transaction(async (tx) => {
@@ -742,7 +743,9 @@ export class ProductsService {
         await setMainBarcode(tx, tenantId, id, dto.barcode, { userId });
       }
       if (dto.barcodeChanges) await this.editBarcodes(tx, tenantId, userId, id, dto.barcodeChanges);
-      if (dto.prices) await this.prices.apply(tx, tenantId, userId, id, dto.prices, "manual");
+      if (dto.prices) {
+        await this.prices.apply(tx, tenantId, userId, id, dto.prices, opts.priceSource ?? "manual", opts.priceWas);
+      }
       await this.meta.syncProductCategories(tenantId, id, dto.categoryIds, tx);
       await this.meta.syncProductTags(tenantId, id, dto.tagIds, tx);
       return tx.product.updateMany({

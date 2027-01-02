@@ -5,6 +5,7 @@ import { classifyMedicine } from "../catalog/deterministic-medicine-classifier";
 import { PrismaService } from "../prisma/prisma.service";
 import { lowOrOutProductIds, productViewWhere } from "./product-query.util";
 import { guessRetailCategory } from "./retail-category-guess";
+import { openUnknownBarcodes } from "./unknown-barcode.service";
 
 const SALES_DAYS = 30;
 /** Orders a supplier still has to deliver. */
@@ -23,13 +24,14 @@ export class ProductInsightsService {
     const range = { tenantId, claimedBy: null, rangeStatus: "RANGED" as const };
     const count = async (view: "medicine" | "no_barcode" | "no_price") =>
       this.prisma.product.count({ where: { ...range, AND: [await productViewWhere(this.prisma, tenantId, branchId, view)] } });
-    const [total, reference, medicines, noBarcode, noPrice, low] = await Promise.all([
+    const [total, reference, medicines, noBarcode, noPrice, low, unknownBarcodes] = await Promise.all([
       this.prisma.product.count({ where: range }),
       this.prisma.product.count({ where: { ...range, rangeStatus: "REFERENCE" } }),
       count("medicine"), count("no_barcode"), count("no_price"),
       branchId ? lowOrOutProductIds(this.prisma, tenantId, branchId).then((ids) => ids.length) : null,
+      openUnknownBarcodes(this.prisma, tenantId),
     ]);
-    return { total, reference, medicines, otherItems: total - medicines, lowOrOut: low, noBarcode, noPrice };
+    return { total, reference, medicines, otherItems: total - medicines, lowOrOut: low, noBarcode, noPrice, unknownBarcodes };
   }
 
   async guessCategory(tenantId: string, name: string, genericName?: string) {

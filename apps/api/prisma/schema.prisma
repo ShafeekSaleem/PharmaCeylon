@@ -611,6 +611,7 @@ model Tenant {
   loyaltyRedemptionCodes  LoyaltyRedemptionCode[]
   dataImports             DataImport[]
   customerOpeningBalances CustomerOpeningBalance[]
+  unknownBarcodes         UnknownBarcode[]
 
   @@index([practiceOfTenantId])
   @@map("tenant")
@@ -728,6 +729,7 @@ model Branch {
 
   productPrices       ProductBranchPrice[]
   productPriceChanges ProductPriceChange[]
+  unknownBarcodes     UnknownBarcode[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1623,7 +1625,10 @@ model TenantSettings {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  tenant           Tenant @relation(fields: [tenantId], references: [id])
+  /// PD1 #559: how many barcodes the pharmacy has made for packs without one. Never goes back, so a
+  /// printed label is never reused for another product.
+  ownBarcodeSerial Int    @default(0) @map("own_barcode_serial")
 
   @@map("tenant_settings")
 }
@@ -1742,6 +1747,7 @@ model AppUser {
   saleNotes           SaleNote[]           @relation("SaleNoteAuthor")
   prescriptionNotes   PrescriptionNote[]   @relation("PrescriptionNoteAuthor")
   productPriceChanges ProductPriceChange[] @relation("ProductPriceChangeAuthor")
+  unknownBarcodeScans UnknownBarcode[]     @relation("UnknownBarcodeScanner")
 
   @@unique([tenantId, id])
   @@unique([tenantId, practiceOfUserId])
@@ -2870,6 +2876,29 @@ model ProductBarcode {
   @@unique([tenantId, code])
   @@index([tenantId, productId])
   @@map("product_barcode")
+}
+
+/// PD1 #559: a code scanned at a counter that no product has. It leaves the list by itself once a
+/// product has the code, or when someone ignores it.
+model UnknownBarcode {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  code           String    @db.VarChar(64)
+  scans          Int       @default(1)
+  lastBranchId   String?   @map("last_branch_id") @db.Uuid
+  lastScannedBy  String?   @map("last_scanned_by") @db.Uuid
+  firstScannedAt DateTime  @default(now()) @map("first_scanned_at")
+  lastScannedAt  DateTime  @default(now()) @map("last_scanned_at")
+  ignoredAt      DateTime? @map("ignored_at")
+  ignoredBy      String?   @map("ignored_by") @db.Uuid
+
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lastBranch Branch?  @relation(fields: [lastBranchId], references: [id], onDelete: SetNull)
+  scanner    AppUser? @relation("UnknownBarcodeScanner", fields: [lastScannedBy], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, ignoredAt, lastScannedAt])
+  @@map("unknown_barcode")
 }
 
 enum ProductBarcodeSource {

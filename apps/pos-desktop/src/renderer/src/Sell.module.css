@@ -276,6 +276,18 @@
   font-size: 12.5px;
 }
 
+/* PD1 #559: a scanned code nothing here has. */
+.unknownCode {
+  margin: 10px 12px 0;
+  padding: 9px 12px;
+  border: 1px solid var(--pos-warn-line);
+  border-radius: 8px;
+  background: var(--pos-warn-soft);
+  color: var(--pos-warn-ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
 /* Rx tag, as on the mockup's results and lines. */
 .rx {
   display: inline-flex;

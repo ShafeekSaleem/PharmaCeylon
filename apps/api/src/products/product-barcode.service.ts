@@ -27,12 +27,12 @@ export class ProductBarcodeService {
     if (!code) throw new BadRequestException("Scan or type a barcode");
     const row = await this.prisma.productBarcode.findFirst({
       where: { tenantId, code: { in: barcodeVariants(code) } },
-      select: { code: true, quantity: true, label: true, product: { select: BARCODE_OWNER_SELECT } },
+      select: { code: true, quantity: true, label: true, isPrimary: true, product: { select: BARCODE_OWNER_SELECT } },
     });
     return {
       code,
       match: row
-        ? { code: row.code, quantity: row.quantity, label: row.label, product: row.product }
+        ? { code: row.code, quantity: row.quantity, label: row.label, isPrimary: row.isPrimary, product: row.product }
         : null,
     };
   }

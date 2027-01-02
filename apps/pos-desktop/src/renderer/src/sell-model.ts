@@ -108,6 +108,24 @@ export function scannedProduct(catalog: CatalogProduct[], query: string) {
     : undefined;
 }
 
+/** What a scanner sends for a pack: digits only, long enough not to be a quantity or a strength. */
+export const looksLikeBarcode = (text: string) => /^\d{6,18}$/.test(text.trim());
+
+/** What the seller is told when nothing here has the code they scanned. */
+export function unknownCodeText(
+  code: string,
+  answer: { recorded: boolean; product: { name: string; isActive: boolean } | null } | null,
+) {
+  if (answer?.product)
+    return answer.product.isActive
+      ? `${code} is ${answer.product.name}, which this counter can't sell right now. It may have no stock here.`
+      : `${code} is ${answer.product.name}, which is no longer sold.`;
+  const first = `No product has the barcode ${code}. Search for it by name.`;
+  return answer?.recorded
+    ? `${first} The code is now on the catalog list, so someone can add it.`
+    : first;
+}
+
 /** Splits a name around the first place the search appears, for the highlight. */
 export function highlight(name: string, query: string) {
   const q = query.trim().toLowerCase();

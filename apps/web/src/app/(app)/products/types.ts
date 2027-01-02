@@ -149,6 +149,68 @@ export type ProductSummary = {
   lowOrOut: number;
   noBarcode: number;
   noPrice: number;
+  /** Codes counters scanned that no product has. */
+  unknownBarcodes: number;
+};
+
+/** Quick edit's own views, beside All and No price. */
+export type QuickEditView = "no_price" | "over_max" | "low_margin";
+
+export type QuickEditRow = Product & {
+  lastCost: string | null;
+  marginPercent: number | null;
+  /** This branch charges its own price, which a change in the grid leaves alone. */
+  hasBranchPrice: boolean;
+};
+
+export type QuickEditCounts = { total: number; noPrice: number; overMaximum: number; lowMargin: number | null };
+
+export type QuickEditChange = {
+  productId: string;
+  sellingPrice?: number;
+  priceWas?: number | null;
+  reorderLevel?: number;
+  barcode?: string;
+};
+
+export type QuickEditResult =
+  | { productId: string; ok: true }
+  | { productId: string; ok: false; code: string | null; message: string };
+
+export type PriceSheet = {
+  items: Array<{ id: string; name: string; price: string; maximum: string | null }>;
+  total: number;
+  max: number;
+};
+
+/** A product waiting for a barcode on Scan barcodes. */
+export type QueueProduct = Pick<
+  Product,
+  "id" | "name" | "unit" | "unitsPerPack" | "packLabel" | "genericName" | "manufacturer" | "brandName"
+> & { price: string | null; qtyOnHand: number };
+
+export type LabelProduct = {
+  id: string;
+  name: string;
+  unit: string | null;
+  about: string | null;
+  price: string | null;
+  barcode: string | null;
+  /** The code was made here, for a pack that carries none. */
+  ownCode: boolean;
+  qtyOnHand: number | null;
+  expiryDate: string | null;
+};
+
+export type UnknownBarcode = {
+  id: string;
+  code: string;
+  scans: number;
+  firstScannedAt: string;
+  lastScannedAt: string;
+  branchName: string | null;
+  scannedBy: string | null;
+  register: { id: string; name: string } | null;
 };
 
 export type PriceSetBy = { at: string; by: string | null; source: string } | null;
@@ -211,6 +273,7 @@ export type BarcodeLookup = {
     code: string;
     quantity: number;
     label: string | null;
+    isPrimary: boolean;
     product: {
       id: string;
       name: string;

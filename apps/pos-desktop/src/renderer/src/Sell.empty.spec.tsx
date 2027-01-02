@@ -342,3 +342,31 @@ describe("quick keys (UI1 #205, decision 2)", () => {
   });
 });
 
+
+describe("a scan nothing here has (PD1 #559)", () => {
+  it("says so, tells the catalog and empties the box for the next scan", async () => {
+    pos.reportUnknownBarcode = jest.fn(async () => ({
+      ok: true,
+      value: { recorded: true, product: null },
+    })) as never;
+    await renderSell();
+    await scan("4791234567898");
+    expect(pos.reportUnknownBarcode).toHaveBeenCalledWith({ code: "4791234567898" });
+    expect(screen.getByRole("alert").textContent).toContain("on the catalog list");
+    expect(search().value).toBe("");
+  });
+
+  it("still says so with no connection, and leaves a mistyped name alone", async () => {
+    pos.reportUnknownBarcode = jest.fn(async () => ({
+      ok: false,
+      error: { code: "OFFLINE", message: "No connection" },
+    })) as never;
+    await renderSell();
+    await scan("zzzz");
+    expect(pos.reportUnknownBarcode).not.toHaveBeenCalled();
+    await scan("4791234567898");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "No product has the barcode 4791234567898. Search for it by name.",
+    );
+  });
+});

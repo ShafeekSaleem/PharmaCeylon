@@ -6,6 +6,7 @@ import { InventoryController } from "../inventory/inventory.controller";
 import { PrescriptionsController } from "../customers/prescriptions.controller";
 import { RefundRequestsController } from "../sales/refund-requests.controller";
 import { SalesController } from "../sales/sales.controller";
+import { ProductsController } from "../products/products.controller";
 import { StockCasesController } from "../stock-cases/stock-cases.controller";
 import { StocktakesController } from "../stocktakes/stocktakes.controller";
 import { DashboardController } from "../dashboard/dashboard.controller";
@@ -92,6 +93,8 @@ describe("routes a PIN-opened counter login may call", () => {
       InventoryController,
       ["stockByProduct", "productStock", "branchAvailability", "writeOffPolicy"],
     ],
+    // PD1 #559: a scan no product has, for the web's work queue. Giving it to a product stays on the web.
+    [ProductsController, ["reportUnknownBarcode"]],
     [OfflineAssignmentController, ["view"]],
     [TillShiftsController, ["current", "list", "detail", "open", "close"]],
     [OfflineAuthorityController, ["prepare", "issue"]],

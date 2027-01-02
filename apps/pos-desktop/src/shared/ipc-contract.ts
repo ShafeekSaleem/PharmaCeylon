@@ -1932,6 +1932,18 @@ export const ipcContract = {
     }),
     output: result(z.object({ holdRef: z.string() })),
   },
+  /** A code was scanned that no product here has: it goes on the catalog's list for someone to add. */
+  reportUnknownBarcode: {
+    channel: "pos:checkout:unknown-barcode",
+    input: z.object({ code: z.string().regex(/^\d{6,18}$/) }),
+    output: result(
+      z.object({
+        recorded: z.boolean(),
+        /** A product does have it, but this counter isn't offering that product. */
+        product: z.object({ name: z.string(), isActive: z.boolean() }).nullable(),
+      }),
+    ),
+  },
   listHolds: {
     channel: "pos:checkout:holds",
     input: noInput,

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -117,12 +117,25 @@ export class ProductPriceService {
   async apply(
     tx: Prisma.TransactionClient, tenantId: string, userId: string, productId: string,
     dto: SetProductPricesDto, source: PriceSource,
+    /** The price the person was looking at. Given, a price someone else has since set isn't undone. */
+    priceWas?: number | null,
   ): Promise<boolean> {
     await tx.$queryRaw`SELECT id FROM product WHERE id = ${productId}::uuid AND tenant_id = ${tenantId}::uuid FOR NO KEY UPDATE`;
     const product = await tx.product.findFirst({
       where: { id: productId, tenantId }, select: { name: true, sellingPrice: true, maxRetailPrice: true },
     });
     if (!product) throw new NotFoundException("Product not found");
+    // Already at the price asked for: a save sent again because its answer never arrived.
+    const there = dto.sellingPrice != null && same(product.sellingPrice, new Prisma.Decimal(dto.sellingPrice));
+    if (priceWas !== undefined && !there && !same(product.sellingPrice, priceWas === null ? null : new Prisma.Decimal(priceWas))) {
+      throw new ConflictException({
+        code: "PRICE_MOVED",
+        message: product.sellingPrice
+          ? `The price has changed to ${product.sellingPrice.toFixed(2)} since you opened this`
+          : "The price has been removed since you opened this",
+        price: money(product.sellingPrice),
+      });
+    }
 
     const ownRows = await tx.productBranchPrice.findMany({ where: { tenantId, productId } });
     const own = new Map(ownRows.map((row) => [row.branchId, row.sellingPrice]));

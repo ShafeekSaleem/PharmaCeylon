@@ -37,5 +37,7 @@ export function useCatalogTaskSummary(enabled = true): {
     void load();
   }, [load]);
 
-  return { summary, loading, reload: () => void load() };
+  /* Stable: the work queue re-runs its catalog check whenever this changes. */
+  const reload = useCallback(() => void load(), [load]);
+  return { summary, loading, reload };
 }

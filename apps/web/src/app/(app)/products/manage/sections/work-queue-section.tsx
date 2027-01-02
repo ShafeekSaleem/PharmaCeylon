@@ -35,6 +35,7 @@ import {
 } from "../../api/catalog-tasks";
 import { useProductMeta } from "../../hooks/use-product-meta";
 import { ProductNmraLinkModal } from "../../components/product-nmra-link-modal";
+import { UnknownBarcodesCard } from "./unknown-barcodes-card";
 import css from "../manage.module.css";
 import { DISPLAY_LOCALE } from "@pharmaceylon/shared";
 
@@ -714,6 +715,8 @@ export function WorkQueueSection({
 
   return (
     <div className={css.page}>
+      {/* One import's tasks are about that import; codes from counters are not. */}
+      {importId ? null : <UnknownBarcodesCard canWrite={canWrite} />}
       {/*
        * One filter row, not two. The summary bar above this used to carry "213 need a category"
        * as a clickable chip and the row below it carried "Needs category" as another — the same
