@@ -6,6 +6,7 @@ import type { CustomerLoyaltyResponse, RecordCustomerPaymentResult } from "@phar
 import { Alert } from "@/components/alert";
 import { IconCalendar, IconGift, IconShoppingBag, IconWallet } from "@/components/icons";
 import { Modal, ModalButton, ModalFooter, StatusBadge } from "@/components/ui";
+import { usePermissions } from "@/lib/permissions";
 import { useCustomerProfile } from "../hooks/use-customers";
 import { loyaltyApi } from "../loyalty/loyalty-api";
 import { formatPoints } from "../loyalty/loyalty-display";
@@ -17,7 +18,7 @@ import { unpaidSales } from "../payments/payments-display";
 import { TakePaymentDialog } from "../payments/take-payment-dialog";
 import type { CustomerListItem, CustomerProfile } from "../types";
 import { formatDate, formatMoney } from "../utils";
-import { PurchasesTab, isActivePrescription, prescriptionValidity, type PurchaseView } from "./customer-history";
+import { PrescriptionNumber, PurchasesTab, isActivePrescription, prescriptionValidity, type PurchaseView } from "./customer-history";
 import { CustomerNotes } from "./customer-notes";
 import { MetricStrip, type Metric } from "./metric-strip";
 import { RecordTabs, type RecordTab } from "./record-tabs";
@@ -199,6 +200,7 @@ function Overview({
 }) {
   const { account, stats } = profile;
   const old = account?.unpaidByAge?.d90_plus;
+  const opensPrescriptions = usePermissions().permissionKeys.includes("prescriptions.view");
   const prescriptions = profile.prescriptions.filter((rx) => isActivePrescription(rx));
 
   const metrics: Metric[] = [
@@ -271,7 +273,7 @@ function Overview({
             return (
               <div key={rx.id} className={css.boxRow}>
                 <span className={css.cellStack}>
-                  <span className={css.cellMain}>{rx.rxNumber}</span>
+                  <PrescriptionNumber rx={rx} linked={opensPrescriptions} />
                   <span className={css.cellSub}>
                     Dr {rx.doctorName} · {formatDate(rx.issuedOn)}
                   </span>

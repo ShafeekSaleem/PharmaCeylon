@@ -134,6 +134,13 @@ export function expiryFromMonth(text: string): string | null {
   return `${year}-${String(month).padStart(2, "0")}-${String(last).padStart(2, "0")}`;
 }
 
+/** Whether a month like "03 / 2020" is over, by this computer's calendar. */
+export function isPastMonth(text: string, now = new Date()): boolean {
+  const last = expiryFromMonth(text);
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  return last !== null && last.slice(0, 7) < month;
+}
+
 /** Puts the slash in while a month and year are typed. */
 export function typeMonth(text: string, before: string): string {
   const digits = text.replace(/\D/g, "").slice(0, 6);

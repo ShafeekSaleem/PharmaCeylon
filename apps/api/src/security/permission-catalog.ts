@@ -297,6 +297,15 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
     defaultRoles: [owner, manager, pharmacist],
   },
   {
+    key: "prescriptions.manage",
+    module: "prescriptions",
+    label: "Correct or cancel prescriptions",
+    description:
+      "Correct a prescription that has not been dispensed yet, cancel one, or link it to a customer.",
+    defaultRoles: [owner, manager, pharmacist],
+    dependencies: ["prescriptions.view"],
+  },
+  {
     // Patient names leave the system as a file, so it is narrower than reading the register.
     key: "prescriptions.export",
     module: "prescriptions",

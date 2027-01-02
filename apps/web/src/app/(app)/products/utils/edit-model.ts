@@ -1,6 +1,6 @@
 import type { PriceChanges } from "../api/products-api";
 import type { Product, ProductBarcode, ProductPrices } from "../types";
-import { readPrice, readWhole } from "./product-words";
+import { holdsSeveral, readPrice, readWhole } from "./product-words";
 
 /** A code staged in the form: nothing is saved until Save is pressed. */
 export type StagedBarcode = { code: string; quantity: number; label: string | null; moveHere: boolean };
@@ -145,7 +145,7 @@ export function editErrors(form: EditForm, saved: EditForm): EditErrors {
   if (Object.keys(branch).length) errors.branch = branch;
   if (Number.isNaN(readWhole(form.reorderLevel))) errors.reorderLevel = "Enter a whole number";
   const holds = readWhole(form.unitHolds);
-  if (holds !== null && !(holds > 0)) errors.unitHolds = "Enter a whole number, 1 or more";
+  if (holdsSeveral(form.unit) && holds !== null && !(holds > 0)) errors.unitHolds = "Enter a whole number, 1 or more";
   const pack = readWhole(form.unitsPerPack);
   if (pack === null || !(pack > 0)) errors.unitsPerPack = "Enter a whole number, 1 or more";
   return errors;
@@ -161,7 +161,9 @@ export function editBody(
   for (const key of TEXT_FIELDS) if (has(key)) body[key] = form[key].trim() || null;
   if (has("registrationDate")) body.registrationDate = form.registrationDate || null;
   if (has("reorderLevel")) body.reorderLevel = readWhole(form.reorderLevel) ?? 0;
-  if (has("unitHolds")) body.unitHolds = readWhole(form.unitHolds);
+  // Sold by the bottle now: what one strip held no longer applies.
+  const holds = holdsSeveral(form.unit) ? readWhole(form.unitHolds) : has("unit") ? null : readWhole(saved.unitHolds);
+  if (holds !== readWhole(saved.unitHolds)) body.unitHolds = holds;
   if (has("unitsPerPack")) body.unitsPerPack = readWhole(form.unitsPerPack) ?? 1;
   if (has("imageUrl")) body.imageUrl = form.imageUrl;
   if (has("isControlled")) body.isControlled = form.isControlled;

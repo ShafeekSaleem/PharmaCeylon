@@ -57,6 +57,11 @@ type Step =
 /** Where someone was going when the form still had typing in it. */
 type Leaving = "close" | "find" | Pick<Product, "id" | "name">;
 
+/** A question the server answered a save with. The answer saves what is in the form by then. */
+type Ask =
+  | { about: "barcode"; owner: { id: string; name: string }; then: "close" | "next"; reviewed: boolean }
+  | { about: "review"; message: string; then: "close" | "next"; move: boolean };
+
 type Permissions = {
   canPrice: boolean;
   /** Stock can be counted straight in, where the web keeps the branch's stock. */
@@ -93,7 +98,8 @@ export function AddProductSheet({
   const [step, setStep] = useState<Step>(() => (reference ? formStep("register", { reference }) : { at: "find" }));
   const [form, setForm] = useState<AddForm>(() => (step.at === "form" ? step.start : addForm("item")));
   const [errors, setErrors] = useState<AddErrors>({});
-  const [error, setError] = useState<ReactNode>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
   const [saving, setSaving] = useState<"close" | "next" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
@@ -105,6 +111,7 @@ export function AddProductSheet({
     setForm(next.start);
     setErrors({});
     setError(null);
+    setAsk(null);
     setNotice(null);
   }
 
@@ -120,23 +127,28 @@ export function AddProductSheet({
     else {
       setStep({ at: "find" });
       setError(null);
+      setAsk(null);
     }
   }
 
   const rollout = useBranchRollout();
   const live = rollout.rollout !== null && rollout.rollout.state !== "not_live";
-  const stockMode = !rollout.resolved || !branch ? null : live ? (may.canDraftStock ? "draft" : null) : may.canStock ? "now" : null;
+  const mayCount = !rollout.resolved || !branch ? null : live ? (may.canDraftStock ? "draft" : null) : may.canStock ? "now" : null;
+  // A batch carries a selling price, so stock can't be counted in by someone who can't set one.
+  const stockMode = may.canPrice ? mayCount : null;
 
   async function save(then: "close" | "next", { move = false, reviewed = false } = {}) {
     if (step.at !== "form" || saving) return;
     const problems = addErrors(step.kind, form, may.canPrice);
     setErrors(problems);
     if (Object.keys(problems).length) {
+      setAsk(null);
       setError("Check the boxes marked in red. Nothing was added.");
       return;
     }
     setSaving(then);
     setError(null);
+    setAsk(null);
     try {
       const body = addBody(step.kind, form, may.canPrice);
       if (move) {
@@ -167,7 +179,10 @@ export function AddProductSheet({
           batchNo: `OPENING-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`,
         };
         const key = randomUuid();
-        await (stockMode === "draft" ? productsApi.openingStockDraft(row, key) : productsApi.openingStock(row, key))
+        const count = () => (stockMode === "draft" ? productsApi.openingStockDraft(row, key) : productsApi.openingStock(row, key));
+        await count()
+          // No answer came back, so it may have been counted. The same key never counts it twice.
+          .catch((err) => (err instanceof ApiError ? Promise.reject(err) : count()))
           .then(() => {
             stock =
               stockMode === "draft"
@@ -191,29 +206,9 @@ export function AddProductSheet({
       }
     } catch (err) {
       const owner = err instanceof ApiError && err.code === "BARCODE_TAKEN" ? (err.body as { owner?: { id: string; name: string } }).owner : null;
-      setError(
-        owner ? (
-          <>
-            <strong>That barcode belongs to {owner.name}.</strong> Check the pack in your hand. Nothing was added.{" "}
-            <button type="button" className={css.noteLink} onClick={() => void save(then, { move: true, reviewed })}>
-              Move it here
-            </button>{" "}
-            or{" "}
-            <button type="button" className={css.noteLink} onClick={() => leave(owner)}>
-              open {owner.name}
-            </button>
-          </>
-        ) : err instanceof ApiError && err.code === "REFERENCE_REVIEW" ? (
-          <>
-            {err.message} Nothing was added.{" "}
-            <button type="button" className={css.noteLink} onClick={() => void save(then, { move, reviewed: true })}>
-              Add it anyway
-            </button>
-          </>
-        ) : (
-          message(err)
-        ),
-      );
+      if (owner) setAsk({ about: "barcode", owner, then, reviewed });
+      else if (err instanceof ApiError && err.code === "REFERENCE_REVIEW") setAsk({ about: "review", message: err.message, then, move });
+      else setError(message(err));
     } finally {
       setSaving(null);
     }
@@ -286,6 +281,31 @@ export function AddProductSheet({
             <Alert variant="error">{error}</Alert>
           </div>
         ) : null}
+        {ask ? (
+          <div className={css.sheetAlert}>
+            <Alert variant="error">
+              {ask.about === "barcode" ? (
+                <>
+                  <strong>That barcode belongs to {ask.owner.name}.</strong> Check the pack in your hand. Nothing was added.{" "}
+                  <button type="button" className={css.noteLink} onClick={() => void save(ask.then, { move: true, reviewed: ask.reviewed })}>
+                    Move it here
+                  </button>{" "}
+                  or{" "}
+                  <button type="button" className={css.noteLink} onClick={() => leave(ask.owner)}>
+                    open {ask.owner.name}
+                  </button>
+                </>
+              ) : (
+                <>
+                  {ask.message} Nothing was added.{" "}
+                  <button type="button" className={css.noteLink} onClick={() => void save(ask.then, { move: ask.move, reviewed: true })}>
+                    Add it anyway
+                  </button>
+                </>
+              )}
+            </Alert>
+          </div>
+        ) : null}
         {step.at === "find" ? (
           <FindStep
             // Only the first time: after an add, the box starts empty for the next one.
@@ -312,10 +332,13 @@ export function AddProductSheet({
               errors={errors}
               may={may}
               stockMode={stockMode}
+              stockNeedsPrice={mayCount !== null && !may.canPrice}
               onOpen={leave}
               onScanAgain={() => leave("find")}
               onChange={(next) => {
                 setForm((current) => ({ ...current, ...next }));
+                // Another code may belong to nobody, or to someone else: ask again.
+                if ("barcode" in next) setAsk(null);
                 setErrors((current) => {
                   const left = { ...current };
                   for (const key of Object.keys(next) as Array<keyof AddForm>) delete left[key];
@@ -475,7 +498,7 @@ function FindStep({
                 type="button"
                 className={css.smallButton}
                 aria-label={`Add ${p.name}`}
-                onClick={() => onPick("register", { reference: p, barcode: newCode ?? undefined })}
+                onClick={() => onPick("register", { reference: p, barcode: newCode ?? (looksLikeBarcode(q) ? q : undefined) })}
               >
                 <IconPlus size={15} aria-hidden />
                 Add
@@ -580,6 +603,7 @@ function FormStep({
   errors,
   may,
   stockMode,
+  stockNeedsPrice,
   onOpen,
   onScanAgain,
   onChange,
@@ -591,6 +615,8 @@ function FormStep({
   errors: AddErrors;
   may: Permissions;
   stockMode: "now" | "draft" | null;
+  /** They count stock, but this product has no price until someone else sets it. */
+  stockNeedsPrice: boolean;
   onOpen: (product: Product) => void;
   onScanAgain: () => void;
   onChange: (next: Partial<AddForm>) => void;
@@ -753,6 +779,8 @@ function FormStep({
         {kind === "item" ? reorderField : null}
       </div>
     </section>
+  ) : stockNeedsPrice ? (
+    <p className={css.hint}>Someone who sets prices has to price it first. Then you can count its stock in from Inventory.</p>
   ) : null;
 
   const barcodeField = (

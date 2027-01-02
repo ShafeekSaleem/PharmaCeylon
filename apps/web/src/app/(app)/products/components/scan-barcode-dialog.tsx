@@ -59,7 +59,7 @@ export function ScanBarcodeDialog({
     try {
       if (!moveHere) {
         const { match } = await productsApi.lookup(scanned);
-        if (match?.product.id === product.id && !staged.length && (product.barcodes ?? []).some((b) => b.code === match.code)) {
+        if (match?.product.id === product.id && (product.barcodes ?? []).some((b) => b.code === match.code)) {
           setError("This product already has that barcode");
           return;
         }

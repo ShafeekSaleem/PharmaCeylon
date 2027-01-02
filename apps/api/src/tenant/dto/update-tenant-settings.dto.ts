@@ -72,6 +72,11 @@ export class UpdateInventorySettingsDto {
   @IsOptional() @IsBoolean() allowNegativeStock?: boolean;
 }
 
+export class UpdatePrescriptionSettingsDto {
+  /** Months after the issue date when the doctor wrote no end date; 0 = such a one never ends. */
+  @IsInt() @Min(0) @Max(24) prescriptionValidityMonths!: number;
+}
+
 export class UpdatePurchasingSettingsDto {
   @IsOptional() @IsString() poNumberPrefix?: string;
   @IsOptional() @IsInt() @Min(0) defaultSupplierPaymentTermsDays?: number;

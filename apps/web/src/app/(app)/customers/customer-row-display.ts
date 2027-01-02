@@ -1,5 +1,6 @@
 import { formatDayMonth } from "@pharmaceylon/shared";
 import { formatMoney } from "@/lib/money";
+import { pharmacyDay } from "@/lib/pharmacy-day";
 import type { CustomerListItem } from "./types";
 import { formatDate } from "./utils";
 
@@ -34,7 +35,7 @@ export function prescriptionLine(
   const main = active === 0 ? (row._count.prescriptions > 0 ? "None active" : "None") : `${active} active`;
   if (!row.nextPrescriptionEnd || active === 0) return { main, runsOut: null };
   const end = new Date(row.nextPrescriptionEnd);
-  const days = Math.floor((end.getTime() - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86_400_000);
+  const days = Math.round((end.getTime() - pharmacyDay(today)) / 86_400_000);
   return {
     main,
     runsOut: days <= RUNS_OUT_SOON_DAYS ? `Runs out ${formatDayMonth(end, { timeZone: "UTC" })}` : null,

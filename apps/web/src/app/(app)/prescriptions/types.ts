@@ -3,11 +3,11 @@ import type { PrescriptionDispensing, PrescriptionPeople } from "./prescription-
 export const PAGE_SIZE = 25;
 
 /** The quick filters above the register. */
-export type RegisterStatus = "all" | "not_checked" | "not_dispensed" | "runs_out" | "valid" | "expired";
+export type RegisterStatus = "all" | "not_checked" | "not_dispensed" | "runs_out" | "valid" | "expired" | "cancelled";
 
 /** What the Filter panel holds; "" is no filter. */
 export type RegisterPanelFilters = {
-  validity: "" | "valid" | "expired" | "no_end";
+  validity: "" | "valid" | "expired" | "by_rule" | "no_end";
   issued: "" | "30" | "90" | "over90";
   /** A doctor's name, as recorded. */
   prescriber: string;
@@ -34,6 +34,12 @@ export type PrescriptionRow = PrescriptionPeople & {
   /** Calendar dates, as UTC midnight. */
   issuedOn: string;
   validUntil: string | null;
+  /** Who set the end date: whoever recorded it, or the pharmacy's rule. Absent from an older API. */
+  validUntilSource?: "recorded" | "rule" | null;
+  /** Kept on record but never dispensed again. Absent from an older API. */
+  cancelled?: { at: string; reason: string; by: { id: string; fullName: string } | null } | null;
+  /** Goes up with each correction. */
+  revision?: number;
   notes: string | null;
   customer: { id: string; fullName: string; phone: string | null } | null;
   _count: { sales: number };
@@ -53,7 +59,9 @@ export type RegisterResponse = {
     runsOut: { count: number; soonest: string | null };
   };
   /** What each quick filter holds under the same search and filters. */
-  views?: Record<RegisterStatus, number>;
+  views?: Record<Exclude<RegisterStatus, "cancelled">, number> & { cancelled?: number };
+  /** Months one lasts when the doctor wrote no end date; 0 = it never ends. */
+  validityMonths?: number;
 };
 
 export type SoldItem = {
@@ -76,11 +84,23 @@ export type PrescriptionSale = PrescriptionDispensing & {
 export type PrescriptionRecord = Omit<PrescriptionRow, "dispensings"> & {
   branch: { id: string; name: string };
   dispensings: PrescriptionSale[];
+  validityMonths?: number;
+  /** Its branch has counters to check it at. Absent from an older API. */
+  hasCounter?: boolean;
+  /** May this person correct, cancel or link it. Absent from an older API, which can't. */
+  canManage?: boolean;
 };
 
 export type PrescriptionActivityEntry = {
   id: string;
-  kind: "prescription.recorded" | "prescription.dispensed" | "prescription.note";
+  kind:
+    | "prescription.recorded"
+    | "prescription.dispensed"
+    | "prescription.note"
+    | "prescription.corrected"
+    | "prescription.checked"
+    | "prescription.cancelled"
+    | "prescription.linked";
   at: string;
   actor: { id: string; fullName: string } | null;
   body?: string;
@@ -90,5 +110,14 @@ export type PrescriptionActivityEntry = {
     invoiceNo?: string;
     saleStatus?: string;
     dispensedBy?: string | null;
+    changes?: {
+      field: "patientName" | "doctorName" | "doctorRegNo" | "issuedOn" | "validUntil";
+      from: string | null;
+      to: string | null;
+    }[];
+    clearedCheck?: { fullName: string; slmcNumber: string } | null;
+    reason?: string;
+    from?: { id: string; fullName: string } | null;
+    to?: { id: string; fullName: string } | null;
   };
 };

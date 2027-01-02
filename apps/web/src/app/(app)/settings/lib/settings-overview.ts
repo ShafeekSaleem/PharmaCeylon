@@ -152,6 +152,11 @@ export function settingsValues(o: SettingsOverview): Partial<Record<string, stri
   if (s) {
     values["/settings/catalog"] =
       s.vatRatePercent === null ? "VAT at the standard rate" : `VAT ${s.vatRatePercent}%`;
+    if (s.prescriptionValidityMonths !== undefined)
+      values["/settings/prescriptions"] =
+        s.prescriptionValidityMonths === 0
+          ? "No end date unless the doctor wrote one"
+          : `Last ${plural(s.prescriptionValidityMonths, "month")} unless the doctor wrote a date`;
     values["/settings/operations"] =
       `Low stock at ${plural(s.lowStockThresholdUnits, "unit")} · expiry warning ${plural(s.expiryWarningDays, "day")}`;
     const on = APPROVAL_RULES.filter((rule) => rule.isOn(s)).length;

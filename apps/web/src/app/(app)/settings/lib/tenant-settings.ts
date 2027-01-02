@@ -38,6 +38,9 @@ export type TenantSettings = {
   prescriptionTaxExempt: boolean;
   showTaxBreakdownOnDocuments: boolean;
 
+  /** Months one lasts when the doctor wrote no end date; 0 = it never ends. Absent from an older API. */
+  prescriptionValidityMonths?: number;
+
   lowStockThresholdUnits: number;
   expiryWarningDays: number;
   defaultStockView: string;
@@ -104,6 +107,7 @@ export const saveProductDisplaySettings = (dto: Partial<TenantSettings>) =>
   patch("product-display", dto);
 export const saveTaxSettings = (dto: Partial<TenantSettings>) => patch("tax", dto);
 export const saveInventorySettings = (dto: Partial<TenantSettings>) => patch("inventory", dto);
+export const savePrescriptionSettings = (dto: Partial<TenantSettings>) => patch("prescriptions", dto);
 export const savePurchasingSettings = (dto: Partial<TenantSettings>) => patch("purchasing", dto);
 export const saveTransfersReturnsSettings = (dto: Partial<TenantSettings>) =>
   patch("transfers-returns", dto);

@@ -7,6 +7,10 @@ import { Alert } from "@/components/alert";
 import { IconFileText, IconReceipt } from "@/components/icons";
 import { DataTable, FilterChips, StatusBadge, type Column, type FilterChip } from "@/components/ui";
 import { apiJson } from "@/lib/auth-client";
+import { pharmacyDay } from "@/lib/pharmacy-day";
+import { usePermissions } from "@/lib/permissions";
+import { prescriptionHref } from "@/lib/prescription-href";
+import { slmcLabel } from "@/lib/slmc";
 import { saleHref } from "@/lib/sale-href";
 import { CreditSalesTable, unpaidCount, unpaidCreditSales } from "../payments/credit-section";
 import type { CustomerPrescription, CustomerProfile, CustomerPurchasePage, CustomerSale } from "../types";
@@ -29,8 +33,31 @@ function SaleStatus({ sale, onCredit }: { sale: CustomerSale; onCredit: boolean 
   );
 }
 
+/** A prescription's number, opening it for someone who may see prescriptions. */
+export function PrescriptionNumber({
+  rx,
+  linked,
+  label = rx.rxNumber,
+}: {
+  rx: { id: string; rxNumber: string };
+  linked: boolean;
+  label?: string;
+}) {
+  return linked ? (
+    <Link href={prescriptionHref(rx.id)} className={css.recordLink}>
+      {label}
+    </Link>
+  ) : (
+    <span className={css.cellMain}>{label}</span>
+  );
+}
+
 /** `narrow` puts the branch under the date, for the panel over the list. */
-function purchaseColumns(unpaidSaleIds: ReadonlySet<string>, narrow = false): Column<CustomerSale>[] {
+function purchaseColumns(
+  unpaidSaleIds: ReadonlySet<string>,
+  narrow: boolean,
+  opensPrescriptions: boolean,
+): Column<CustomerSale>[] {
   return [
     {
       key: "invoiceNo",
@@ -42,7 +69,12 @@ function purchaseColumns(unpaidSaleIds: ReadonlySet<string>, narrow = false): Co
           </Link>
           <span className={css.cellSub}>
             {sale._count.items} {sale._count.items === 1 ? "item" : "items"}
-            {sale.prescription ? ` · Rx ${sale.prescription.rxNumber}` : ""}
+            {sale.prescription ? (
+              <>
+                {" · "}
+                <PrescriptionNumber rx={sale.prescription} linked={opensPrescriptions} label={`Rx ${sale.prescription.rxNumber}`} />
+              </>
+            ) : null}
           </span>
         </span>
       ),
@@ -170,6 +202,7 @@ function AllPurchases({
   unpaidSaleIds: ReadonlySet<string>;
   narrow: boolean;
 }) {
+  const opensPrescriptions = usePermissions().permissionKeys.includes("prescriptions.view");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<CustomerPurchasePage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -196,7 +229,7 @@ function AllPurchases({
         <DataTable
           variant="list"
           minTableWidth={narrow ? "620px" : "700px"}
-          columns={purchaseColumns(unpaidSaleIds, narrow)}
+          columns={purchaseColumns(unpaidSaleIds, narrow, opensPrescriptions)}
           data={data?.items ?? []}
           rowKey={(sale) => sale.id}
           loading={data === null}
@@ -214,23 +247,25 @@ function AllPurchases({
   );
 }
 
-/** Still good to dispense from today: no end date, or one that hasn't passed. */
-export function isActivePrescription(rx: { validUntil: string | null }, today: Date = new Date()): boolean {
-  return daysLeft(rx, today) >= 0;
+type Ending = Pick<CustomerPrescription, "validUntil" | "cancelled">;
+
+/** Still good to dispense on today: not cancelled, and its end date, if any, hasn't passed. */
+export function isActivePrescription(rx: Ending, today: Date = new Date()): boolean {
+  return !rx.cancelled && daysLeft(rx, today) >= 0;
 }
 
-/** Whole days until a prescription ends, counted in the person's own calendar; endless without one. */
+/** Whole days until a prescription ends, on the pharmacy's calendar; endless without an end date. */
 function daysLeft(rx: { validUntil: string | null }, today: Date): number {
   if (!rx.validUntil) return Infinity;
-  const start = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  return Math.floor((new Date(rx.validUntil).getTime() - start) / 86_400_000);
+  return Math.round((new Date(rx.validUntil).getTime() - pharmacyDay(today)) / 86_400_000);
 }
 
 /** Validity is what a pharmacist checks first on a repeat: expired, running out soon, or good until. */
 export function prescriptionValidity(
-  rx: { validUntil: string | null },
+  rx: Ending,
   today: Date = new Date(),
 ): { label: string; tone: "plain" | "soon" | "expired" } {
+  if (rx.cancelled) return { label: "Cancelled", tone: "expired" };
   if (!rx.validUntil) return { label: "No end date", tone: "plain" };
   const days = daysLeft(rx, today);
   if (days < 0) return { label: "Expired", tone: "expired" };
@@ -241,13 +276,13 @@ export function prescriptionValidity(
   return { label: `Valid to ${formatDate(rx.validUntil)}`, tone: "plain" };
 }
 
-const PRESCRIPTION_COLUMNS: Column<CustomerPrescription>[] = [
+const prescriptionColumns = (linked: boolean): Column<CustomerPrescription>[] => [
   {
     key: "rxNumber",
     header: "Prescription",
     render: (rx) => (
       <span className={css.cellStack}>
-        <span className={css.cellMain}>{rx.rxNumber}</span>
+        <PrescriptionNumber rx={rx} linked={linked} />
         <span className={css.cellSub}>
           {formatDate(rx.issuedOn)} · {rx.branch.name}
         </span>
@@ -271,18 +306,14 @@ const PRESCRIPTION_COLUMNS: Column<CustomerPrescription>[] = [
     width: "15rem",
     render: (rx) => {
       const checked = rx.checkedBy
-        ? `Checked by ${rx.checkedBy.fullName} (SLMC ${rx.checkedBy.slmcNumber})`
+        ? `Checked by ${rx.checkedBy.fullName} (${slmcLabel(rx.checkedBy.slmcNumber)})`
         : "Not checked by a pharmacist";
       return (
         <span className={css.cellStack}>
           <span>{rx.recordedBy.fullName}</span>
           <span
             className={css.cellSub}
-            title={
-              rx.checkedBy
-                ? checked
-                : "Recorded on the web before registrations were checked there"
-            }
+            title={checked}
           >
             {checked}
           </span>
@@ -300,7 +331,7 @@ const PRESCRIPTION_COLUMNS: Column<CustomerPrescription>[] = [
       return tone === "soon" ? (
         <StatusBadge status="runs_out" label={label} variant="warning" />
       ) : (
-        <StatusBadge status="expired" label={label} variant="muted" />
+        <StatusBadge status={rx.cancelled ? "cancelled" : "expired"} label={label} variant="muted" />
       );
     },
   },
@@ -314,6 +345,7 @@ export function PrescriptionsTable({
   /** How many they have in all, to say so when only the latest are listed. */
   total?: number;
 }) {
+  const opens = usePermissions().permissionKeys.includes("prescriptions.view");
   return (
     <div className={css.flushTable}>
       {total !== undefined && total > prescriptions.length ? (
@@ -324,7 +356,7 @@ export function PrescriptionsTable({
       <DataTable
         variant="list"
         minTableWidth="720px"
-        columns={PRESCRIPTION_COLUMNS}
+        columns={prescriptionColumns(opens)}
         data={prescriptions}
         rowKey={(rx) => rx.id}
         pageSize={PRESCRIPTIONS_PAGE_SIZE}

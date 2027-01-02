@@ -18,6 +18,20 @@ describe("adding a product", () => {
     expect(addErrors("item", { ...ready, expiry: "13 / 2028" }, true).expiry).toMatch(/Month and year/);
   });
 
+  it("won't count in stock that has already expired, but takes the month it is in", () => {
+    const now = new Date();
+    const thisMonth = `${String(now.getMonth() + 1).padStart(2, "0")} / ${now.getFullYear()}`;
+    const stock = { ...ready, qty: "24", cost: "465" };
+    expect(addErrors("item", { ...stock, expiry: "03 / 2020" }, true).expiry).toBe("Already expired");
+    expect(addErrors("item", { ...stock, expiry: thisMonth }, true)).toEqual({});
+  });
+
+  it("forgets what one strip held once it is sold by the bottle", () => {
+    const form = { ...ready, unit: "Strip", unitHolds: "10" };
+    expect(addBody("medicine", form, true).unitHolds).toBe(10);
+    expect(addBody("medicine", { ...form, unit: "Bottle" }, true).unitHolds).toBeUndefined();
+  });
+
   it("refuses a price over the NMRA maximum", () => {
     expect(addErrors("item", { ...ready, maximum: "600" }, true).price).toBe("Over the maximum, LKR 600.00");
   });

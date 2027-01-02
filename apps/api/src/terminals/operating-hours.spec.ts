@@ -1,6 +1,6 @@
 import { terminalErrorRetryable, type BranchHours, type DayHours } from "@pharmaceylon/shared";
 import { compileOfflineHours, evaluateOperatingHours } from "./operating-hours";
-import { OperatingHoursEvidence, OPERATIONS_WITHOUT_SELLING_HOURS } from "./operating-hours.evidence";
+import { OperatingHoursEvidence, OPERATIONS_WITH_A_SALE, OPERATIONS_WITHOUT_SELLING_HOURS } from "./operating-hours.evidence";
 import { MandatoryOperationEvidence } from "../security/mandatory-operation-evidence";
 
 const COLOMBO = "Asia/Colombo"; // UTC+05:30, no DST
@@ -176,6 +176,21 @@ describe("OperatingHoursEvidence", () => {
       expect(OPERATIONS_WITHOUT_SELLING_HOURS.has(operation)).toBe(true);
       await expect(code(provider.assertForCommand(tx({ operatingHours: hours(), timezone: COLOMBO }),
         command({ operation }), at("2026-10-26T23:00")))).resolves.toBe("allowed");
+    }
+  });
+
+  it("holds prescriptions to a counter sale's rule: no hours set or past closing time doesn't stop them", async () => {
+    expect([...OPERATIONS_WITH_A_SALE].sort()).toEqual([
+      "POST /api/v1/prescriptions",
+      "POST /api/v1/prescriptions/:id/check",
+    ]);
+    for (const operation of OPERATIONS_WITH_A_SALE) {
+      const run = (when: string, h: unknown) =>
+        code(provider.assertForCommand(tx({ operatingHours: h, timezone: COLOMBO }), command({ operation }), at(when)));
+      await expect(run("2026-10-26T10:00", null)).resolves.toBe("allowed");
+      await expect(run("2026-10-26T23:00", hours())).resolves.toBe("allowed");
+      // A mandatory limit stops the sale, so it stops these too.
+      await expect(run("2026-10-26T10:00", hours({ mandatory: [] }))).resolves.toBe("OUTSIDE_OPERATING_HOURS");
     }
   });
 

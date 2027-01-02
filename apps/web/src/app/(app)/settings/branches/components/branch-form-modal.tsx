@@ -207,12 +207,10 @@ export function BranchFormModal({ open, onClose, onSaved, branch, canEditIdentit
         />
       </div>
 
-      <p className={css.modalSectionTitle}>Pharmacy licence & supervision</p>
+      <p className={css.modalSectionTitle}>Pharmacy licence</p>
       <div className={css.formGrid}>
         <FormField label="NMRA pharmacy licence no." value={form.pharmacyLicenceNo} onChange={(e) => set("pharmacyLicenceNo", e.target.value)} />
         <FormField label="Licence expiry" type="date" value={form.pharmacyLicenceExpiry} onChange={(e) => set("pharmacyLicenceExpiry", e.target.value)} />
-        <FormField label="Responsible pharmacist" value={form.responsiblePharmacist} onChange={(e) => set("responsiblePharmacist", e.target.value)} />
-        <FormField label="Pharmacist SLMC registration no." value={form.pharmacistSlmcNo} onChange={(e) => set("pharmacistSlmcNo", e.target.value)} />
       </div>
 
       {branch && canEditIdentity ? (

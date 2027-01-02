@@ -259,7 +259,7 @@ export type ProductInsights = {
     batchCount: number;
     nextExpiry: { batchNo: string; expiryDate: string } | null;
     daysLeft: number | null;
-    onOrder: number;
+    onOrder: number | null;
   }>;
 };
 

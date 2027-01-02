@@ -885,6 +885,24 @@ function registerIpc(
             );
           return dispensing.record(input);
         }),
+      checkPrescription: (input) =>
+        act(logger, "checkPrescription", () => {
+          if (!dispensing)
+            throw new ActionFailure(
+              "NOT_READY",
+              "The counter is still starting.",
+            );
+          return dispensing.check(input);
+        }),
+      prescriptionRules: () =>
+        act(logger, "prescriptionRules", () => {
+          if (!dispensing)
+            throw new ActionFailure(
+              "NOT_READY",
+              "The counter is still starting.",
+            );
+          return dispensing.rules();
+        }),
       listApprovers: () =>
         act(logger, "listApprovers", () => {
           if (!dispensing)
