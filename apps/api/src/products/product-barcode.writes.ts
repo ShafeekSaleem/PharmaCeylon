@@ -31,31 +31,49 @@ export async function setMainBarcode(
   const code = normalizeBarcode(raw);
   const current = await tx.productBarcode.findFirst({ where: { tenantId, productId, isPrimary: true } });
   if (current && current.code === code) return;
-  if (code) await claimBarcode(tx, tenantId, productId, code, { ...opts, quantity: 1, isPrimary: true });
+  if (code) {
+    // An unsettled clash: the product shows a code another one owns, and the form sends it back
+    // unchanged. Saving the rest of the form must not ask for the code.
+    const product = await tx.product.findFirst({ where: { id: productId, tenantId }, select: { barcode: true } });
+    const shown = normalizeBarcode(product?.barcode);
+    if (shown && barcodeVariants(shown).includes(code)) {
+      const owner = await tx.productBarcode.findFirst({
+        where: { tenantId, code: { in: barcodeVariants(code) } }, select: { productId: true },
+      });
+      if (owner && owner.productId !== productId) return;
+    }
+  }
+  if (code) await claimBarcode(tx, tenantId, productId, code, { ...opts, isPrimary: true });
   if (current) await tx.productBarcode.deleteMany({ where: { id: current.id, tenantId, productId } });
   await mirrorMain(tx, tenantId, productId);
 }
 
-/** Give a product a code. Needs the caller's transaction. */
+/**
+ * Give a product a code. Needs the caller's transaction. Naming a code the product already has
+ * keeps its quantity and label unless new ones are given, so a box never turns into a unit.
+ */
 export async function claimBarcode(
   tx: Prisma.TransactionClient, tenantId: string, productId: string, raw: string,
   opts: {
     quantity?: number; label?: string | null; isPrimary?: boolean; moveHere?: boolean;
     userId?: string; source?: ProductBarcodeSource;
   } = {},
-): Promise<{ code: string; movedFrom: BarcodeOwner | null }> {
+): Promise<{ code: string; quantity: number; movedFrom: BarcodeOwner | null }> {
   const code = normalizeBarcode(raw);
   if (!code) throw new BadRequestException("Scan or type a barcode");
   if (code.length > BARCODE_MAX_LENGTH) throw new BadRequestException("That barcode is too long");
-  const quantity = opts.quantity ?? 1;
-  if (opts.isPrimary && quantity !== 1) {
-    throw new BadRequestException("The main barcode is the one on a single unit");
-  }
 
   const taken = await tx.productBarcode.findFirst({
     where: { tenantId, code: { in: barcodeVariants(code) } },
     include: { product: { select: BARCODE_OWNER_SELECT } },
   });
+  const mine = taken?.productId === productId ? taken : null;
+  const quantity = opts.quantity ?? mine?.quantity ?? 1;
+  if (opts.isPrimary && quantity !== 1) {
+    throw new BadRequestException(mine && opts.quantity === undefined
+      ? `${code} is this product's barcode for ${quantity} units. The main barcode is the one on a single unit.`
+      : "The main barcode is the one on a single unit");
+  }
   let movedFrom: BarcodeOwner | null = null;
   if (taken && taken.productId !== productId) {
     if (taken.product.rangeStatus !== "REFERENCE" && !opts.moveHere) throw barcodeTaken(code, taken.product);
@@ -67,14 +85,13 @@ export async function claimBarcode(
     }
   }
 
-  const mine = taken?.productId === productId ? taken : null;
   const main = await tx.productBarcode.findFirst({
     where: { tenantId, productId, isPrimary: true }, select: { id: true },
   });
   // The first single-unit code is the main one without being asked.
   const isPrimary = quantity === 1 && (opts.isPrimary ?? (mine?.isPrimary || !main));
   if (isPrimary && main && main.id !== mine?.id) await clearMain(tx, tenantId, productId);
-  const data = { quantity, isPrimary, label: opts.label?.trim() || null };
+  const data = { quantity, isPrimary, label: opts.label === undefined ? mine?.label ?? null : opts.label?.trim() || null };
   if (mine) {
     await tx.productBarcode.updateMany({ where: { id: mine.id, tenantId, productId }, data });
   } else {
@@ -93,7 +110,7 @@ export async function claimBarcode(
     }
   }
   await mirrorMain(tx, tenantId, productId);
-  return { code, movedFrom };
+  return { code, quantity, movedFrom };
 }
 
 export async function clearMain(tx: Prisma.TransactionClient, tenantId: string, productId: string) {
@@ -116,7 +133,7 @@ export async function mirrorMain(tx: Prisma.TransactionClient, tenantId: string,
 
 /**
  * Bulk files (the register, seeds) write `product.barcode` in one statement; this gives each
- * product in `productIds` its code if nobody has it. Codes someone else owns are left and returned.
+ * product in `productIds` its code if nobody has it, in either the UPC or the EAN spelling.
  */
 export async function claimImportedBarcodes(
   tx: Prisma.TransactionClient, tenantId: string, productIds: readonly string[],
@@ -126,14 +143,28 @@ export async function claimImportedBarcodes(
     where: { tenantId, id: { in: [...productIds] }, barcode: { not: null } },
     select: { id: true, barcode: true, barcodes: { where: { isPrimary: true }, select: { id: true, code: true } } },
   });
-  const stale = products.flatMap((p) => p.barcodes.filter((b) => b.code !== normalizeBarcode(p.barcode)).map((b) => b.id));
+  const held = await tx.productBarcode.findMany({
+    where: { tenantId, code: { in: products.flatMap((p) => barcodeVariants(p.barcode)) } },
+    select: { code: true, productId: true },
+  });
+  const ownerOf = new Map(held.flatMap((row) => barcodeVariants(row.code).map((code) => [code, row.productId] as const)));
+  const stale = products.flatMap((p) => {
+    const spellings = barcodeVariants(p.barcode);
+    const owner = spellings.map((code) => ownerOf.get(code)).find(Boolean);
+    // Someone else's code can't become this product's main one, so the old one stays.
+    if (owner && owner !== p.id) return [];
+    return p.barcodes.filter((b) => !spellings.includes(b.code)).map((b) => b.id);
+  });
   if (stale.length) {
     // The file's code becomes the main one; the code it replaces keeps scanning.
     await tx.productBarcode.updateMany({ where: { tenantId, id: { in: stale } }, data: { isPrimary: false } });
   }
+  const taken = new Set(ownerOf.keys());
   const rows = products.flatMap((p) => {
     const code = normalizeBarcode(p.barcode);
-    return code && code.length <= BARCODE_MAX_LENGTH && !p.barcodes.some((b) => b.code === code)
+    if (!code || taken.has(code)) return [];
+    for (const spelling of barcodeVariants(code)) taken.add(spelling);
+    return code.length <= BARCODE_MAX_LENGTH
       ? [{ tenantId, productId: p.id, code, quantity: 1, isPrimary: true, source: "import" as const }]
       : [];
   });
@@ -143,6 +174,8 @@ export async function claimImportedBarcodes(
     UPDATE product_barcode b SET is_primary = true
     FROM product p
     WHERE p.id = b.product_id AND p.tenant_id = b.tenant_id AND b.tenant_id = ${tenantId}::uuid
-      AND p.id = ANY(${[...productIds]}::uuid[]) AND b.code = BTRIM(p.barcode) AND b.quantity = 1 AND NOT b.is_primary
+      AND p.id = ANY(${[...productIds]}::uuid[]) AND b.quantity = 1 AND NOT b.is_primary
+      AND ltrim(b.code, '0') = ltrim(regexp_replace(p.barcode, '\\s', '', 'g'), '0')
+      AND b.code = ANY(${products.flatMap((p) => barcodeVariants(p.barcode))}::text[])
       AND NOT EXISTS (SELECT 1 FROM product_barcode m WHERE m.tenant_id = b.tenant_id AND m.product_id = b.product_id AND m.is_primary)`;
 }

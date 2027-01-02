@@ -25,6 +25,7 @@ import type {
   ExpiryConflict,
   HeldDelivery,
   PriceRise,
+  PurchaseOrderItem,
   ReceiveLineForm,
 } from "../types";
 import {
@@ -95,6 +96,14 @@ function formFromDetail(detail: {
     notes: detail.notes ?? "",
     deliveryInstructions: detail.deliveryInstructions ?? "",
   };
+}
+
+/** Where the sell price in the receiving form came from. */
+function sellPriceHint(item: PurchaseOrderItem | undefined): string {
+  if (item?.startingPrice) return "This product's price at this branch";
+  return item?.lastBatchPrices
+    ? "Last selling price at this branch"
+    : "No price yet — enter the selling price";
 }
 
 /** The refusals a receiver has already answered on this attempt. */
@@ -288,9 +297,10 @@ export function PoDetailModal({
               ? Number(item.unitCost).toFixed(2)
               : null,
             costPrice: item.unitCost ? Number(item.unitCost).toFixed(2) : "",
-            sellingPrice: item.lastBatchPrices?.sellingPrice
-              ? Number(item.lastBatchPrices.sellingPrice).toFixed(2)
-              : "",
+            sellingPrice: item.startingPrice
+              ?? (item.lastBatchPrices?.sellingPrice
+                ? Number(item.lastBatchPrices.sellingPrice).toFixed(2)
+                : ""),
             include: true,
           };
         })
@@ -1650,11 +1660,11 @@ export function PoDetailModal({
                                 disabled={busy}
                               />
                               <span className={css.fieldHint}>
-                                {detail?.items.find(
-                                  (item) => item.productId === line.productId,
-                                )?.lastBatchPrices
-                                  ? "Last selling price at this branch"
-                                  : "No earlier batch — enter the selling price"}
+                                {sellPriceHint(
+                                  detail?.items.find(
+                                    (item) => item.productId === line.productId,
+                                  ),
+                                )}
                               </span>
                             </div>
                           </div>

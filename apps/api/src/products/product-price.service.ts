@@ -178,13 +178,17 @@ export class ProductPriceService {
       where: { tenantId, productId },
       select: { id: true, branchId: true, sellingPrice: true, maxRetailPrice: true },
     });
-    // A first maximum describes the stock on the shelf; a revision leaves older batches at theirs.
+    // A first maximum describes the stock on the shelf; a revision leaves older batches at theirs,
+    // also when the maximum was cleared in between.
+    const allStock = dto.maximumAppliesTo === "stock";
     const maximumToStock = maximumChanged
-      && (dto.maximumAppliesTo ? dto.maximumAppliesTo === "stock" : product.maxRetailPrice === null);
+      && (dto.maximumAppliesTo ? allStock : product.maxRetailPrice === null);
     let maximumBatches = 0;
     if (maximumToStock) {
-      for (const batch of batches) batch.maxRetailPrice = maximum;
-      maximumBatches = (await tx.batch.updateMany({ where: { tenantId, productId }, data: { maxRetailPrice: maximum } })).count;
+      for (const batch of batches) if (allStock || batch.maxRetailPrice === null) batch.maxRetailPrice = maximum;
+      maximumBatches = (await tx.batch.updateMany({
+        where: { tenantId, productId, ...(allStock ? {} : { maxRetailPrice: null }) }, data: { maxRetailPrice: maximum },
+      })).count;
     }
 
     const movedBranches = new Set(branchChanges.map((row) => row.branchId));
@@ -212,7 +216,7 @@ export class ProductPriceService {
     if (maximumChanged) {
       rows.push({
         ...base, kind: "maximum", oldPrice: product.maxRetailPrice, newPrice: maximum,
-        appliedToStock: maximumToStock, batchesChanged: maximumBatches,
+        appliedToStock: maximumToStock && maximumBatches > 0, batchesChanged: maximumBatches,
       });
     }
     if (sharedChanged || (levelling && (moved.get(null) ?? 0) > 0)) {

@@ -79,7 +79,8 @@ it("clips display text to the signed bounds, so a long name can't stop offline s
   const display = snapshotDisplay({
     id: "0123456789abcdef",
     batchNo: "   ",
-    product: { name: "x".repeat(500), strength: "y".repeat(500), barcode: "z".repeat(500) },
+    product: { name: "x".repeat(500), strength: "y".repeat(500), barcode: "z".repeat(500),
+      barcodes: [{ code: "z".repeat(500), quantity: 1 }] },
   });
   expect(display).toEqual({
     name: "x".repeat(SNAPSHOT_DISPLAY_LIMITS.name),
@@ -89,6 +90,18 @@ it("clips display text to the signed bounds, so a long name can't stop offline s
   });
   expect(snapshotDisplay({ id: "b", batchNo: "L1", product: { name: " ", strength: null, barcode: null } }).name)
     .toBe("Unnamed product");
+});
+
+it("sends only the codes a product owns, so an offline scan never finds the one that lost a clash", () => {
+  const shown = (barcodes: { code: string; quantity: number }[]) => {
+    const { barcode, moreBarcodes } = snapshotDisplay({ id: "b", batchNo: "L1", product: { name: "A", strength: null, barcode: "479", barcodes } });
+    return { barcode, moreBarcodes };
+  };
+  expect(shown([])).toEqual({ barcode: null, moreBarcodes: undefined });
+  expect(shown([{ code: "479", quantity: 1 }, { code: "box", quantity: 10 }]))
+    .toEqual({ barcode: "479", moreBarcodes: [{ code: "box", quantity: 10 }] });
+  // Showing another product's code while having one of its own: only its own is sent.
+  expect(shown([{ code: "own", quantity: 1 }])).toEqual({ barcode: null, moreBarcodes: [{ code: "own", quantity: 1 }] });
 });
 
 it("refuses to read snapshot data without a current matching nomination", async () => {

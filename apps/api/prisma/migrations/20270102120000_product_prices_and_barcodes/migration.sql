@@ -138,14 +138,19 @@ FROM (
 WHERE pick."tenant_id" = p."tenant_id" AND pick."product_id" = p."id";
 
 -- One owner per barcode. Where two products share one today, the one being sold keeps it (then
--- active, then oldest); the other still shows its code and is listed as a clash to settle.
+-- active, then oldest); the other still shows its code and is listed as a clash to settle. Inner
+-- spaces don't count, and a 12-digit UPC is the same code as its 13-digit EAN with a leading zero.
 INSERT INTO "product_barcode" ("id", "tenant_id", "product_id", "code", "quantity", "is_primary", "source")
 SELECT gen_random_uuid(), w."tenant_id", w."id", w."code", 1, true, 'import'
 FROM (
-  SELECT DISTINCT ON (p."tenant_id", BTRIM(p."barcode")) p."tenant_id", p."id", BTRIM(p."barcode") AS "code"
-  FROM "product" p
-  WHERE BTRIM(COALESCE(p."barcode", '')) <> '' AND LENGTH(BTRIM(p."barcode")) <= 64
-  ORDER BY p."tenant_id", BTRIM(p."barcode"), (p."range_status" = 'RANGED') DESC, p."is_active" DESC, p."created_at", p."id"
+  SELECT DISTINCT ON (c."tenant_id", c."same_code") c."tenant_id", c."id", c."code"
+  FROM (
+    SELECT p.*, n."code", CASE WHEN n."code" ~ '^[0-9]{12}$' THEN '0' || n."code" ELSE n."code" END AS "same_code"
+    FROM "product" p
+    CROSS JOIN LATERAL (SELECT regexp_replace(COALESCE(p."barcode", ''), '\s', '', 'g') AS "code") n
+    WHERE n."code" <> '' AND LENGTH(n."code") <= 64
+  ) c
+  ORDER BY c."tenant_id", c."same_code", (c."range_status" = 'RANGED') DESC, c."is_active" DESC, c."created_at", c."id"
 ) w;
 
 -- Changing prices is its own permission, owners and managers by default.

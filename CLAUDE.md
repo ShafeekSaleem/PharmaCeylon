@@ -182,7 +182,10 @@ is the price for every branch, `ProductBranchPrice` a branch's own, and `Batch.s
 counters, offline snapshots and reports read. `products/product-price.service.ts` is the only code
 that reprices existing batches: it moves product, branch prices, batches and
 `ProductPriceChange` history in one transaction, and can leave held stock alone
-(`applyTo: "deliveries"`). New batches take their price from `priceFromArrival`.
+(`applyTo: "deliveries"`). New stock starts at
+`startingPrices` (the branch's own price, else the product's, capped at its maximum), which arrival
+forms prefill and a person may change for that batch; `priceFromArrival` only prices a product
+nobody has priced yet.
 
 `Product.maxRetailPrice` is the NMRA maximum for *later* deliveries; each batch keeps the maximum
 it arrived under (`Batch.maxRetailPrice`), because a revised maximum doesn't cover older stock.

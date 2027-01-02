@@ -23,6 +23,17 @@ export function barcodeVariants(raw: string | null | undefined): string[] {
   return [code];
 }
 
+/**
+ * The main code to send a counter: the product's own, or null while it only shows a code another
+ * product owns. A scan must find the owner, never the product that lost the clash.
+ */
+export function ownedBarcode(product: {
+  barcode: string | null; barcodes?: ReadonlyArray<{ code: string; quantity: number }>;
+}): string | null {
+  const shown = barcodeVariants(product.barcode);
+  return (product.barcodes ?? []).find((row) => row.quantity === 1 && shown.includes(row.code))?.code ?? null;
+}
+
 /** The EAN-13 check digit for the first 12 digits. */
 export function ean13CheckDigit(first12: string): number {
   if (!/^\d{12}$/.test(first12)) throw new Error("EAN-13 needs 12 digits");

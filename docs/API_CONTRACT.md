@@ -78,6 +78,10 @@ holds the price people set, and a change is carried to the batches in the same t
   and `moveHere: true` takes it from there. A register row nobody sells never blocks a shop
   product. UPC-12 and the same code with a leading zero are one code.
 - `GET /products/barcodes/clashes`: products still showing a code another product owns.
+  Counters and offline snapshots get `barcode: null` for such a product, so a scan finds the owner.
+- `startingPrice` on purchase order lines and `GET /inventory/stock` rows: what new stock sells for
+  at the branch unless another price is typed (the branch's own price, else the product's, never
+  above its maximum). Naming a code a product already has keeps its quantity and label.
 - `POST /products` no longer needs a `sku` (the next `ITM-00001` is given) and accepts
   `extraBarcodes: [{ code, quantity }]`, `sellingPrice` and `maxRetailPrice`; the two prices need
   `products.price`. `Product.barcode` mirrors the main code.

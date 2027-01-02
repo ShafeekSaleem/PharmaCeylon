@@ -34,6 +34,8 @@ export type InventoryProduct = {
  */
 export type StockRow = {
   productId: string;
+  /** The product's price at this branch, which new stock takes unless another is typed. */
+  startingPrice?: string | null;
   qtyOnHand: number;
   availableQty: number;
   quarantinedQty: number;

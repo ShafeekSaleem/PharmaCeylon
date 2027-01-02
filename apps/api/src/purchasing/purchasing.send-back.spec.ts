@@ -220,6 +220,7 @@ describe("PurchasingService decision details (phone Phase 2)", () => {
     const prisma = {
       purchaseOrder: { findFirst: jest.fn().mockResolvedValue(order) },
       batch: { findMany: jest.fn().mockResolvedValue([]) },
+      product: { findMany: jest.fn().mockResolvedValue([]) },
       branch: { findFirst: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo" }) },
       appUser: { findFirst: jest.fn().mockResolvedValue({ fullName: "Kamal Silva" }) },
       $queryRaw: jest

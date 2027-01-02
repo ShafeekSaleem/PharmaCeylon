@@ -27,6 +27,8 @@ export type StockProduct = {
   sku: string | null;
   /** The pack's barcode, when one is set (phone plan Phase 3: scan and offline search). */
   barcode?: string | null;
+  /** Every code that scans as it, the box's too. */
+  barcodes?: readonly string[];
   name: string;
   genericName: string | null;
   brandName: string | null;
