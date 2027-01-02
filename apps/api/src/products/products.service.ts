@@ -19,7 +19,7 @@ import { EditBarcodesDto, UpdateProductDto } from "./dto/update-product.dto";
 import { claimBarcode, mirrorMain, setMainBarcode } from "./product-barcode.writes";
 import { ProductMetaService } from "./product-meta.service";
 import { ProductPriceService } from "./product-price.service";
-import { listPrices } from "./product-price.util";
+import { listPrices, startingPrices } from "./product-price.util";
 import { nextSku } from "./sku.util";
 import { buildProductWhere, type ProductView } from "./product-query.util";
 import {
@@ -300,10 +300,15 @@ export class ProductsService {
         )
       : null;
 
-    const prices = await listPrices(this.prisma, tenantId, branchId, rows);
+    const [prices, starting] = await Promise.all([
+      listPrices(this.prisma, tenantId, branchId, rows),
+      branchId ? startingPrices(this.prisma, tenantId, branchId, rows.map((r) => r.id)) : null,
+    ]);
     const mapped = rows.map((p) => ({
       ...this.mapProductWithRelations({ ...p, aliases: [] }),
       ...prices(p),
+      /** What new stock sells for at the branch unless another price is typed. */
+      startingPrice: starting?.get(p.id)?.toFixed(2) ?? null,
     }));
     const items = attachStockFields(mapped, stockMap);
 

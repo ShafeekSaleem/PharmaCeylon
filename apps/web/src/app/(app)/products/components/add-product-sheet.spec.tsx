@@ -88,3 +88,17 @@ it("doesn't offer to count stock to someone who can't set its price", async () =
   expect(await screen.findByText(/has to price it first/)).toBeInTheDocument();
   expect(screen.queryByLabelText("Quantity")).toBeNull();
 });
+
+it("sends the count again under the same key when a gateway gives up, and not when the API refuses", async () => {
+  api.addFromRegister.mockResolvedValue({ id: "r1", name: "Moxilen 500" } as never);
+  api.openingStock.mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null)).mockResolvedValue({} as never);
+  open();
+  await userEvent.type(screen.getByLabelText("Selling price"), "1200");
+  await userEvent.type(screen.getByLabelText("Quantity"), "10");
+  await userEvent.type(screen.getByLabelText(/^Cost/), "900");
+  await userEvent.type(screen.getByLabelText(/^Expiry/), "12/2029");
+  await screen.findByRole("button", { name: "Antibiotics", pressed: true });
+  await userEvent.click(screen.getByRole("button", { name: "Add to my products" }));
+  await waitFor(() => expect(api.openingStock).toHaveBeenCalledTimes(2));
+  expect(api.openingStock.mock.calls[1]![1]).toBe(api.openingStock.mock.calls[0]![1]);
+});

@@ -70,6 +70,8 @@ export type Product = {
   id: string;
   tenantId: string;
   sku: string;
+  /** What new stock sells for at the branch unless another price is typed. */
+  startingPrice?: string | null;
   source: CatalogSource;
   barcode: string | null;
   name: string;
@@ -154,6 +156,8 @@ export type PriceSetBy = { at: string; by: string | null; source: string } | nul
 export type ProductBranchPrice = {
   branchId: string;
   branchName: string;
+  /** False where this person may not change the branch's own price. */
+  canPrice?: boolean;
   ownPrice: string | null;
   price: string | null;
   marginPercent: number | null;

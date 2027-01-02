@@ -322,7 +322,7 @@ export class ProductsController {
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     const access = await this.access.resolve(user, req.branchId);
-    return this.prices.get(user.tenantId, id, { canViewCost: access.has("costs.view") });
+    return this.withBranchRights(user, req.branchId, await this.prices.get(user.tenantId, id, { canViewCost: access.has("costs.view") }));
   }
 
   @RequirePermission("products.view")
@@ -342,7 +342,7 @@ export class ProductsController {
   ) {
     const access = await this.access.resolve(user, req.branchId);
     await this.mayPriceBranches(user, req.branchId, dto);
-    return this.prices.set(user.tenantId, user.userId, id, dto, { canViewCost: access.has("costs.view") });
+    return this.withBranchRights(user, req.branchId, await this.prices.set(user.tenantId, user.userId, id, dto, { canViewCost: access.has("costs.view") }));
   }
 
   @RequirePermission("products.view")
@@ -414,6 +414,18 @@ export class ProductsController {
     if (!access.has("products.price")) {
       throw new ForbiddenException("Setting a price needs the \"Change prices\" permission.");
     }
+  }
+
+  /** Says at which branches this person may change the price, so the form only offers those. */
+  private async withBranchRights<T extends { branches: Array<{ branchId: string }> }>(
+    user: RequestUser, current: string | undefined, prices: T,
+  ) {
+    const here = (await this.access.resolve(user, current)).has("products.price");
+    const branches = await Promise.all(prices.branches.map(async (branch) => ({
+      ...branch,
+      canPrice: here && (branch.branchId === current || (await this.access.resolve(user, branch.branchId)).has("products.price")),
+    })));
+    return { ...prices, branches };
   }
 
   /** A branch's own price needs the permission at that branch, not only at the one selected. */

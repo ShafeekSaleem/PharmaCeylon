@@ -127,7 +127,8 @@ export function ProductEditForm({
                       <MoneyField
                         key={b.branchId}
                         label={b.branchName}
-                        note={own ? "own price" : undefined}
+                        note={b.canPrice === false ? "you can't change this" : own ? "own price" : undefined}
+                        disabled={b.canPrice === false}
                         placeholder="Same as above"
                         value={own}
                         changed={Number(own || 0) !== Number(saved.branchPrices[b.branchId] || 0)}

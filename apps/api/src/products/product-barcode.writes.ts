@@ -30,23 +30,31 @@ export async function setMainBarcode(
 ) {
   const code = normalizeBarcode(raw);
   const current = await tx.productBarcode.findFirst({ where: { tenantId, productId, isPrimary: true } });
-  if (current && current.code === code) return;
+  // The same code in its other UPC/EAN spelling is the same row: nothing to replace.
+  if (code && current && barcodeVariants(current.code).includes(code)) return mirrorMain(tx, tenantId, productId);
   if (code && !opts.claimShown) {
     // An unsettled clash: the product shows a code another one owns, and the form sends it back
     // unchanged. Saving the rest of the form must not ask for the code.
-    const product = await tx.product.findFirst({ where: { id: productId, tenantId }, select: { barcode: true } });
+    const product = await tx.product.findFirst({
+      where: { id: productId, tenantId }, select: { barcode: true, rangeStatus: true },
+    });
     const shown = normalizeBarcode(product?.barcode);
     if (shown && barcodeVariants(shown).includes(code)) {
       const owner = await tx.productBarcode.findFirst({
-        where: { tenantId, code: { in: barcodeVariants(code) } }, select: { productId: true },
+        where: { tenantId, code: { in: barcodeVariants(code) } },
+        select: { productId: true, product: { select: { rangeStatus: true } } },
       });
-      if (owner && owner.productId !== productId) return;
+      // A register row doesn't keep a code from a product the shop sells: that one is claimed below.
+      const yields = owner?.product.rangeStatus === "REFERENCE" && product?.rangeStatus !== "REFERENCE";
+      if (owner && owner.productId !== productId && !yields) return;
     }
   }
   if (code) {
     await claimBarcode(tx, tenantId, productId, code, { userId: opts.userId, source: opts.source, isPrimary: true });
   }
   if (current) await tx.productBarcode.deleteMany({ where: { id: current.id, tenantId, productId } });
+  // Emptying the box also lets go of a code the product only shows.
+  if (!code) await tx.product.updateMany({ where: { id: productId, tenantId }, data: { barcode: null } });
   await mirrorMain(tx, tenantId, productId);
 }
 
@@ -121,7 +129,10 @@ export async function clearMain(tx: Prisma.TransactionClient, tenantId: string, 
   });
 }
 
-/** Copies the main code onto the product, promoting another single-unit code if it was lost. */
+/**
+ * Copies the main code onto the product, promoting another single-unit code if it was lost. A
+ * product with none keeps showing a code another product owns, so the clash stays listed.
+ */
 export async function mirrorMain(tx: Prisma.TransactionClient, tenantId: string, productId: string) {
   const next = await tx.productBarcode.findFirst({
     where: { tenantId, productId, quantity: 1 },
@@ -129,6 +140,13 @@ export async function mirrorMain(tx: Prisma.TransactionClient, tenantId: string,
   });
   if (next && !next.isPrimary) {
     await tx.productBarcode.updateMany({ where: { id: next.id, tenantId, productId }, data: { isPrimary: true } });
+  }
+  if (!next) {
+    const product = await tx.product.findFirst({ where: { id: productId, tenantId }, select: { barcode: true } });
+    const clash = product?.barcode && await tx.productBarcode.findFirst({
+      where: { tenantId, code: { in: barcodeVariants(product.barcode) }, productId: { not: productId } }, select: { id: true },
+    });
+    if (clash) return;
   }
   await tx.product.updateMany({ where: { id: productId, tenantId }, data: { barcode: next?.code ?? null } });
 }
@@ -147,14 +165,16 @@ export async function claimImportedBarcodes(
   });
   const held = await tx.productBarcode.findMany({
     where: { tenantId, code: { in: products.flatMap((p) => barcodeVariants(p.barcode)) } },
-    select: { code: true, productId: true },
+    select: { code: true, productId: true, quantity: true },
   });
   const ownerOf = new Map(held.flatMap((row) => barcodeVariants(row.code).map((code) => [code, row.productId] as const)));
+  // A box code can't be the main one: the product keeps its single-unit code and shows that.
+  const boxes = new Set(held.filter((row) => row.quantity > 1).map((row) => row.productId));
   const stale = products.flatMap((p) => {
     const spellings = barcodeVariants(p.barcode);
     const owner = spellings.map((code) => ownerOf.get(code)).find(Boolean);
     // Someone else's code can't become this product's main one, so the old one stays.
-    if (owner && owner !== p.id) return [];
+    if (owner && (owner !== p.id || boxes.has(p.id))) return [];
     return p.barcodes.filter((b) => !spellings.includes(b.code)).map((b) => b.id);
   });
   if (stale.length) {
@@ -180,4 +200,7 @@ export async function claimImportedBarcodes(
       AND ltrim(b.code, '0') = ltrim(regexp_replace(p.barcode, '\\s', '', 'g'), '0')
       AND b.code = ANY(${products.flatMap((p) => barcodeVariants(p.barcode))}::text[])
       AND NOT EXISTS (SELECT 1 FROM product_barcode m WHERE m.tenant_id = b.tenant_id AND m.product_id = b.product_id AND m.is_primary)`;
+  for (const p of products) {
+    if (boxes.has(p.id) && ownerOf.get(normalizeBarcode(p.barcode)!) === p.id) await mirrorMain(tx, tenantId, p.id);
+  }
 }

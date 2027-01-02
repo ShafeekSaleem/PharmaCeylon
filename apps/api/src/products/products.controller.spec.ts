@@ -2,7 +2,8 @@ import { ProductsController } from "./products.controller";
 
 /** PD1 #559: a manager of one branch can't price another where they may not change prices. */
 it("needs the price permission at every branch whose own price is changed, in both ways of saving it", async () => {
-  const service = { set: jest.fn(), update: jest.fn() };
+  const branches = [{ branchId: "managed" }, { branchId: "other" }];
+  const service = { set: jest.fn(async () => ({ branches })), update: jest.fn() };
   const access = {
     resolve: jest.fn(async (_user: unknown, branchId: string) => ({
       has: (key: string) => key === "products.price" && branchId === "managed",
@@ -18,7 +19,9 @@ it("needs the price permission at every branch whose own price is changed, in bo
   await expect(controller.update(user, req, "p", { prices: at("other") } as never)).rejects.toThrow("one of those branches");
   expect(service.set).not.toHaveBeenCalled();
   expect(service.update).not.toHaveBeenCalled();
-  await controller.setPrices(user, req, "p", at("managed"));
+  expect(await controller.setPrices(user, req, "p", at("managed"))).toEqual({
+    branches: [{ branchId: "managed", canPrice: true }, { branchId: "other", canPrice: false }],
+  });
   await controller.update(user, req, "p", { prices: at("managed") } as never);
   expect(service.set).toHaveBeenCalledTimes(1);
   expect(service.update).toHaveBeenCalledTimes(1);
