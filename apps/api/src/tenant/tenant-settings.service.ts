@@ -10,6 +10,7 @@ import {
   UpdateInsightsSettingsDto,
   UpdateInventorySettingsDto,
   UpdatePosSettingsDto,
+  UpdatePrescriptionSettingsDto,
   UpdateProductDisplaySettingsDto,
   UpdatePurchasingSettingsDto,
   UpdateReceiptSettingsDto,
@@ -29,6 +30,7 @@ const SETTINGS_SECTION_LABELS: Record<string, string> = {
   "tenant_settings.product_display_updated": "Product display",
   "tenant_settings.tax_updated": "Tax & VAT",
   "tenant_settings.inventory_updated": "Inventory",
+  "tenant_settings.prescriptions_updated": "Prescription",
   "tenant_settings.purchasing_updated": "Purchasing",
   "tenant_settings.transfers_returns_updated": "Transfers & returns",
   "tenant_settings.stocktake_updated": "Stocktakes",
@@ -126,6 +128,10 @@ export class TenantSettingsService {
       blockExpiredBatchSalesAtPos: true,
       allowNegativeStock: false,
     });
+  }
+
+  updatePrescriptions(tenantId: string, actorUserId: string, dto: UpdatePrescriptionSettingsDto) {
+    return this.patchDomain(tenantId, actorUserId, "tenant_settings.prescriptions_updated", dto);
   }
 
   updatePurchasing(tenantId: string, actorUserId: string, dto: UpdatePurchasingSettingsDto) {

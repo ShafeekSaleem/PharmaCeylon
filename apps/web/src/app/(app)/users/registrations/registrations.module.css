@@ -15,30 +15,30 @@
 
 .name {
   font-weight: 600;
-  color: var(--pc-foreground);
+  color: var(--ui-text);
 }
 
 .email {
   font-size: 0.74rem;
-  color: var(--pc-muted-fg);
+  color: var(--ui-text-muted);
   margin-top: 0.1rem;
 }
 
 .number {
-  font-family: var(--pc-font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
 .detail {
   font-size: 0.74rem;
-  color: var(--pc-muted-fg);
+  color: var(--ui-text-muted);
   margin-top: 0.15rem;
 }
 
 .soon {
   font-size: 0.74rem;
   font-weight: 600;
-  color: var(--pc-warning);
+  color: var(--ui-warn-ink);
   margin-top: 0.15rem;
 }
 
@@ -62,11 +62,11 @@
 .fieldLabel {
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--pc-foreground);
+  color: var(--ui-text);
 }
 
 .hint {
   margin: 0;
   font-size: 0.78rem;
-  color: var(--pc-muted-fg);
+  color: var(--ui-text-muted);
 }

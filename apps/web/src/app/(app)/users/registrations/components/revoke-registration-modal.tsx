@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { slmcLabel } from "@/lib/slmc";
 import { Alert } from "@/components/alert";
 import { FormField, Modal, ModalButton, ModalFooter } from "@/components/ui";
 import { revokeRegistration } from "../api";
@@ -58,7 +59,7 @@ export function RevokeRegistrationModal({ registration, onClose, onRevoked }: Pr
       <div className={css.form}>
         {registration ? (
           <p className={css.hint}>
-            SLMC {registration.slmcNumber}, expires {registration.expiresOn}.
+            {slmcLabel(registration.slmcNumber)}, expires {registration.expiresOn}.
           </p>
         ) : null}
         <FormField

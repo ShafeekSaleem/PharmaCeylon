@@ -27,6 +27,7 @@ describe("SalesService controlled checkout authority", () => {
   // Past the clinical check, the next thing checkout reads on its transaction is the tenant.
   // Whether the registration is checked doesn't depend on the branch's desktop POS state.
   const tx = {
+    $queryRaw: jest.fn().mockResolvedValue([{ rx_number: "RX-1", revision: 1, cancelled_at: null }]),
     branch: { findFirst: jest.fn().mockResolvedValue(null) }, // not live on PharmaCeylon POS
     tenant: {
       findUnique: jest.fn(async () => {
@@ -73,11 +74,17 @@ describe("SalesService controlled checkout authority", () => {
       prescription: {
         findFirst: jest.fn().mockResolvedValue({
           id: "rx-1",
+          rxNumber: "RX-1",
+          revision: 1,
+          cancelledAt: null,
+          issuedOn: new Date(),
           validUntil: null,
+          validUntilByRule: false,
           patientName: "Kamal Silva",
           customerId: null,
         }),
       },
+      tenant: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Colombo", settings: null }) },
       sale: { findFirst: jest.fn() },
       $transaction: jest.fn(async () => {
         txnEntered = true;

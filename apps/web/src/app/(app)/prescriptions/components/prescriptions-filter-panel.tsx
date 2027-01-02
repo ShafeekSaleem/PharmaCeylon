@@ -16,6 +16,7 @@ const CHOICES: Record<Exclude<Key, "prescriber">, { label: string; options: Opti
       { value: "", label: "Any" },
       { value: "valid", label: "Still valid" },
       { value: "expired", label: "Expired" },
+      { value: "by_rule", label: "End date set by pharmacy rule" },
       { value: "no_end", label: "No end date" },
     ],
   },
@@ -65,10 +66,13 @@ export function panelPills(filters: RegisterPanelFilters): FilterPill[] {
 export function PrescriptionsFilterPanel({
   applied,
   prescribers,
+  validityMonths,
   onApply,
 }: {
   applied: RegisterPanelFilters;
   prescribers: readonly { name: string; count: number }[];
+  /** The pharmacy's rule: with it on none is left without an end date, and with it off none is ruled. */
+  validityMonths: number | undefined;
   onApply: (next: RegisterPanelFilters) => void;
 }) {
   const [draft, setDraft] = useState(applied);
@@ -78,6 +82,10 @@ export function PrescriptionsFilterPanel({
     { value: "", label: "Any doctor" },
     ...prescribers.map((p) => ({ value: p.name, label: `Dr ${p.name}`, count: p.count })),
   ];
+
+  const validity = CHOICES.validity.options.filter(
+    (option) => option.value !== (validityMonths ? "no_end" : "by_rule"),
+  );
 
   return (
     <FilterPopover active={panelIsActive(applied)} panelAriaLabel="Prescription filters">
@@ -95,7 +103,7 @@ export function PrescriptionsFilterPanel({
                 <InventoryFilterSelect
                   label={label}
                   value={draft[key]}
-                  options={key === "prescriber" ? doctors : CHOICES[key].options}
+                  options={key === "prescriber" ? doctors : key === "validity" ? validity : CHOICES[key].options}
                   searchable={key === "prescriber" && prescribers.length > 8}
                   searchPlaceholder="Find a doctor"
                   onChange={(value) => setDraft((d) => ({ ...d, [key]: value }))}

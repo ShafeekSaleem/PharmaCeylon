@@ -401,6 +401,7 @@ describe("SignedOperations body parsers", () => {
       "POST /api/v1/inventory/held-adjustments/:id/post",
       "POST /api/v1/offline-stock-cases/resolutions/:id/execute",
       "POST /api/v1/prescriptions",
+      "POST /api/v1/prescriptions/:id/check",
       "POST /api/v1/products/import/:importId/stock/post",
       "POST /api/v1/products/import/:importId/undo-stock",
       "POST /api/v1/purchasing/cash-payouts/:id/execute",
@@ -506,6 +507,23 @@ describe("SignedOperations body parsers", () => {
       expect(refund.parseBody({ refundRequestId: id })).toEqual({ refundRequestId: id });
       expect(() => refund.parseBody({ refundRequestId: id, amount: 1 })).toThrow();
     });
+  });
+
+  describe("prescription check body", () => {
+    const check = ops.get("POST /api/v1/prescriptions/:id/check").descriptor;
+    const prescriptionId = randomUUID();
+
+    it("is clinical work a pharmacist may co-sign, and names the details that were on screen", () => {
+      expect(check).toMatchObject({ permission: "prescriptions.create", cosign: { permission: "sales.pos_use" } });
+      expect(check.approval).toBeUndefined();
+      const body = { prescriptionId, revision: 2 };
+      expect(check.parseBody(body)).toBe(body);
+    });
+
+    it.each([{ prescriptionId }, { prescriptionId, revision: 0 }, { prescriptionId: "x", revision: 1 }, { prescriptionId, revision: 1, extra: 1 }])(
+      "refuses %j",
+      (body) => expect(() => check.parseBody(body)).toThrow(),
+    );
   });
 
   describe("prescription body", () => {

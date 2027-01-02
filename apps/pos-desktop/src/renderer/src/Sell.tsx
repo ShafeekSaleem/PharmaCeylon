@@ -807,7 +807,7 @@ export function Sell({
   async function complete() {
     if (awaiting || busy || !lines.length || tenderShort) return;
     // Prescription items need one linked first: take the person to the sheet rather than refuse.
-    if (needsPrescription && (!prescription || prescription.expired)) {
+    if (needsPrescription && (!prescription || prescription.expired || prescription.cancelled)) {
       setSheetOpen(true);
       return;
     }
@@ -1047,10 +1047,12 @@ export function Sell({
         title: `${rxProducts.length} item${rxProducts.length === 1 ? " needs" : "s need"} a prescription`,
         detail: "Open the prescription sheet to link or record it.",
       };
-    else if (prescription.expired)
+    else if (prescription.expired || prescription.cancelled)
       rxBox = {
         ready: false,
-        title: "The prescription has expired",
+        title: prescription.cancelled
+          ? "The prescription was cancelled"
+          : "The prescription has expired",
         detail: `${prescription.rxNumber} can't be dispensed. Link another one.`,
       };
     else if (hasControlled && approverId && pin.length < 4)
@@ -1546,7 +1548,8 @@ export function Sell({
             {lines.map((l, i) => {
               const p = l.product;
               const sel = p.productId === selectedId;
-              const linked = prescription && !prescription.expired;
+              const linked =
+                prescription && !prescription.expired && !prescription.cancelled;
               const grossMinor = minor(p.unitPrice) * l.qty;
               const lineDiscount = discountMinorOf(l);
               const lineMember = memberMinorOf(l);
