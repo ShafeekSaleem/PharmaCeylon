@@ -1,3 +1,4 @@
+import { barcodeVariants } from "./barcode.util";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -60,12 +61,17 @@ export function searchWords(q: string | undefined): string[] {
 
 function searchWordWhere(tenantId: string, word: string): Prisma.ProductWhereInput {
   const has = { contains: word, mode: "insensitive" as const };
+  // A 12-digit UPC and its 13-digit EAN are one code; which one a scanner sends depends on its setup.
+  const spellings = barcodeVariants(word).filter((code) => code !== word);
   return {
     OR: [
       { name: has },
       { sku: has },
       { barcode: has },
       { barcodes: { some: { tenantId, code: has } } },
+      ...(spellings.length
+        ? [{ barcode: { in: spellings } }, { barcodes: { some: { tenantId, code: { in: spellings } } } }]
+        : []),
       { brandName: has },
       { genericName: has },
       { manufacturer: has },

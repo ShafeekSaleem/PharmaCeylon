@@ -30,7 +30,7 @@ function send<T>(path: string, method: "POST" | "PATCH" | "DELETE", body?: unkno
 }
 
 /** A code added to a product. `quantity` is the sellable units one scan stands for. */
-export type NewBarcode = { code: string; quantity: number; label?: string | null; moveHere?: boolean };
+export type NewBarcode = { code: string; quantity: number; label?: string | null; isPrimary?: boolean; moveHere?: boolean };
 
 export type PriceChanges = {
   sellingPrice?: number;
@@ -75,7 +75,8 @@ export const productsApi = {
     apiJson<{ items: QueueProduct[]; total: number }>(`/products/barcodes/queue?take=${take}`),
   /** A code of the pharmacy's own for each product that has none. */
   makeBarcodes: (productIds: string[]) =>
-    send<{ codes: Array<{ productId: string; code: string; made: boolean }> }>("/products/barcodes/own", "POST", { productIds }),
+    send<{ codes: Array<{ productId: string; code: string; made: boolean }>; skipped: Array<{ productId: string; message: string }> }>(
+      "/products/barcodes/own", "POST", { productIds }),
   labels: (ids: string[]) =>
     apiJson<{ pharmacyName: string; items: LabelProduct[] }>(`/products/labels?ids=${ids.join(",")}`),
 

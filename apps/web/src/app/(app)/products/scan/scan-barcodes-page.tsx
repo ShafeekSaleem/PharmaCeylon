@@ -22,7 +22,7 @@ const EVERYTHING = 500;
 /** How many of the queue show before "See the other N". */
 const QUEUE_ROWS = 7;
 
-type Previous = { id: string; name: string; quantity: number; label: string | null };
+type Previous = { id: string; name: string; quantity: number; label: string | null; isPrimary: boolean };
 type Scanned = {
   key: string;
   product: QueueProduct;
@@ -62,6 +62,10 @@ export function ScanBarcodesPage() {
   const scanRef = useRef<HTMLInputElement>(null);
   /** A scanner can send the next code before the last one has saved. */
   const working = useRef(false);
+  /** What is in the box started arriving while the last code was saving, so it may not be for this product. */
+  const early = useRef(false);
+  const missed = useRef<string | null>(null);
+  const last = useRef<string | null>(null);
 
   const load = useCallback(async (take: number) => {
     try {
@@ -84,8 +88,8 @@ export function ScanBarcodesPage() {
     if (current && !printing) scanRef.current?.focus();
   }, [current, printing]);
 
+  /** The box is left alone: the next scan may already be arriving in it. */
   function reset() {
-    setCode("");
     setClash(null);
     setError(null);
     setOn("one");
@@ -98,6 +102,7 @@ export function ScanBarcodesPage() {
       return picked ? [picked, ...now!.filter((row) => row.id !== id)] : now;
     });
     setNotice(null);
+    setCode("");
     reset();
     window.scrollTo({ top: 0, behavior: "smooth" });
     focus();
@@ -106,6 +111,7 @@ export function ScanBarcodesPage() {
   function skip() {
     setQueue((now) => (now && now.length > 1 ? [...now.slice(1), now[0]!] : now));
     setNotice(null);
+    setCode("");
     reset();
     focus();
   }
@@ -134,7 +140,15 @@ export function ScanBarcodesPage() {
     }
   }
 
-  async function run(task: () => Promise<void>, fallback: string) {
+  /** Who has a code now, and how it sits with them, so Undo can put it back the same. */
+  async function ownerOf(scanned: string): Promise<Clash | null> {
+    const { match } = await productsApi.lookup(scanned);
+    if (!match) return null;
+    const { product, quantity: units, label, isPrimary } = match;
+    return { code: scanned, owner: { id: product.id, name: product.name, quantity: units, label, isPrimary } };
+  }
+
+  async function run(task: () => Promise<void>, fallback: string, scanned?: string) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
@@ -142,19 +156,39 @@ export function ScanBarcodesPage() {
     try {
       await task();
     } catch (err) {
-      const owner = err instanceof ApiError && err.code === "BARCODE_TAKEN" ? (err.body as { owner?: { id: string; name: string } }).owner : null;
-      if (owner) setClash({ code, owner: { ...owner, quantity: 1, label: null } });
+      const taken = scanned && err instanceof ApiError && err.code === "BARCODE_TAKEN";
+      const owned = taken ? await ownerOf(scanned).catch(() => null) : null;
+      if (owned) setClash(owned);
       else setError(words(err, fallback));
     } finally {
       working.current = false;
       setBusy(false);
+      if (missed.current) tooSoon(missed.current);
+      missed.current = null;
       focus();
     }
   }
 
+  function tooSoon(scanned: string) {
+    const says = `${scanned} came in before the last one had saved, so it wasn't used. Scan it again.`;
+    setError((now) => (now ? `${now}. ${says}` : says));
+  }
+
   function scan(raw: string) {
     const scanned = raw.replace(/\s/g, "");
+    // Whatever happens to this code, the next scan starts in an empty box: two never join into one.
+    setCode("");
+    const wasEarly = early.current;
+    early.current = false;
     if (!current || !scanned) return;
+    if (working.current || wasEarly) {
+      // A trigger held down sends the same code twice.
+      if (scanned === last.current) return;
+      if (working.current) missed.current = scanned;
+      else tooSoon(scanned);
+      return;
+    }
+    last.current = scanned;
     if (quantity === null || !(quantity >= 1)) {
       setError("Say how many the pack holds first");
       return;
@@ -164,25 +198,26 @@ export function ScanBarcodesPage() {
       setClash(null);
       const { match } = await productsApi.lookup(scanned);
       if (match && match.product.id === current.id) {
-        setError(`${current.name} already has that barcode`);
+        setError(`${current.name} already has ${scanned}`);
         return;
       }
       // A register row nobody sells doesn't hold a code back.
       if (match && match.product.rangeStatus === "RANGED") {
-        setClash({ code: scanned, owner: { id: match.product.id, name: match.product.name, quantity: match.quantity, label: match.label } });
-        setCode("");
+        const { product, quantity: units, label, isPrimary } = match;
+        setClash({ code: scanned, owner: { id: product.id, name: product.name, quantity: units, label, isPrimary } });
         return;
       }
       await save(current, scanned, quantity, null);
-    }, "Couldn't save that barcode");
+    }, `Couldn't save ${scanned}. Scan it again`, scanned);
   }
 
   function makeOne() {
     if (!current) return;
     const product = current;
     void run(async () => {
-      const { codes } = await productsApi.makeBarcodes([product.id]);
-      const made = codes[0]!;
+      const { codes, skipped } = await productsApi.makeBarcodes([product.id]);
+      const made = codes[0];
+      if (!made) throw new Error(skipped[0]?.message ?? "Couldn't make a barcode");
       const { product: saved } = await productsApi.detail(product.id);
       setStartedAt((at) => at ?? Date.now());
       setDone((now) => [
@@ -200,8 +235,11 @@ export function ScanBarcodesPage() {
 
   function undo(row: Scanned) {
     void run(async () => {
-      await productsApi.removeBarcode(row.product.id, row.barcodeId);
-      if (row.from) await productsApi.addBarcode(row.from.id, { code: row.code, quantity: row.from.quantity, label: row.from.label });
+      if (row.from) {
+        // One step, so the code is never on neither of them.
+        const { id, quantity: units, label, isPrimary } = row.from;
+        await productsApi.addBarcode(id, { code: row.code, quantity: units, label, isPrimary, moveHere: true });
+      } else await productsApi.removeBarcode(row.product.id, row.barcodeId);
       setDone((now) => now.filter((r) => r.key !== row.key));
       if (row.quantity === 1) setTotal((n) => n + 1);
       setQueue((now) => [row.product, ...(now ?? []).filter((r) => r.id !== row.product.id)]);
@@ -281,7 +319,10 @@ export function ScanBarcodesPage() {
                   placeholder="Waiting for a scan"
                   value={code}
                   onChange={(e) => {
+                    if (!code) early.current = working.current;
                     setCode(e.target.value);
+                    // Nobody has read the answer to the last scan yet.
+                    if (early.current) return;
                     setClash(null);
                     setError(null);
                   }}

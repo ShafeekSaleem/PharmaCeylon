@@ -481,6 +481,7 @@ export class ProductImportService {
         const stock = record?.stockStaged
           ? await this.stageOpeningStock(
               tenantId,
+              branchId,
               importId,
               toRun,
               written.productIdByRow,
@@ -1846,7 +1847,7 @@ export class ProductImportService {
               continue;
             }
 
-            // No price in the file: the stock sells at the price the product already has here.
+            // Priced 0 in the file: the stock sells at the price the product already has here.
             const sellingPrice = item.row.sellingPrice
               ? new Prisma.Decimal(item.row.sellingPrice)
               : (await startingPrices(tx, tenantId, branchId, [productId])).get(productId) ?? new Prisma.Decimal(0);
@@ -1921,10 +1922,13 @@ export class ProductImportService {
 
   private async stageOpeningStock(
     tenantId: string,
+    branchId: string,
     importId: string,
     planned: PlannedRow[],
     productIdByRow: Map<number, string>,
   ) {
+    // Priced 0 in the file: the draft starts at the price the product already has at the branch.
+    const starting = await startingPrices(this.prisma, tenantId, branchId, [...new Set(productIdByRow.values())]);
     const rows = parseStagedRows(
       planned
         .filter(
@@ -1940,7 +1944,8 @@ export class ProductImportService {
           categoryName: p.row.categoryName,
           qty: p.row.qty!,
           costPrice: p.row.costPrice ?? 0,
-          sellingPrice: p.row.sellingPrice ?? 0,
+          sellingPrice: p.row.sellingPrice
+            || (starting.get(productIdByRow.get(p.row.rowNumber)!)?.toNumber() ?? 0),
           batchNo: p.row.batchNo?.trim() || "OPENING",
           expiryDate: p.row.expiryDate?.toISOString() ?? null,
         })),

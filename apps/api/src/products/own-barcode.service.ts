@@ -1,8 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
-import { ownCode, ownCodeSerial } from "./barcode.util";
+import { barcodeVariants, ownCode, ownCodeSerial } from "./barcode.util";
 import { claimBarcode } from "./product-barcode.writes";
 import { effectivePrice } from "./product-price.util";
 
@@ -26,17 +26,23 @@ export class OwnBarcodeService {
   async make(tenantId: string, userId: string, productIds: readonly string[]) {
     const codes: Array<{ productId: string; code: string; made: boolean }> = [];
     // Each product on its own, so one that can't have a code doesn't lose the others theirs.
+    const skipped: Array<{ productId: string; message: string }> = [];
     for (const productId of [...new Set(productIds)]) {
-      codes.push(await this.prisma.$transaction((tx) => this.makeOne(tx, tenantId, userId, productId)));
+      try {
+        codes.push(await this.prisma.$transaction((tx) => this.makeOne(tx, tenantId, userId, productId)));
+      } catch (error) {
+        if (!(error instanceof HttpException) || error.getStatus() >= 500) throw error;
+        skipped.push({ productId, message: error.message });
+      }
     }
-    return { codes };
+    return { codes, skipped };
   }
 
   private async makeOne(tx: Prisma.TransactionClient, tenantId: string, userId: string, productId: string) {
     await tx.$queryRaw`SELECT id FROM product WHERE id = ${productId}::uuid AND tenant_id = ${tenantId}::uuid FOR NO KEY UPDATE`;
     const product = await tx.product.findFirst({
       where: { id: productId, tenantId },
-      select: { name: true, rangeStatus: true, barcodes: { where: { isPrimary: true }, select: { code: true } } },
+      select: { name: true, rangeStatus: true, barcode: true, barcodes: { where: { isPrimary: true }, select: { code: true } } },
     });
     if (!product) throw new NotFoundException("Product not found");
     if (product.rangeStatus !== "RANGED") {
@@ -44,6 +50,17 @@ export class OwnBarcodeService {
     }
     const has = product.barcodes[0];
     if (has) return { productId, code: has.code, made: false };
+    // The pack carries a code that sells another product. A label beside it wouldn't stop that scan,
+    // and giving this product a code of its own would take the clash off the list unsettled.
+    const clash = product.barcode && await tx.productBarcode.findFirst({
+      where: { tenantId, code: { in: barcodeVariants(product.barcode) }, productId: { not: productId } },
+      select: { product: { select: { name: true, rangeStatus: true } } },
+    });
+    if (clash && clash.product.rangeStatus === "RANGED") {
+      throw new ConflictException(
+        `${product.name} shows a barcode that belongs to ${clash.product.name}. Scan the right one, or clear it in Edit, before making one`,
+      );
+    }
 
     for (let step = 0; step < MAX_STEPS; step += 1) {
       // The counter row is locked until this commits, so two people never get the same code.
@@ -87,7 +104,7 @@ export class OwnBarcodeService {
       this.prisma.batch.findMany({
         where: { tenantId, branchId: branchId ?? NO_BRANCH, productId: { in: ids }, stock: { onHandQty: { gt: 0 } } },
         orderBy: [{ expiryDate: "asc" }, { id: "asc" }],
-        select: { productId: true, expiryDate: true, stock: { select: { onHandQty: true } } },
+        select: { productId: true, expiryDate: true, sellingPrice: true, stock: { select: { onHandQty: true } } },
       }),
     ]);
     const byId = new Map(products.map((product) => [product.id, product]));
@@ -98,13 +115,17 @@ export class OwnBarcodeService {
         if (!product) return [];
         const batches = held.filter((batch) => batch.productId === id);
         const code = product.barcodes[0]?.code ?? null;
+        // Counters charge the batch's price, so that is what its pack should say.
+        const shelf = [...new Set(batches.map((batch) => batch.sellingPrice.toFixed(2)))];
         const expiries = [...new Set(batches.map((batch) => batch.expiryDate.toISOString().slice(0, 10)))];
         return [{
           id,
           name: product.name,
           unit: product.unit,
           about: product.categoryMaps[0]?.category.name ?? product.genericName ?? product.manufacturer ?? product.brandName,
-          price: effectivePrice(product.sellingPrice, own.find((row) => row.productId === id)?.sellingPrice)?.toFixed(2) ?? null,
+          price: shelf.length === 1 && Number(shelf[0]) > 0
+            ? shelf[0]!
+            : effectivePrice(product.sellingPrice, own.find((row) => row.productId === id)?.sellingPrice)?.toFixed(2) ?? null,
           barcode: code,
           ownCode: code !== null && ownCodeSerial(code) !== null,
           qtyOnHand: branchId ? batches.reduce((sum, batch) => sum + (batch.stock?.onHandQty ?? 0), 0) : null,

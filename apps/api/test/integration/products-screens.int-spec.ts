@@ -174,3 +174,10 @@ it("finds a register medicine by a barcode it already has, and adds it with that
   const added = await products.addReference(fx.tenantId, fx.ownerId, reference.id, { barcode: held, sellingPrice: 10 } as never);
   expect(added.barcodes.map((row) => row.code)).toEqual([held]);
 });
+
+it("finds a product by the other spelling of its UPC", async () => {
+  const code = `0${String(Date.now()).slice(-11)}`;
+  const product = await create({ name: `Upc ${code}`, barcode: code });
+  expect((await list({ q: code })).items.map((p) => p.id)).toContain(product.id);
+  expect((await list({ q: `0${code}` })).items.map((p) => p.id)).toContain(product.id);
+});

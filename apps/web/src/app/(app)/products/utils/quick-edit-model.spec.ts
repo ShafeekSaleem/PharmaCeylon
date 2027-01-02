@@ -1,5 +1,5 @@
 import type { QuickEditRow } from "../types";
-import { changeOf, percentPrice, refusalField, review, rowProblems, typeInto, type Drafts } from "./quick-edit-model";
+import { bringUpToDate, changeOf, percentPrice, refusalField, review, rowProblems, typeInto, type Drafts } from "./quick-edit-model";
 
 const row = (id: string, over: Partial<QuickEditRow> = {}) =>
   ({ id, name: id, sellingPrice: "480", maxRetailPrice: null, reorderLevel: 30, barcode: "4791045211181", ...over }) as QuickEditRow;
@@ -28,6 +28,17 @@ describe("quick edit", () => {
     let drafts = typeInto(none, row("a"), "barcode", "4792018700459");
     drafts = typeInto(drafts, row("b"), "barcode", "4792018700459");
     expect(review(drafts).ready).toEqual([]);
+  });
+
+  it("keeps the price that was on the screen when a row loads again, until the server says it moved", () => {
+    const draft = typeInto(none, row("a"), "price", "498").get("a")!;
+    const now = row("a", { sellingPrice: "490", reorderLevel: 12 });
+    expect(changeOf(bringUpToDate(draft, now))).toMatchObject({ sellingPrice: 498, priceWas: 480 });
+    expect(bringUpToDate(draft, now).row.reorderLevel).toBe(12);
+    const refused = { field: "price" as const, message: "It moved", code: "PRICE_MOVED" };
+    expect(changeOf(bringUpToDate({ ...draft, refused }, now))).toMatchObject({ priceWas: 490 });
+    // Saved already, though its answer never came back.
+    expect(review(new Map([["a", bringUpToDate(draft, row("a", { sellingPrice: "498" }))]])).changed).toEqual([]);
   });
 
   it("puts a refusal beside the box it is about", () => {

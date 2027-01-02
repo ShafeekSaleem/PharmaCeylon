@@ -25,7 +25,7 @@ export function ScanBarcodeDialog({
   product: Pick<Product, "id" | "unit" | "barcodes"> & { unitsPerPack?: number | null; packLabel?: string | null };
   /** Codes added in a form that isn't saved yet. */
   staged?: string[];
-  onAdd: (row: Required<Omit<NewBarcode, "label">> & { label: null }) => Promise<void> | void;
+  onAdd: (row: Required<Omit<NewBarcode, "label" | "isPrimary">> & { label: null }) => Promise<void> | void;
   onClose: () => void;
 }) {
   const pack = product.unitsPerPack ?? 1;

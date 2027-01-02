@@ -143,3 +143,33 @@ it("keeps a code no product has until one gets it", async () => {
   await scan(upc);
   expect(await open()).toEqual([]);
 });
+
+it("makes the codes it can, and leaves a clash for someone to settle", async () => {
+  const taken = code();
+  const [owner, clash, bare] = [await create({ name: "Panadol", barcode: taken }), await create({ name: "Panadeine" }), await create()];
+  await prisma.product.update({ where: { id: clash.id }, data: { barcode: taken } });
+  const made = await own.make(fx.tenantId, fx.ownerId, [clash.id, bare.id]);
+  expect(made.codes.map((row) => row.productId)).toEqual([bare.id]);
+  expect(made.skipped).toEqual([{ productId: clash.id, message: expect.stringContaining("belongs to Panadol") }]);
+  expect((await barcodes.clashes(fx.tenantId)).map((row) => [row.productId, row.ownerId])).toContainEqual([clash.id, owner.id]);
+});
+
+it("prints the price the counter charges for the stock on the shelf", async () => {
+  const item = await create({ sellingPrice: 100 });
+  await createStockedBatch(prisma, stock, { ...fx, productId: item.id }, { qty: 5 });
+  await prisma.batch.updateMany({ where: { productId: item.id }, data: { sellingPrice: 95 } });
+  const price = async () => (await own.labels(fx.tenantId, fx.mainBranchId, [item.id])).items[0]!.price;
+  expect(await price()).toBe("95.00");
+  // Two prices on the shelf: a label can't know which pack it goes on.
+  const second = await createStockedBatch(prisma, stock, { ...fx, productId: item.id }, { qty: 5 });
+  await prisma.batch.updateMany({ where: { id: second }, data: { sellingPrice: 97 } });
+  expect(await price()).toBe("100.00");
+});
+
+it("answers a save sent twice as saved", async () => {
+  const item = await create({ sellingPrice: 100 });
+  const rows = [{ productId: item.id, sellingPrice: 120, priceWas: 100 }];
+  await grid.save(fx.tenantId, fx.ownerId, { rows });
+  expect((await grid.save(fx.tenantId, fx.ownerId, { rows })).results).toEqual([{ productId: item.id, ok: true }]);
+  expect((await prices.history(fx.tenantId, item.id)).filter((row) => row.newPrice === "120.00")).toHaveLength(1);
+});

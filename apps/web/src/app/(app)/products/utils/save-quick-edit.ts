@@ -1,4 +1,5 @@
 import { productsApi } from "../api/products-api";
+import { noAnswer } from "./no-answer";
 import type { QuickEditChange, QuickEditResult } from "../types";
 
 /** The API takes this many rows at a time. */
@@ -16,8 +17,11 @@ export async function saveQuickEdit(
   const results: QuickEditResult[] = [];
   for (let at = 0; at < rows.length; at += CHUNK) {
     const chunk = rows.slice(at, at + CHUNK);
+    const send = () => productsApi.saveQuickEdit({ rows: chunk, ...options });
     try {
-      results.push(...(await productsApi.saveQuickEdit({ rows: chunk, ...options })).results);
+      // No answer may still mean saved. Sending the same rows again changes nothing twice.
+      const answer = await send().catch((err) => (noAnswer(err) ? send() : Promise.reject(err)));
+      results.push(...answer.results);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Couldn't save";
       results.push(...rows.slice(at).map((row) => ({ productId: row.productId, ok: false as const, code: null, message })));

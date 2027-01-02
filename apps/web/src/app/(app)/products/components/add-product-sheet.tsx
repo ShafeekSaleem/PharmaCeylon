@@ -29,6 +29,7 @@ import { useProductMeta } from "../hooks/use-product-meta";
 import { useProductMetaMutations } from "../hooks/use-product-meta-mutations";
 import type { Product } from "../types";
 import { addBody, addErrors, addForm, addTouched, type AddErrors, type AddForm, type AddKind } from "../utils/add-model";
+import { noAnswer } from "../utils/no-answer";
 import { medicinesDepartment, retailDepartments } from "../utils/product-kind";
 import {
   countUnits,
@@ -182,14 +183,18 @@ export function AddProductSheet({
         const count = () => (stockMode === "draft" ? productsApi.openingStockDraft(row, key) : productsApi.openingStock(row, key));
         await count()
           // No answer came back, so it may have been counted. The same key never counts it twice.
-          .catch((err) => (err instanceof ApiError ? Promise.reject(err) : count()))
+          .catch((err) => (noAnswer(err) ? count() : Promise.reject(err)))
           .then(() => {
             stock =
               stockMode === "draft"
                 ? `. A counter has to confirm the ${countUnits(qty, form.unit)} under Get started before they can be sold`
                 : ` with ${countUnits(qty, form.unit)} in stock`;
           })
-          .catch((err) => trouble.push(`the stock wasn't counted: ${message(err)}`));
+          .catch((err) => trouble.push(
+            noAnswer(err)
+              ? "no answer came back about its stock, so check the count before adding it again"
+              : `the stock wasn't counted: ${message(err)}`,
+          ));
       }
       onAdded(added);
       if (trouble.length) {

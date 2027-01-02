@@ -124,7 +124,7 @@ export function PrintLabelsDialog({
       if (what === "one") wanted = (wanted.length ? wanted : list).slice(0, 1);
       const bare = withCode && canMake ? wanted.filter((row) => !row.product.barcode).map((row) => row.product.id) : [];
       if (bare.length) {
-        const { codes } = await productsApi.makeBarcodes(bare);
+        const { codes, skipped } = await productsApi.makeBarcodes(bare);
         const made = new Map(codes.map((row) => [row.productId, row]));
         const withMade = (row: Row): Row => {
           const code = made.get(row.product.id);
@@ -132,7 +132,14 @@ export function PrintLabelsDialog({
         };
         wanted = wanted.map(withMade);
         setRows((now) => (now ?? []).map(withMade));
-        onMade?.();
+        if (codes.length) onMade?.();
+        if (skipped.length) {
+          // The others still print; these would come out without the barcode they were meant to carry.
+          const left = new Set(skipped.map((row) => row.productId));
+          wanted = wanted.filter((row) => !left.has(row.product.id));
+          setError(`${skipped.map((row) => row.message).join(". ")}. ${wanted.length ? "The other labels were sent to print." : "Nothing was printed."}`);
+          if (wanted.length === 0) return;
+        }
       }
       await printLabels({
         rows: wanted.map((row) => ({ product: row.product, count: what === "one" ? 1 : countOf(row) })),

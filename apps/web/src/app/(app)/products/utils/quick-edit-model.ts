@@ -9,7 +9,7 @@ export type RowDraft = {
   reorder?: string;
   barcode?: string;
   /** Why the server refused it, until the row is typed in again. */
-  refused?: { field: Field; message: string };
+  refused?: { field: Field; message: string; code?: string | null };
 };
 export type Field = "price" | "reorder" | "barcode";
 export type Drafts = ReadonlyMap<string, RowDraft>;
@@ -42,6 +42,17 @@ export function typeInto(drafts: Drafts, row: QuickEditRow, field: Field, text: 
   delete draft.refused;
   next.set(row.id, draft);
   return next;
+}
+
+/**
+ * The row as it is now, under what is typed. The price it is compared with stays the one that was
+ * on the screen when it was typed over, so a price someone else set meanwhile is never undone
+ * unseen. Once the server has said the price moved, or it is already the typed one, it is brought up to date.
+ */
+export function bringUpToDate(draft: RowDraft, row: QuickEditRow): RowDraft {
+  const keepsPrice =
+    isChanged(draft, "price") && draft.refused?.code !== "PRICE_MOVED" && isChanged({ ...draft, row }, "price");
+  return { ...draft, row: keepsPrice ? { ...row, sellingPrice: draft.row.sellingPrice } : row };
 }
 
 /** Codes typed on two rows: only one of them can have it. */

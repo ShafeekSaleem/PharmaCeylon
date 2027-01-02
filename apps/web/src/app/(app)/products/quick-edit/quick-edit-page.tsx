@@ -32,6 +32,7 @@ import pageCss from "../products.module.css";
 import type { QuickEditCounts, QuickEditRow, QuickEditView } from "../types";
 import { genericAndMaker, marginOf, readPrice } from "../utils/product-words";
 import {
+  bringUpToDate,
   changeOf,
   isChanged,
   refusalField,
@@ -106,12 +107,12 @@ export function QuickEditPage() {
         if (mine !== turn.current) return;
         setRows(data.items);
         setTotal(data.total);
-        // What is typed stays; what it is compared with is brought up to date.
+        // What is typed stays, and so does the price it was typed over.
         setDrafts((now) => {
           const next = new Map(now);
           for (const row of data.items) {
             const draft = next.get(row.id);
-            if (draft) next.set(row.id, { ...draft, row });
+            if (draft) next.set(row.id, bringUpToDate(draft, row));
           }
           return next;
         });
@@ -184,7 +185,7 @@ export function QuickEditPage() {
         else if (!result.ok) {
           const change = changes.find((row) => row.productId === id)!;
           const message = result.code === "BARCODE_TAKEN" ? result.message.split(". ")[0]! : result.message;
-          next.set(id, { ...draft, refused: { field: refusalField(result.code, change), message } });
+          next.set(id, { ...draft, refused: { field: refusalField(result.code, change), message, code: result.code } });
         }
       }
       return next;
@@ -374,7 +375,7 @@ export function QuickEditPage() {
                         {cell("price", "Price", !canPrice, { inputMode: "decimal" })}
                         {say("price") ??
                           (isChanged(draft, "price") ? (
-                            <span className={css.was}>{row.sellingPrice ? `Was ${figure(row.sellingPrice)}` : "Had no price"}</span>
+                            <span className={css.was}>{draft.row.sellingPrice ? `Was ${figure(draft.row.sellingPrice)}` : "Had no price"}</span>
                           ) : row.hasBranchPrice ? (
                             <span className={css.was}>{row.price ? `${figure(row.price)} at this branch` : null}</span>
                           ) : row.maxRetailPrice && row.sellingPrice && Number(row.sellingPrice) > Number(row.maxRetailPrice) ? (

@@ -125,7 +125,9 @@ export class ProductPriceService {
       where: { id: productId, tenantId }, select: { name: true, sellingPrice: true, maxRetailPrice: true },
     });
     if (!product) throw new NotFoundException("Product not found");
-    if (priceWas !== undefined && !same(product.sellingPrice, priceWas === null ? null : new Prisma.Decimal(priceWas))) {
+    // Already at the price asked for: a save sent again because its answer never arrived.
+    const there = dto.sellingPrice != null && same(product.sellingPrice, new Prisma.Decimal(dto.sellingPrice));
+    if (priceWas !== undefined && !there && !same(product.sellingPrice, priceWas === null ? null : new Prisma.Decimal(priceWas))) {
       throw new ConflictException({
         code: "PRICE_MOVED",
         message: product.sellingPrice
