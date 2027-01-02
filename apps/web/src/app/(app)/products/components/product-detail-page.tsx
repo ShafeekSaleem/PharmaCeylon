@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDisplayDate } from "@pharmaceylon/shared";
@@ -18,7 +18,7 @@ import { useProductDelete } from "../hooks/use-product-delete";
 import { useProductDetailUrl } from "../hooks/use-product-detail-url";
 import { useProductRecord } from "../hooks/use-product-record";
 import type { ProductDetail, ProductDetailTab } from "../types";
-import { boughtIn, genericAndMaker, isMedicineRow, soldAs } from "../utils/product-words";
+import { boughtIn, genericAndMaker, isMedicineRow } from "../utils/product-words";
 import { AddProductSheet } from "./add-product-sheet";
 import { ProductBranchNotice } from "./product-branch-notice";
 import {
@@ -294,63 +294,86 @@ function DetailsCard({
   canOpenSupplier: boolean;
 }) {
   const { product, insights } = detail;
+  const [every, setEvery] = useState(false);
   const supplier = insights?.usualSupplier;
   const registration = product.registrationNo
     ? `${product.registrationNo}${product.nmraRegistrationValid === false ? ", not current" : product.nmraRegistrationValid ? ", valid" : ""}`
     : null;
+  const names = (product.aliases ?? []).filter((a) => !CODE_NAMES.has(a.aliasType)).map((a) => a.aliasText);
   const facts: Array<[string, ReactNode]> = [
-    ["Generic name", product.genericName],
     ["Maker", product.manufacturer],
-    ["Brand", same(product.brandName, product.name) ? null : product.brandName],
     ["Strength and form", [product.strength, product.dosageForm?.toLocaleLowerCase()].filter(Boolean).join(" · ")],
     ["Registration", registration],
+    ...(product.rangeStatus === "RANGED"
+      ? ([
+          ["Buying pack", boughtIn(product)],
+          [
+            "Usual supplier",
+            supplier && canOpenSupplier ? (
+              <Link href={`/suppliers?supplier=${supplier.id}`} className={css.headLink}>
+                {supplier.name}
+              </Link>
+            ) : (
+              supplier?.name
+            ),
+          ],
+        ] as Array<[string, ReactNode]>)
+      : []),
+    ["Storage", product.storage],
+    ["Code (SKU)", product.sku],
+    ["Other names", names.join(", ")],
+  ];
+  const rest: Array<[string, ReactNode]> = [
+    ["Brand", same(product.brandName, product.name) ? null : product.brandName],
     ["Registered on", product.registrationDate ? formatDisplayDate(product.registrationDate) : null],
     ["Registration type", product.regType],
     ["Dossier", product.dossierNo],
     ["Made in", product.countryOfOrigin],
     ["Local agent", product.localAgent],
     ["Pack on the register", [product.packSize, product.packType].filter(Boolean).join(" · ")],
-    ...(product.rangeStatus === "RANGED"
-      ? ([
-          ["Sold by", soldAs(product) ?? "each"],
-          ["Buying pack", boughtIn(product)],
-          [
-            "Usual supplier",
-            supplier ? canOpenSupplier ? <Link href={`/suppliers?supplier=${supplier.id}`}>{supplier.name}</Link> : supplier.name : null,
-          ],
-        ] as Array<[string, ReactNode]>)
-      : []),
-    ["Storage", product.storage],
     ["Shelf life", product.shelfLife],
     ["Tax", product.taxCategory],
-    ["Code (SKU)", product.sku],
-    ["Other names", (product.aliases ?? []).map((a) => a.aliasText).join(", ")],
     ["Tags", (product.tags ?? []).map((t) => t.name).join(", ")],
     ["Added", `${formatDisplayDate(product.createdAt)} · ${CATALOG_SOURCE_LABELS[product.source] ?? product.source}`],
   ];
+  // A register medicine has no tabs beside this card, so everything known about it is shown.
+  const shown = every || product.rangeStatus !== "RANGED" ? [...facts, ...rest] : facts;
   return (
     <section className={pageCss.card}>
       <div className={pageCss.cardHead}>
         <h2 className={css.cardTitle}>Details</h2>
         {onEdit ? (
-          <button type="button" className={pageCss.linkButton} onClick={onEdit}>
+          <button type="button" className={css.headButton} onClick={onEdit}>
             Edit
           </button>
         ) : null}
       </div>
       <dl className={pageCss.facts}>
-        {facts
+        {shown
           .filter(([, value]) => Boolean(value))
           .map(([label, value]) => (
-            <div key={label}>
+            <Fragment key={label}>
               <dt>{label}</dt>
               <dd>{value}</dd>
-            </div>
+            </Fragment>
           ))}
       </dl>
+      {product.rangeStatus === "RANGED" ? (
+        <button
+          type="button"
+          className={`${css.headButton} ${css.allFacts}`}
+          aria-expanded={every}
+          onClick={() => setEvery((v) => !v)}
+        >
+          {every ? "Show less" : "Show everything"}
+        </button>
+      ) : null}
     </section>
   );
 }
+
+/** Codes the import files as names so that search finds them; they aren't what anyone calls it. */
+const CODE_NAMES = new Set(["barcode", "registration_no", "dossier_no"]);
 
 function same(a: string | null, b: string): boolean {
   return a?.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();

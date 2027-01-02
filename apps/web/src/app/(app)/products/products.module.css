@@ -2841,9 +2841,8 @@
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  margin-top: -0.75rem;
-  margin-bottom: -0.3rem;
-  border-bottom: 1px solid var(--pc-border);
+  /* Drawn inside the box: the row scrolls on a phone, which would cut a border the tabs overlap. */
+  box-shadow: inset 0 -1px 0 var(--pc-border);
   /* On a phone the two tabs are a few pixels wider than the screen; they scroll here
      rather than widening the page (#205: no horizontal page scroll). */
   min-width: 0;
@@ -2862,8 +2861,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.32rem 0.85rem;
-  margin-bottom: -1px;
+  padding: 0.45rem 0.65rem 0.5rem;
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;

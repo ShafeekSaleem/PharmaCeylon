@@ -231,6 +231,7 @@ export function ProductEditForm({
                 value={form.categoryId}
                 onChange={(categoryId) => onChange({ categoryId })}
                 label="Category"
+                shortName
                 className={`${css.pickerButton}${changed("categoryId") ? ` ${css.pickerChanged}` : ""}`}
               />
             </div>

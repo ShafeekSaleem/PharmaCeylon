@@ -255,9 +255,9 @@ export function AddProductSheet({
           step.at === "find" ? (
             <ModalFooter>
               {may.canImport ? (
-                <Link href="/products/import" className={customersCss.sheetLink}>
+                <Link href="/products/import" className={`${customersCss.sheetLink} ${css.iconLink}`}>
                   <IconUpload size={15} aria-hidden />
-                  &nbsp;Import a list instead
+                  Import a list instead
                 </Link>
               ) : null}
               <ModalButton onClick={onClose}>Close</ModalButton>

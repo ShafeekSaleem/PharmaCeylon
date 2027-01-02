@@ -65,7 +65,7 @@ function priceLine(row: PriceChange): Omit<ActivityLine, "id" | "at" | "who"> {
         : `${where} went back to the price for every branch`;
   const detail = [
     row.oldPrice ? `Was ${formatMoney(row.oldPrice)}` : null,
-    row.kind === "maximum" ? null : row.appliedToStock ? "All stock" : "New deliveries only",
+    row.kind === "maximum" || !row.oldPrice ? null : row.appliedToStock ? "All stock" : "New deliveries only",
     SOURCES[row.source] ?? null,
   ].filter(Boolean).join(" · ");
   return { what, detail, kind: "price" };
@@ -75,7 +75,9 @@ function priceLine(row: PriceChange): Omit<ActivityLine, "id" | "at" | "who"> {
 export function activityLines(history: AuditHistoryItem[], changes: PriceChange[]): ActivityLine[] {
   return [
     ...history
+      // Prices have their own history, and an adjustment is already there as the stock it moved.
       .filter((item) => changes.length === 0 || item.eventName !== "product.price_changed")
+      .filter((item) => !item.eventName.startsWith("inventory.adjust"))
       .map((item) => ({ id: item.id, at: item.createdAt, who: item.actor?.fullName ?? "PharmaCeylon", ...auditLine(item) })),
     ...changes.map((row) => ({ id: row.id, at: row.createdAt, who: row.changedBy ?? "PharmaCeylon", ...priceLine(row) })),
   ].sort((a, b) => b.at.localeCompare(a.at));

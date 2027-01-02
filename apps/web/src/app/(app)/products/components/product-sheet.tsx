@@ -105,6 +105,9 @@ export function ProductSheet({
   ];
 
   const { editing, form, target } = edit;
+  const who = genericAndMaker(shown);
+  const sold = editing ? null : soldAs(shown);
+  const subtitle = who.length ? [...who, sold].filter(Boolean).join(" · ") : sold ? `Sold by the ${sold}` : "";
   return (
     <>
       <Modal
@@ -116,7 +119,7 @@ export function ProductSheet({
         // A click beside the panel is too easy to make while typing.
         closeOnBackdrop={!editing}
         title={editing ? `Edit ${shown.name}` : shown.name}
-        description={[...genericAndMaker(shown), editing ? null : soldAs(shown)].filter(Boolean).join(" · ") || undefined}
+        description={subtitle || undefined}
         footer={
           editing && form && target ? (
             <ModalFooter className={css.footLine}>
